@@ -1,0 +1,19 @@
+# Maven / compiled output
+target/
+*.class
+*.jar
+*.log
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.settings/
+.project
+.classpath
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*~
+*.swp

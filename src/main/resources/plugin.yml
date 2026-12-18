@@ -1,0 +1,23 @@
+name: ZombiesAA
+version: '0.1.0-SNAPSHOT'
+main: io.github.zombiesaa.ZombiesAAPlugin
+api-version: '26.2'
+author: HypixelZombies Archive
+description: Alien Arcadium remake - multi-world loader, party system and M2 minimal game loop.
+commands:
+  zombies:
+    description: Zombies multi-world, map and game admin commands
+    usage: /zombies <worlds|tp <player> <key>|spawn <key>|start <map> [player...]|stop|status|reload|debug ...|selftest>
+    aliases: [zb]
+    permission: zombies.admin
+  party:
+    description: Manage a Zombies party
+    usage: /party <invite|accept|leave|kick|list|disband|join <map>>
+    permission: zombies.play
+permissions:
+  zombies.admin:
+    description: Allows Zombies admin commands
+    default: op
+  zombies.play:
+    description: Allows using /party
+    default: true

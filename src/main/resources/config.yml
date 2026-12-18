@@ -1,0 +1,42 @@
+# ZombiesAA - baseline multi-world setup
+# The lobby is the main server world (server.properties level-name=ArcadeLobby).
+# Other worlds are loaded by Bukkit.createWorld(...) from their folders in the
+# server directory. Disable a map here to skip loading it.
+worlds:
+  lobby:
+    world: ArcadeLobby
+    enabled: true
+    main: true
+    spawn: [-18.5, 67.0, -0.5]
+  aa:
+    world: ZombiesAA
+    enabled: true
+    spawn: [10.5, 71.0, 27.5]
+  prison:
+    world: ZombiesPrison
+    enabled: true
+    spawn: [91.5, 78.0, 12.5]
+  deadend:
+    world: ZombiesDeadEnd
+    enabled: true
+    spawn: [17.5, 67.0, 23.5]
+  badblood:
+    world: ZombiesBadBlood
+    enabled: true
+    spawn: [16.5, 68.0, -4.0]
+
+party:
+  # Zombies is a four-player co-op game. Party invite/accept/kick/list/disband
+  # are shared-command ready: /party is intentionally not under /zombies.
+  max-size: 4
+  invite-timeout-seconds: 60
+
+# M2 AA runtime tunables (seconds unless noted). A new /zombies start or
+# /party join aa reads them again, so /zombies reload is enough between games.
+game:
+  countdown-seconds: 3
+  round-gap-seconds: 3
+  game-over-delay-seconds: 3
+  # Zombies break one intact window board when within this radius of it.
+  window-break-interval-seconds: 1.5
+  window-break-radius: 2.5

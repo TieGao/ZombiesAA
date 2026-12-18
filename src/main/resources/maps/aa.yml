@@ -1,0 +1,129 @@
+# Alien Arcadium - M2 runtime map config.
+#
+# !! M2 PROVISIONAL FALLBACK !!
+# The captured archive places the player in the practice/waiting hall at
+# (10, 71, 27). The real match starting point and the real AA doors/windows
+# have NOT been confirmed from the archive (its signs/containers are empty and
+# no machine holograms are present). To make the M2 loop playable and testable
+# now, the spawn is the captured practice-hall position and the door/window
+# below are explicitly labelled "M2 demo" fixtures made from real decorative
+# spruce-plank blocks in that hall. They are NOT claimed to be official AA
+# doors/windows. See docs/AA点位表.md for evidence and confidence.
+#
+# Block existence below was checked against:
+#   - the original capture zip (out/aa_block_coords.json.gz), and
+#   - the live world via read-only RCON block predicates (29/29 OK).
+id: aa
+display-name: Alien Arcadium
+world: ZombiesAA
+max-players: 4
+
+spawn:
+  x: 10.5
+  y: 71.0
+  z: 27.5
+  yaw: 90.0
+  pitch: 0.0
+  confirmed: false
+  note: "Captured practice/waiting hall position; not a confirmed Park Entrance / match start."
+
+# M2 demo door fixture: east-side decorative spruce-plank booth (8 blocks).
+# Right-click the adjacent stone_bricks block at (11,71,24) to pay 1500 G,
+# which replaces the eight spruce blocks with air. This is provisional.
+doors:
+  - id: m2_demo_door
+    name: M2 Demo Door (provisional)
+    cost: 1500
+    trigger: {x: 11, y: 71, z: 24}
+    blocks:
+      - [11, 71, 25]
+      - [12, 71, 25]
+      - [11, 72, 25]
+      - [12, 72, 25]
+      - [11, 71, 26]
+      - [12, 71, 26]
+      - [11, 72, 26]
+      - [12, 72, 26]
+    confirmed: false
+    evidence: "Provisional M2 fixture. Real decorative spruce_planks at x=11..12, z=25..26, y=71..72; trigger is adjacent stone_bricks (11,71,24). Block types verified in archive + live RCON. NOT an official AA door."
+
+# M2 demo window fixture: west-side decorative spruce-plank booth (4 boards on
+# its hall-facing x=-11 side; x=-12 remains as the back layer).
+# Right-click the oak_planks post at (-11,71,27), or any surviving board, to
+# repair one broken board for +10 G. Zombies spawned at the first spawn point
+# (near this booth) break boards one at a time. This is provisional.
+windows:
+  - id: m2_demo_window
+    area: practice_hall
+    trigger: {x: -11, y: 71, z: 27}
+    blocks:
+      - [-11, 71, 25]
+      - [-11, 72, 25]
+      - [-11, 71, 26]
+      - [-11, 72, 26]
+    board-block: minecraft:spruce_planks
+    confirmed: false
+    evidence: "Provisional M2 fixture. Real decorative spruce_planks forming the hall-facing x=-11 face at z=25..26, y=71..72 (all within 2.5 blocks of spawn-point 0); trigger is the adjacent oak_planks post (-11,71,27). Block types verified in archive + live RCON. NOT an official AA window."
+
+# Four safe floor positions inside the same practice hall. All were checked as:
+# block at y=71 = air, block at y=72 = air, floor at y=70 = solid.
+# Order matters for the demo fixture: index 0 is 2 blocks from the demo window.
+spawn-points:
+  - {x: -8.5, y: 71.0, z: 25.5, window: m2_demo_window, note: "standable; 2.0 blocks from demo window boards", confirmed: true}
+  - {x: -7.5, y: 71.0, z: 22.5, window: m2_demo_window, note: "standable; hall north-west", confirmed: true}
+  - {x: -1.5, y: 71.0, z: 23.5, window: m2_demo_window, note: "standable; hall centre", confirmed: true}
+  - {x: 3.5, y: 71.0, z: 22.5, window: m2_demo_window, note: "standable; hall north-east", confirmed: true}
+
+# M2 provisional waves. The archive confirms R1 includes Alien + Eye Hunter,
+# but not counts or exact waves; counts below are playability placeholders.
+# Real 105-round table belongs to M5.
+rounds:
+  - round: 1
+    zombies: {alien: 5, eye_hunter: 1}
+  - round: 2
+    zombies: {alien: 7, eye_hunter: 2}
+  - round: 3
+    zombies: {alien: 9, eye_hunter: 3}
+
+# ============================================================================
+# M1 map-scout addendum (2026-12-17) -- COMMENT-ONLY, does not change runtime.
+# Full evidence: docs/AA点位表.md
+# Raw exports: out/aa_block_entities.json, out/aa_entities.json,
+#              out/aa_scan_summary.json, out/aa_block_coords.json.gz
+# RCON log: verify/2026-12-17_m1_rcon_verify.txt / .json
+#           (48 PASS, 0 FAIL, 22 SKIP_UNLOADED; read-only)
+# Live-vs-zip scan: verify/2026-12-17_m1_live_vs_zip_scan.txt
+#   (all 1,373,850 non-air blocks + 1,848 block entities + 135 entities equal;
+#    only air differs because the saved live chunks contain extra empty sections)
+#
+# M1 result: the real match spawn, Park Entrance, the three paid doors, real
+# windows, weapon shops, Perk / Power Switch / Team Machine / Ultimate / Lucky
+# Chest and zombie spawn points could NOT be confirmed from the capture.
+# Reason: all 101 signs are blank except 6 decorative ones (ice-cream prices
+# "3 Scoops / £2.40" x3 at 49..51,72,63; "EMPLOYEES ONLY" x2 at -10/10,73,-26;
+# "Pull the lever and get a random plush !" at 7,74,-10); all 72 chests and
+# all 1,236 dispensers / 390 hoppers / 12 furnaces have empty Items; the only
+# armour-stand text belongs to the practice/leaderboard hall; there are no
+# command blocks, spawners, text/item/interaction display entities. So the
+# runtime block below is kept as the M2 PROVISIONAL fallback (spawn is the
+# captured practice-hall position, demo door/window are synthetic fixtures).
+#
+# M1 candidates for a future real config (all confirmed:false; NOT active):
+#   spawn candidate (Park Entrance north-gate axis, C):
+#     {x: 0.5, y: 71.0, z: -12.5, yaw: 0.0, pitch: 0.0, confirmed: false,
+#      note: "9 blocks inside the decorative north park gate at z=-16 (x -4..4);
+#             standable per zip + RCON; semantic name association is unverified C."}
+#   roller_coaster attraction (B for "roller coaster structure", C for gameplay area):
+#     track bbox x -63..-37, y 74..105, z -3..50 (278 rail + 87 powered_rail;
+#     minecart entity at -37.5,76.06,42.22; red_wool/quartz_pillar/lapis_block track);
+#     zip-only standable viewpoint: {x: -35.5, y: 71.0, z: 20.5} (grass_block floor, short_grass; not RCON-checked)
+#   central dome / "central UFO" candidate (C): dome centred near (0,12), y 105..115;
+#     flowerbed circle around (0,7). Not confirmed as the guides' "Mid".
+#   NOT a machine: chest (52,72,65) is an ice-cream kiosk prop (signs at
+#     49..51,72,63, jukebox 49,74,65, tripwire_hook 52,73,65, ladder 50,73,65).
+#   dark_oak_planks 2x5 free-standing panel at (55..56, 72..76, 47): unresolved,
+#     not claimed as a door/window.
+# No Bumper Cars, Ferris Wheel, Perk, Lucky Chest, Ultimate, Power Switch,
+# Team Machine, weapon shop, door, window or zombie-spawn candidate is given:
+# evidence is insufficient (do not fill these with guesses).
+# ============================================================================
