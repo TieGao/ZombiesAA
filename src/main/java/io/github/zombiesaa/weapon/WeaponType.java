@@ -31,7 +31,7 @@ public enum WeaponType {
     KNIFE("knife", "Knife", 6.0, 1, 10L, 0, 0, 500L, 0L, true, true, 0.0),
     PISTOL("pistol", "Pistol", 6.0, 1, 10L, 10, 300, 500L, 1500L, false, false, 0.0),
     RIFLE("rifle", "Rifle", 6.0, 1, 7L, 32, 288, 200L, 1500L, false, false, 0.0),
-    SHOTGUN("shotgun", "Shotgun", 4.5, 10, 8L, 5, 65, 1400L, 1500L, false, false, 8.0);
+    SHOTGUN("shotgun", "Shotgun", 4.5, 10, 8L, 5, 65, 1400L, 1500L, false, false, 18.0);
 
     private final String id;
     private final String displayName;
@@ -132,10 +132,12 @@ public enum WeaponType {
     }
 
     /**
-     * Half-angle of the Shotgun pellet cone in degrees. 0 for single-projectile
-     * weapons (exact crosshair aim). The original call it "10 pellets with
-     * spread" but does not publish the cone angle; 8 degrees is a
-     * {@code [remake]} approximation, confined to this one constant.
+     * Half-angle of the Shotgun blast cone in degrees. 0 for single-projectile
+     * weapons (exact crosshair aim). The original calls it "10 pellets, very
+     * strong at close range" but does not publish the cone angle; 18 degrees
+     * is a {@code [remake]} approximation, confined to this one constant. The
+     * runtime uses this cone for an AOE blast: every zombie in the cone takes
+     * at least one of the 10 pellets, instead of throwing 10 tiny random rays.
      */
     public double getSpreadDegrees() {
         return spreadDegrees;

@@ -89,6 +89,18 @@ public final class GameManager {
     /** Hitscan limit (not an officially published per-weapon range). */
     private static final double WEAPON_RANGE = 32.0;
     private static final double WEAPON_HITBOX = 0.35;
+    /** Shotgun AOE blast reach (remake approximation; not an official published range). */
+    private static final double SHOTGUN_RANGE = 24.0;
+    /**
+     * Inside this distance the frontal cone test is relaxed: at point-blank
+     * range a zombie's torso is well below the eye ray, so its angular offset
+     * can exceed the 18-degree cone even though it is directly in front of the
+     * shotgun. Close targets still need line of sight and to be in front.
+     */
+    private static final double SHOTGUN_POINT_BLANK_RADIUS = 3.0;
+    private static final double SHOTGUN_POINT_BLANK_MIN_DOT = 0.25;
+    /** A blast target may be at most this far behind a visible block and still be in the open. */
+    private static final double SHOTGUN_LINE_OF_SIGHT_MARGIN = 0.75;
     private static final double WINDOW_BREAK_RADIUS_DEFAULT = 2.5;
 
     private record TrackedZombie(LivingEntity entity, ZombieKind kind) {
@@ -100,6 +112,11 @@ public final class GameManager {
     /** What one pellet's ray resolved to; used for damage, particles and tracers. */
     private record PelletTrace(RayTraceResult entityHit, RayTraceResult blockHit,
                                double blockDistance, Location endpoint) {
+    }
+
+    /** One zombie caught inside the Shotgun's frontal AOE cone. */
+    private record ShotgunTarget(LivingEntity entity, String name, double distance,
+                                 double angleDegrees, Location center) {
     }
 
     /** Per-target totals for one trigger pull (the Shotgun's 10 pellets share one summary). */
@@ -1207,6 +1224,8 @@ public final class GameManager {
         if (!rightClick && !leftClick) {
             return;
         }
+        plugin.getLogger().info("[gun] interact " + player.getName() + " action=" + action
+                + " hand=" + event.getHand() + " held=" + weaponItems.weaponOf(event.getItem()));
         if (session.getPhase() != GamePhase.RUNNING) {
             if (rightClick) {
                 event.setCancelled(true);
@@ -1255,7 +1274,20 @@ public final class GameManager {
         }
     }
 
-    /** One right-click = one trigger pull. The per-gun state owns ammo, fire rate and reload. */
+    /**
+     * Right-click trigger handler: one press = one shot attempt. The gun's
+     * own shoot cooldown (Pistol 0.5 s, Rifle 0.2 s, Shotgun 1.4 s) decides
+     * whether the press fires; excessive clicks are ignored, never turned
+     * into a reload. Reload is only an explicit left click or the automatic
+     * reload after the magazine actually reaches 0 rounds.
+     *
+     * <p><b>HANDOFF NOTE (2026-12-18 20:35):</b> held-right-click auto-fire
+     * was attempted with {@code Player#startUsingItem} + the item-use flag as
+     * a release detector, but it was removed: the client dropped the active
+     * item after 1-2 ticks, it did not hold, and using-item state could slow
+     * the player. The game is therefore click-to-fire in this snapshot; the
+     * hold-to-fire requirement is still open (see HANDOFF.md §0/§3).</p>
+     */
     private void handleFire(final Player player, final GamePlayer gp, final WeaponType type) {
         if (session == null || session.getPhase() != GamePhase.RUNNING || gp.isDowned()) {
             return;
@@ -1265,88 +1297,262 @@ public final class GameManager {
             return;
         }
         final long now = System.currentTimeMillis();
-        switch (state.tryFire(now)) {
-            case FIRED -> fireShot(player, gp, type);
-            case EMPTY -> feedback(player, type.getDisplayName() + " magazine empty - left click to reload.",
-                    NamedTextColor.RED);
-            case RELOADING -> feedback(player, "Reloading...", NamedTextColor.YELLOW);
-            case COOLDOWN -> {
-                // Give immediate feedback instead of silently swallowing clicks
-                // during the weapon's fire interval. Do not overwrite a HIT or
-                // kill actionbar that is still inside its lock window.
-                if (now >= actionBarUntil.getOrDefault(player.getUniqueId(), 0L)) {
-                    feedback(player, type.getDisplayName() + " cycling...", NamedTextColor.GRAY, 250L);
-                }
-                player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.18f, 1.9f);
+        final WeaponState.FireResult result = state.tryFire(now);
+        if (result == WeaponState.FireResult.FIRED) {
+            fireShot(player, gp, type);
+            maybeAutoReload(player, gp, type, System.currentTimeMillis());
+        } else if (result == WeaponState.FireResult.EMPTY) {
+            if (!maybeAutoReload(player, gp, type, now)) {
+                feedback(player, type.getDisplayName() + " is out of ammo.", NamedTextColor.RED);
             }
+        } else if (result == WeaponState.FireResult.RELOADING) {
+            feedback(player, "Reloading...", NamedTextColor.YELLOW);
         }
+        // COOLDOWN: silently ignore the extra click. It is the gun's shoot
+        // cooldown, not a reload; the next click after the interval fires.
     }
 
     /**
-     * Fires one trigger pull: one hitscan projectile for Pistol/Rifle, ten
-     * spread pellets for Shotgun. Aim direction is captured before recoil is
-     * applied. Every projectile that lands pays hit gold immediately; kills
-     * are recorded by {@link #handleEntityDeath} without a separate kill bonus.
-     * A single summary actionbar message is sent after all pellets resolve.
+     * Starts an automatic reload only when the magazine is ACTUALLY empty and
+     * there is reserve ammo. This is the single gate for auto-reload: firing
+     * another round while the magazine still has rounds never calls it.
+     *
+     * @return true if the gun is reloading now or was already reloading; false
+     *         if it is empty with no reserve (cannot auto-reload)
+     */
+    private boolean maybeAutoReload(final Player player, final GamePlayer gp, final WeaponType type, final long now) {
+        final WeaponState state = gp.getWeapon(type);
+        if (state == null) {
+            return false;
+        }
+        if (state.isReloading(now)) {
+            return true;
+        }
+        if (state.getAmmoInMagazine() > 0) {
+            return true;
+        }
+        if (state.getReserveAmmo() <= 0) {
+            return false;
+        }
+        if (!state.beginReload(now)) {
+            return false;
+        }
+        plugin.getLogger().info("[gun] auto-reload started for " + player.getName() + " " + type.getId()
+                + " (magazine reached 0/" + type.getMagazineSize() + ", reserve=" + state.getReserveAmmo() + ")");
+        feedback(player, "Reloading...", NamedTextColor.YELLOW);
+        player.playSound(player.getLocation(), Sound.ITEM_CROSSBOW_LOADING_START, 0.65f, reloadPitch(type));
+        updateHud();
+        return true;
+    }
+
+    /**
+     * Fires one trigger pull. Pistol/Rifle use one exact hitscan ray; Shotgun
+     * uses a frontal AOE blast (see {@link #fireShotgunBlast}). Aim direction
+     * is captured before recoil. Every landed pellet pays hit gold; kills are
+     * recorded by {@link #handleEntityDeath} with no separate kill bonus.
      */
     private void fireShot(final Player player, final GamePlayer gp, final WeaponType type) {
         final Location eye = player.getEyeLocation();
         final Vector aim = eye.getDirection().normalize();
         final Location muzzle = eye.clone().add(aim.clone().multiply(0.75));
         playGunSound(player, eye, type);
-        applyRecoil(player, type);
-        player.swingMainHand();
+        if (type == WeaponType.SHOTGUN) {
+            fireShotgunBlast(player, gp, type, eye, aim, muzzle);
+        } else {
+            fireSingleShot(player, gp, type, eye, aim, muzzle);
+        }
+        spawnMuzzleEffect(muzzle, aim, type);
+        updateHud();
+    }
 
+    /** One hitscan projectile (Pistol/Rifle): exact crosshair aim, no spread. */
+    private void fireSingleShot(final Player player, final GamePlayer gp, final WeaponType type,
+                                final Location eye, final Vector aim, final Location muzzle) {
+        final PelletTrace trace = tracePellet(eye, aim);
+        final Entity hitEntity = trace.entityHit() == null ? null : trace.entityHit().getHitEntity();
         final Map<UUID, HitAccumulator> hits = new LinkedHashMap<>();
         long shotGold = 0L;
         int killCount = 0;
-        boolean blockHitSoundPlayed = false;
-        for (int pellet = 0; pellet < type.getPellets(); pellet++) {
-            final Vector direction = spreadDirection(aim, type.getSpreadDegrees());
-            final PelletTrace trace = tracePellet(eye, direction);
-            final Entity hitEntity = trace.entityHit() == null ? null : trace.entityHit().getHitEntity();
-            if (hitEntity instanceof LivingEntity target && target.isValid()
-                    && !target.isDead() && target.getHealth() > 0.0) {
-                final UUID targetId = target.getUniqueId();
-                final TrackedZombie tracked = zombies.get(targetId);
-                final String targetName = tracked == null ? target.getName() : tracked.kind().displayName();
-                final long gold = session.awardWeaponHitGold(player.getUniqueId(), type.getHitGold());
-                damageZombieFromSession(target, player, type.getDamage());
-                final boolean killed = !target.isValid() || target.isDead() || target.getHealth() <= 0.0;
-                HitAccumulator acc = hits.get(targetId);
-                if (acc == null) {
-                    acc = new HitAccumulator(targetName);
-                    hits.put(targetId, acc);
-                }
-                acc.damage += type.getDamage();
-                acc.gold += gold;
-                acc.pelletsHit++;
-                acc.killed |= killed;
-                shotGold += gold;
-                if (killed) {
-                    killCount++;
-                }
-                spawnImpactParticles(trace.endpoint(), true);
-            } else if (trace.blockHit() != null && trace.blockHit().getHitPosition() != null
-                    && trace.blockDistance() > 0.3) {
-                spawnImpactParticles(trace.endpoint(), false);
-                if (!blockHitSoundPlayed) {
-                    player.playSound(trace.endpoint(), Sound.BLOCK_STONE_HIT, 0.4f, 1.8f);
-                    blockHitSoundPlayed = true;
-                }
+        if (hitEntity instanceof LivingEntity target && target.isValid()
+                && !target.isDead() && target.getHealth() > 0.0) {
+            final UUID targetId = target.getUniqueId();
+            final TrackedZombie tracked = zombies.get(targetId);
+            final String targetName = tracked == null ? target.getName() : tracked.kind().displayName();
+            final long gold = session.awardWeaponHitGold(player.getUniqueId(), type.getHitGold());
+            damageZombieFromSession(target, player, type.getDamage());
+            final boolean killed = !target.isValid() || target.isDead() || target.getHealth() <= 0.0;
+            final HitAccumulator acc = new HitAccumulator(targetName);
+            acc.damage = type.getDamage();
+            acc.gold = gold;
+            acc.pelletsHit = 1;
+            acc.killed = killed;
+            hits.put(targetId, acc);
+            shotGold = gold;
+            if (killed) {
+                killCount = 1;
             }
-            drawTracer(muzzle, trace.endpoint(), type == WeaponType.SHOTGUN ? 1.0 : 0.65);
+            spawnImpactParticles(trace.endpoint(), true);
+        } else if (trace.blockHit() != null && trace.blockHit().getHitPosition() != null
+                && trace.blockDistance() > 0.3) {
+            spawnImpactParticles(trace.endpoint(), false);
+            player.playSound(trace.endpoint(), Sound.BLOCK_STONE_HIT, 0.4f, 1.8f);
         }
-        spawnMuzzleEffect(muzzle, aim, type);
+        drawTracer(muzzle, trace.endpoint(), 0.65);
         if (!hits.isEmpty()) {
             if (killCount < hits.size()) {
-                // Kills already play the crit accent from handleEntityDeath.
                 playHitSound(player, type);
             }
             feedback(player, hitSummary(hits, killCount, shotGold),
                     killCount > 0 ? NamedTextColor.GOLD : NamedTextColor.YELLOW);
         }
-        updateHud();
+    }
+
+    /**
+     * Shotgun AOE blast. Instead of rolling ten tiny random rays (which often
+     * all miss or hit only the aimed zombie), the blast enumerates every live
+     * zombie in a frontal cone of {@code getSpreadDegrees()} half-angle and
+     * 24-block reach with line of sight. All 10 pellets are then distributed
+     * over those targets: every target gets at least one pellet, extras go to
+     * the targets nearest the crosshair. A close single target therefore
+     * takes 10 x 4.5 = 45; a crowd shares the same 10 pellets (e.g. 3 targets
+     * => 4/3/3 pellets = 18/13.5/13.5 damage). Gold stays 8 per landed pellet,
+     * so a shot that catches anyone pays 80 G total; misses pay nothing.
+     */
+    private void fireShotgunBlast(final Player player, final GamePlayer gp, final WeaponType type,
+                                  final Location eye, final Vector aim, final Location muzzle) {
+        final List<ShotgunTarget> targets = findShotgunTargets(eye, aim, type.getSpreadDegrees());
+        final int pellets = type.getPellets();
+        final int usedTargets = Math.min(targets.size(), pellets);
+        if (usedTargets <= 0) {
+            // No zombie inside the cone: draw the spread as misses for feedback.
+            final double cone = Math.toRadians(type.getSpreadDegrees());
+            boolean blockSoundPlayed = false;
+            for (int pellet = 0; pellet < pellets; pellet++) {
+                final Vector direction = randomConeDirection(aim, cone);
+                final RayTraceResult blockHit = activeWorld.rayTraceBlocks(eye, direction, SHOTGUN_RANGE,
+                        FluidCollisionMode.NEVER, true);
+                Location endpoint = eye.clone().add(direction.clone().multiply(SHOTGUN_RANGE));
+                if (blockHit != null && blockHit.getHitPosition() != null) {
+                    endpoint = blockHit.getHitPosition().toLocation(activeWorld);
+                    if (!blockSoundPlayed) {
+                        player.playSound(endpoint, Sound.BLOCK_STONE_HIT, 0.4f, 1.8f);
+                        blockSoundPlayed = true;
+                    }
+                }
+                drawTracer(muzzle, endpoint, 1.0);
+            }
+            return;
+        }
+
+        final int basePellets = pellets / usedTargets;
+        final int extraPellets = pellets % usedTargets;
+        final Map<UUID, HitAccumulator> hits = new LinkedHashMap<>();
+        long totalGold = 0L;
+        int killCount = 0;
+        for (int i = 0; i < usedTargets; i++) {
+            final ShotgunTarget target = targets.get(i);
+            final LivingEntity zombie = target.entity();
+            if (!zombie.isValid() || zombie.isDead() || zombie.getHealth() <= 0.0) {
+                continue;
+            }
+            final int pelletCount = basePellets + (i < extraPellets ? 1 : 0);
+            if (pelletCount <= 0) {
+                continue;
+            }
+            long gold = 0L;
+            for (int pellet = 0; pellet < pelletCount; pellet++) {
+                gold += session.awardWeaponHitGold(player.getUniqueId(), type.getHitGold());
+            }
+            final double damage = type.getDamage() * pelletCount;
+            damageZombieFromSession(zombie, player, damage);
+            final boolean killed = !zombie.isValid() || zombie.isDead() || zombie.getHealth() <= 0.0;
+            final HitAccumulator acc = hits.computeIfAbsent(zombie.getUniqueId(),
+                    ignored -> new HitAccumulator(target.name()));
+            acc.damage += damage;
+            acc.gold += gold;
+            acc.pelletsHit += pelletCount;
+            acc.killed |= killed;
+            totalGold += gold;
+            if (killed) {
+                killCount++;
+            }
+            // One AOE impact cloud at each target; each assigned pellet gets a
+            // short jittered tracer so the blast still reads as a 10-pellet spread.
+            final Location impact = target.center();
+            spawnImpactParticles(impact, true);
+            activeWorld.spawnParticle(Particle.SMOKE, impact, 6, 0.22, 0.28, 0.22, 0.02);
+            for (int pellet = 0; pellet < pelletCount; pellet++) {
+                drawTracer(muzzle, jitterLocation(impact, 0.18), 1.0);
+            }
+        }
+        if (!hits.isEmpty()) {
+            if (killCount < hits.size()) {
+                playHitSound(player, type);
+            }
+            feedback(player, hitSummary(hits, killCount, totalGold),
+                    killCount > 0 ? NamedTextColor.GOLD : NamedTextColor.YELLOW);
+        }
+    }
+
+    /** Every live tracked zombie inside the frontal cone and with line of sight, nearest the aim first. */
+    private List<ShotgunTarget> findShotgunTargets(final Location eye, final Vector aim, final double halfAngleDegrees) {
+        final double coneCos = Math.cos(Math.toRadians(halfAngleDegrees));
+        final List<ShotgunTarget> result = new ArrayList<>();
+        for (final TrackedZombie tracked : zombies.values()) {
+            final LivingEntity entity = tracked.entity();
+            if (!entity.isValid() || entity.isDead() || entity.getHealth() <= 0.0) {
+                continue;
+            }
+            final Location center = entity.getLocation().clone().add(0.0, entity.getHeight() * 0.55, 0.0);
+            final Vector to = center.toVector().subtract(eye.toVector());
+            final double distance = to.length();
+            if (distance < 0.1 || distance > SHOTGUN_RANGE) {
+                continue;
+            }
+            final Vector toUnit = to.clone().normalize();
+            final double dot = aim.dot(toUnit);
+            final boolean inCone = dot >= coneCos;
+            final boolean pointBlank = distance <= SHOTGUN_POINT_BLANK_RADIUS
+                    && dot >= SHOTGUN_POINT_BLANK_MIN_DOT;
+            if (!inCone && !pointBlank) {
+                continue;
+            }
+            final RayTraceResult blockHit = activeWorld.rayTraceBlocks(eye, toUnit, distance,
+                    FluidCollisionMode.NEVER, true);
+            if (blockHit != null && blockHit.getHitPosition() != null) {
+                final double blockDistance = blockHit.getHitPosition().distance(eye.toVector());
+                if (blockDistance < distance - SHOTGUN_LINE_OF_SIGHT_MARGIN) {
+                    continue;
+                }
+            }
+            final double angle = Math.toDegrees(Math.acos(Math.max(-1.0, Math.min(1.0, dot))));
+            result.add(new ShotgunTarget(entity, tracked.kind().displayName(), distance, angle, center));
+        }
+        result.sort((a, b) -> {
+            final int byAngle = Double.compare(a.angleDegrees(), b.angleDegrees());
+            return byAngle != 0 ? byAngle : Double.compare(a.distance(), b.distance());
+        });
+        return result;
+    }
+
+    private static Location jitterLocation(final Location center, final double radius) {
+        return center.clone().add(
+                (Math.random() - 0.5) * 2.0 * radius,
+                (Math.random() - 0.5) * 2.0 * radius,
+                (Math.random() - 0.5) * 2.0 * radius);
+    }
+
+    private static Vector randomConeDirection(final Vector aim, final double coneAngleRadians) {
+        final double angle = coneAngleRadians * Math.sqrt(Math.random());
+        final double roll = Math.random() * Math.PI * 2.0;
+        final Vector reference = Math.abs(aim.getY()) > 0.99
+                ? new Vector(1.0, 0.0, 0.0) : new Vector(0.0, 1.0, 0.0);
+        final Vector right = aim.clone().crossProduct(reference).normalize();
+        final Vector up = right.clone().crossProduct(aim).normalize();
+        return aim.clone().multiply(Math.cos(angle))
+                .add(right.multiply(Math.cos(roll) * Math.sin(angle)))
+                .add(up.multiply(Math.sin(roll) * Math.sin(angle)))
+                .normalize();
     }
 
     /**
@@ -1376,30 +1582,6 @@ public final class GameManager {
             endpoint = blockHit.getHitPosition().toLocation(activeWorld);
         }
         return new PelletTrace(entityHit, blockHit, blockDistance, endpoint);
-    }
-
-    /**
-     * Returns a direction inside a cone of {@code spreadDegrees} half-angle
-     * around {@code aim}; zero spread keeps exact crosshair aim. This is the
-     * Shotgun's 10-pellet spread model: the original pellet directions are not
-     * published, so the cone half-angle is a documented [remake] constant in
-     * {@link WeaponType#SHOTGUN}.
-     */
-    private static Vector spreadDirection(final Vector aim, final double spreadDegrees) {
-        if (spreadDegrees <= 0.0) {
-            return aim.clone();
-        }
-        final double cone = Math.toRadians(spreadDegrees);
-        final double angle = cone * Math.sqrt(Math.random());
-        final double roll = Math.random() * Math.PI * 2.0;
-        final Vector reference = Math.abs(aim.getY()) > 0.99
-                ? new Vector(1.0, 0.0, 0.0) : new Vector(0.0, 1.0, 0.0);
-        final Vector right = aim.clone().crossProduct(reference).normalize();
-        final Vector up = right.clone().crossProduct(aim).normalize();
-        final Vector out = aim.clone().multiply(Math.cos(angle))
-                .add(right.multiply(Math.cos(roll) * Math.sin(angle)))
-                .add(up.multiply(Math.sin(roll) * Math.sin(angle)));
-        return out.normalize();
     }
 
     private static String hitSummary(final Map<UUID, HitAccumulator> hits, final int killCount,
@@ -1453,38 +1635,6 @@ public final class GameManager {
                 // Knife has its own melee sound.
             }
         }
-    }
-
-    /** Distinct view-kick per gun; the shot's trace direction was already captured. */
-    private static void applyRecoil(final Player player, final WeaponType type) {
-        final double upMin;
-        final double upMax;
-        final double yawHalf;
-        switch (type) {
-            case PISTOL -> {
-                upMin = 1.1;
-                upMax = 1.5;
-                yawHalf = 0.3;
-            }
-            case RIFLE -> {
-                upMin = 0.45;
-                upMax = 0.75;
-                yawHalf = 0.2;
-            }
-            case SHOTGUN -> {
-                upMin = 2.0;
-                upMax = 2.6;
-                yawHalf = 0.8;
-            }
-            default -> {
-                return;
-            }
-        }
-        final Location beforeRecoil = player.getLocation();
-        final float recoilPitch = (float) (upMin + Math.random() * (upMax - upMin));
-        final float recoilYaw = (float) ((Math.random() - 0.5) * 2.0 * yawHalf);
-        player.setRotation(beforeRecoil.getYaw() + recoilYaw,
-                Math.max(-89.0f, beforeRecoil.getPitch() - recoilPitch));
     }
 
     private void playHitSound(final Player player, final WeaponType type) {
@@ -1575,6 +1725,9 @@ public final class GameManager {
             return;
         }
         final long now = System.currentTimeMillis();
+        plugin.getLogger().info("[gun] manual reload requested for " + player.getName() + " " + type.getId()
+                + " (mag=" + state.getAmmoInMagazine() + "/" + type.getMagazineSize()
+                + ", reserve=" + state.getReserveAmmo() + ", reloading=" + state.isReloading(now) + ")");
         if (state.isReloading(now)) {
             feedback(player, "Already reloading...", NamedTextColor.YELLOW);
             return;
@@ -1635,6 +1788,12 @@ public final class GameManager {
         }
         if (held != WeaponType.KNIFE) {
             event.setCancelled(true);
+            // Left-click on a zombie with a gun is a reload attempt (no melee),
+            // so "left click at any time" also works when a zombie is under
+            // the crosshair instead of only on air/blocks.
+            if (held != null && held.isFirearm()) {
+                handleReload(player, gp, held);
+            }
             return;
         }
         final WeaponState.FireResult result = gp.getKnife().tryFire(System.currentTimeMillis());
@@ -2015,7 +2174,13 @@ public final class GameManager {
         for (final PotionEffect effect : new ArrayList<>(player.getActivePotionEffects())) {
             player.removePotionEffect(effect.getType());
         }
+        // Never let lobby comfort buffs (invulnerability/flight/Speed) leak
+        // into a game session: the lobby manager also strips them on world
+        // change, but this makes preparePlayer safe on its own.
+        player.setInvulnerable(false);
         player.setGameMode(GameMode.ADVENTURE);
+        player.setAllowFlight(false);
+        player.setFlying(false);
         player.teleport(spawn.clone());
         final AttributeInstance maxHealth = player.getAttribute(Attribute.MAX_HEALTH);
         final double max = maxHealth == null ? 20.0 : maxHealth.getValue();
