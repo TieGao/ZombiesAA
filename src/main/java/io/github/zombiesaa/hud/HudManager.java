@@ -35,6 +35,7 @@ import io.github.zombiesaa.weapon.ShotBehavior;
 import io.github.zombiesaa.zombie.ZombieKind;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.bossbar.BossBar;
 import net.kyori.adventure.title.Title;
 import org.bukkit.Bukkit;
 import org.bukkit.Color;
@@ -103,6 +104,7 @@ import java.util.logging.Level;
 import io.github.zombiesaa.game.GameRuntimeBase;
 import io.github.zombiesaa.hud.HudManager;
 import io.github.zombiesaa.hud.PlayerHud;
+import io.github.zombiesaa.map.AARegions;
 import io.github.zombiesaa.map.MapRuntime;
 import io.github.zombiesaa.weapon.WeaponCombat;
 import io.github.zombiesaa.zombie.ZombieManager;
@@ -115,6 +117,9 @@ import io.github.zombiesaa.zombie.ZombieManager;
  */
 
 public abstract class HudManager extends GameRuntimeBase {
+
+    /** Top bossbar per active timed power-up (original puts countdowns here, not in the sidebar). */
+    private final Map<UUID, Map<PowerUpType, BossBar>> powerUpBars = new HashMap<>();
 
     protected HudManager(final ZombiesAAPlugin plugin, final WorldManager worldManager) {
         super(plugin, worldManager);
@@ -141,67 +146,52 @@ public abstract class HudManager extends GameRuntimeBase {
             if (gp.isDowned() && player.getGameMode() != GameMode.SPECTATOR) {
                 player.setGameMode(GameMode.SPECTATOR);
             }
+            final long now = System.currentTimeMillis();
             final List<String> lines = new ArrayList<>();
-            lines.add("\u00a76Alien Arcadium");
+            // 2026-12-19 feedback ("玩家右侧面板信息找全了 替换掉现有面板"):
+            // the sidebar now mirrors the researched original AA scoreboard
+            // fields — area, round (+ wave progress as text), zombies left,
+            // one row per participant (gold = alive / REVIVE = downed), kills
+            // and elapsed time. Ammo lives on the EXP bar and timed power-ups
+            // on the top bossbar, so none of the old remake rows stay here.
+            lines.add("\u00a7f" + AARegions.areaAt(
+                    player.getLocation().getX(), player.getLocation().getZ()));
             switch (session.getPhase()) {
-                case COUNTDOWN -> lines.add("\u00a7fStatus: \u00a7eStarting in " + Math.max(0, countdownLeft) + "s");
+                case COUNTDOWN -> lines.add("\u00a7fStatus: \u00a7eStarting in "
+                        + Math.max(0, countdownLeft) + "s");
                 case RUNNING -> {
                     if (roundTransitionPending) {
                         lines.add("\u00a7fStatus: \u00a7aRound " + session.getRound() + " cleared");
                     } else {
-                        lines.add("\u00a7fRound: \u00a7e" + session.getRound());
+                        final StringBuilder roundLine = new StringBuilder("\u00a7fRound \u00a7e")
+                                .append(session.getRound());
                         if (wavesTotal > 0) {
-                            final StringBuilder waveLine = new StringBuilder("\u00a7fWave: \u00a7e")
-                                    .append(wavesSpawned).append("\u00a77/\u00a7e").append(wavesTotal);
-                            if (hasPendingWaves()) {
-                                final long remainingMillis = nextWaveAtMillis - System.currentTimeMillis();
-                                waveLine.append(" \u00a77next in \u00a7e")
-                                        .append(ceilSeconds(remainingMillis)).append("s");
-                            }
-                            lines.add(waveLine.toString());
+                            // Round progress stays TEXT in the scoreboard (the
+                            // original never used a bossbar for it).
+                            roundLine.append(" \u00a77(").append(wavesSpawned).append("/")
+                                    .append(wavesTotal).append(")");
                         }
-                        lines.add("\u00a7fZombies left: \u00a7c" + session.getRemainingZombies());
+                        lines.add(roundLine.toString());
+                        lines.add("\u00a7fZombies Left: \u00a7c" + session.getRemainingZombies());
                     }
                 }
                 case GAME_OVER -> lines.add("\u00a7fStatus: "
                         + (session.isVictory() ? "\u00a7aVICTORY" : "\u00a7cGAME OVER"));
             }
-            lines.add("\u00a7fGold: \u00a7e" + gp.getGold());
-            lines.add("\u00a7fKills: \u00a7e" + gp.getKills());
-            lines.add("\u00a7fHealth: \u00a7c" + formatDamage(Math.ceil(player.getHealth()))
-                    + " \u00a78/\u00a7c " + formatDamage(gp.getMaxHealth()));
-            if (gp.isDowned()) {
-                lines.add("\u00a7cDOWN");
-                lines.add("\u00a77Waiting for game over...");
-            } else {
-                final WeaponType held = weaponItems.weaponOf(player.getInventory().getItemInMainHand());
-                final String weaponName = held == null ? "Fists" : held.getDisplayName();
-                final WeaponState heldState = held == null ? null : gp.getWeapon(held);
-                final String ammo;
-                if (held != null && !held.isInfiniteAmmo() && heldState != null) {
-                    ammo = heldState.getAmmoInMagazine() + " \u00a77/ \u00a7f" + heldState.getReserveAmmo();
+            // Unique blank separators: scoreboard entries must be distinct strings.
+            lines.add("\u00a77 ");
+            for (final GamePlayer row : players) {
+                if (row.isDowned()) {
+                    lines.add("\u00a7f" + row.getName() + ": \u00a7cREVIVE");
                 } else {
-                    ammo = "\u00a7f\u221e";
-                }
-                lines.add("\u00a7fWeapon: \u00a7b" + weaponName);
-                lines.add("\u00a7fAmmo: \u00a7b" + ammo);
-                if (heldState != null && heldState.isReloading(System.currentTimeMillis())) {
-                    lines.add("\u00a7eReloading...");
-                }
-                final long now = System.currentTimeMillis();
-                final SkillType skill = gp.getSkill();
-                if (skill != null) {
-                    final long remaining = gp.getSkillCooldownRemainingMillis(now);
-                    lines.add("\u00a7fSkill: \u00a7b" + skill.getDisplayName()
-                            + (remaining > 0 ? " \u00a77" + ceilSeconds(remaining) + "s"
-                            : " \u00a7aREADY"));
-                }
-                if (!gp.getPerks().isEmpty()) {
-                    lines.add("\u00a7fPerks: \u00a7d" + perkSummary(gp));
+                    lines.add("\u00a7f" + row.getName() + ": \u00a7e" + formatGold(row.getGold()));
                 }
             }
+            lines.add("\u00a77  ");
+            lines.add("\u00a7fKills: \u00a7e" + gp.getKills());
+            lines.add("\u00a7fTime: \u00a7e" + formatClock(session.getElapsedMillis(now)));
             hud.update(lines);
-            final long now = System.currentTimeMillis();
+            updatePowerUpBars(player, session, now);
             updateXpBar(player, gp, now);
             // Transient actionbar feedback (reload, purchases, errors) is held
             // for actionBarUntil; once that expires clear the bar. The periodic
@@ -214,6 +204,93 @@ public abstract class HudManager extends GameRuntimeBase {
                 player.sendActionBar(Component.empty());
             }
         }
+    }
+
+    /**
+     * Original-style top bossbars for active timed power-ups (Insta-Kill 10 s,
+     * Double Gold 30 s, Shopping Spree 20 s): the bar name shows the remaining
+     * seconds and the progress is the remaining fraction of the full duration.
+     * Instant power-ups (Max Ammo / Carpenter / Bonus Gold) never create a bar.
+     */
+    private void updatePowerUpBars(final Player player, final GameSession session, final long now) {
+        final Map<PowerUpType, BossBar> bars = powerUpBars.computeIfAbsent(
+                player.getUniqueId(), id -> new HashMap<>());
+        for (final PowerUpType type : PowerUpType.values()) {
+            if (!type.isTimed()) {
+                continue;
+            }
+            final long remaining = session.getPowerUpRemainingMillis(type, now);
+            BossBar bar = bars.get(type);
+            if (remaining <= 0L) {
+                if (bar != null) {
+                    player.hideBossBar(bar);
+                    bars.remove(type);
+                }
+                continue;
+            }
+            if (bar == null) {
+                bar = BossBar.bossBar(Component.empty(), 1.0f,
+                        bossBarColor(type), BossBar.Overlay.PROGRESS);
+                bars.put(type, bar);
+                player.showBossBar(bar);
+            }
+            bar.name(Component.text(type.getDisplayName() + " — " + ceilSeconds(remaining) + "s",
+                    NamedTextColor.WHITE));
+            bar.progress(Math.max(0.0f, Math.min(1.0f,
+                    (float) ((double) remaining / (double) type.getDurationMillis()))));
+        }
+        if (bars.isEmpty()) {
+            powerUpBars.remove(player.getUniqueId());
+        }
+    }
+
+    private static BossBar.Color bossBarColor(final PowerUpType type) {
+        return switch (type) {
+            case INSTA_KILL -> BossBar.Color.RED;
+            case DOUBLE_GOLD -> BossBar.Color.YELLOW;
+            case SHOPPING_SPREE -> BossBar.Color.GREEN;
+            default -> BossBar.Color.WHITE;
+        };
+    }
+
+    /** Hides every power-up bossbar (session cleanup). */
+    protected void clearPowerUpBars() {
+        for (final Map.Entry<UUID, Map<PowerUpType, BossBar>> entry : powerUpBars.entrySet()) {
+            final Player player = Bukkit.getPlayer(entry.getKey());
+            if (player == null) {
+                continue;
+            }
+            for (final BossBar bar : entry.getValue().values()) {
+                player.hideBossBar(bar);
+            }
+        }
+        powerUpBars.clear();
+    }
+
+    /** Hides one player's power-up bossbars (quit during a session). */
+    protected void clearPowerUpBars(final UUID playerId) {
+        final Map<PowerUpType, BossBar> bars = powerUpBars.remove(playerId);
+        if (bars == null) {
+            return;
+        }
+        final Player player = Bukkit.getPlayer(playerId);
+        if (player == null) {
+            return;
+        }
+        for (final BossBar bar : bars.values()) {
+            player.hideBossBar(bar);
+        }
+    }
+
+    /** Original scoreboard prints comma-separated gold ("5,207"). */
+    private static String formatGold(final long gold) {
+        return String.format(Locale.ROOT, "%,d", gold);
+    }
+
+    /** Elapsed game time as MM:SS for the original "Time:" row. */
+    private static String formatClock(final long millis) {
+        final long totalSeconds = Math.max(0L, millis) / 1000L;
+        return String.format(Locale.ROOT, "%02d:%02d", totalSeconds / 60L, totalSeconds % 60L);
     }
 
     /**
@@ -299,6 +376,52 @@ public abstract class HudManager extends GameRuntimeBase {
                 } else if (player.getHealth() > target) {
                     player.setHealth(target);
                 }
+            }
+        }
+        renderHotbarPlaceholders(player, gp);
+    }
+
+    /**
+     * Keeps the original hotbar layout (2026-12-19 feedback): the first empty
+     * gun slot shows the captured "Gun #2" placeholder, the remaining empty gun
+     * slots stay air, and the three Perk display slots show owned perk icons
+     * (in acquisition order) or the "Perk #1-3" placeholders. A bought gun /
+     * perk naturally replaces its placeholder.
+     */
+    protected void renderHotbarPlaceholders(final Player player, final GamePlayer gp) {
+        // Every empty gun slot shows "Gun #N": AA has three gun slots from the
+        // start (Pistol + Gun #2 + Gun #3 placeholders until bought).
+        for (int slot = HotbarLayout.FIRST_GUN_SLOT; slot <= HotbarLayout.LAST_GUN_SLOT; slot++) {
+            final ItemStack current = player.getInventory().getItem(slot);
+            if (weaponItems.weaponOf(current) != null) {
+                continue;
+            }
+            final ItemStack desired = HotbarPlaceholders.gunSlot(slot);
+            if (!desired.equals(current)) {
+                player.getInventory().setItem(slot, desired);
+            }
+        }
+        // Skill slot: keep the equipped skill, otherwise the gray-dye placeholder.
+        final ItemStack skillItem = player.getInventory().getItem(HotbarLayout.SKILL_SLOT);
+        if (skillItems.skillOf(skillItem) == null) {
+            final ItemStack desiredSkill = HotbarPlaceholders.skillSlot();
+            if (!desiredSkill.equals(skillItem)) {
+                player.getInventory().setItem(HotbarLayout.SKILL_SLOT, desiredSkill);
+            }
+        }
+        final List<PerkType> owned = new ArrayList<>();
+        for (final PerkType perk : PerkType.values()) {
+            if (gp.hasPerk(perk)) {
+                owned.add(perk);
+            }
+        }
+        for (int i = 0; i < HotbarLayout.PERK_DISPLAY_SLOT_COUNT; i++) {
+            final int slot = HotbarLayout.FIRST_PERK_SLOT + i;
+            final ItemStack desired = i < owned.size()
+                    ? HotbarPlaceholders.perkIcon(owned.get(i))
+                    : HotbarPlaceholders.perkSlot(i + 1);
+            if (!desired.equals(player.getInventory().getItem(slot))) {
+                player.getInventory().setItem(slot, desired);
             }
         }
     }

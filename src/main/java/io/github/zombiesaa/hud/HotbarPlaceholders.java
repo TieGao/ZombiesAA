@@ -1,0 +1,85 @@
+package io.github.zombiesaa.hud;
+
+import io.github.zombiesaa.components.PerkType;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import org.bukkit.Material;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
+
+import java.util.List;
+
+/**
+ * Original AA hotbar placeholder items (MC 26.2 client capture,
+ * {@code docs/游戏UI客户端抓取_2026-12-19.md} §1):
+ * <ul>
+ *   <li>first empty gun slot: {@code light_gray_dye} named {@code Gun #2},
+ *       lore {@code "Purchase guns at Shops or at the Lucky Chest!"};</li>
+ *   <li>perk display slots: {@code gray_dye} named {@code Perk #1..#3}, lore
+ *       about buying perks at powered Perk Machines.</li>
+ * </ul>
+ * 2026-12-19 feedback ("玩家物品栏布局 至今未还原原版"): these placeholders are
+ * now rendered in the empty gun/perk slots. A bought gun replaces the gun
+ * placeholder, and a bought perk replaces its placeholder with the perk icon.
+ */
+public final class HotbarPlaceholders {
+    /** Original gun-slot placeholder lore. */
+    public static final String GUN_LORE = "Purchase guns at Shops or at the Lucky Chest!";
+    /** Original perk-slot placeholder lore (two lines, as captured). */
+    public static final List<String> PERK_LORE = List.of(
+            "Buy Perks at Perk Machines. Perk Machines require the Power to be on.",
+            "Find and activate the Power Switch in Power Station in order to buy Perks!");
+    /** Original skill-slot placeholder lore (AA: skills come from the Lucky Chest). */
+    public static final List<String> SKILL_LORE = List.of(
+            "Find Skills in the Lucky Chest!");
+
+    private HotbarPlaceholders() {
+    }
+
+    /** Placeholder shown in the first empty gun slot; {@code gunNumber} is the 1-based gun number. */
+    public static ItemStack gunSlot(final int gunNumber) {
+        return named(Material.LIGHT_GRAY_DYE, "Gun #" + Math.max(2, gunNumber),
+                List.of(GUN_LORE), NamedTextColor.GRAY);
+    }
+
+    /** Placeholder shown in perk display slot {@code perkNumber} (1-based). */
+    public static ItemStack perkSlot(final int perkNumber) {
+        return named(Material.GRAY_DYE, "Perk #" + perkNumber, PERK_LORE, NamedTextColor.GRAY);
+    }
+
+    /** Placeholder shown in the skill slot; the original uses the same gray dye as the perk slots. */
+    public static ItemStack skillSlot() {
+        return named(Material.GRAY_DYE, "Skill", SKILL_LORE, NamedTextColor.GRAY);
+    }
+
+    /** Actual perk icon shown once the perk is owned. */
+    public static ItemStack perkIcon(final PerkType perk) {
+        if (perk == null) {
+            return perkSlot(1);
+        }
+        return named(iconMaterial(perk), perk.getDisplayName(), List.of("Active Perk"),
+                NamedTextColor.GREEN);
+    }
+
+    private static Material iconMaterial(final PerkType perk) {
+        return switch (perk) {
+            case SPEED -> Material.SUGAR;
+            case FROZEN_BULLETS -> Material.SNOWBALL;
+            case QUICK_FIRE -> Material.BLAZE_POWDER;
+            case QUICK_REVIVE -> Material.GOLDEN_APPLE;
+            case EXTRA_HEALTH -> Material.TOTEM_OF_UNDYING;
+        };
+    }
+
+    private static ItemStack named(final Material material, final String name,
+                                   final List<String> lore, final NamedTextColor color) {
+        final ItemStack item = new ItemStack(material);
+        final ItemMeta meta = item.getItemMeta();
+        if (meta != null) {
+            meta.displayName(Component.text(name, color));
+            meta.lore(lore.stream().map(line -> Component.text(line, NamedTextColor.GRAY)).toList());
+            item.setItemMeta(meta);
+        }
+        return item;
+    }
+}

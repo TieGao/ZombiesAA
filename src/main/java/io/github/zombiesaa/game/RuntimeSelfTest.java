@@ -306,11 +306,24 @@ final class RuntimeSelfTest {
             final java.util.List<Component> itemLore = meta == null ? null : meta.lore();
             final String firstDescription =
                     io.github.zombiesaa.weapon.WeaponDescriptions.forType(type).get(0);
-            final boolean descriptionOk = itemLore != null && itemLore.size() >= 4
+            final boolean descriptionOk = itemLore != null && itemLore.size() >= 8
                     && itemLore.get(0).equals(Component.text(firstDescription, NamedTextColor.WHITE));
             check(lines, counts, "item." + type.getId() + ".description", descriptionOk,
                     itemLore == null ? "lore=null" : "first=" + itemLore.get(0)
                             + " lines=" + itemLore.size());
+            // 2026-12-19 feedback ("枪上的数值不是要有吗"): the 26.2-style stat
+            // block and the control hints must be present in every tooltip.
+            final java.util.List<String> stats =
+                    io.github.zombiesaa.weapon.WeaponDescriptions.statLines(type);
+            final java.util.List<String> controls =
+                    io.github.zombiesaa.weapon.WeaponDescriptions.controlLines(type);
+            final boolean statsOk = itemLore != null
+                    && itemLore.contains(Component.text(stats.get(0), NamedTextColor.GRAY))
+                    && itemLore.contains(Component.text(controls.get(0), NamedTextColor.YELLOW));
+            check(lines, counts, "item." + type.getId() + ".stats_and_controls", statsOk,
+                    itemLore == null ? "lore=null"
+                            : "damageLine=" + Component.text(stats.get(0), NamedTextColor.GRAY)
+                            + " control=" + controls.get(0));
             // M3: item stack count carries the magazine ammo; durability bar is
             // reserved for reload progress (must be writable, hence not Unbreakable).
             final ItemStack countItem = weapons.create(type);
@@ -969,6 +982,26 @@ final class RuntimeSelfTest {
         }
         check(lines, counts, "m4.event_registration.single", m4PickupListeners == 1,
                 "m4_pickup_listeners=" + m4PickupListeners);
+        // 2026-12-19 feedback: the sidebar's first body line shows the area.
+        check(lines, counts, "hud.area.four_rooms",
+                io.github.zombiesaa.map.AARegions.names().size() == 4,
+                "areas=" + io.github.zombiesaa.map.AARegions.names());
+        check(lines, counts, "hud.area.spawn_room",
+                io.github.zombiesaa.map.AARegions.areaAt(map.spawn().x(), map.spawn().z())
+                        .equals(io.github.zombiesaa.map.AARegions.PARK_ENTRANCE),
+                "spawn=" + map.spawn().x() + "," + map.spawn().z()
+                        + " area=" + io.github.zombiesaa.map.AARegions.areaAt(
+                                map.spawn().x(), map.spawn().z()));
+        // 2026-12-19 feedback: original hotbar placeholders (3 gun slots + skill slot).
+        check(lines, counts, "hud.hotbar.gun_placeholder",
+                io.github.zombiesaa.hud.HotbarPlaceholders.gunSlot(2).getType() == Material.LIGHT_GRAY_DYE,
+                "type=" + io.github.zombiesaa.hud.HotbarPlaceholders.gunSlot(2).getType());
+        check(lines, counts, "hud.hotbar.skill_and_perk_dye",
+                io.github.zombiesaa.hud.HotbarPlaceholders.skillSlot().getType() == Material.GRAY_DYE
+                        && io.github.zombiesaa.hud.HotbarPlaceholders.perkSlot(1).getType()
+                                == Material.GRAY_DYE,
+                "skill=" + io.github.zombiesaa.hud.HotbarPlaceholders.skillSlot().getType()
+                        + " perk=" + io.github.zombiesaa.hud.HotbarPlaceholders.perkSlot(1).getType());
         int validPool = 0;
         for (final String token : map.luckyChestPool()) {
             try {

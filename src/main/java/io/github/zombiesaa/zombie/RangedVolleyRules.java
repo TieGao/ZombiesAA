@@ -7,15 +7,15 @@ package io.github.zombiesaa.zombie;
  *
  * <p>The original game has a Rainbow Zombie armed with a rainbow rifle; this
  * project previously had no ranged attack for it at all, so the volley is a
- * fresh <strong>[remake]</strong> behaviour. The numbers below are the
- * requested remake values and are all placeholders until official data is
- * available:</p>
+ * fresh <strong>[remake]</strong> behaviour. 2026-12-19 feedback ("彩虹僵尸应
+ * 射出类似玩家的特效 而不是箭矢") replaced the visible arrow entity with a
+ * player-rifle-style hit-scan bolt plus a rainbow dust streak; these numbers
+ * are unchanged and remain placeholders until official data is available:</p>
  * <ul>
  *   <li>one volley every 5.0 s (100 ticks) — a long gap between volleys;</li>
- *   <li>3 arrows per volley;</li>
- *   <li>4 ticks (200 ms) between arrows inside a volley;</li>
- *   <li>3.0 damage per arrow (deliberately low — must never one-shot a player);</li>
- *   <li>arrow speed 1.8;</li>
+ *   <li>3 bolts per volley;</li>
+ *   <li>4 ticks (200 ms) between bolts inside a volley;</li>
+ *   <li>3.0 damage per bolt (deliberately low — must never one-shot a player);</li>
  *   <li>2° random spread per arrow;</li>
  *   <li>only fires at the nearest living participant within 12 blocks and only
  *       with a clear line of sight.</li>
@@ -29,17 +29,14 @@ public final class RangedVolleyRules {
     /** [remake] interval between two volleys of the same zombie: 5.0 s. */
     public static final long VOLLEY_INTERVAL_MILLIS = 5_000L;
 
-    /** [remake] arrows fired per volley. */
+    /** [remake] bolts fired per volley. */
     public static final int VOLLEY_SIZE = 3;
 
-    /** [remake] delay between arrows inside one volley: 4 ticks = 200 ms. */
+    /** [remake] delay between bolts inside one volley: 4 ticks = 200 ms. */
     public static final int SHOT_INTERVAL_TICKS = 4;
 
-    /** [remake] damage of a single volley arrow (low; cannot one-shot a player). */
+    /** [remake] damage of a single volley bolt (low; cannot one-shot a player). */
     public static final double SHOT_DAMAGE = 3.0;
-
-    /** [remake] arrow launch speed (blocks/tick). */
-    public static final double ARROW_SPEED = 1.8;
 
     /** [remake] per-arrow random spread half-angle in degrees. */
     public static final double SPREAD_DEGREES = 2.0;
@@ -53,12 +50,12 @@ public final class RangedVolleyRules {
     private RangedVolleyRules() {
     }
 
-    /** Number of arrows delivered by one volley. */
+    /** Number of bolts delivered by one volley. */
     public static int volleySize() {
         return VOLLEY_SIZE;
     }
 
-    /** Ticks between two arrows inside one volley. */
+    /** Ticks between two bolts inside one volley. */
     public static int shotIntervalTicks() {
         return SHOT_INTERVAL_TICKS;
     }
@@ -68,14 +65,9 @@ public final class RangedVolleyRules {
         return VOLLEY_INTERVAL_MILLIS;
     }
 
-    /** Damage dealt by a single volley arrow. */
+    /** Damage dealt by a single volley bolt. */
     public static double shotDamage() {
         return SHOT_DAMAGE;
-    }
-
-    /** Arrow launch speed in blocks/tick. */
-    public static double arrowSpeed() {
-        return ARROW_SPEED;
     }
 
     /** Per-arrow random spread half-angle in degrees. */

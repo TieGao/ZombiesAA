@@ -166,6 +166,10 @@ public final class M4Runtime implements Listener {
         if (player == null) {
             return;
         }
+        // Temporary gold diagnostics: a successful purchase shows up in the
+        // server log as [purchase], so a following "[gold] ... total=" line can
+        // prove whether hit gold still credits (2026-12-19 bug report).
+        player.getServer().getLogger().info("[purchase] " + player.getName());
         player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 0.9f, 1.5f);
     }
 

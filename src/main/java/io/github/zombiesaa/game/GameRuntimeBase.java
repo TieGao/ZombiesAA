@@ -438,6 +438,9 @@ public abstract class GameRuntimeBase {
 
     protected BukkitTask windowRepairTask;
 
+    /** 1-tick task that walks Slime / Magma-Cube zombies horizontally (their vanilla AI only hops). */
+    protected BukkitTask slimeWalkTask;
+
     /** Players whose Rainbow/Ultimate Pistol burst is still firing. */
     protected final Set<UUID> activeBursts = new HashSet<>();
 

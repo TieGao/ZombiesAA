@@ -102,6 +102,7 @@ import java.util.UUID;
 import java.util.logging.Level;
 import io.github.zombiesaa.game.GameRuntimeBase;
 import io.github.zombiesaa.hud.HudManager;
+import io.github.zombiesaa.hud.HotbarPlaceholders;
 import io.github.zombiesaa.hud.PlayerHud;
 import io.github.zombiesaa.map.MapRuntime;
 import io.github.zombiesaa.weapon.WeaponCombat;
@@ -536,6 +537,10 @@ public final class GameManager extends DebugCommands {
         reloadBarTask = Bukkit.getScheduler().runTaskTimer(plugin, this::tickWeaponItems, 1L, 1L);
         cancelTask(windowRepairTask);
         windowRepairTask = Bukkit.getScheduler().runTaskTimer(plugin, this::tickSneakRepairs, 10L, 10L);
+        // 2026-12-19 feedback ("史莱姆应该为x轴走路 不是自己跳跃"): their vanilla
+        // hop AI is disabled at spawn; this 1-tick task walks them on the ground.
+        cancelTask(slimeWalkTask);
+        slimeWalkTask = Bukkit.getScheduler().runTaskTimer(plugin, this::tickSlimeWalking, 1L, 1L);
         spawnDoorHolograms();
         spawnComponentDisplays();
     }
@@ -670,6 +675,7 @@ public final class GameManager extends DebugCommands {
             }
         }
         huds.remove(id);
+        clearPowerUpBars(id);
         if (session.getPhase() == GamePhase.COUNTDOWN) {
             broadcast(gp.getName() + " disconnected during countdown; session cancelled.", NamedTextColor.YELLOW);
             cleanupSession("player quit during countdown");
@@ -716,15 +722,29 @@ public final class GameManager extends DebugCommands {
         player.setLevel(0);
         player.setFireTicks(0);
         player.setFallDistance(0.0f);
-        player.getInventory().setItem(0, weaponItems.create(WeaponType.KNIFE));
-        player.getInventory().setItem(1, weaponItems.create(WeaponType.PISTOL));
-        // Testing loadout for the three-gun original-mechanics slice: AA
-        // normally starts with Knife + Pistol and sells Rifle/Shotgun in the
-        // Park Entrance shops, which do not exist yet. Handing all three base
-        // guns out here is the temporary "simplest" way to exercise them.
-        player.getInventory().setItem(2, weaponItems.create(WeaponType.RIFLE));
-        player.getInventory().setItem(3, weaponItems.create(WeaponType.SHOTGUN));
-        player.getInventory().setHeldItemSlot(1);
+        // 2026-12-19 feedback ("玩家物品栏布局 至今未还原原版"): original AA
+        // starts with the Knife + Pistol only; the remaining gun slots show the
+        // captured "Gun #2" placeholder (bought at the Park Entrance shops) and
+        // the last three slots are the Perk #1-3 display placeholders.
+        player.getInventory().setItem(HotbarLayout.MELEE_SLOT,
+                weaponItems.create(WeaponType.KNIFE));
+        player.getInventory().setItem(HotbarLayout.FIRST_GUN_SLOT,
+                weaponItems.create(WeaponType.PISTOL));
+        // AA starts with THREE gun slots: the Pistol plus two empty slots that
+        // show the "Gun #2" / "Gun #3" placeholders until bought.
+        player.getInventory().setItem(HotbarLayout.FIRST_GUN_SLOT + 1,
+                HotbarPlaceholders.gunSlot(2));
+        player.getInventory().setItem(HotbarLayout.FIRST_GUN_SLOT + 2,
+                HotbarPlaceholders.gunSlot(3));
+        // Slot 5 is the skill slot; its placeholder uses the same gray dye as
+        // the perk placeholders (2026-12-19 feedback: the skill slot was missing).
+        player.getInventory().setItem(HotbarLayout.SKILL_SLOT,
+                HotbarPlaceholders.skillSlot());
+        for (int i = 0; i < HotbarLayout.PERK_DISPLAY_SLOT_COUNT; i++) {
+            player.getInventory().setItem(HotbarLayout.FIRST_PERK_SLOT + i,
+                    HotbarPlaceholders.perkSlot(i + 1));
+        }
+        player.getInventory().setHeldItemSlot(HotbarLayout.FIRST_GUN_SLOT);
     }
 
     /** Number of live tracked zombies within {@code radius} of {@code center}. */

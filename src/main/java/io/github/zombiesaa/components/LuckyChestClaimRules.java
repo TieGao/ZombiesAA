@@ -35,6 +35,29 @@ public final class LuckyChestClaimRules {
     /** How long a revealed reward waits to be claimed (the original 10 s). */
     public static final long CLAIM_WINDOW_MILLIS = 10_000L;
 
+    /**
+     * Length of the Lucky Chest roll animation before the reward is revealed:
+     * 4.0 s normally, halved while Shopping Spree is active — the 2018-09
+     * official patch says the power-up "decreases the time it takes to roll".
+     * No official frame data exists, so the 4.0 s / 2.0 s pair is a
+     * <strong>[remake]</strong> value (previously the roll was only 0.7 s).
+     */
+    public static final long ROLL_DURATION_TICKS = 80L;
+    /** Shopping Spree roll length (half of {@link #ROLL_DURATION_TICKS}). */
+    public static final long SPREE_ROLL_DURATION_TICKS = 40L;
+
+    /**
+     * Ascending note-block jingle played over the roll, one note per
+     * {@link #rollJingleIntervalTicks(boolean)} ticks (major arpeggio, Minecraft
+     * note-block pitch units). The original sound ids were never published
+     * (见 {@code 10_武器音效与特效/游戏事件音效考证.md} §三·再补 2), so this is
+     * a documented <strong>[remake]</strong> melody, not a claimed original.
+     */
+    private static final float[] ROLL_JINGLE_PITCHES = {
+            0.5f, 0.62996f, 0.74915f, 1.0f, 1.25992f,
+            1.49831f, 2.0f, 1.49831f, 1.25992f, 2.0f
+    };
+
     /** What should happen when the player tries to claim a rolled reward. */
     public enum ClaimOutcome {
         /** Empty gun slot found: place the gun there. */
@@ -128,6 +151,21 @@ public final class LuckyChestClaimRules {
     }
 
     private LuckyChestClaimRules() {
+    }
+
+    /** Roll length in ticks for a normal / Shopping Spree chest. */
+    public static long rollDurationTicks(final boolean shoppingSpree) {
+        return shoppingSpree ? SPREE_ROLL_DURATION_TICKS : ROLL_DURATION_TICKS;
+    }
+
+    /** Ticks between two jingle notes inside one roll (8 normal / 4 spree). */
+    public static long rollJingleIntervalTicks(final boolean shoppingSpree) {
+        return Math.max(1L, rollDurationTicks(shoppingSpree) / ROLL_JINGLE_PITCHES.length);
+    }
+
+    /** Jingle note pitches in play order (defensive copy; 10 notes). */
+    public static float[] rollJinglePitches() {
+        return ROLL_JINGLE_PITCHES.clone();
     }
 
     /**

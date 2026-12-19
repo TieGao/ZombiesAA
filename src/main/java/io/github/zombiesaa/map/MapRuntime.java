@@ -120,6 +120,12 @@ public abstract class MapRuntime extends HudManager {
     }
     /** Last hologram text written per label stand (avoids re-setting the name every tick). */
     private final Map<UUID, String> componentLabelTexts = new HashMap<>();
+    /**
+     * Facing of the armor-shop set-preview stand: 180 degrees from the raw spawn
+     * yaw (2026-12-19 feedback "把盔甲架调转180度"), so the sold set looks at
+     * the player standing in front of the machine instead of at the wall.
+     */
+    private static final float ARMOR_DISPLAY_YAW = 180.0f;
 
     /** Nearest window (by any board block) within {@code radius}, or null. */
     protected WindowRuntime nearestWindowTo(final Location loc, final double radius) {
@@ -676,8 +682,10 @@ public abstract class MapRuntime extends HudManager {
                 if (component.type() == ComponentType.ARMOR_SHOP) {
                     // The original armor shop shows a small armor stand wearing
                     // the set that is currently for sale.
+                    final Location gearPos = displayBase.clone().add(0.0, standOffset, 0.0);
+                    gearPos.setYaw(ARMOR_DISPLAY_YAW);
                     final org.bukkit.entity.ArmorStand gear = activeWorld.spawn(
-                            displayBase.clone().add(0.0, standOffset, 0.0),
+                            gearPos,
                             org.bukkit.entity.ArmorStand.class, s -> {
                                 s.setInvisible(false);
                                 s.setMarker(false);

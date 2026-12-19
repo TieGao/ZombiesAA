@@ -1,6 +1,8 @@
 package io.github.zombiesaa.weapon;
 
 import java.util.List;
+import java.util.ArrayList;
+import java.util.Locale;
 import java.util.Objects;
 
 /**
@@ -38,5 +40,46 @@ public final class WeaponDescriptions {
             case DOUBLE_BARREL_SHOTGUN -> List.of(
                     "Fires twice in quick succession, dealing heavy damage at close range.");
         };
+    }
+
+    /**
+     * Tooltip stat block, matching the 26.2 client capture format
+     * ({@code ▪ Damage: 6.0 HP / ▪ Ammo / ▪ Clip Ammo / ▪ Fire Rate / ▪ Reload}).
+     * Melee (Knife/Puncher) has unlimited ammo, so it only shows damage and
+     * swing rate. Values come from {@link WeaponType}; shotguns show the
+     * per-pellet damage, like the original.
+     */
+    public static List<String> statLines(final WeaponType type) {
+        Objects.requireNonNull(type, "type");
+        final List<String> lines = new ArrayList<>(6);
+        lines.add("▪ Damage: " + String.format(Locale.ROOT, "%.1f", type.getDamage()) + " HP");
+        if (!type.isInfiniteAmmo()) {
+            lines.add("▪ Ammo: " + type.getReserveAmmo());
+            lines.add("▪ Clip Ammo: " + type.getMagazineSize());
+        }
+        lines.add("▪ Fire Rate: " + seconds(type.getFireIntervalMillis(), true) + "s");
+        if (type.getReloadMillis() > 0L) {
+            lines.add("▪ Reload: " + seconds(type.getReloadMillis(), false) + "s");
+        }
+        return List.copyOf(lines);
+    }
+
+    /** Control hints below the stat block (left reload / right shoot, left attack for melee). */
+    public static List<String> controlLines(final WeaponType type) {
+        Objects.requireNonNull(type, "type");
+        return type.isMelee()
+                ? List.of("LEFT-CLICK to attack.")
+                : List.of("LEFT-CLICK to reload.", "RIGHT-CLICK to shoot.");
+    }
+
+    /**
+     * Formats milliseconds as seconds: sub-second values keep two decimals
+     * ("0.50"), one second and above keep one ("1.5"). Fire rate and reload use
+     * the same rule the 26.2 Pistol tooltip shows.
+     */
+    private static String seconds(final long millis, final boolean twoDecimalsBelowOne) {
+        final double value = millis / 1000.0;
+        final boolean twoDecimals = twoDecimalsBelowOne ? millis < 1000L : false;
+        return String.format(Locale.ROOT, twoDecimals ? "%.2f" : "%.1f", value);
     }
 }

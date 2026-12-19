@@ -739,6 +739,7 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
         playHitSound(player, held, false);
         }
         sendHitGold(player, totalGold, false);
+        logHitGold(player, "melee", totalGold);
         player.playSound(player.getLocation(), Sound.ENTITY_PLAYER_ATTACK_STRONG,
                 puncher ? 0.95f : 0.8f, puncher ? 0.82f : 1.2f);
         if (special && targetsHit > 1) {
@@ -830,6 +831,19 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
     @Override
     public void goldFeedback(final Player player, final long gold, final boolean critical) {
         sendHitGold(player, gold, critical);
+        logHitGold(player, "gun", gold);
+    }
+
+    /**
+     * Temporary gold diagnostics (2026-12-19 "买了东西后金币不再增长"):
+     * logs every hit-gold award with the post-award balance so the server log
+     * can tell a real economy stop from a display-only stop. Remove with the
+     * fix.
+     */
+    private void logHitGold(final Player player, final String source, final long gold) {
+        final GamePlayer gp = session == null ? null : session.getPlayer(player.getUniqueId());
+        plugin.getLogger().info("[gold] " + source + " " + player.getName() + " +" + gold
+                + " total=" + (gp == null ? -1L : gp.getGold()));
     }
 
     @Override

@@ -52,7 +52,6 @@ import org.bukkit.block.Block;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.AbstractSkeleton;
-import org.bukkit.entity.Arrow;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.LivingEntity;
@@ -160,10 +159,11 @@ public abstract class ZombieManager extends MapRuntime {
 
     // -------------------------------------------------- Rainbow Zombie volley
     // 2026-12-19 18:12-18:15 user feedback: the Rainbow Zombie should fire a
-    // short multi-arrow volley every few seconds ("隔一段时间射击多发子弹、
+    // short multi-bolt volley every few seconds ("隔一段时间射击多发子弹、
     // 间隔很大"), not a continuous stream. Cadence/params live in the pure
-    // RangedVolleyRules class: 5.0 s between volleys, 3 arrows per volley, one
-    // arrow every 4 ticks, 3.0 damage, speed 1.8, 2° spread.
+    // RangedVolleyRules class: 5.0 s between volleys, 3 rainbow bolts per
+    // volley, one bolt every 4 ticks, 3.0 damage, 2° spread. 2026-12-19: the
+    // visible arrow entity was replaced by a player-rifle-style hit-scan bolt.
 
     /** Rainbow Zombie UUID -> epoch ms of its next allowed volley. */
     protected final Map<UUID, Long> rainbowVolleyNextAt = new HashMap<>();
@@ -176,6 +176,16 @@ public abstract class ZombieManager extends MapRuntime {
 
     /** Delayed shots of in-flight volleys, cancelled on death / round end / cleanup. */
     protected final Set<BukkitTask> rainbowVolleyTasks = new HashSet<>();
+
+    // -------------------------------------------------- Slime / cube walking
+    /** Slime-kind zombie UUID -> epoch ms of its next manual melee hit. */
+    private final Map<UUID, Long> slimeNextAttackAt = new HashMap<>();
+
+    /** [remake] Horizontal walk speed of Slime / Magma zombies, blocks per tick. */
+    private static final double SLIME_WALK_SPEED = 0.19;
+    /** Reach (blocks) at which the manual slime melee lands. */
+    private static final double SLIME_ATTACK_RANGE = 2.2;
+    private static final long SLIME_ATTACK_COOLDOWN_MILLIS = 1_000L;
 
     /** Monotonic token source for {@link #rainbowVolleyTokens} (also guards round changes). */
     protected int rainbowVolleySequence;
@@ -799,6 +809,13 @@ public abstract class ZombieManager extends MapRuntime {
                 // up in maintainZombies().
                 squid.setGravity(false);
             }
+            if (living instanceof org.bukkit.entity.Slime slime) {
+                // 2026-12-19 feedback ("史莱姆应该为x轴走路 不是自己跳跃"): the
+                // vanilla Slime AI only moves by hopping. Disable it and walk
+                // them horizontally (plus manual melee) in tickSlimeWalking.
+                slime.setAI(false);
+                slime.setGravity(true);
+            }
             living.setRemoveWhenFarAway(false);
             living.setCanPickupItems(false);
             living.setPersistent(true);
@@ -1376,9 +1393,9 @@ public abstract class ZombieManager extends MapRuntime {
 
     /**
      * Starts one volley against {@code target}: {@link RangedVolleyRules#volleySize()}
-     * arrows, each scheduled {@link RangedVolleyRules#shotIntervalTicks()} ticks
-     * after the previous one. A per-zombie token invalidates every pending shot
-     * when the zombie dies / the round changes / the session is cleaned up.
+     * rainbow bolts, each scheduled {@link RangedVolleyRules#shotIntervalTicks()}
+     * ticks after the previous one. A per-zombie token invalidates every pending
+     * shot when the zombie dies / the round changes / the session is cleaned up.
      */
     private void startRainbowVolley(final LivingEntity shooter, final Player target, final UUID id) {
         rainbowVolleyInFlight.add(id);
@@ -1390,7 +1407,7 @@ public abstract class ZombieManager extends MapRuntime {
         shooter.getWorld().spawnParticle(Particle.DUST, eye, 10, 0.25, 0.25, 0.25,
                 new Particle.DustOptions(
                         Color.fromRGB(RainbowArmorPalette.colorAt(rainbowArmorFrame)), 1.0f));
-        playWorldSound(eye, Sound.ENTITY_ARROW_SHOOT, 0.6f, 1.35f);
+        playWorldSound(eye, Sound.ENTITY_FIREWORK_ROCKET_LAUNCH, 0.45f, 1.6f);
         for (int i = 0; i < RangedVolleyRules.volleySize(); i++) {
             final int shotIndex = i;
             final BukkitTask[] holder = new BukkitTask[1];
@@ -1415,7 +1432,7 @@ public abstract class ZombieManager extends MapRuntime {
                     finishRainbowVolley(id, token);
                     return;
                 }
-                fireRainbowArrow(tracked.entity(), target, shotIndex);
+                fireRainbowBolt(tracked.entity(), target, shotIndex);
                 if (shotIndex >= RangedVolleyRules.volleySize() - 1) {
                     finishRainbowVolley(id, token);
                 }
@@ -1425,28 +1442,188 @@ public abstract class ZombieManager extends MapRuntime {
     }
 
     /**
-     * Launches one volley arrow from the zombie's eyes at {@code target}, with
-     * the {@link RangedVolleyRules} damage / speed / spread. The arrow's shooter
-     * is the zombie so {@code isZombieOrOwnedProjectile} cancels any friendly
-     * hit on another zombie (no infighting) while player hits resolve normally.
+     * Fires one rainbow bolt. 2026-12-19 feedback ("彩虹僵尸应射出类似玩家的
+     * 特效 而不是箭矢"): the volley is now a player-rifle-style hit-scan with a
+     * rainbow dust streak instead of a visible {@code Arrow} entity.
+     *
+     * <p>The bolt ray travels from the zombie's eyes toward the target, stops
+     * at the first solid block, and hits the first session participant on the
+     * line. Damage goes through {@link Player#damage(double, org.bukkit.entity.Entity)}
+     * with the zombie as damager, so the normal player-damage pipeline (armor,
+     * downing, damage feedback) is unchanged.</p>
      */
-    private void fireRainbowArrow(final LivingEntity shooter, final Player target, final int shotIndex) {
+    private void fireRainbowBolt(final LivingEntity shooter, final Player target, final int shotIndex) {
+        final World world = shooter.getWorld();
         final Location eye = shooter.getEyeLocation();
         final Vector aim = target.getEyeLocation().toVector().subtract(eye.toVector());
         if (aim.lengthSquared() < 1.0E-6) {
             return;
         }
         final Vector direction = spreadDirection(aim.normalize(), RangedVolleyRules.SPREAD_DEGREES);
-        final Arrow arrow = shooter.getWorld().spawnArrow(eye, direction,
-                (float) RangedVolleyRules.ARROW_SPEED, 0.0f);
-        arrow.setShooter(shooter);
-        arrow.setDamage(RangedVolleyRules.SHOT_DAMAGE);
-        arrow.setCritical(false);
-        arrow.setPickupStatus(org.bukkit.entity.AbstractArrow.PickupStatus.DISALLOWED);
-        // [remake] rainbow dust trail so the volley reads as a rainbow shot.
-        arrow.getWorld().spawnParticle(Particle.DUST, arrow.getLocation(), 4, 0.1, 0.1, 0.1,
-                new Particle.DustOptions(Color.fromRGB(
-                        RainbowArmorPalette.colorAt(rainbowArmorFrame + shotIndex * 20)), 0.9f));
+        final double maxDistance = RangedVolleyRules.MAX_TARGET_DISTANCE;
+        final RayTraceResult blockHit = world.rayTraceBlocks(eye, direction, maxDistance,
+                FluidCollisionMode.NEVER, true);
+        final double reach = blockHit == null ? maxDistance
+                : Math.max(0.0, blockHit.getHitPosition().distance(eye.toVector()));
+        final RayTraceResult playerHit = world.rayTraceEntities(eye, direction, reach, 0.45,
+                entity -> entity instanceof Player candidate && isVolleyTarget(candidate));
+        final Location impact;
+        if (playerHit != null && playerHit.getHitEntity() instanceof Player hit
+                && isVolleyTarget(hit)) {
+            impact = playerHit.getHitPosition().toLocation(world);
+            hit.damage(RangedVolleyRules.SHOT_DAMAGE, shooter);
+            spawnRainbowBoltBurst(impact);
+        } else if (blockHit != null) {
+            impact = blockHit.getHitPosition().toLocation(world);
+            spawnRainbowBoltBurst(impact);
+        } else {
+            impact = eye.clone().add(direction.clone().multiply(maxDistance));
+        }
+        drawRainbowBolt(eye, impact, shotIndex);
+        playWorldSound(eye, Sound.ENTITY_FIREWORK_ROCKET_BLAST, 0.35f, 1.9f);
+    }
+
+    /** Whether {@code player} is a live, not-downed participant this volley may hit. */
+    private boolean isVolleyTarget(final Player player) {
+        if (session == null || player == null || player.isDead() || !player.isOnline()
+                || player.getGameMode() == GameMode.SPECTATOR) {
+            return false;
+        }
+        final GamePlayer gp = session.getPlayer(player.getUniqueId());
+        return gp != null && !gp.isDowned();
+    }
+
+    /** Rainbow rifle-style streak: DUST_COLOR_TRANSITION advancing along the bolt. */
+    private void drawRainbowBolt(final Location from, final Location to, final int shotIndex) {
+        if (from == null || to == null || from.getWorld() == null || to.getWorld() != from.getWorld()) {
+            return;
+        }
+        final World world = from.getWorld();
+        final Vector delta = to.toVector().subtract(from.toVector());
+        final double length = delta.length();
+        if (length < 0.05) {
+            return;
+        }
+        final double spacing = 0.35;
+        final Vector step = delta.clone().normalize().multiply(spacing);
+        final int count = (int) Math.floor(length / spacing);
+        final Location point = from.clone();
+        for (int i = 0; i <= count; i++) {
+            point.add(step);
+            final int frame = rainbowArmorFrame + shotIndex * 20 + i * 6;
+            world.spawnParticle(Particle.DUST_COLOR_TRANSITION, point, 1, 0.0, 0.0, 0.0, 0.0,
+                    new Particle.DustTransition(
+                            Color.fromRGB(RainbowArmorPalette.colorAt(frame)),
+                            Color.fromRGB(RainbowArmorPalette.colorAt(frame + 8)), 0.9f));
+        }
+    }
+
+    /** Small rainbow impact burst (no arrow entity, so the hit needs its own cue). */
+    private void spawnRainbowBoltBurst(final Location at) {
+        if (at == null || at.getWorld() == null) {
+            return;
+        }
+        for (int i = 0; i < 8; i++) {
+            final int frame = rainbowArmorFrame + i * 12;
+            at.getWorld().spawnParticle(Particle.DUST_COLOR_TRANSITION, at, 1, 0.25, 0.25, 0.25, 0.0,
+                    new Particle.DustTransition(
+                            Color.fromRGB(RainbowArmorPalette.colorAt(frame)),
+                            Color.fromRGB(RainbowArmorPalette.colorAt(frame + 10)), 1.0f));
+        }
+    }
+
+    /**
+     * Ground-walk driver for Slime / Magma-Cube zombies (2026-12-19 feedback
+     * "史莱姆应该为x轴走路 不是自己跳跃"): their vanilla AI is disabled at spawn,
+     * so this 1-tick task gives them a horizontal velocity toward the nearest
+     * participant, rotates their body to the walking direction and lands a
+     * manual melee hit every second inside {@link #SLIME_ATTACK_RANGE}.
+     *
+     * <p>Knockback is preserved: while the slime already has significant
+     * horizontal speed (player shotgun knockback) or is still falling, the walk
+     * velocity is not applied so the hit reaction plays out first.</p>
+     */
+    protected void tickSlimeWalking() {
+        if (session == null || cleaningUp || session.getPhase() != GamePhase.RUNNING
+                || zombies.isEmpty()) {
+            return;
+        }
+        final long now = System.currentTimeMillis();
+        for (final TrackedZombie tracked : zombies.values()) {
+            final LivingEntity entity = tracked.entity();
+            if (!(entity instanceof org.bukkit.entity.Slime slime)
+                    || entity.isDead() || !entity.isValid()) {
+                continue;
+            }
+            final ZombieKind kind = tracked.kind();
+            if (kind != ZombieKind.BLOB && kind != ZombieKind.MAGMA_BLOB
+                    && kind != ZombieKind.MEGA_BLOB && kind != ZombieKind.MEGA_MAGMA) {
+                continue;
+            }
+            final Vector velocity = slime.getVelocity();
+            if (velocity.getY() < -0.08) {
+                // Still falling (spawn drop / knock-up): keep gravity.
+                continue;
+            }
+            if (Math.hypot(velocity.getX(), velocity.getZ()) > 0.30) {
+                // Knockback in progress; do not overwrite the hit reaction.
+                continue;
+            }
+            final Player target = nearestSlimeTarget(slime);
+            if (target == null) {
+                continue;
+            }
+            final Location from = slime.getLocation();
+            final Vector delta = target.getLocation().toVector().subtract(from.toVector());
+            final Vector flat = new Vector(delta.getX(), 0.0, delta.getZ());
+            if (flat.lengthSquared() > 1.0E-6) {
+                final Vector step = flat.normalize().multiply(SLIME_WALK_SPEED);
+                slime.setVelocity(new Vector(step.getX(), 0.0, step.getZ()));
+                slime.setRotation((float) Math.toDegrees(Math.atan2(-step.getX(), step.getZ())), 0.0f);
+            }
+            if (delta.lengthSquared() > SLIME_ATTACK_RANGE * SLIME_ATTACK_RANGE) {
+                continue;
+            }
+            final GamePlayer gp = session.getPlayer(target.getUniqueId());
+            if (gp == null || gp.isDowned() || target.isDead() || !target.isOnline()
+                    || target.getGameMode() == GameMode.SPECTATOR
+                    || !slime.hasLineOfSight(target)) {
+                continue;
+            }
+            final long next = slimeNextAttackAt.getOrDefault(slime.getUniqueId(), 0L);
+            if (now < next) {
+                continue;
+            }
+            slimeNextAttackAt.put(slime.getUniqueId(), now + SLIME_ATTACK_COOLDOWN_MILLIS);
+            target.damage(kind.attackDamage(), slime);
+        }
+        slimeNextAttackAt.keySet().removeIf(id -> !zombies.containsKey(id));
+    }
+
+    /** Nearest live, not-downed participant the walking slime should approach. */
+    private Player nearestSlimeTarget(final LivingEntity slime) {
+        if (session == null || slime == null) {
+            return null;
+        }
+        Player best = null;
+        double bestDistanceSq = Double.MAX_VALUE;
+        for (final GamePlayer gp : session.getPlayers()) {
+            if (gp.isDowned()) {
+                continue;
+            }
+            final Player player = Bukkit.getPlayer(gp.getUuid());
+            if (player == null || !player.isOnline() || player.isDead()
+                    || player.getGameMode() == GameMode.SPECTATOR
+                    || player.getWorld() != slime.getWorld()) {
+                continue;
+            }
+            final double distanceSq = player.getLocation().distanceSquared(slime.getLocation());
+            if (distanceSq < bestDistanceSq) {
+                bestDistanceSq = distanceSq;
+                best = player;
+            }
+        }
+        return best;
     }
 
     /** Rotates {@code direction} by a random offset inside a cone of {@code angleDegrees}. */
@@ -1799,6 +1976,7 @@ public abstract class ZombieManager extends MapRuntime {
                 }
             }
         } finally {
+            clearPowerUpBars();
             huds.clear();
             windowRuntimes.clear();
             nextWindowBreak.clear();
@@ -1842,6 +2020,8 @@ public abstract class ZombieManager extends MapRuntime {
             gameOverTask = null;
             cancelTask(windowRepairTask);
             windowRepairTask = null;
+            cancelTask(slimeWalkTask);
+            slimeWalkTask = null;
             clearDoorHolograms();
             sneakRepairNextAt.clear();
             clearComponentDisplays();
@@ -1898,6 +2078,7 @@ public abstract class ZombieManager extends MapRuntime {
             burnUntil.clear();
             internalDamageVictims.clear();
             actionBarUntil.clear();
+            slimeNextAttackAt.clear();
             recordedChanges.clear();
             blockChanges.clear();
             session = null;

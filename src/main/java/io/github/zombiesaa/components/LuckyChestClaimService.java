@@ -46,12 +46,17 @@ import java.util.UUID;
  * actual rules live in the dependency-free {@link LuckyChestClaimRules}; this
  * class only snapshots the inventory and applies the decision.</p>
  *
- * <h2>Sounds (C-grade CPS remake, see 游戏事件音效考证.md §三·再补 2)</h2>
+ * <h2>Sounds (documented remake, see 游戏事件音效考证.md §三·再补 2)</h2>
  * <ul>
- *   <li>Rolling: {@code ENTITY_EXPERIENCE_ORB_PICKUP} looped at a short
- *       interval; <b>Shopping Spree shortens the roll</b> (2018-09 patch
- *       "decreases the time it takes to roll") — {@code [remake]} timing.</li>
+ *   <li>Rolling (4.0 s, 2.0 s under Shopping Spree): a light
+ *       {@code BLOCK_NOTE_BLOCK_HAT} suspense tick plus an ascending 10-note
+ *       {@code BLOCK_NOTE_BLOCK_PLING} jingle. No original sound ids were ever
+ *       published, so both the melody and the 4.0 s length are documented
+ *       {@code [remake]} values; the 2018-09 patch only confirms that Shopping
+ *       Spree shortens the roll.</li>
  *   <li>Open: {@code BLOCK_CHEST_OPEN}, close/claim: {@code BLOCK_CHEST_CLOSE}.</li>
+ *   <li>Reveal fanfare: {@code ENTITY_PLAYER_LEVELUP} +
+ *       {@code BLOCK_NOTE_BLOCK_BELL} + the reward icon appearing above the chest.</li>
  * </ul>
  *
  * <h2>Cleanup</h2>
@@ -60,11 +65,6 @@ import java.util.UUID;
  * end, and {@code /zombies stop} (which routes through {@link #onSessionEnd}).
  */
 final class LuckyChestClaimService {
-    /** Short roll before the reward appears; shorter under Shopping Spree [remake]. */
-    private static final long ROLL_DURATION_TICKS = 14L;
-    private static final long ROLL_INTERVAL_TICKS = 3L;
-    private static final long SPREE_ROLL_DURATION_TICKS = 7L;
-    private static final long SPREE_ROLL_INTERVAL_TICKS = 2L;
     /** 10 s claim window, in server ticks. */
     private static final long CLAIM_WINDOW_TICKS = LuckyChestClaimRules.CLAIM_WINDOW_MILLIS / 50L;
 
@@ -139,14 +139,37 @@ final class LuckyChestClaimService {
                 NamedTextColor.GOLD);
         final boolean spree = session != null
                 && session.isPowerUpActive(PowerUpType.SHOPPING_SPREE, System.currentTimeMillis());
-        final long interval = spree ? SPREE_ROLL_INTERVAL_TICKS : ROLL_INTERVAL_TICKS;
-        final long duration = spree ? SPREE_ROLL_DURATION_TICKS : ROLL_DURATION_TICKS;
-        pending.rollTask = Bukkit.getScheduler().runTaskTimer(host.plugin, () -> {
-            final Player online = Bukkit.getPlayer(pending.playerId);
-            if (online != null && online.isOnline()) {
-                online.playSound(online.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.55f, 1.25f);
+        final long duration = LuckyChestClaimRules.rollDurationTicks(spree);
+        final long jingleInterval = LuckyChestClaimRules.rollJingleIntervalTicks(spree);
+        final float[] jinglePitches = LuckyChestClaimRules.rollJinglePitches();
+        // One repeating task drives both the suspense ticks and the jingle so
+        // the whole roll is cancelled together with the pending claim.
+        pending.rollTask = Bukkit.getScheduler().runTaskTimer(host.plugin, new Runnable() {
+            private long elapsed;
+            private int nextNote;
+
+            @Override
+            public void run() {
+                elapsed += 2L;
+                final Player online = Bukkit.getPlayer(pending.playerId);
+                if (online != null && online.isOnline()) {
+                    if (elapsed % 4L == 0L) {
+                        online.playSound(online.getLocation(), Sound.BLOCK_NOTE_BLOCK_HAT,
+                                0.30f, 1.6f);
+                    }
+                    if (nextNote < jinglePitches.length
+                            && elapsed >= (nextNote + 1L) * jingleInterval) {
+                        online.playSound(online.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING,
+                                0.7f, jinglePitches[nextNote]);
+                        nextNote++;
+                    }
+                }
+                if (elapsed >= duration && pending.rollTask != null) {
+                    pending.rollTask.cancel();
+                    pending.rollTask = null;
+                }
             }
-        }, 1L, interval);
+        }, 2L, 2L);
         pending.revealTask = Bukkit.getScheduler().runTaskLater(host.plugin,
                 () -> reveal(pending.playerId), duration);
     }
@@ -164,11 +187,17 @@ final class LuckyChestClaimService {
             return;
         }
         pending.revealed = true;
+        if (pending.rollTask != null) {
+            pending.rollTask.cancel();
+            pending.rollTask = null;
+        }
         pending.expiresAtMillis = System.currentTimeMillis() + LuckyChestClaimRules.CLAIM_WINDOW_MILLIS;
         spawnDisplay(pending);
         pending.expiryTask = Bukkit.getScheduler().runTaskLater(host.plugin,
                 () -> expire(playerId), CLAIM_WINDOW_TICKS);
-        player.playSound(player.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 1.0f, 1.6f);
+        // Reveal fanfare [remake]: level-up jingle + bell over the chest.
+        player.playSound(player.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.9f, 1.2f);
+        player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_BELL, 1.0f, 1.8f);
         M4Runtime.message(player, "Lucky Chest: " + rewardName(pending.reward)
                 + " — right-click to claim (10s)" + usesText(pending), NamedTextColor.GOLD);
     }

@@ -11,6 +11,7 @@ import io.github.zombiesaa.components.PowerUpType;
 import io.github.zombiesaa.components.SkillType;
 import io.github.zombiesaa.components.TeamService;
 import io.github.zombiesaa.components.WeaponShopRules;
+import io.github.zombiesaa.map.AARegions;
 import io.github.zombiesaa.map.BlockPos;
 import io.github.zombiesaa.map.ComponentDefinition;
 import io.github.zombiesaa.map.MapDefinition;
@@ -102,6 +103,9 @@ public final class M4ComponentSelfTest {
         testPowerUps();
         testTeamServices();
         testMapLoaderComponents();
+        testAreaRegions();
+        testSessionClock();
+        testLuckyChestRollTiming();
         System.out.println("M4_SELFTEST_PASS=" + passed);
     }
 
@@ -786,6 +790,18 @@ public final class M4ComponentSelfTest {
         s.activatePowerUp(PowerUpType.INSTA_KILL, 205_000L);
         eq(215_000L, s.getPowerUpDeadlineMillis(PowerUpType.INSTA_KILL),
                 "re-activating a timed power-up refreshes its deadline");
+
+        // 2026-12-19 feedback: Double Gold doubles every gold source, including
+        // the instant Carpenter / Bonus Gold payouts.
+        final GamePlayer goldP = new GamePlayer(id(61), "Gold");
+        final GameSession goldSession = running(goldP);
+        goldSession.activatePowerUp(PowerUpType.DOUBLE_GOLD, 1_000L);
+        final GameSession.PowerUpResult doubledCarpenter =
+                goldSession.activatePowerUp(PowerUpType.CARPENTER, 2_000L);
+        eq(400L, doubledCarpenter.goldPerPlayer(), "Double Gold doubles Carpenter to 400 G per player");
+        final GameSession.PowerUpResult doubledBonus =
+                goldSession.activatePowerUp(PowerUpType.BONUS_GOLD, 3_000L);
+        eq(1_000L, doubledBonus.goldPerPlayer(), "Double Gold doubles Bonus Gold to 1000 G per player");
     }
 
     private static void testTeamServices() {
@@ -858,6 +874,53 @@ public final class M4ComponentSelfTest {
         soloSession.markPlayerDowned(solo.getUuid());
         eq(GamePhase.GAME_OVER, soloSession.getPhase(), "solo down ends the game");
         check(!soloSession.revivePlayer(solo.getUuid()), "a GAME_OVER session refuses revive");
+    }
+
+    /** 2026-12-19 feedback: the sidebar's area line follows the four AA rooms. */
+    private static void testAreaRegions() {
+        eq(4, AARegions.names().size(), "AA has four named rooms");
+        eq(AARegions.PARK_ENTRANCE, AARegions.names().get(0), "Park Entrance listed first");
+        eq(AARegions.PARK_ENTRANCE, AARegions.areaAt(10.5, 27.5), "spawn is Park Entrance");
+        eq(AARegions.PARK_ENTRANCE, AARegions.areaAt(6.5, 27.5), "armor shop is Park Entrance");
+        eq(AARegions.PARK_ENTRANCE, AARegions.areaAt(-5.5, 27.5), "ammo refill is Park Entrance");
+        eq(AARegions.PARK_ENTRANCE, AARegions.areaAt(-13.5, 12.5), "rifle shop is Park Entrance");
+        eq(AARegions.PARK_ENTRANCE, AARegions.areaAt(0.5, -14.5), "north end of Park Entrance");
+        eq(AARegions.BUMPER_CARS, AARegions.areaAt(20.5, 0.5), "Bumper Cars centre");
+        eq(AARegions.BUMPER_CARS, AARegions.areaAt(15.5, -8.5), "Bumper Cars north-west corner");
+        eq(AARegions.FERRIS_WHEEL, AARegions.areaAt(21.5, 31.5), "Ferris Wheel ultimate machine");
+        eq(AARegions.FERRIS_WHEEL, AARegions.areaAt(15.5, 20.5), "Ferris Wheel west edge");
+        eq(AARegions.ROLLER_COASTER, AARegions.areaAt(-23.5, 32.5), "Roller Coaster lucky chest");
+        eq(AARegions.ROLLER_COASTER, AARegions.areaAt(-23.5, 24.5), "Roller Coaster window");
+        // Door thresholds stay Park Entrance until the player is inside the room.
+        eq(AARegions.PARK_ENTRANCE, AARegions.areaAt(12.5, 22.5), "Ferris door threshold is Park Entrance");
+        eq(AARegions.PARK_ENTRANCE, AARegions.areaAt(-13.5, 22.5), "Roller door threshold is Park Entrance");
+    }
+
+    /** 2026-12-19 feedback: sidebar "Time:" row counts from the RUNNING start. */
+    private static void testSessionClock() {
+        final GamePlayer timed = new GamePlayer(id(60), "Tick");
+        final GameSession timedSession = new GameSession("aa", timed);
+        eq(0L, timedSession.getElapsedMillis(12_345L), "countdown session has no elapsed time");
+        eq(0L, timedSession.getStartedAtMillis(), "countdown session has no start timestamp");
+        check(timedSession.markRunning(), "session enters RUNNING for the clock test");
+        final long start = timedSession.getStartedAtMillis();
+        check(start > 0L, "RUNNING records the start timestamp");
+        eq(5_000L, timedSession.getElapsedMillis(start + 5_000L), "elapsed time counts from RUNNING");
+        eq(0L, timedSession.getElapsedMillis(start - 1_000L), "elapsed time never goes negative");
+    }
+
+    /** 2026-12-19 feedback: Lucky Chest roll music + 4.0 s roll / 2.0 s under Spree. */
+    private static void testLuckyChestRollTiming() {
+        eq(80L, LuckyChestClaimRules.rollDurationTicks(false), "normal Lucky Chest roll is 4.0 s");
+        eq(40L, LuckyChestClaimRules.rollDurationTicks(true), "Shopping Spree halves the roll");
+        eq(8L, LuckyChestClaimRules.rollJingleIntervalTicks(false), "normal jingle note every 8 ticks");
+        eq(4L, LuckyChestClaimRules.rollJingleIntervalTicks(true), "spree jingle note every 4 ticks");
+        final float[] pitches = LuckyChestClaimRules.rollJinglePitches();
+        eq(10L, (long) pitches.length, "jingle has ten notes");
+        check(pitches[0] == 0.5f, "jingle starts at the low note 0.5");
+        check(pitches[6] == 2.0f, "jingle peaks at the high note 2.0");
+        final float[] copy = LuckyChestClaimRules.rollJinglePitches();
+        check(copy != pitches, "jingle pitches are a defensive copy");
     }
 
     @SuppressWarnings("unchecked")

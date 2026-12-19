@@ -253,6 +253,8 @@ public final class GameSession {
     private GamePhase phase = GamePhase.COUNTDOWN;
     private int round = GameRules.INITIAL_ROUND;
     private int remainingZombies;
+    /** Wall-clock start of RUNNING (0 while still in COUNTDOWN); drives the sidebar "Time:" row. */
+    private long startedAtMillis;
     private long goldMultiplierPercent = GameRules.DEFAULT_GOLD_MULTIPLIER_PERCENT;
     private boolean victory;
 
@@ -400,7 +402,27 @@ public final class GameSession {
             return false;
         }
         phase = GamePhase.RUNNING;
+        if (startedAtMillis <= 0L) {
+            startedAtMillis = System.currentTimeMillis();
+        }
         return true;
+    }
+
+    /** Wall-clock start of RUNNING, or 0 before the session starts. */
+    public long getStartedAtMillis() {
+        return startedAtMillis;
+    }
+
+    /**
+     * Elapsed RUNNING time at {@code now} in milliseconds; 0 during the
+     * countdown (and for clocks before the recorded start). The sidebar uses
+     * this for the original "Time: 32:20" row.
+     */
+    public long getElapsedMillis(final long now) {
+        if (phase == GamePhase.COUNTDOWN || startedAtMillis <= 0L) {
+            return 0L;
+        }
+        return Math.max(0L, now - startedAtMillis);
     }
 
     /**
@@ -1069,17 +1091,21 @@ public final class GameSession {
                 return new PowerUpResult(PowerUpOutcome.ACTIVATED, type, 0L);
             }
             case CARPENTER -> {
+                // 2026-12-19 feedback: Double Gold must double EVERY gold source,
+                // including Carpenter and Bonus Gold, not only kills/hits/repairs.
+                final long amount = GameRules.applyPercent(200L, effectiveGoldMultiplierPercent(now));
                 windowBrokenBoards.clear();
-                addGoldToAll(200L);
-                return new PowerUpResult(PowerUpOutcome.ACTIVATED, type, 200L);
+                addGoldToAll(amount);
+                return new PowerUpResult(PowerUpOutcome.ACTIVATED, type, amount);
             }
             case BONUS_GOLD -> {
                 if (bonusGoldUsed) {
                     return new PowerUpResult(PowerUpOutcome.ALREADY_USED, type, 0L);
                 }
+                final long amount = GameRules.applyPercent(500L, effectiveGoldMultiplierPercent(now));
                 bonusGoldUsed = true;
-                addGoldToAll(500L);
-                return new PowerUpResult(PowerUpOutcome.ACTIVATED, type, 500L);
+                addGoldToAll(amount);
+                return new PowerUpResult(PowerUpOutcome.ACTIVATED, type, amount);
             }
             default -> {
                 return new PowerUpResult(PowerUpOutcome.INVALID, type, 0L);

@@ -181,9 +181,17 @@ public final class WeaponItemFactory {
                 : "Upgrade tier: " + type.getUpgradeTierLabel();
         final NamedTextColor tierColor = type.getUpgradeLevel() == 0
                 ? NamedTextColor.GRAY : NamedTextColor.YELLOW;
-        final List<Component> lines = new ArrayList<>(6);
+        final List<Component> lines = new ArrayList<>(14);
         for (final String line : WeaponDescriptions.forType(type)) {
             lines.add(Component.text(line, NamedTextColor.WHITE));
+        }
+        lines.add(Component.empty());
+        for (final String line : WeaponDescriptions.statLines(type)) {
+            lines.add(Component.text(line, NamedTextColor.GRAY));
+        }
+        lines.add(Component.empty());
+        for (final String line : WeaponDescriptions.controlLines(type)) {
+            lines.add(Component.text(line, NamedTextColor.YELLOW));
         }
         lines.add(Component.empty());
         lines.add(Component.text("Alien Arcadium", NamedTextColor.GRAY));
