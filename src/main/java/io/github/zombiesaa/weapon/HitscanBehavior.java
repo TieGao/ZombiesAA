@@ -44,9 +44,11 @@ public final class HitscanBehavior implements WeaponBehavior {
             // 2026-12-19 Insta Kill: every hit is lethal and pays the flat +50
             // kill reward (awarded + announced inside damageZombieFromSession)
             // instead of this weapon's per-hit / critical hit gold.
+            // G-06 (2026-12-20): target-aware — an immune target (Ghast /
+            // Giants / Bosses, instaKill == false) keeps its normal per-hit /
+            // critical hit gold even while Insta Kill is active.
             final boolean instaKill = ctx.instaKillActiveFor(target, now);
-            final long gold = instaKill ? 0L
-                    : ctx.session().awardWeaponHitGold(player.getUniqueId(), baseGold, now);
+            final long gold = ctx.awardHitGold(player, target, baseGold, now);
             ctx.damageZombieFromSession(target, player, baseDamage);
             final boolean killed = !target.isValid() || target.isDead() || target.getHealth() <= 0.0;
             if (!killed) {

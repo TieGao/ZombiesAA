@@ -12,9 +12,16 @@ package io.github.zombiesaa.zombie;
  *   to {@code (Size + 1)²} = 64 / 16 / 4 / 1. Each death spawns 2–4 children
  *   of the next stage; a Size-0 child (stage 7) no longer splits.</li>
  *   <li><b>Growth — small blobs.</b> {@code blob} / {@code magma_blob} spawn
- *   tiny (size 1) and slowly grow 1 → 2 → 4 (one stage every
- *   {@link #GROW_INTERVAL_MILLIS}). They do NOT split on death (the user's
- *   correction: growing blobs are the main money path).</li>
+ *   tiny (size 1) and slowly grow 1 → 2 → 4 → 9 (one stage every
+ *   {@link #GROW_INTERVAL_MILLIS}). The final Size 9 and the two full-size
+ *   max-health values 140 (Slime Blob) / 206 (Magma Blob) come from the user's
+ *   2026-12-20 00:54:42 WorldTools capture
+ *   ({@code out/_user_zips/aa_slimes_cubes_entities.json}: two Size-9
+ *   {@code minecraft:magma_cube}, max_health 206.0 / 140.0, movement_speed
+ *   0.30). The 140/206 tier-to-species split and the intermediate-stage
+ *   stats are documented [remake] values — both captured entities were magma
+ *   cubes. They do NOT split on death (the user's correction: growing blobs
+ *   are the main money path).</li>
  * </ul>
  *
  * <p>The 7-stage chain children keep their normal family kind
@@ -40,13 +47,21 @@ public final class CubeSplitRules {
     /** Bound for the random roll passed to {@link #childCount(int)} ({@code random.nextInt(3)}). */
     public static final int CHILD_ROLL_BOUND = 3;
 
-    /** Growth stages of a small blob: spawn tiny (1), medium (2), full size (4). */
-    public static final int[] GROWTH_SIZES = {1, 2, 4};
+    /** Growth stages of a small blob: spawn tiny (1), medium (2), large (4), full Size 9 (captured). */
+    public static final int[] GROWTH_SIZES = {1, 2, 4, 9};
     /** Size a growing blob is spawned at. */
     public static final int INITIAL_GROWTH_SIZE = 1;
-    /** Fully grown blob size. */
-    public static final int FULL_SIZE = 4;
-    /** [remake] time between two growth stages (1→2, 2→4): 5 s each (≈10 s to full size). */
+    /** Fully grown blob size: NBT Size 9, from the 2026-12-20 capture. */
+    public static final int FULL_SIZE = 9;
+    /**
+     * Full-size Slime Blob max health. [remake] tier assignment: the capture
+     * only found magma cubes (140 and 206); the lower value is assigned to the
+     * weaker slime blob and the higher value to Magma Blob (see verify doc).
+     */
+    public static final double BLOB_FULL_HEALTH = 140.0;
+    /** Full-size Magma Blob max health: captured Size-9 magma cube max_health base 206.0. */
+    public static final double MAGMA_BLOB_FULL_HEALTH = 206.0;
+    /** [remake] time between two growth stages (1→2, 2→4, 4→9): 5 s each (≈15 s to full size). */
     public static final long GROW_INTERVAL_MILLIS = 5000L;
 
     private CubeSplitRules() {
@@ -157,7 +172,8 @@ public final class CubeSplitRules {
 
     /**
      * Next growth stage size after {@code currentSize} ({@code 1 -> 2},
-     * {@code 2 -> 4}), or {@code -1} when already full grown / unknown.
+     * {@code 2 -> 4}, {@code 4 -> 9}), or {@code -1} when already at the
+     * captured full size 9 / unknown.
      */
     public static int nextGrowthSize(final int currentSize) {
         for (int i = 0; i < GROWTH_SIZES.length - 1; i++) {
@@ -171,10 +187,21 @@ public final class CubeSplitRules {
     // ----------------------------------------------------------- stats by size
 
     /**
-     * Vanilla small-blob max health = size&sup2;: size 4→16, 2→4, 1→1. Used only
-     * by the growth path; the Mega split chain uses {@link #splitHealth(int)}.
+     * Max health of a growing small blob at {@code size}: full Size 9 returns
+     * the capture-anchored 140.0 (Slime Blob) / 206.0 (Magma Blob); earlier
+     * stages 1/2/4 keep the old vanilla size&sup2; placeholders (1/4/16)
+     * [remake]. Only the growth path uses this; the Mega split chain uses
+     * {@link #splitHealth(int)} and must not be changed by these values.
      */
-    public static double maxHealth(final int size) {
+    public static double growthHealth(final ZombieKind kind, final int size) {
+        if (size == FULL_SIZE) {
+            if (kind == ZombieKind.BLOB) {
+                return BLOB_FULL_HEALTH;
+            }
+            if (kind == ZombieKind.MAGMA_BLOB) {
+                return MAGMA_BLOB_FULL_HEALTH;
+            }
+        }
         return (double) size * size;
     }
 
@@ -193,8 +220,11 @@ public final class CubeSplitRules {
 
     /**
      * Attack damage of a growing small blob at {@code size}: the kind's
-     * placeholder attack damage (full size 4) scaled by {@code size / 4}:
-     * blob 0.5 / 1.0 / 2.0 and magma_blob 0.75 / 1.5 / 3.0 for size 1 / 2 / 4.
+     * placeholder full-size attack scaled linearly by {@code size / FULL_SIZE}
+     * (size / 9) [remake] — blob 2.0/9, 4.0/9, 8.0/9, 2.0 and magma_blob
+     * 1/3, 2/3, 4/3, 3.0 for size 1 / 2 / 4 / 9. (The capture's magma cube NBT
+     * has no attack_damage attribute, so attack stays a placeholder; vanilla
+     * cube melee damage is not driven by this attribute.)
      */
     public static double growthAttackDamage(final ZombieKind kind, final int size) {
         return scaledAttackDamage(kind.attackDamage(), FULL_SIZE, size);

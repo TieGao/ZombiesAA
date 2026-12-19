@@ -33,6 +33,7 @@ import io.github.zombiesaa.weapon.WeaponFamily;
 import io.github.zombiesaa.weapon.WeaponState;
 import io.github.zombiesaa.weapon.WeaponType;
 import io.github.zombiesaa.weapon.ShotBehavior;
+import io.github.zombiesaa.zombie.InstaKillRules;
 import io.github.zombiesaa.zombie.ZombieKind;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -453,7 +454,8 @@ public abstract class GameRuntimeBase {
 
     protected boolean cleaningUp;
 
-    protected int countdownSeconds = 3;
+    /** Default matches config game.countdown-seconds=30; readTimingConfig overrides per session. */
+    protected int countdownSeconds = 30;
 
     protected int roundGapSeconds = 3;
 
@@ -591,6 +593,14 @@ public abstract class GameRuntimeBase {
      * <p>The weapon behaviors suppress their own per-hit gold while
      * {@link #isInstaKillActiveFor} is true, so the only chat line an Insta
      * Kill kill produces is {@code +<reward> Gold} (no critical tag).</p>
+     *
+     * <p><b>G-06 (2026-12-20) — Insta Kill immunity:</b>
+     * {@link #isInstaKillActiveFor} is false for the kinds listed in
+     * {@link InstaKillRules#isImmune(ZombieKind)} (Ghast, every Giant form and
+     * the Bosses Mega Blob / Mega Magma / World Ender). Those targets are not
+     * boosted by {@link #withInstaKill}, never reach the Insta Kill +50 payout
+     * above, and keep their normal per-hit gold via
+     * {@link #awardWeaponHitGoldFor} while the power-up is active.</p>
      */
     public void damageZombieFromSession(final LivingEntity target, final Player attacker, final double amount) {
         final UUID victimId = target.getUniqueId();
@@ -622,17 +632,34 @@ public abstract class GameRuntimeBase {
      * Whether Insta Kill would turn a hit against {@code target} into a kill
      * at {@code now}: the session is RUNNING, the target is a tracked session
      * zombie and the Insta Kill power-up is active.
+     *
+     * <p>G-06 (2026-12-20): the Ghast, every Giant form and the Boss family
+     * (Mega Blob / Mega Magma / World Ender) are <b>immune</b> to Insta Kill
+     * ({@link InstaKillRules#isImmune(ZombieKind)}; source: 护甲Perk与怪物Boss表
+     * line 66 "对 Ghast/Giants/Boss 无效"). For those tracked kinds this method
+     * is always {@code false}, so the whole Insta Kill pipeline — damage boost
+     * in {@link #withInstaKill}, the flat +50 per-kill reward in
+     * {@link #damageZombieFromSession}, the +50 chat line and the weapon-layer
+     * hit-gold suppression — treats them like a normal (non-Insta-Kill) hit:
+     * ordinary damage, ordinary per-hit / critical hit gold (still scaled by
+     * Double Gold) and no Insta Kill bonus.</p>
      */
     protected boolean isInstaKillActiveFor(final LivingEntity target, final long now) {
-        return session != null && session.getPhase() == GamePhase.RUNNING && target != null
-                && zombies.containsKey(target.getUniqueId())
-                && session.isPowerUpActive(PowerUpType.INSTA_KILL, now);
+        if (session == null || session.getPhase() != GamePhase.RUNNING || target == null) {
+            return false;
+        }
+        final TrackedZombie tracked = zombies.get(target.getUniqueId());
+        if (tracked == null || InstaKillRules.isImmune(tracked.kind())) {
+            return false;
+        }
+        return session.isPowerUpActive(PowerUpType.INSTA_KILL, now);
     }
 
     /**
-     * Insta Kill makes any session-delivered hit lethal against the M2 normal
-     * zombies. The local source exempts named special enemies and bosses, but
-     * M5 has not added those kinds yet; when it does, add that exemption here.
+     * Insta Kill makes any session-delivered hit lethal against the ordinary
+     * session zombies. Ghasts, Giants and Bosses are exempt through
+     * {@link #isInstaKillActiveFor} / {@link InstaKillRules#isImmune(ZombieKind)}
+     * (source: "对 Ghast/Giants/Boss 无效"), so they take the normal hit damage.
      */
     protected double withInstaKill(final LivingEntity target, final double baseDamage) {
         return withInstaKill(target, baseDamage, System.currentTimeMillis());
@@ -644,6 +671,48 @@ public abstract class GameRuntimeBase {
             return baseDamage;
         }
         return Math.max(baseDamage, target.getHealth() + 1_000.0);
+    }
+
+    /**
+     * Target-aware weapon hit gold for one landed projectile / pellet / melee
+     * hit (gap G-06, 2026-12-20).
+     *
+     * <p>While Insta Kill is active the flat per-kill reward replaces hit gold
+     * — but only for the zombies Insta Kill can actually one-shot. A Ghast /
+     * Giant / Boss is immune ({@link InstaKillRules#isImmune(ZombieKind)}): it
+     * takes normal damage and keeps its normal per-hit / critical hit gold
+     * (scaled by the session multiplier, Double Gold included) even while the
+     * Insta Kill power-up is active, and never receives the Insta Kill +50.</p>
+     *
+     * <p>Returns 0 for an Insta-Kill-eligible tracked zombie (the weapon layer
+     * then sends no hit-gold chat line; the flat reward will arrive from
+     * {@link #damageZombieFromSession}) and for every refusal reason of
+     * {@code GameSession.awardWeaponHitGold}: not RUNNING, unknown/null player
+     * or negative {@code baseGold}. The amount is
+     * {@code floor(baseGold * effectiveMultiplier / 100)} and saturates like
+     * every other gold award.</p>
+     */
+    protected long awardWeaponHitGoldFor(final Player player, final LivingEntity target,
+                                         final long baseGold, final long now) {
+        if (player == null || baseGold < 0L || session == null || session.getPhase() != GamePhase.RUNNING) {
+            return 0L;
+        }
+        final GamePlayer gp = session.getPlayer(player.getUniqueId());
+        if (gp == null) {
+            return 0L;
+        }
+        if (isInstaKillActiveFor(target, now)) {
+            // Insta Kill one-shots this tracked zombie: its reward is the flat
+            // +50 per kill credited by damageZombieFromSession, not hit gold.
+            return 0L;
+        }
+        // Either Insta Kill is not active, or the target is immune (Ghast /
+        // Giant / Boss): pay the same normal hit gold as awardWeaponHitGold,
+        // which is suppressed globally while Insta Kill is active.
+        final long reward = GameRules.applyPercent(baseGold,
+                session.getGoldMultiplierPercent(now));
+        gp.addGold(reward);
+        return reward;
     }
 
     protected List<Player> onlineParticipants() {

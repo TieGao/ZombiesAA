@@ -7,6 +7,8 @@ import io.github.zombiesaa.weapon.ShotBehavior;
 import io.github.zombiesaa.weapon.WeaponFamily;
 import io.github.zombiesaa.weapon.WeaponState;
 import io.github.zombiesaa.weapon.WeaponType;
+import io.github.zombiesaa.zombie.DamageReductionRules;
+import io.github.zombiesaa.zombie.InstaKillRules;
 import io.github.zombiesaa.zombie.ZombieKind;
 
 import java.util.EnumMap;
@@ -73,6 +75,7 @@ public final class M3FeatureSelfTest {
         testShotgunPelletLedger();
         testInstaKillGold();
         testSkillGoldAndFeedbackText();
+        testInstaKillImmunityAndArmorReduction();
         System.out.println("M3_SELFTEST_PASS=" + passed);
     }
 
@@ -807,5 +810,96 @@ public final class M3FeatureSelfTest {
                 "Rainbow Rifle keeps its upgraded display name");
         eq("Upgraded Puncher", GameFeedbackText.ultimateUpgradeTarget(WeaponType.PUNCHER_UPGRADED),
                 "Puncher keeps its upgraded display name");
+    }
+
+    /**
+     * Gap G-06 (Insta Kill immunity) + G-07 (Mega Magma real armor reduction):
+     * pure rules only. Source for G-06: 护甲Perk与怪物Boss表 line 66 "对
+     * Ghast/Giants/Boss 无效". G-07: vanilla armor formula
+     * {@code min(20, max(armor/5, armor - damage/(2 + toughness/4))) / 25}.
+     */
+    private static void testInstaKillImmunityAndArmorReduction() {
+        // ---- G-06: Insta Kill immunity (Ghast / every Giant / Bosses) ----
+        final ZombieKind[] immune = {
+                ZombieKind.GHAST,
+                ZombieKind.GIANT, ZombieKind.GIANT_IRON, ZombieKind.GIANT_DIAMOND, ZombieKind.RAINBOW_GIANT,
+                ZombieKind.MEGA_BLOB, ZombieKind.MEGA_MAGMA, ZombieKind.WORLD_ENDER};
+        for (final ZombieKind kind : immune) {
+            check(InstaKillRules.isImmune(kind), kind.id() + " is immune to Insta Kill (Ghast/Giants/Boss)");
+            check(InstaKillRules.keepsNormalHitGoldUnderInstaKill(kind),
+                    kind.id() + " keeps its normal hit gold while Insta Kill is active");
+        }
+        eq(immune.length, InstaKillRules.immuneKinds().size(), "exactly 8 Insta-Kill-immune kinds");
+        // Ordinary zombies (and the [remake] unlisted elites) stay one-shot-able.
+        final ZombieKind[] ordinary = {
+                ZombieKind.ALIEN, ZombieKind.EYE_HUNTER, ZombieKind.PIG_ZOMBIE, ZombieKind.SPACE_GRUNT,
+                ZombieKind.WORM_ZOMBIE, ZombieKind.EARTHWORM, ZombieKind.BLOB, ZombieKind.MAGMA_BLOB,
+                ZombieKind.SENTINEL, ZombieKind.CLOWN, ZombieKind.RAINBOW_ZOMBIE, ZombieKind.IRON_GOLEM,
+                ZombieKind.THE_OLD_ONE, ZombieKind.MINI_SPACE_BLASTER, ZombieKind.CHARGED_CREEPER,
+                ZombieKind.ZOMBIE_WOLF, ZombieKind.BLAZE, ZombieKind.FIRE_LORD, ZombieKind.MOLTEN_ZOMBIE,
+                ZombieKind.DA_BOMB, ZombieKind.GUARDIAN_ZOMBIE, ZombieKind.CHAGLUGLU,
+                ZombieKind.SPACE_BLASTER};
+        for (final ZombieKind kind : ordinary) {
+            check(!InstaKillRules.isImmune(kind), kind.id() + " is NOT immune to Insta Kill");
+            check(!InstaKillRules.keepsNormalHitGoldUnderInstaKill(kind),
+                    kind.id() + " pays the Insta Kill per-kill reward instead of hit gold");
+        }
+        check(!InstaKillRules.isImmune(null), "null kind is not immune");
+        int immuneCount = 0;
+        for (final ZombieKind kind : ZombieKind.values()) {
+            if (InstaKillRules.isImmune(kind)) {
+                immuneCount++;
+            }
+        }
+        eq(immune.length, immuneCount, "the immune set is exactly the 8 enumerated kinds");
+        eq(ZombieKind.values().length - immune.length, ordinary.length,
+                "every other ZombieKind is ordinary (no missing kind)");
+
+        // ---- G-07: Mega Magma armor values & vanilla armor formula ----
+        eq(90.0, DamageReductionRules.megaMagmaArmor(23), "Mega Magma king (Size 23) has 90 armor");
+        eq(90.0, DamageReductionRules.megaMagmaArmor(30), "any size >= 23 uses the king's 90 armor");
+        eq(48.0, DamageReductionRules.megaMagmaArmor(15), "Size 15 child has (15+1)*3 = 48 armor");
+        eq(36.0, DamageReductionRules.megaMagmaArmor(11), "Size 11 child has 36 armor");
+        eq(24.0, DamageReductionRules.megaMagmaArmor(7), "Size 7 child has 24 armor");
+        eq(12.0, DamageReductionRules.megaMagmaArmor(3), "Size 3 child has 12 armor");
+        eq(6.0, DamageReductionRules.megaMagmaArmor(1), "Size 1 child has 6 armor");
+        eq(3.0, DamageReductionRules.megaMagmaArmor(0), "Size 0 child has 3 armor");
+
+        close(0.8, DamageReductionRules.armorReductionFactor(90.0, 6.0, 0.0),
+                "armor 90 at 6 damage -> effective 20 -> 80% reduction");
+        close(0.8, DamageReductionRules.armorReductionFactor(90.0, 10.0, 0.0),
+                "armor 90 at 10 damage -> 80% reduction");
+        close(20.0, DamageReductionRules.effectiveArmor(90.0, 6.0, 0.0),
+                "armor 90 is capped at 20 effective armor points");
+        close(1.2, DamageReductionRules.megaMagmaDamageAfterArmor(23, 6.0, 0.0),
+                "Mega Magma king takes 6 * 0.2 = 1.2 from a 6-damage hit");
+        close(0.8, DamageReductionRules.armorReductionFactor(48.0, 6.0, 0.0),
+                "Size 15 child (armor 48) -> 80% reduction at 6 damage");
+        close(0.024, DamageReductionRules.armorReductionFactor(3.0, 6.0, 0.0),
+                "Size 0 child (armor 3) at 6 damage -> 0.6 effective -> 2.4%");
+        close(0.10, DamageReductionRules.armorReductionFactor(3.0, 1.0, 0.0),
+                "Size 0 child (armor 3) at 1 damage -> 2.5 effective -> 10%");
+        close(0.72, DamageReductionRules.armorReductionFactor(90.0, 1000.0, 0.0),
+                "armor 90 at 1000 damage -> falls back to armor/5 = 18 -> 72%");
+        close(0.8, DamageReductionRules.armorReductionFactor(20.0, 0.0, 0.0),
+                "armor 20 at zero damage -> 80%");
+        close(0.78, DamageReductionRules.armorReductionFactor(20.0, 1.0, 0.0),
+                "armor 20 at 1 damage -> effective 19.5 -> 78%");
+        close(0.16, DamageReductionRules.armorReductionFactor(20.0, 100.0, 0.0),
+                "armor 20 at 100 damage -> armor/5 = 4 -> 16%");
+        close(0.70, DamageReductionRules.armorReductionFactor(20.0, 10.0, 8.0),
+                "toughness 8: armor 20 at 10 damage -> 20 - 10/4 = 17.5 -> 70%");
+        close(0.60, DamageReductionRules.armorReductionFactor(20.0, 10.0, 0.0),
+                "toughness 0: armor 20 at 10 damage -> 20 - 5 = 15 -> 60%");
+        close(0.80, DamageReductionRules.armorReductionFactor(500.0, 0.001, 0.0),
+                "reduction never exceeds the 80% cap");
+        close(6.0, DamageReductionRules.applyArmor(0.0, 6.0, 0.0), "zero armor leaves damage unchanged");
+        close(6.0, DamageReductionRules.applyArmor(-5.0, 6.0, 0.0), "negative armor clamps to zero");
+        close(0.0, DamageReductionRules.applyArmor(90.0, 0.0, 0.0), "zero damage stays zero");
+        close(0.0, DamageReductionRules.applyArmor(90.0, -3.0, 0.0), "negative damage clamps to zero");
+        close(1.44, DamageReductionRules.applyArmor(90.0, 7.2, 0.0),
+                "armor 90 turns a 7.2-damage hit into 1.44 (80% off)");
+        close(9.76, DamageReductionRules.applyArmor(3.0, 10.0, 0.0),
+                "armor 3 at 10 damage -> 10 * (1 - 0.024) = 9.76 (a/5=0.6, 3-5<0 -> 0.6/25=2.4%)");
     }
 }

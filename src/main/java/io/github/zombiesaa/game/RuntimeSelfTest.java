@@ -11,6 +11,8 @@ import io.github.zombiesaa.weapon.WeaponItemFactory;
 import io.github.zombiesaa.weapon.WeaponCombat;
 import io.github.zombiesaa.weapon.WeaponType;
 import io.github.zombiesaa.zombie.CubeSplitRules;
+import io.github.zombiesaa.zombie.DamageReductionRules;
+import io.github.zombiesaa.zombie.InstaKillRules;
 import io.github.zombiesaa.zombie.ZombieAppearance;
 import io.github.zombiesaa.zombie.ZombieHead;
 import io.github.zombiesaa.zombie.ZombieKind;
@@ -608,17 +610,20 @@ final class RuntimeSelfTest {
                 "types=" + kindEntityTypes.size()
                         + (notSpawnable.length() == 0 ? "" : " not_spawnable=" + notSpawnable));
 
-        // M5 cube split (main gold source): blob / magma_blob are normal cubes
-        // (size 4, grow 1→2→4); Mega Blob / Mega Magma are the 7-stage kings
-        // (NBT Size 23) from the user's live data (docs/AA_MegaBlob分裂7阶段.md).
+        // M5 cube split (main gold source): blob / magma_blob are ordinary
+        // growing cubes — full NBT Size 9 (grow 1→2→4→9) with full-size HP
+        // 140/206 anchored to the 2026-12-20 user capture (the 140/206
+        // tier-to-species split is [remake]); Mega Blob / Mega Magma are the
+        // untouched 7-stage kings (NBT Size 23) from the user's live data
+        // (docs/AA_MegaBlob分裂7阶段.md).
         final ZombieAppearance blobSkin = ZombieAppearance.byId("blob");
         final ZombieAppearance magmaSkin = ZombieAppearance.byId("magma_blob");
         final ZombieAppearance megaSkin = ZombieAppearance.byId("mega_blob");
         final ZombieAppearance megaMagmaSkin = ZombieAppearance.byId("mega_magma");
         final boolean cubeSkins = blobSkin != null && magmaSkin != null && megaSkin != null
                 && megaMagmaSkin != null
-                && blobSkin.entityType() == EntityType.SLIME && blobSkin.slimeSize() == 4
-                && magmaSkin.entityType() == EntityType.MAGMA_CUBE && magmaSkin.slimeSize() == 4
+                && blobSkin.entityType() == EntityType.SLIME && blobSkin.slimeSize() == 9
+                && magmaSkin.entityType() == EntityType.MAGMA_CUBE && magmaSkin.slimeSize() == 9
                 && megaSkin.entityType() == EntityType.SLIME && megaSkin.slimeSize() == 23
                 && megaMagmaSkin.entityType() == EntityType.MAGMA_CUBE && megaMagmaSkin.slimeSize() == 23;
         final boolean splitRules = CubeSplitRules.KING_SIZE == 23
@@ -632,11 +637,26 @@ final class RuntimeSelfTest {
                 && CubeSplitRules.splitHealth(23) == 900.0 && CubeSplitRules.splitHealth(15) == 324.0
                 && CubeSplitRules.splitHealth(11) == 144.0 && CubeSplitRules.splitHealth(7) == 64.0
                 && CubeSplitRules.splitHealth(1) == 4.0 && CubeSplitRules.splitHealth(0) == 1.0
-                && CubeSplitRules.MIN_CHILDREN == 2 && CubeSplitRules.MAX_CHILDREN == 4
-                && CubeSplitRules.maxHealth(2) == 4.0 && CubeSplitRules.maxHealth(1) == 1.0;
-        check(lines, counts, "cube.split.rules", cubeSkins && splitRules,
-                "blob=SLIME/4 magma=MAGMA_CUBE/4 mega=SLIME/23 mega_magma=MAGMA_CUBE/23 "
-                        + "chain 23>15>11>7>3>1>0 children 2-4");
+                && CubeSplitRules.MIN_CHILDREN == 2 && CubeSplitRules.MAX_CHILDREN == 4;
+        final boolean growthRules = CubeSplitRules.FULL_SIZE == 9
+                && CubeSplitRules.INITIAL_GROWTH_SIZE == 1
+                && CubeSplitRules.GROWTH_SIZES.length == 4
+                && CubeSplitRules.nextGrowthSize(1) == 2
+                && CubeSplitRules.nextGrowthSize(2) == 4
+                && CubeSplitRules.nextGrowthSize(4) == 9
+                && CubeSplitRules.nextGrowthSize(9) == -1
+                && CubeSplitRules.growthHealth(ZombieKind.BLOB, 1) == 1.0
+                && CubeSplitRules.growthHealth(ZombieKind.BLOB, 2) == 4.0
+                && CubeSplitRules.growthHealth(ZombieKind.BLOB, 4) == 16.0
+                && CubeSplitRules.growthHealth(ZombieKind.BLOB, 9) == 140.0
+                && CubeSplitRules.growthHealth(ZombieKind.MAGMA_BLOB, 9) == 206.0
+                && ZombieKind.BLOB.maxHealth() == 140.0
+                && ZombieKind.MAGMA_BLOB.maxHealth() == 206.0
+                && ZombieKind.BLOB.movementSpeed() == 0.30
+                && ZombieKind.MAGMA_BLOB.movementSpeed() == 0.30;
+        check(lines, counts, "cube.split.rules", cubeSkins && splitRules && growthRules,
+                "blob=SLIME/9/140HP magma=MAGMA_CUBE/9/206HP speed=0.30 mega=SLIME/23 mega_magma=MAGMA_CUBE/23 "
+                        + "chain 23>15>11>7>3>1>0 children 2-4 growth 1>2>4>9");
 
         // Real spawn probe for the two 12-block kings: size 23 + stage-1 HP 900;
         // Mega Magma also gets the 90 armour cap. Spawned high in open air and
@@ -664,14 +684,13 @@ final class RuntimeSelfTest {
                 }
                 living.setHealth(megaKind.maxHealth());
                 final AttributeInstance armor = living.getAttribute(Attribute.ARMOR);
-                // Vanilla ARMOR is capped at 30 points, so the sheet's "90.0"
-                // stage-1 armour can only be modelled as a full 30-point armour
-                // attribute here; the remaining reduction would need custom
-                // damage mitigation (not implemented, documented in
-                // docs/AA_MegaBlob分裂7阶段.md). The probe therefore asserts the
-                // clamped value instead of the unreachable 90.
-                final double expectedMegaArmor = Math.min(
-                        CubeSplitRules.megaMagmaArmor(CubeSplitRules.KING_SIZE), 30.0);
+                // G-07 (2026-12-20): the vanilla ARMOR attribute stays 0 for
+                // Mega Magma (it would otherwise stack with the custom layer);
+                // the documented 90 armor is applied once by
+                // GameManager.applyMegaMagmaReduction via DamageReductionRules
+                // (90 -> effective 20 -> 80%). The probe asserts ARMOR == 0 and
+                // the "mega.magma.reduction" check below asserts the numbers.
+                final double expectedMegaArmor = 0.0;
                 if (megaKind == ZombieKind.MEGA_MAGMA && armor != null) {
                     armor.setBaseValue(expectedMegaArmor);
                 }
@@ -696,8 +715,27 @@ final class RuntimeSelfTest {
             }
         }
         check(lines, counts, "mega.split.spawn", megaOk,
-                "mega size 23 / hp 900 / mega_magma armor min(90,30)=30 (vanilla ARMOR cap)"
+                "mega size 23 / hp 900 / mega_magma vanilla ARMOR=0 + custom 90-armor reduction"
                         + (megaProblems.length() == 0 ? "" : " problems=" + megaProblems));
+
+        // G-07 (2026-12-20): Mega Magma real armor mitigation numbers + G-06
+        // Insta Kill immunity (Ghast / Giants / Bosses) sanity.
+        final boolean megaReductionOk =
+                Math.abs(DamageReductionRules.armorReductionFactor(CubeSplitRules.MEGA_MAGMA_KING_ARMOR, 6.0, 0.0) - 0.8)
+                        < 1e-9
+                && Math.abs(DamageReductionRules.applyArmor(CubeSplitRules.MEGA_MAGMA_KING_ARMOR, 6.0, 0.0) - 1.2)
+                        < 1e-9
+                && Math.abs(DamageReductionRules.armorReductionFactor(CubeSplitRules.megaMagmaArmor(0), 6.0, 0.0)
+                        - 0.024) < 1e-9
+                && Math.abs(DamageReductionRules.armorReductionFactor(20.0, 0.0, 0.0) - 0.8) < 1e-9
+                && InstaKillRules.isImmune(ZombieKind.GHAST)
+                && InstaKillRules.isImmune(ZombieKind.MEGA_MAGMA)
+                && InstaKillRules.isImmune(ZombieKind.GIANT)
+                && !InstaKillRules.isImmune(ZombieKind.ALIEN)
+                && !InstaKillRules.isImmune(ZombieKind.THE_OLD_ONE);
+        check(lines, counts, "mega.magma.reduction", megaReductionOk,
+                "king armor 90 -> effective 20 -> 80% (6 dmg -> 1.2); size0 armor 3 -> 2.4%; "
+                        + "Insta Kill immune = Ghast/Giants/Bosses");
 
         // Real zombie spawn with the same shape of configuration as production.
         final SpawnPointDefinition point = map.spawnPoints().get(0);
@@ -768,9 +806,10 @@ final class RuntimeSelfTest {
             }
             LivingEntity probe = null;
             try {
-                // A 12-block Mega king cannot be probed inside a window; spawn it
-                // in the open air above the arena instead (removed just below).
-                final Location probeLoc = skin.slimeSize() >= 16
+                // A full Size-9 blob (6-block footprint) or 12-block Mega king
+                // cannot be probed safely inside a window; spawn it in the open
+                // air above the arena instead (removed just below).
+                final Location probeLoc = skin.slimeSize() >= 8
                         ? new Location(world, 0.5, 95.0, 12.5) : location;
                 world.getChunkAt(probeLoc);
                 final Entity created = world.spawnEntity(probeLoc, skin.entityType());

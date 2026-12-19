@@ -964,7 +964,7 @@ public final class GameSession {
     }
 
     /**
-     * Marks a downed player as DEAD while RUNNING (their 30 s revive window
+     * Marks a downed player as DEAD while RUNNING (their 25 s revive window
      * ran out). A DEAD player stays downed for sidebar/all-down purposes but
      * can no longer be revived by teammates or the Team Machine. Refused for
      * unknown/not-downed/already-dead players and outside RUNNING.

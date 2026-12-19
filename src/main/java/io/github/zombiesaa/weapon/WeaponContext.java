@@ -52,13 +52,25 @@ public interface WeaponContext {
     /**
      * True when Insta Kill would turn a hit on {@code target} into a kill at
      * {@code now}: the session is RUNNING, the target is a tracked session
-     * zombie and the Insta Kill power-up is active. Behaviors use this to
-     * suppress their own per-projectile / per-pellet hit gold and its chat
+     * zombie, the Insta Kill power-up is active and the zombie is NOT immune
+     * ({@code InstaKillRules.isImmune}: Ghast / Giants / Bosses are immune,
+     * G-06). Behaviors use this to decide whether the flat per-kill reward
+     * replaces their own per-projectile / per-pellet hit gold and its chat
      * feedback; the flat Insta Kill kill reward (+50, multiplied by Double
      * Gold) is credited and announced once per dead zombie inside
      * {@link #damageZombieFromSession}.
      */
     boolean instaKillActiveFor(LivingEntity target, long now);
+
+    /**
+     * Target-aware weapon hit gold for one landed hit (G-06, 2026-12-20):
+     * returns the gold actually credited at {@code now} — 0 when Insta Kill
+     * one-shots this tracked zombie (its reward is the flat per-kill +50) and
+     * the normal per-hit / critical hit gold (Double Gold included) otherwise,
+     * including for Insta-Kill-immune targets (Ghast / Giants / Bosses) while
+     * the power-up is active.
+     */
+    long awardHitGold(Player player, LivingEntity target, long baseGold, long now);
 
     void applyBulletEffects(LivingEntity target, GamePlayer gp, WeaponType type, long now);
 

@@ -176,7 +176,7 @@ public final class GamePlayer {
     }
 
     /**
-     * Marks a downed player as DEAD (the 30 s revive window ran out). A dead
+     * Marks a downed player as DEAD (the 25 s revive window ran out). A dead
      * player stays downed (spectator + corpse) but can no longer be revived
      * by a teammate or the Team Machine; only the next round brings them back.
      *

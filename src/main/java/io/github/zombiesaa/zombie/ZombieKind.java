@@ -38,7 +38,16 @@ public enum ZombieKind {
     WORM_ZOMBIE("worm_zombie", "Worm Zombie", 20.0, 3.0, 0.25, false),
     SPACE_BLASTER("space_blaster", "Space Blaster", 28.0, 4.0, 0.22, true),
     RAINBOW_ZOMBIE("rainbow_zombie", "Rainbow Zombie", 30.0, 4.0, 0.25, true),
-    BLOB("blob", "Slime Blob", 16.0, 2.0, 0.23, false),
+    /**
+     * Slime Blob (WINDOW/SLIME spawn class, R10-96). Spawns at Size 1 and grows
+     * 1→2→4→9 (no death split; see {@link CubeSplitRules}). Full Size 9 and
+     * the 140.0 max health are anchored to the user's 2026-12-20 WorldTools
+     * capture of two Size-9 cubes (max_health 140.0 / 206.0); assigning the
+     * lower 140.0 tier to the slime blob is a documented [remake] because both
+     * captured entities were magma cubes. movement_speed 0.30 matches the
+     * captured cube speed; attack 2.0 stays the old [remake] placeholder.
+     */
+    BLOB("blob", "Slime Blob", 140.0, 2.0, 0.30, false),
     SENTINEL("sentinel", "Sentinel", 28.0, 5.0, 0.28, false),
     CLOWN("clown", "Clown", 28.0, 4.0, 0.23, true),
     GHAST("ghast", "Ghast", 24.0, 3.0, 0.10, true),
@@ -47,7 +56,17 @@ public enum ZombieKind {
     GIANT("giant", "Giant", 150.0, 10.0, 0.26, false),
     GIANT_IRON("giant_iron", "Giant (Iron)", 180.0, 10.0, 0.26, false),
     GIANT_DIAMOND("giant_diamond", "Giant (Diamond)", 220.0, 12.0, 0.26, false),
-    MAGMA_BLOB("magma_blob", "Magma Blob", 16.0, 3.0, 0.23, false),
+    /**
+     * Magma Blob (WINDOW/SLIME spawn class, R26-97). Spawns at Size 1 and grows
+     * 1→2→4→9 (no death split). The user's 2026-12-20 WorldTools capture shows
+     * two {@code minecraft:magma_cube} with NBT Size 9, max_health base 206.0
+     * and 140.0, movement_speed 0.30, jump_strength 0.42 (vanilla). The higher
+     * 206.0 tier is assigned to Magma Blob (the stronger 3.0-attack family)
+     * and the captured Size 9 is its full size; attack 3.0 is the old [remake]
+     * placeholder. See {@code CubeSplitRules} and
+     * {@code verify/2026-12-20_slime_cube_size.md}.
+     */
+    MAGMA_BLOB("magma_blob", "Magma Blob", 206.0, 3.0, 0.30, false),
     /**
      * Mega Blob (BOSS, R25/R56). Stage 1 of the user's 7-stage split chain
      * ({@code docs/AA_MegaBlob分裂7阶段.md}): NBT Size 23 / 12.24 blocks /
@@ -79,8 +98,12 @@ public enum ZombieKind {
     MINI_SPACE_BLASTER("mini_space_blaster", "Mini Space Blaster", 250.0, 6.0, 0.30, true),
     /**
      * Charged Creeper (WINDOW spawn class, R48). Vanilla creeper HP 20; no
-     * melee attack (its explosion is not modelled yet, so 0.0 damage). Speed
-     * [remake]. The charged/powered visual comes from the appearance entry.
+     * melee attack. 2026-12-20 gap G-04: the vanilla explosion is taken over
+     * by the plugin ({@link FireballRules#CREEPER_EXPLOSION_RADIUS} /
+     * {@link FireballRules#creeperExplosionDamage}: [remake] radius and player
+     * damage, no blocks, no fire, no damage to other session zombies; see
+     * {@code ZombieManager.handleExplosionPrime}). Speed [remake]. The
+     * charged/powered visual comes from the appearance entry.
      */
     CHARGED_CREEPER("charged_creeper", "Charged Creeper", 20.0, 0.0, 0.25, false),
     /**

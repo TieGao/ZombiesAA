@@ -65,8 +65,11 @@ public final class FlameStreamBehavior implements WeaponBehavior {
         // 2026-12-19 Insta Kill: the jet is lethal and pays the flat +50 kill
         // reward (credited + announced inside damageZombieFromSession) instead
         // of the Flamethrower's per-hit / critical hit gold.
+        // G-06 (2026-12-20): target-aware — an immune target (Ghast / Giants /
+        // Bosses) keeps its normal per-hit / critical hit gold and takes only
+        // the normal jet damage while Insta Kill is active.
         final boolean instaKill = ctx.instaKillActiveFor(target, now);
-        final long gold = instaKill ? 0L : ctx.session().awardWeaponHitGold(player.getUniqueId(),
+        final long gold = ctx.awardHitGold(player, target,
                 CombatRules.hitGold(type.getHitGold(), critical, false), now);
         ctx.damageZombieFromSession(target, player, damage);
         final boolean killed = !target.isValid() || target.isDead() || target.getHealth() <= 0.0;

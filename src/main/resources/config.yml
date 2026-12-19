@@ -44,9 +44,14 @@ game:
   # Zombies break one intact window board when within this radius of it.
   window-break-interval-seconds: 1.5
   window-break-radius: 2.5
-  # M4 AA power-up drops: per-zombie-kill chance (0 disables drops; 0.10 is
-  # the default for the short M2/M3 rounds). At most one unclaimed drop is
-  # kept at a time; Bonus Gold is not offered after round 15 or once used.
-  power-up-drop-chance: 0.10
+  # Power-up drops: the AA fixed-round schedule (Insta Kill / Max Ammo /
+  # Shopping Spree on their table rounds; see PowerUpScheduleRules) is the main
+  # rule since 2026-12-20 and needs no config.
+  # game.power-up-drop-chance is only an OPTIONAL extra random per-zombie-kill
+  # drop: 0 = off (default; the old M2/M3 placeholder used 0.10). While enabled
+  # at most one unclaimed drop is kept at a time; Bonus Gold is not offered
+  # after round 15 or once used, and Double Gold / Carpenter / Bonus Gold can
+  # only come from this random extra (no fixed-round data for them).
+  power-up-drop-chance: 0.0
   # An unclaimed power-up drop despawns after this many seconds.
   power-up-drop-lifetime-seconds: 30

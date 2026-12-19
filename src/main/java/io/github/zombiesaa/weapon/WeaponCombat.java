@@ -128,7 +128,7 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
      * repeated "not enough gold" click on the same door inside
      * {@link #DOOR_REFUSAL_THROTTLE_MILLIS} is swallowed entirely, which
      * collapses both the "Need N G to open ..." feedback and the
-     * {@code [door] ... lacked gold} info log emitted by
+     * {@code [door] ... lacked gold} FINE log emitted by
      * {@code MapRuntime.handleDoorClick} into one per second. Successful
      * opens, "already open" messages and every other outcome are never
      * throttled.
@@ -351,7 +351,7 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
         if (!rightClick && !leftClick) {
             return;
         }
-        plugin.getLogger().info("[gun] interact " + player.getName() + " action=" + action
+        plugin.getLogger().fine("[gun] interact " + player.getName() + " action=" + action
                 + " hand=" + event.getHand() + " held=" + weaponItems.weaponOf(event.getItem()));
         if (session.getPhase() != GamePhase.RUNNING) {
             if (rightClick) {
@@ -457,7 +457,7 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
         final long last = perDoor.getOrDefault(door.id(), 0L);
         if (last > 0L && now - last < DOOR_REFUSAL_THROTTLE_MILLIS) {
             // Same player, same door, still cannot afford: swallow the duplicate
-            // "Need N G..." feedback, the [door] ... lacked gold log and the
+            // "Need N G..." feedback, the [door] ... lacked gold FINE log and the
             // villager "no" sound for this click.
             return;
         }
@@ -503,10 +503,11 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
         }
         final long interval = gp.getFireIntervalMillis(type);
         final WeaponState.FireResult result = state.tryFire(now, interval);
-        // Diagnostic for gun-swap / per-weapon cooldown reports: one line per
-        // trigger attempt showing which gun was asked to fire and whether its
-        // OWN cooldown accepted it.
-        plugin.getLogger().info("[gun] fire " + player.getName() + " " + type.getId()
+        // Diagnostic for gun-swap / per-weapon cooldown reports (FINE, off by
+        // default — 2026-12-20 log-noise cleanup): one line per trigger attempt
+        // showing which gun was asked to fire and whether its OWN cooldown
+        // accepted it.
+        plugin.getLogger().fine("[gun] fire " + player.getName() + " " + type.getId()
                 + " result=" + result + " now=" + now + " nextFireAt=" + state.getNextFireAtMillis()
                 + " interval=" + interval + " mag=" + state.getAmmoInMagazine());
         if (result == WeaponState.FireResult.FIRED) {
@@ -587,7 +588,7 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
         if (!state.beginReload(now)) {
             return false;
         }
-        plugin.getLogger().info("[gun] auto-reload started for " + player.getName() + " " + type.getId()
+        plugin.getLogger().fine("[gun] auto-reload started for " + player.getName() + " " + type.getId()
                 + " (magazine reached 0/" + type.getMagazineSize() + ", reserve=" + state.getReserveAmmo() + ")");
         feedback(player, "Reloading...", NamedTextColor.YELLOW);
         player.playSound(player.getLocation(), Sound.ITEM_CROSSBOW_LOADING_START, 0.65f, reloadPitch(type));
@@ -678,7 +679,7 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
             return;
         }
         final long now = System.currentTimeMillis();
-        plugin.getLogger().info("[gun] manual reload requested for " + player.getName() + " " + type.getId()
+        plugin.getLogger().fine("[gun] manual reload requested for " + player.getName() + " " + type.getId()
                 + " (mag=" + state.getAmmoInMagazine() + "/" + type.getMagazineSize()
                 + ", reserve=" + state.getReserveAmmo() + ", reloading=" + state.isReloading(now) + ")");
         if (state.isReloading(now)) {
@@ -757,7 +758,8 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
             return;
         }
         final LivingEntity primary = (LivingEntity) event.getEntity();
-        final double damage = withInstaKill(primary, held.getDamage(), now);
+        final double baseMeleeDamage = held.getDamage();
+        final double damage = withInstaKill(primary, baseMeleeDamage, now);
         event.setDamage(damage);
         final TrackedZombie tracked = zombies.get(primary.getUniqueId());
         final String targetName = tracked == null ? primary.getName() : tracked.kind().displayName();
@@ -765,11 +767,12 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
         // 2026-12-19 Insta Kill: the primary melee target is settled by the
         // EntityDamageByEntityEvent itself (not damageZombieFromSession), so its
         // flat +50 kill reward is credited here when the boosted hit is lethal.
-        // Regular per-hit gold (and its chat line) is suppressed while Insta
-        // Kill is active so the kill never shows "+0 Gold" or "(Critical Hit)".
+        // G-06 (2026-12-20): a Ghast / Giant / Boss is immune to Insta Kill, so
+        // primaryInstaKill is false for it: no boost, no +50, and its normal
+        // melee hit gold is paid through awardWeaponHitGoldFor (which returns 0
+        // only for the zombies Insta Kill can one-shot).
         final boolean primaryInstaKill = isInstaKillActiveFor(primary, now);
-        final long primaryGold = primaryInstaKill ? 0L
-                : session.awardWeaponHitGold(player.getUniqueId(), held.getHitGold(), now);
+        final long primaryGold = awardWeaponHitGoldFor(player, primary, held.getHitGold(), now);
         final long primaryKillGold = primaryInstaKill && lethal
                 ? session.awardInstaKillKillGold(player.getUniqueId(), now) : 0L;
         final Map<UUID, HitAccumulator> hits = new LinkedHashMap<>();
@@ -820,13 +823,16 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
                 // pays + announces the flat +50 Insta Kill kill reward itself.
                 final boolean otherInstaKill = isInstaKillActiveFor(other, now);
                 anyInstaKillHit |= otherInstaKill;
-                final long gold = otherInstaKill ? 0L
-                        : session.awardWeaponHitGold(player.getUniqueId(), held.getHitGold(), now);
-                damageZombieFromSession(other, player, damage);
+                final long gold = awardWeaponHitGoldFor(player, other, held.getHitGold(), now);
+                // G-06: pass the UN-boosted melee damage; damageZombieFromSession
+                // boosts per target via withInstaKill, so an immune splash target
+                // (e.g. a Ghast/Giant/Boss next to the primary) never inherits
+                // the primary's boosted lethal damage.
+                damageZombieFromSession(other, player, baseMeleeDamage);
                 final boolean otherKilled = !other.isValid() || other.isDead() || other.getHealth() <= 0.0;
                 final HitAccumulator acc = hits.computeIfAbsent(other.getUniqueId(),
                         ignored -> new HitAccumulator(otherName));
-                acc.damage += damage;
+                acc.damage += baseMeleeDamage;
                 acc.gold += gold;
                 acc.projectilesHit++;
                 acc.killed |= otherKilled;
@@ -947,6 +953,12 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
     @Override
     public boolean instaKillActiveFor(final LivingEntity target, final long now) {
         return isInstaKillActiveFor(target, now);
+    }
+
+    @Override
+    public long awardHitGold(final Player player, final LivingEntity target,
+                             final long baseGold, final long now) {
+        return awardWeaponHitGoldFor(player, target, baseGold, now);
     }
 
     @Override

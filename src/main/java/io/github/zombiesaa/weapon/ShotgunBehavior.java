@@ -117,7 +117,11 @@ public final class ShotgunBehavior implements WeaponBehavior {
                 // and posts its own tellraw "+8 Gold" line (chat patchers stack
                 // them). 10 body pellets = 80 G, 10 crit pellets = 120 G; pellets
                 // voided after a kill pay/say nothing.
-                final long gold = ctx.session().awardWeaponHitGold(player.getUniqueId(), pelletGold, now);
+                // G-06 (2026-12-20): target-aware — the Insta-Kill-eligible
+                // branch above is skipped for immune targets (Ghast / Giants /
+                // Bosses), and this pellet then pays the normal per-pellet gold
+                // even while Insta Kill is active.
+                final long gold = ctx.awardHitGold(player, zombie, pelletGold, now);
                 ctx.goldFeedback(player, gold, critical);
                 // Each landed pellet gets a short jittered tracer towards the target.
                 ctx.drawWeaponTracer(type, muzzle,

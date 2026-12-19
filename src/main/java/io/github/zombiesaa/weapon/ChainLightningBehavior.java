@@ -89,10 +89,12 @@ public final class ChainLightningBehavior implements WeaponBehavior {
             // 2026-12-19 Insta Kill: every chained zombie that dies pays the flat
             // +50 kill reward (credited + announced once per target inside
             // damageZombieFromSession) instead of the Zapper's per-target hit
-            // gold / critical bonus.
+            // gold / critical bonus. G-06 (2026-12-20): target-aware — a chain
+            // target immune to Insta Kill (Ghast / Giants / Bosses) keeps its
+            // normal per-target hit gold (and crit bonus) even while the
+            // power-up is active.
             final boolean instaKill = ctx.instaKillActiveFor(target, now);
-            final long gold = instaKill ? 0L
-                    : ctx.session().awardWeaponHitGold(player.getUniqueId(), perGold, now);
+            final long gold = ctx.awardHitGold(player, target, perGold, now);
             anyInstaKill |= instaKill;
             ctx.damageZombieFromSession(target, player, damage);
             final boolean killed = !target.isValid() || target.isDead() || target.getHealth() <= 0.0;

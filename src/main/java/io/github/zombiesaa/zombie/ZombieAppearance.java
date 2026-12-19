@@ -228,11 +228,11 @@ public final class ZombieAppearance {
                 .mainHand(Material.DIAMOND_SWORD)
                 .note("§3 wither skeleton + enchanted diamond armor + diamond sword (R101 boss)").build());
         register(new Builder("blob", "Slime Blob", EntityType.SLIME)
-                .slimeSize(4).note("§3 slime (normal blob)").build(), "slime_blob", "slime");
+                .slimeSize(9).note("§3 slime (normal blob) — full NBT Size 9 per 2026-12-20 capture (Slime size itself [remake])").build(), "slime_blob", "slime");
         register(new Builder("mega_blob", "Mega Blob", EntityType.SLIME)
                 .slimeSize(23).note("§3 very large slime — 7-stage split stage 1 (NBT Size 23, 12.24 blocks)").build(), "mega_slime");
         register(new Builder("magma_blob", "Magma Blob", EntityType.MAGMA_CUBE)
-                .slimeSize(4).note("§3 magma cube").build());
+                .slimeSize(9).note("§3 magma cube — captured NBT Size 9, max_health 206.0/140.0, movement_speed 0.30 (2026-12-20 00:54:42)").build());
         register(new Builder("mega_magma", "Mega Magma", EntityType.MAGMA_CUBE)
                 .slimeSize(23).note("§3 very large magma cube — 7-stage split stage 1 (NBT Size 23, 90 armour)").build());
 
@@ -339,8 +339,8 @@ public final class ZombieAppearance {
         }
         // Paper 26.2: Slime and MagmaCube are siblings (both extend
         // AbstractCubeMob); MagmaCube is NOT a Slime. Use the common cube type
-        // so magma_blob really gets its size 4 (and split children their
-        // half size).
+        // so magma_blob really gets its full Size 9 (and split children their
+        // explicit override size from CubeSplitRules).
         if (living instanceof AbstractCubeMob cube && slimeSize > 0) {
             cube.setSize(slimeSize);
         }

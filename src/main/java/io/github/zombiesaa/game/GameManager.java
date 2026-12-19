@@ -33,6 +33,8 @@ import io.github.zombiesaa.weapon.WeaponState;
 import io.github.zombiesaa.weapon.WeaponType;
 import io.github.zombiesaa.weapon.ShotBehavior;
 import io.github.zombiesaa.zombie.ZombieKind;
+import io.github.zombiesaa.zombie.CubeSplitRules;
+import io.github.zombiesaa.zombie.DamageReductionRules;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.title.Title;
@@ -52,8 +54,10 @@ import org.bukkit.block.Block;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.AbstractSkeleton;
+import org.bukkit.entity.AbstractCubeMob;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
+import org.bukkit.entity.Fireball;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Mob;
 import org.bukkit.entity.Player;
@@ -176,6 +180,15 @@ public final class GameManager extends DebugCommands {
 
     public Location activeSpawn() {
         return activeSpawn == null ? null : activeSpawn.clone();
+    }
+
+    /**
+     * M4 power-up drop lifetime in seconds from
+     * {@code game.power-up-drop-lifetime-seconds} (clamped 5..300). Used by the
+     * AA fixed-round schedule in PowerUpService for its round-start drops.
+     */
+    public int powerUpDropLifetimeSeconds() {
+        return powerUpDropLifetimeSeconds;
     }
 
     // Package-private accessors used by M4Runtime (same package, no Bukkit
@@ -339,6 +352,8 @@ public final class GameManager extends DebugCommands {
             gameOverTask = null;
             cancelTask(windowRepairTask);
             windowRepairTask = null;
+            cancelTask(ghastVolleyTask);
+            ghastVolleyTask = null;
             resetWaveState();
         }
     }
@@ -500,8 +515,11 @@ public final class GameManager extends DebugCommands {
                 plugin.getConfig().getDouble("game.window-break-interval-seconds", 1.5)) * 1000.0);
         windowBreakRadius = Math.max(0.5,
                 plugin.getConfig().getDouble("game.window-break-radius", WINDOW_BREAK_RADIUS_DEFAULT));
+        // task-27: the fixed-round schedule (PowerUpScheduleRules) is the main
+        // power-up source; the per-kill random drop is only an optional extra
+        // and defaults to OFF (0.0). See config.yml.
         powerUpDropChance = Math.max(0.0, Math.min(1.0,
-                plugin.getConfig().getDouble("game.power-up-drop-chance", 0.10)));
+                plugin.getConfig().getDouble("game.power-up-drop-chance", 0.0)));
         powerUpDropLifetimeSeconds = clampInt(
                 plugin.getConfig().getInt("game.power-up-drop-lifetime-seconds", 30), 5, 300);
     }
@@ -651,6 +669,11 @@ public final class GameManager extends DebugCommands {
         // hop AI is disabled at spawn; this 1-tick task walks them on the ground.
         cancelTask(slimeWalkTask);
         slimeWalkTask = Bukkit.getScheduler().runTaskTimer(plugin, this::tickSlimeWalking, 1L, 1L);
+        // 2026-12-20 gap G-05: Ghast triple-fireball volleys. Vanilla AI is off on
+        // the stationary Ghasts, so a 1-tick plugin scheduler drives the attack
+        // (cadence/damage = FireballRules [remake]); cancelled on every cleanup.
+        cancelTask(ghastVolleyTask);
+        ghastVolleyTask = Bukkit.getScheduler().runTaskTimer(plugin, this::tickGhastVolleys, 1L, 1L);
         spawnDoorHolograms();
         spawnComponentDisplays();
     }
@@ -696,6 +719,25 @@ public final class GameManager extends DebugCommands {
         updateHud();
     }
 
+    /**
+     * 2026-12-20 gap G-05: a tagged Ghast fireball (see
+     * {@code ZombieManager#isGhastFireball}) must never hurt another session
+     * zombie — neither by direct hit nor by its explosion — even after its
+     * Ghast died, because the generic zombie-owned-projectile guard in
+     * {@code WeaponCombat.handleEntityDamageByEntity} requires the shooter to
+     * still be a tracked zombie. Player hits fall through to the normal
+     * damage -> {@link #handleEntityDamage} / vanilla direct-hit handling.
+     */
+    @Override
+    public void handleEntityDamageByEntity(final EntityDamageByEntityEvent event) {
+        if (session != null && !cleaningUp && event.getDamager() instanceof final Fireball fireball
+                && isGhastFireball(fireball) && zombies.containsKey(event.getEntity().getUniqueId())) {
+            event.setCancelled(true);
+            return;
+        }
+        super.handleEntityDamageByEntity(event);
+    }
+
     /** Called at HIGHEST priority for all damage: intercept lethal damage before death. */
     public void handleEntityDamage(final EntityDamageEvent event) {
         if (session == null || cleaningUp) {
@@ -723,6 +765,69 @@ public final class GameManager extends DebugCommands {
             final Entity direct = event.getDamageSource().getDirectEntity();
             downPlayer(player, killerDisplayName(causing != null ? causing : direct));
         }
+    }
+
+    /**
+     * Gap G-07 (2026-12-20): real armor mitigation for Mega Magma and its
+     * magma chain children.
+     *
+     * <p>The documented 90 armour ({@code CubeSplitRules.megaMagmaArmor(23)};
+     * smaller chain stages get (Size+1)×3) cannot be expressed with the
+     * vanilla {@code Attribute.ARMOR}: vanilla clamps the armor points and
+     * caps the effective term at 20 (80%). ZombieManager therefore keeps the
+     * ARMOR attribute at 0 for this family (so the vanilla armor layer never
+     * reduces the same hit twice) and this method applies the vanilla armor
+     * formula exactly once: {@code reduction = min(20, max(armor/5,
+     * armor - damage/(2 + toughness/4))) / 25} (see
+     * {@link DamageReductionRules}), then {@code event.setDamage(damage *
+     * (1 - reduction))}. King at Size 23: armor 90 → effective 20 → 80%
+     * reduction (a 6-damage Pistol hit lands for 1.2). Armor toughness is read
+     * from the entity's ARMOR_TOUGHNESS attribute (default 0).</p>
+     *
+     * <p>Called from {@code GameListener} at {@link org.bukkit.event.EventPriority#MONITOR}
+     * with {@code ignoreCancelled = true}, so every HIGHEST handler has already
+     * produced the base damage this event will apply — the melee
+     * EntityDamageByEntityEvent handler's {@code event.setDamage}, the
+     * {@code damageZombieFromSession} base damage of every gun / skill / chain
+     * / flame hit, and the Insta Kill boost (which never applies to Mega Magma:
+     * it is Insta-Kill-immune, G-06). That makes the reduction cover bullets,
+     * melee, skills, chain lightning, flame and burn ticks uniformly.</p>
+     *
+     * <p>Only tracked zombies whose kind is {@code MEGA_MAGMA} (the king, and
+     * any Mega Magma form) or a flagged magma chain child ({@code MAGMA_BLOB}
+     * in {@code megaChainCubes}) are affected. Ordinary growing
+     * {@code magma_blob} / {@code blob} mobs and every other zombie, player or
+     * non-tracked entity pass through untouched.</p>
+     */
+    public void applyMegaMagmaReduction(final EntityDamageEvent event) {
+        if (event == null || event.isCancelled() || session == null || cleaningUp) {
+            return;
+        }
+        if (!(event.getEntity() instanceof LivingEntity living)) {
+            return;
+        }
+        if (!(living instanceof AbstractCubeMob cube)) {
+            return;
+        }
+        final TrackedZombie tracked = zombies.get(living.getUniqueId());
+        if (tracked == null) {
+            return;
+        }
+        final ZombieKind kind = tracked.kind();
+        final boolean magmaChain = kind == ZombieKind.MEGA_MAGMA
+                || (kind == ZombieKind.MAGMA_BLOB && megaChainCubes.contains(living.getUniqueId()));
+        if (!magmaChain) {
+            return;
+        }
+        final double armor = CubeSplitRules.megaMagmaArmor(cube.getSize());
+        final double baseDamage = event.getDamage();
+        if (armor <= 0.0 || baseDamage <= 0.0 || Double.isNaN(baseDamage)) {
+            return;
+        }
+        final AttributeInstance toughnessAttr = living.getAttribute(Attribute.ARMOR_TOUGHNESS);
+        final double toughness = toughnessAttr == null ? 0.0 : Math.max(0.0, toughnessAttr.getValue());
+        final double reduced = DamageReductionRules.applyArmor(armor, baseDamage, toughness);
+        event.setDamage(Math.max(0.0, reduced));
     }
 
     /** Fallback if something bypasses EntityDamageEvent and fires PlayerDeathEvent. */

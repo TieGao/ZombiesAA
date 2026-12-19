@@ -254,7 +254,7 @@ public abstract class HudManager extends GameRuntimeBase {
                 }
                 for (final GamePlayer row : players) {
                     if (row.isDead()) {
-                        // 30 s revive window expired: no longer revivable this round.
+                        // 25 s revive window expired: no longer revivable this round.
                         lines.add("\u00a7f" + row.getName() + ": \u00a7cDEAD");
                     } else if (row.isDowned()) {
                         lines.add("\u00a7f" + row.getName() + ": \u00a7cREVIVE");

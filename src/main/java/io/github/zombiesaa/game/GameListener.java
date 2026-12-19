@@ -6,6 +6,8 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
+import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.entity.ExplosionPrimeEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.entity.SlimeSplitEvent;
 import org.bukkit.event.player.PlayerItemConsumeEvent;
@@ -53,6 +55,21 @@ public final class GameListener implements Listener {
         gameManager.handleEntityDamage(event);
     }
 
+    /**
+     * Gap G-07 (2026-12-20): Mega Magma real-armor mitigation. MONITOR +
+     * ignoreCancelled so it runs after every HIGHEST handler has set the base
+     * damage of this event (the melee damage override, the base damage passed
+     * to {@code damageZombieFromSession} by every gun/skill, and the Insta
+     * Kill boost for the zombies that are not immune) and only for events that
+     * will actually apply damage. GameManager ignores anything that is not a
+     * tracked Mega Magma / flagged magma chain child, so players and other
+     * zombies are untouched.
+     */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onEntityDamageMonitor(final EntityDamageEvent event) {
+        gameManager.applyMegaMagmaReduction(event);
+    }
+
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onEntityDeath(final EntityDeathEvent event) {
         gameManager.handleEntityDeath(event);
@@ -76,5 +93,25 @@ public final class GameListener implements Listener {
     @EventHandler
     public void onPlayerQuit(final PlayerQuitEvent event) {
         gameManager.handlePlayerQuit(event.getPlayer());
+    }
+
+    /**
+     * Gap G-04 / G-05 (2026-12-20): Charged Creeper + Ghast fireball explosions
+     * are taken over by the plugin (no blocks, no fire; player damage through
+     * the normal damage -> down logic). HIGHEST so our cancel wins over the
+     * vanilla explosion that would otherwise fire right after this event.
+     */
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onExplosionPrime(final ExplosionPrimeEvent event) {
+        gameManager.handleExplosionPrime(event);
+    }
+
+    /**
+     * Belt-and-braces for the same gap: if a session explosion ever reaches the
+     * vanilla block stage, strip its block list and yield.
+     */
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onEntityExplode(final EntityExplodeEvent event) {
+        gameManager.handleEntityExplode(event);
     }
 }

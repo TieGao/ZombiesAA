@@ -310,13 +310,14 @@ public abstract class MapRuntime extends HudManager {
                 }
                 // 2026-12-20 in-game chat screenshot: "<player> opened <door>!"
                 // (player AQUA, "opened"/"!" gray, door name bold green). The
-                // cost/remaining-gold sentence is replaced; charging, the
-                // [door] opened log and the door-open sound are unchanged.
+                // cost/remaining-gold sentence is replaced; charging and the
+                // door-open sound are unchanged; the [door] opened log is FINE
+                // (2026-12-20 log-noise cleanup, hidden under INFO).
                 broadcastDoorOpened(player.getName(), door.name());
                 for (final Player online : onlineParticipants()) {
                     online.playSound(online.getLocation(), Sound.BLOCK_IRON_DOOR_OPEN, 1.0f, 0.8f);
                 }
-                plugin.getLogger().info("[door] opened " + door.id() + " by " + player.getName()
+                plugin.getLogger().fine("[door] opened " + door.id() + " by " + player.getName()
                         + " for " + result.cost() + " G (blocks=" + door.blocks().size() + ")");
                 removeDoorHologram(door.id());
                 updateHud();
@@ -325,7 +326,7 @@ public abstract class MapRuntime extends HudManager {
             case INSUFFICIENT_GOLD -> {
                 feedback(player, "Need " + door.cost() + " G to open " + door.name()
                         + " (you have " + result.remainingGold() + " G).", NamedTextColor.RED);
-                plugin.getLogger().info("[door] " + player.getName() + " lacked gold for " + door.id()
+                plugin.getLogger().fine("[door] " + player.getName() + " lacked gold for " + door.id()
                         + " need=" + result.cost() + " have=" + result.remainingGold());
                 player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.8f, 1.0f);
             }

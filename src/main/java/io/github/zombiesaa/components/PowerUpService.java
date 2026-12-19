@@ -48,9 +48,15 @@ import java.util.concurrent.ThreadLocalRandom;
 /**
  * Power-ups: applying the six AA team effects, the per-kill glowing drop
  * (type-specific item with a PDC tag), pickup handling, timed expiry and debug
- * hooks. Only one unclaimed drop is kept at a time; Bonus Gold is not offered
- * after it has been used or after round 15. Drops near a window are moved to
- * that window's repair strip so they stay reachable.
+ * hooks. The <b>main drop rule is now the AA fixed-round schedule</b> (task-27,
+ * {@link PowerUpScheduleRules}): on the first tick of each new RUNNING round
+ * this service spawns the table's Insta Kill / Max Ammo / Shopping Spree drops
+ * (several may coexist in one round), and a boss round clears every drop
+ * instead. The legacy per-kill random drop is only an optional extra
+ * ({@code game.power-up-drop-chance}, default 0); while it is enabled it keeps
+ * at most one unclaimed drop and does not offer Bonus Gold after round 15 or
+ * once used. Drops near a window are moved to that window's repair strip so
+ * they stay reachable.
  *
  * <p>Presentation follows {@code 07_图片资料/原版默认UI/Power-up拾取标题横幅样式.md}
  * (§1 ground label, §2.1 pickup chat banner, §2.3 pickup sound, §四 remake
@@ -65,6 +71,15 @@ import java.util.concurrent.ThreadLocalRandom;
  * The material mapping is {@link #dropMaterial(PowerUpType)}; the source head
  * name/hash/base64 live on {@link PowerUpType} and are recorded in
  * {@code verify/2026-12-19_powerup_drop_styles.md}.</p>
+ *
+ * <p>Fixed-round schedule (2026-12-20, gap G-20/G-21, see
+ * {@code verify/2026-12-20_powerup_schedule.md}): the game locks a pattern
+ * once per session ({@link PowerUpScheduleRules#rollPattern}); {@link #tick(long)}
+ * detects a round change and applies {@link PowerUpScheduleRules#dropsForRound}.
+ * The hook deliberately lives here (driven by the existing M4 HUD tick) so
+ * ZombieManager's round/death code paths need no edits. All drops still use
+ * {@link #spawnPowerUpDrop} (hover 2 blocks, bold themed label, 10 s white
+ * blink, particles, PDC pickup tag) and keep the debug/drop hooks working.
  */
 public final class PowerUpService {
     /** Vanilla item entity despawn age; a drop's starting age is set from the configured lifetime. */
@@ -87,10 +102,25 @@ public final class PowerUpService {
      * {@code "zombiesaa_head"}, 14 chars, which is fine.)
      */
     static final String HEAD_PROFILE_NAME = "zombiesaa_pu";
+    /**
+     * [remake] Fixed floor spots around the active spawn for the round-start
+     * scheduled drops (the original AA floor coordinates are not documented).
+     * Tried in order, rotated by drop index, so a multi-drop round (e.g. R5 =
+     * Insta Kill + Max Ammo + Shopping Spree) gets distinct reachable spots.
+     */
+    private static final double[][] DROP_SPOT_OFFSETS = {
+            {0.0, 0.0}, {2.0, 0.0}, {-2.0, 0.0}, {0.0, 2.0}, {0.0, -2.0},
+            {2.0, 2.0}, {-2.0, 2.0}, {2.0, -2.0}, {-2.0, -2.0}
+    };
 
     private final M4Runtime host;
     private final NamespacedKey powerUpKey;
     private final Map<UUID, DropState> powerUpDrops = new HashMap<>();
+    /** Locked whole-game schedule: rolled once when a new session is first seen. */
+    private UUID scheduleSessionId;
+    private PowerUpScheduleRules.Pattern schedulePattern;
+    /** Round whose start-of-round schedule was last applied (-1 = none yet this session). */
+    private int lastScheduledRound = -1;
 
     /** Runtime data for one unclaimed drop: its type, expiry and current blink phase. */
     private static final class DropState {
@@ -326,8 +356,13 @@ public final class PowerUpService {
     // ------------------------------------------------------------------
 
     /**
-     * Called when a tracked zombie dies. With {@code dropChance} (0..1) a
-     * single random AA power-up item is dropped at the death spot.
+     * Called when a tracked zombie dies: the <b>optional extra random drop</b>
+     * ({@code game.power-up-drop-chance}, default 0 = off). With a positive
+     * {@code dropChance} (0..1) one random AA power-up item is dropped at the
+     * death spot when no drop is currently on the floor. Since task-27 the main
+     * rule is the fixed-round schedule ({@link #maybeApplyRoundSchedule}); this
+     * hook only adds random extras (and is the only source of Double Gold /
+     * Carpenter / Bonus Gold while enabled, as those have no fixed-round data).
      */
     public void onZombieKilled(final Location deathLocation, final double dropChance, final int lifetimeSeconds) {
         try {
@@ -657,12 +692,25 @@ public final class PowerUpService {
     // Tick / lifecycle
     // ------------------------------------------------------------------
 
-    /** Called once per HUD tick while a session exists: expires timed power-ups. */
+    /**
+     * Called once per HUD tick while a session exists: blinks drop titles,
+     * applies the AA fixed-round power-up schedule when a new RUNNING round is
+     * seen, and expires timed power-ups.
+     */
     public void tick(final long now) {
         updatePowerUpDropTitles(now);
         final GameSession session = host.game.currentSession();
         if (session == null) {
             return;
+        }
+        if (session.getPhase() == GamePhase.RUNNING) {
+            try {
+                maybeApplyRoundSchedule(session);
+            } catch (final RuntimeException ex) {
+                // The schedule is cosmetic: never let it abort the HUD tick.
+                host.plugin.getLogger().log(java.util.logging.Level.WARNING,
+                        "Round power-up schedule failed — skipped for this round", ex);
+            }
         }
         final List<PowerUpType> expired = session.expirePowerUps(now);
         if (!expired.isEmpty()) {
@@ -676,6 +724,130 @@ public final class PowerUpService {
             M4Runtime.broadcast(session, "Power-up ended: " + names + ".", NamedTextColor.GRAY);
             host.game.refreshHud();
         }
+    }
+
+    /**
+     * Applies the AA fixed-round power-up schedule (task-27) on the first HUD
+     * tick of each new round while RUNNING.
+     *
+     * <ul>
+     *   <li>A brand-new session rolls and locks its pattern once
+     *       ({@link PowerUpScheduleRules#rollPattern}: Insta Kill / Max Ammo
+     *       pattern 1 or 2 + Shopping Spree variant 1–3). It stays fixed for
+     *       the rest of that game and is logged once.</li>
+     *   <li>Each round number is handled exactly once. A boss round despawns
+     *       every power-up drop on the floor and spawns nothing.</li>
+     *   <li>Otherwise every item of
+     *       {@link PowerUpScheduleRules#dropsForRound(int, PowerUpScheduleRules.Pattern)}
+     *       is spawned at a distinct [remake] spot around the active spawn
+     *       (see {@link #safeDropSpot}) with the configured drop lifetime.</li>
+     * </ul>
+     *
+     * <p>The hook lives in the existing M4 HUD tick instead of
+     * {@code ZombieManager.spawnRound} so the round/death code paths stay
+     * untouched; the first tick arrives within one HUD period (≤0.5 s) of the
+     * round starting.</p>
+     */
+    private void maybeApplyRoundSchedule(final GameSession session) {
+        final UUID sessionId = session.getId();
+        if (!sessionId.equals(scheduleSessionId)) {
+            scheduleSessionId = sessionId;
+            schedulePattern = PowerUpScheduleRules.rollPattern(ThreadLocalRandom.current());
+            lastScheduledRound = -1;
+            host.plugin.getLogger().info("[powerup] schedule locked for session " + sessionId
+                    + ": hitPattern=" + schedulePattern.hitPattern()
+                    + " shoppingPattern=" + schedulePattern.shoppingPattern());
+        }
+        final int round = session.getRound();
+        if (round == lastScheduledRound) {
+            return;
+        }
+        lastScheduledRound = round;
+        if (PowerUpScheduleRules.isBossRound(round)) {
+            // Boss rounds never drop power-ups and despawn whatever is still on the floor.
+            final int cleared = clearDrops();
+            host.plugin.getLogger().info("[powerup] round " + round
+                    + " is a boss round: no scheduled drops, cleared " + cleared + " drop(s)");
+            return;
+        }
+        final List<PowerUpType> scheduled = PowerUpScheduleRules.dropsForRound(round, schedulePattern);
+        if (scheduled.isEmpty()) {
+            return;
+        }
+        final Location base = host.game.activeSpawn();
+        if (base == null || base.getWorld() == null) {
+            host.plugin.getLogger().warning("[powerup] round " + round
+                    + ": no active spawn, scheduled drops skipped: " + scheduled);
+            return;
+        }
+        final int lifetimeSeconds = host.game.powerUpDropLifetimeSeconds();
+        for (int i = 0; i < scheduled.size(); i++) {
+            spawnPowerUpDrop(safeDropSpot(base, i), scheduled.get(i), lifetimeSeconds);
+        }
+        host.plugin.getLogger().info("[powerup] round " + round + " schedule (hit="
+                + schedulePattern.hitPattern() + ", shopping=" + schedulePattern.shoppingPattern()
+                + ") spawned " + scheduled);
+    }
+
+    /**
+     * [remake] Picks a reachable floor spot around the active spawn for the
+     * index-th scheduled drop of a round: rotates through
+     * {@link #DROP_SPOT_OFFSETS} and skips candidates that are not an open
+     * 2-block-high air pocket above a collision floor. Falls back to the spawn
+     * point itself.
+     */
+    private static Location safeDropSpot(final Location base, final int index) {
+        final World world = base.getWorld();
+        if (world == null) {
+            return base.clone();
+        }
+        for (int i = 0; i < DROP_SPOT_OFFSETS.length; i++) {
+            final double[] offset = DROP_SPOT_OFFSETS[(index + i) % DROP_SPOT_OFFSETS.length];
+            final Location candidate = base.clone().add(offset[0], 0.0, offset[1]);
+            if (isSafeDropSpot(world, candidate)) {
+                return candidate;
+            }
+        }
+        return base.clone();
+    }
+
+    /** True when the candidate cell is air with air above and a collision floor below. */
+    private static boolean isSafeDropSpot(final World world, final Location location) {
+        final int x = (int) Math.floor(location.getX());
+        final int y = (int) Math.floor(location.getY());
+        final int z = (int) Math.floor(location.getZ());
+        final Block below = world.getBlockAt(x, y - 1, z);
+        if (below.getCollisionShape().getBoundingBoxes().isEmpty()) {
+            return false;
+        }
+        return world.getBlockAt(x, y, z).isPassable() && world.getBlockAt(x, y + 1, z).isPassable();
+    }
+
+    /**
+     * Removes every tracked power-up drop and any PDC-tagged power-up item in
+     * the active world (boss-round despawn). Returns how many items were
+     * removed (for the log line only).
+     */
+    int clearDrops() {
+        int removed = 0;
+        for (final UUID itemId : new ArrayList<>(powerUpDrops.keySet())) {
+            final org.bukkit.entity.Entity entity = Bukkit.getEntity(itemId);
+            if (entity != null && entity.isValid()) {
+                entity.remove();
+                removed++;
+            }
+        }
+        powerUpDrops.clear();
+        final World world = host.game.activeWorld();
+        if (world != null) {
+            for (final Item item : world.getEntitiesByClass(Item.class)) {
+                if (item.isValid() && isPowerUpStack(item.getItemStack())) {
+                    item.remove();
+                    removed++;
+                }
+            }
+        }
+        return removed;
     }
 
     /**
@@ -712,6 +884,9 @@ public final class PowerUpService {
 
     /** Removes tracked drops and any PDC-tagged power-up items left in loaded worlds. */
     void onSessionEnd() {
+        scheduleSessionId = null;
+        schedulePattern = null;
+        lastScheduledRound = -1;
         for (final UUID itemId : new ArrayList<>(powerUpDrops.keySet())) {
             final org.bukkit.entity.Entity entity = Bukkit.getEntity(itemId);
             if (entity != null && entity.isValid()) {

@@ -117,9 +117,11 @@ public final class MultiHitscanBehavior implements WeaponBehavior {
             // round's per-projectile / critical hit gold. Follow-up rounds that
             // trace a corpse do not reach this branch, so each dead zombie is
             // paid exactly once per burst.
+            // G-06 (2026-12-20): target-aware — an immune target (Ghast /
+            // Giants / Bosses, instaKill == false) keeps its normal per-hit /
+            // critical hit gold even while Insta Kill is active.
             final boolean instaKill = ctx.instaKillActiveFor(target, now);
-            final long gold = instaKill ? 0L
-                    : ctx.session().awardWeaponHitGold(player.getUniqueId(), perGold, now);
+            final long gold = ctx.awardHitGold(player, target, perGold, now);
             ctx.damageZombieFromSession(target, player, damage);
             final boolean killed = !target.isValid() || target.isDead() || target.getHealth() <= 0.0;
             if (!killed) {

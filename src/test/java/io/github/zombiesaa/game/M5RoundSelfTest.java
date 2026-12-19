@@ -1116,25 +1116,40 @@ public final class M5RoundSelfTest {
                 "Mega Magma children are magma family");
         eq(null, CubeSplitRules.splitChildKind(ZombieKind.BLOB), "blob has no split-child kind");
         eq(null, CubeSplitRules.splitChildKind(ZombieKind.MAGMA_BLOB), "magma_blob has no split-child kind");
-        // Growth: blob + magma_blob spawn at size 1 and grow 1 -> 2 -> 4.
+        // Growth (2026-12-20 user capture): blob + magma_blob spawn at size 1
+        // and grow 1 -> 2 -> 4 -> 9. Full NBT Size 9 and 140/206 HP are
+        // anchored to the capture (two Size-9 magma cubes, max_health
+        // 206.0/140.0, movement_speed 0.30); the tier-to-species split is
+        // [remake] and stages 1/2/4 keep old placeholders.
         check(CubeSplitRules.grows(ZombieKind.BLOB), "blob grows");
         check(CubeSplitRules.grows(ZombieKind.MAGMA_BLOB), "magma_blob grows");
         check(!CubeSplitRules.grows(ZombieKind.MEGA_BLOB), "Mega Blob king does not grow");
         check(!CubeSplitRules.grows(ZombieKind.MEGA_MAGMA), "Mega Magma king does not grow");
         check(!CubeSplitRules.grows(ZombieKind.ALIEN), "Alien does not grow");
         eq(1, CubeSplitRules.INITIAL_GROWTH_SIZE, "growing blobs spawn at size 1");
-        eq(4, CubeSplitRules.FULL_SIZE, "fully grown blob size 4");
+        eq(9, CubeSplitRules.FULL_SIZE, "fully grown blob NBT Size 9 (captured)");
+        eq(4, CubeSplitRules.GROWTH_SIZES.length, "growth stages 1/2/4/9");
         eq(2, CubeSplitRules.nextGrowthSize(1), "size 1 -> 2");
         eq(4, CubeSplitRules.nextGrowthSize(2), "size 2 -> 4");
-        eq(-1, CubeSplitRules.nextGrowthSize(4), "size 4 is already full grown");
+        eq(9, CubeSplitRules.nextGrowthSize(4), "size 4 -> 9 (captured full size)");
+        eq(-1, CubeSplitRules.nextGrowthSize(9), "size 9 is already full grown");
         eq(-1, CubeSplitRules.nextGrowthSize(8), "size 8 is not a growth stage");
         check(CubeSplitRules.GROW_INTERVAL_MILLIS > 0L, "growth interval is positive");
-        eq(0.5, CubeSplitRules.growthAttackDamage(ZombieKind.BLOB, 1), "blob size 1 attack 0.5");
-        eq(1.0, CubeSplitRules.growthAttackDamage(ZombieKind.BLOB, 2), "blob size 2 attack 1.0");
-        eq(2.0, CubeSplitRules.growthAttackDamage(ZombieKind.BLOB, 4), "blob size 4 attack 2.0");
-        eq(0.75, CubeSplitRules.growthAttackDamage(ZombieKind.MAGMA_BLOB, 1), "magma_blob size 1 attack 0.75");
-        eq(1.5, CubeSplitRules.growthAttackDamage(ZombieKind.MAGMA_BLOB, 2), "magma_blob size 2 attack 1.5");
-        eq(3.0, CubeSplitRules.growthAttackDamage(ZombieKind.MAGMA_BLOB, 4), "magma_blob size 4 attack 3.0");
+        eq(140.0, ZombieKind.BLOB.maxHealth(), "Slime Blob full-size HP 140 (capture lower tier [remake])");
+        eq(206.0, ZombieKind.MAGMA_BLOB.maxHealth(), "Magma Blob full-size HP 206 (captured max_health base)");
+        eq(0.30, ZombieKind.BLOB.movementSpeed(), "Slime Blob speed 0.30 (captured cube family)");
+        eq(0.30, ZombieKind.MAGMA_BLOB.movementSpeed(), "Magma Blob speed 0.30 (captured movement_speed)");
+        eq(2.0, ZombieKind.BLOB.attackDamage(), "Slime Blob attack placeholder 2.0");
+        eq(3.0, ZombieKind.MAGMA_BLOB.attackDamage(), "Magma Blob attack placeholder 3.0");
+        // [remake] growth attack = full-size placeholder * size / 9.
+        eq(2.0 * 1 / 9, CubeSplitRules.growthAttackDamage(ZombieKind.BLOB, 1), "blob size 1 attack 2/9");
+        eq(2.0 * 2 / 9, CubeSplitRules.growthAttackDamage(ZombieKind.BLOB, 2), "blob size 2 attack 4/9");
+        eq(2.0 * 4 / 9, CubeSplitRules.growthAttackDamage(ZombieKind.BLOB, 4), "blob size 4 attack 8/9");
+        eq(2.0, CubeSplitRules.growthAttackDamage(ZombieKind.BLOB, 9), "blob size 9 attack 2.0 (full)");
+        eq(3.0 * 1 / 9, CubeSplitRules.growthAttackDamage(ZombieKind.MAGMA_BLOB, 1), "magma_blob size 1 attack 1/3");
+        eq(3.0 * 2 / 9, CubeSplitRules.growthAttackDamage(ZombieKind.MAGMA_BLOB, 2), "magma_blob size 2 attack 2/3");
+        eq(3.0 * 4 / 9, CubeSplitRules.growthAttackDamage(ZombieKind.MAGMA_BLOB, 4), "magma_blob size 4 attack 4/3");
+        eq(3.0, CubeSplitRules.growthAttackDamage(ZombieKind.MAGMA_BLOB, 9), "magma_blob size 9 attack 3.0 (full)");
         // Earthworm: the Worm Zombie death summon kind exists and is not a round kind.
         eq(ZombieKind.EARTHWORM, ZombieKind.byId("earthworm"), "earthworm kind exists");
         check(!CubeSplitRules.grows(ZombieKind.EARTHWORM), "earthworm is not a growing cube");
@@ -1157,11 +1172,17 @@ public final class M5RoundSelfTest {
                 "roll 3 is out of range");
         expectThrows(IllegalArgumentException.class, () -> CubeSplitRules.childCount(-1),
                 "negative roll is out of range");
-        // Vanilla size^2 health.
-        eq(64.0, CubeSplitRules.maxHealth(8), "size 8 hp 64");
-        eq(16.0, CubeSplitRules.maxHealth(4), "size 4 hp 16 (matches Blob placeholder)");
-        eq(4.0, CubeSplitRules.maxHealth(2), "size 2 hp 4");
-        eq(1.0, CubeSplitRules.maxHealth(1), "size 1 hp 1");
+        // Growth health: captured Size 9 = 140 (blob) / 206 (magma_blob);
+        // earlier stages 1/2/4 keep the old vanilla size² placeholders [remake].
+        // Split-chain health is separate (splitHealth, unchanged).
+        eq(140.0, CubeSplitRules.growthHealth(ZombieKind.BLOB, 9), "Size 9 blob hp 140 (capture lower tier [remake])");
+        eq(206.0, CubeSplitRules.growthHealth(ZombieKind.MAGMA_BLOB, 9), "Size 9 magma_blob hp 206 (capture)");
+        eq(16.0, CubeSplitRules.growthHealth(ZombieKind.BLOB, 4), "size 4 blob hp 16 (old size² placeholder)");
+        eq(16.0, CubeSplitRules.growthHealth(ZombieKind.MAGMA_BLOB, 4), "size 4 magma_blob hp 16 (old size² placeholder)");
+        eq(4.0, CubeSplitRules.growthHealth(ZombieKind.BLOB, 2), "size 2 hp 4");
+        eq(1.0, CubeSplitRules.growthHealth(ZombieKind.MAGMA_BLOB, 1), "size 1 hp 1");
+        eq(140.0, CubeSplitRules.BLOB_FULL_HEALTH, "blob full-health constant 140");
+        eq(206.0, CubeSplitRules.MAGMA_BLOB_FULL_HEALTH, "magma_blob full-health constant 206");
         // Attack damage scales down with the child size (placeholder base never exceeded).
         eq(4.0, CubeSplitRules.scaledAttackDamage(8.0, 8, 4), "mega 8 dmg -> size 4 child 4.0");
         eq(2.0, CubeSplitRules.scaledAttackDamage(8.0, 8, 2), "mega 8 dmg -> size 2 child 2.0");
@@ -1182,9 +1203,11 @@ public final class M5RoundSelfTest {
         eq(2, CubeSpawnSafety.edgeBlocks(2), "size 2 needs a 2-block edge");
         eq(3, CubeSpawnSafety.edgeBlocks(4), "size 4 needs a 3-block edge");
         eq(5, CubeSpawnSafety.edgeBlocks(8), "size 8 needs a 5-block edge");
+        eq(6, CubeSpawnSafety.edgeBlocks(9), "captured size 9 needs a 6-block edge");
         eq(13, CubeSpawnSafety.edgeBlocks(23), "size 23 needs a 13-block edge");
         eq(1, CubeSpawnSafety.halfWidthBlocks(1), "size 1 half width 1");
         eq(1, CubeSpawnSafety.halfWidthBlocks(4), "size 4 half width 1");
+        eq(3, CubeSpawnSafety.halfWidthBlocks(9), "size 9 half width 3");
         eq(6, CubeSpawnSafety.halfWidthBlocks(23), "size 23 half width 6");
         eq(CubeSpawnSafety.edgeBlocks(4), CubeSpawnSafety.heightBlocks(4), "height matches edge for cubes");
         eq(8, CubeSpawnSafety.cellCount(2, 2), "2x2x2 grid = 8 cells");

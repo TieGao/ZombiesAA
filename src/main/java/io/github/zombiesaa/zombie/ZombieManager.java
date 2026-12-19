@@ -54,6 +54,8 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.entity.AbstractSkeleton;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
+import org.bukkit.entity.Fireball;
+import org.bukkit.entity.LargeFireball;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Mob;
 import org.bukkit.entity.Player;
@@ -64,6 +66,8 @@ import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
+import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.entity.ExplosionPrimeEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.entity.SlimeSplitEvent;
 import org.bukkit.event.player.PlayerItemConsumeEvent;
@@ -120,6 +124,8 @@ public abstract class ZombieManager extends MapRuntime {
 
     protected ZombieManager(final ZombiesAAPlugin plugin, final WorldManager worldManager) {
         super(plugin, worldManager);
+        // 2026-12-20 gap G-05: PDC tag on every fireball our Ghast volleys spawn.
+        this.ghastFireballKey = new NamespacedKey(plugin, "aa_ghast_fireball");
     }
     // ----------------------------------------------------------------- rounds
 
@@ -135,7 +141,7 @@ public abstract class ZombieManager extends MapRuntime {
 
     /**
      * Growing small blobs (blob / magma_blob) -> epoch ms of their next growth
-     * stage (size 1→2→4, see {@link CubeSplitRules}). Removed when the zombie
+     * stage (size 1→2→4→9, see {@link CubeSplitRules}). Removed when the zombie
      * dies or is cleared.
      */
     protected final Map<UUID, Long> cubeNextGrowAt = new HashMap<>();
@@ -180,6 +186,29 @@ public abstract class ZombieManager extends MapRuntime {
     // -------------------------------------------------- Slime / cube walking
     /** Slime-kind zombie UUID -> epoch ms of its next manual melee hit. */
     private final Map<UUID, Long> slimeNextAttackAt = new HashMap<>();
+
+    // ----------------------------------- Ghast triple fireball (2026-12-20 G-05)
+    /**
+     * Per-Ghast volley scheduler state for {@link #tickGhastVolleys()}.
+     * {@code shotsLeft == 0} means no volley in progress; the next volley may
+     * start once {@code nextVolleyAt} has passed. Volley cadence (4.5 s, 3
+     * shots, 4 ticks apart, 48 block range) and the fireball damage numbers
+     * are all [remake] in {@link FireballRules}.
+     */
+    private static final class GhastVolleyState {
+        private int shotsLeft;
+        private long nextShotAt;
+        private long nextVolleyAt;
+    }
+
+    /** Tracked Ghast UUID -> its triple-fireball volley state. Pruned on death/clear. */
+    private final Map<UUID, GhastVolleyState> ghastVolleys = new HashMap<>();
+
+    /** 1-tick task driving {@link #tickGhastVolleys()}; started with the session HUD tasks and cancelled on cleanup. */
+    protected BukkitTask ghastVolleyTask;
+
+    /** PDC marker set on every fireball spawned by our Ghast volleys (identifies them even after the Ghast dies). */
+    private final NamespacedKey ghastFireballKey;
 
     /** [remake] Horizontal walk speed of Slime / Magma zombies, blocks per tick. */
     private static final double SLIME_WALK_SPEED = 0.19;
@@ -482,7 +511,7 @@ public abstract class ZombieManager extends MapRuntime {
     protected LivingEntity spawnWaveZombieAt(final ZombieKind kind, final Location location) {
         if (CubeSplitRules.grows(kind)) {
             final int start = CubeSplitRules.INITIAL_GROWTH_SIZE;
-            return spawnZombieAt(kind, location, start, CubeSplitRules.maxHealth(start),
+            return spawnZombieAt(kind, location, start, CubeSplitRules.growthHealth(kind, start),
                     CubeSplitRules.growthAttackDamage(kind, start));
         }
         return spawnZombieAt(kind, location, -1, -1.0, -1.0);
@@ -805,15 +834,24 @@ public abstract class ZombieManager extends MapRuntime {
             }
             // Mega Magma stage-1 king carries the documented 90 armour cap; the
             // smaller stages get (Size+1)×3 (set when their split children spawn).
+            // G-07 (2026-12-20): the vanilla ARMOR attribute cannot express more
+            // than the 30-point clamp / 20-point (80%) effective cap, so the
+            // attribute is kept at 0 here (no vanilla armor layer, no double
+            // reduction) and the real 90-armour formula is applied once per hit
+            // by GameManager.applyMegaMagmaReduction (EntityDamageEvent MONITOR)
+            // using CubeSplitRules.megaMagmaArmor(size).
             if (kind == ZombieKind.MEGA_MAGMA && finalCubeSize > 0) {
                 final AttributeInstance armor = living.getAttribute(Attribute.ARMOR);
                 if (armor != null) {
-                    armor.setBaseValue(CubeSplitRules.megaMagmaArmor(finalCubeSize));
+                    armor.setBaseValue(0.0);
                 }
             }
             if (living instanceof org.bukkit.entity.Ghast ghast) {
                 // Original: Ghasts hang upside down in fixed spots and never move
                 // on their own (only pushed by a Giant / another Ghast's fireball).
+                // 2026-12-20 gap G-05: disabling the vanilla AI also disables the
+                // vanilla Ghast fireball goal, so the triple-fireball attack is
+                // the plugin's own tickGhastVolleys() (see FireballRules).
                 ghast.setGravity(false);
                 ghast.setAI(false);
             }
@@ -1073,8 +1111,9 @@ public abstract class ZombieManager extends MapRuntime {
                 squid.setRemainingAir(squid.getMaximumAir());
                 squid.setGravity(false);
             }
-            // M5: small blobs grow slowly (size 1→2→4). Handled before the
-            // window-break cooldown so a blob waiting on a board still grows.
+            // M5: small blobs grow slowly (size 1→2→4→9, full Size 9 captured
+            // 2026-12-20). Handled before the window-break cooldown so a blob
+            // waiting on a board still grows.
             final Long cubeGrowAt = cubeNextGrowAt.get(id);
             if (cubeGrowAt != null && now >= cubeGrowAt) {
                 growCube(entry.getValue(), entity, now);
@@ -1176,6 +1215,17 @@ public abstract class ZombieManager extends MapRuntime {
     protected void clearZombies() {
         cancelGiantWarnings();
         cancelRainbowVolleys();
+        // 2026-12-20 gap G-05: forget all Ghast volley schedules and remove any
+        // of our tagged fireballs still in flight so nothing can hurt a player
+        // or explode after the round / session (or game over) ended.
+        ghastVolleys.clear();
+        if (activeWorld != null) {
+            for (final Entity entity : activeWorld.getEntities()) {
+                if (entity instanceof final Fireball fireball && isGhastFireball(fireball)) {
+                    fireball.remove();
+                }
+            }
+        }
         final List<TrackedZombie> snapshot = new ArrayList<>(zombies.values());
         zombies.clear();
         nextWindowBreak.clear();
@@ -1831,9 +1881,12 @@ public abstract class ZombieManager extends MapRuntime {
             cubeNextGrowAt.remove(child.getUniqueId());
             cubeGrowAttempts.remove(child.getUniqueId());
             if (magmaFamily) {
+                // G-07: same as the king -- vanilla ARMOR stays 0; the custom
+                // (Size+1)×3 armour reduction is applied by
+                // GameManager.applyMegaMagmaReduction.
                 final AttributeInstance armor = child.getAttribute(Attribute.ARMOR);
                 if (armor != null) {
-                    armor.setBaseValue(CubeSplitRules.megaMagmaArmor(childSize));
+                    armor.setBaseValue(0.0);
                 }
             }
             // Count the child FIRST: spawnZombieAt already put it in `zombies`,
@@ -1859,12 +1912,16 @@ public abstract class ZombieManager extends MapRuntime {
     }
 
     /**
-     * M5 (16:0x correction): a small blob (Slime) / magma_blob grows slowly in
-     * the arena instead of splitting on death: size 1 (1 HP) → 2 (4 HP) → 4
-     * (16 HP), one stage every {@link CubeSplitRules#GROW_INTERVAL_MILLIS}.
-     * Each stage raises MAX_HEALTH to size², heals to the new max and scales
-     * ATTACK_DAMAGE by size (blob 0.5→1.0→2.0, magma 0.75→1.5→3.0). Called
-     * from maintainZombies when the scheduled time has come.
+     * M5 (16:0x correction; 2026-12-20 Size-9 capture): a small blob (Slime) /
+     * magma_blob grows slowly in the arena instead of splitting on death:
+     * size 1 (1 HP) → 2 (4 HP) → 4 (16 HP) → 9 (140 HP Slime Blob / 206 HP
+     * Magma Blob), one stage every
+     * {@link CubeSplitRules#GROW_INTERVAL_MILLIS}. The 1/2/4 health values keep
+     * the old vanilla size² placeholders [remake]; the final Size 9 health is
+     * anchored to the 2026-12-20 capture (tier-to-species assignment [remake]).
+     * Each stage raises MAX_HEALTH, heals to the new max and scales
+     * ATTACK_DAMAGE by size/9 [remake] (full-size blob 2.0 / magma 3.0).
+     * Called from maintainZombies when the scheduled time has come.
      */
     protected void growCube(final TrackedZombie tracked, final LivingEntity entity, final long now) {
         final UUID id = entity.getUniqueId();
@@ -1903,7 +1960,7 @@ public abstract class ZombieManager extends MapRuntime {
         }
         // setSize resets vanilla size-derived stats; apply our overrides after it.
         cube.setSize(next);
-        final double maxHp = CubeSplitRules.maxHealth(next);
+        final double maxHp = CubeSplitRules.growthHealth(kind, next);
         final AttributeInstance maxHealth = entity.getAttribute(Attribute.MAX_HEALTH);
         if (maxHealth != null) {
             maxHealth.setBaseValue(maxHp);
@@ -1978,6 +2035,335 @@ public abstract class ZombieManager extends MapRuntime {
         }
     }
 
+    // --------------------------------------- 2026-12-20 G-04 / G-05 explosions
+    // Charged Creeper detonation + Ghast triple fireballs. The vanilla
+    // explosion is cancelled in ExplosionPrimeEvent, so neither attack can
+    // break the fixed AA map or start fires. Player damage is applied with
+    // Player#damage(amount, sessionZombie) so it runs through the existing
+    // GameManager.handleEntityDamage (lethal -> existing downPlayer, otherwise
+    // normal health loss). Every number is an explicit [remake] in
+    // FireballRules (no published AA data for either attack).
+
+    /**
+     * ExplosionPrimeEvent (HIGHEST): takes over every explosion that belongs
+     * to this session.
+     * <ul>
+     *   <li>A fireball tagged by {@link #tickGhastVolleys()} (PDC): cancel the
+     *       vanilla explosion unconditionally — even after its Ghast died, the
+     *       session ended or cleanup is running — and while RUNNING apply
+     *       {@link FireballRules#ghastFireballDamage} to players around it.</li>
+     *   <li>A tracked {@link ZombieKind#CHARGED_CREEPER}: cancel the vanilla
+     *       explosion (no blocks, no fire, no uncontrolled entity damage). While
+     *       RUNNING it detonates through {@link #detonateChargedCreeper}:
+     *       players within {@link FireballRules#CREEPER_EXPLOSION_RADIUS} take
+     *       {@link FireballRules#creeperExplosionDamage}, then the creeper is
+     *       removed and settled like a no-killer death (never a player kill).
+     *       In any other phase the vanilla swell simply resets.</li>
+     * </ul>
+     * Because the event is cancelled, the vanilla block-destruction, fire and
+     * entity-damage stages never run for these two attacks.
+     */
+    public void handleExplosionPrime(final ExplosionPrimeEvent event) {
+        if (event == null || event.getEntity() == null) {
+            return;
+        }
+        final Entity entity = event.getEntity();
+        if (entity instanceof final Fireball fireball && isGhastFireball(fireball)) {
+            event.setCancelled(true);
+            if (session != null && !cleaningUp && session.getPhase() == GamePhase.RUNNING) {
+                detonateGhastFireball(fireball);
+            }
+            return;
+        }
+        if (session == null || cleaningUp) {
+            return;
+        }
+        final TrackedZombie tracked = zombies.get(entity.getUniqueId());
+        if (tracked == null || tracked.kind() != ZombieKind.CHARGED_CREEPER) {
+            return;
+        }
+        event.setCancelled(true);
+        if (session.getPhase() == GamePhase.RUNNING && entity instanceof final LivingEntity creeper) {
+            detonateChargedCreeper(creeper);
+        }
+    }
+
+    /**
+     * Belt-and-braces {@code EntityExplodeEvent} (HIGHEST): if an explosion
+     * owned by the session (tracked zombie, our tagged Ghast fireball or a
+     * tracked-zombie-owned projectile) ever reaches the vanilla block stage,
+     * strip its block list and yield. {@link #handleExplosionPrime} already
+     * cancels these explosions before this event can fire.
+     */
+    public void handleEntityExplode(final EntityExplodeEvent event) {
+        if (event == null || event.getEntity() == null) {
+            return;
+        }
+        if (isSessionExplosionSource(event.getEntity())) {
+            event.blockList().clear();
+            event.setYield(0.0f);
+        }
+    }
+
+    /** True for a tagged Ghast fireball, a tracked zombie or a tracked-zombie-owned projectile. */
+    private boolean isSessionExplosionSource(final Entity entity) {
+        if (entity == null) {
+            return false;
+        }
+        if (entity instanceof final Fireball fireball && isGhastFireball(fireball)) {
+            return true;
+        }
+        if (zombies.containsKey(entity.getUniqueId()) || isZombieOrOwnedProjectile(entity)) {
+            return true;
+        }
+        return entity instanceof final Projectile projectile
+                && projectile.getShooter() instanceof final Entity shooter
+                && zombies.containsKey(shooter.getUniqueId());
+    }
+
+    /** True for a fireball spawned by {@link #tickGhastVolleys()} (PDC tag survives its shooter's death). */
+    protected boolean isGhastFireball(final Projectile projectile) {
+        return projectile != null
+                && projectile.getPersistentDataContainer().has(ghastFireballKey, PersistentDataType.BYTE);
+    }
+
+    /**
+     * 1-tick Ghast volley scheduler (gap G-05). For every living tracked
+     * {@link ZombieKind#GHAST}: when no volley is in progress and its [remake]
+     * 4.5 s cooldown elapsed, fire three non-incendiary, PDC-tagged
+     * {@link LargeFireball}s 4 ticks apart at the nearest living participant
+     * within [remake] 48 blocks. A due volley with no target in range fires
+     * nothing and retries after 250 ms. Dead / removed Ghasts are pruned here
+     * and in {@link #clearZombies()}; the task itself is cancelled in
+     * {@code cleanupSession} / {@code abortSetup} / {@code shutdown}.
+     */
+    protected void tickGhastVolleys() {
+        if (session == null || cleaningUp || activeWorld == null) {
+            return;
+        }
+        if (session.getPhase() != GamePhase.RUNNING) {
+            return;
+        }
+        final long now = System.currentTimeMillis();
+        // Drop state of Ghasts that died / were removed / are no longer tracked.
+        final Iterator<Map.Entry<UUID, GhastVolleyState>> stateIterator = ghastVolleys.entrySet().iterator();
+        while (stateIterator.hasNext()) {
+            final Map.Entry<UUID, GhastVolleyState> entry = stateIterator.next();
+            final TrackedZombie tracked = zombies.get(entry.getKey());
+            final LivingEntity ghast = tracked == null ? null : tracked.entity();
+            if (tracked == null || tracked.kind() != ZombieKind.GHAST || ghast == null
+                    || !ghast.isValid() || ghast.isDead()) {
+                stateIterator.remove();
+            }
+        }
+        for (final Map.Entry<UUID, TrackedZombie> entry : zombies.entrySet()) {
+            final TrackedZombie tracked = entry.getValue();
+            if (tracked.kind() != ZombieKind.GHAST) {
+                continue;
+            }
+            final LivingEntity ghast = tracked.entity();
+            if (ghast == null || !ghast.isValid() || ghast.isDead()) {
+                continue;
+            }
+            final GhastVolleyState state = ghastVolleys.computeIfAbsent(entry.getKey(), id -> {
+                final GhastVolleyState fresh = new GhastVolleyState();
+                // [remake] short grace period after the Ghast is first seen.
+                fresh.nextShotAt = now + FireballRules.GHAST_FIRST_VOLLEY_DELAY_MILLIS;
+                fresh.nextVolleyAt = fresh.nextShotAt;
+                return fresh;
+            });
+            if (now < state.nextShotAt) {
+                continue;
+            }
+            final Player target = nearestAlivePlayer(ghast.getLocation());
+            if (target == null || target.getWorld() != ghast.getWorld()
+                    || target.getLocation().distanceSquared(ghast.getLocation())
+                    > FireballRules.GHAST_TARGET_RANGE * FireballRules.GHAST_TARGET_RANGE) {
+                // No living participant in range: hold fire; an interrupted volley is not resumed as damage.
+                state.shotsLeft = 0;
+                state.nextShotAt = now + FireballRules.GHAST_RETRY_MILLIS;
+                continue;
+            }
+            if (state.shotsLeft <= 0) {
+                if (now < state.nextVolleyAt) {
+                    state.nextShotAt = state.nextVolleyAt;
+                    continue;
+                }
+                state.shotsLeft = FireballRules.GHAST_VOLLEY_SIZE;
+                state.nextVolleyAt = now + FireballRules.GHAST_VOLLEY_INTERVAL_MILLIS;
+            }
+            final int shotIndex = FireballRules.GHAST_VOLLEY_SIZE - state.shotsLeft;
+            fireGhastFireball(ghast, target, shotIndex);
+            state.shotsLeft--;
+            state.nextShotAt = state.shotsLeft <= 0 ? state.nextVolleyAt
+                    : now + FireballRules.GHAST_SHOT_INTERVAL_MILLIS;
+        }
+    }
+
+    /**
+     * Spawns one tagged, non-incendiary {@link LargeFireball} from the Ghast's
+     * eye toward {@code target} with the [remake] centred yaw fan of
+     * {@link FireballRules#ghastSpreadYawDegrees(int)}. Shooter is the Ghast
+     * (so a direct hit on a player is attributed to it and direct hits on
+     * tracked zombies are already cancelled as zombie-owned projectile damage).
+     */
+    private void fireGhastFireball(final LivingEntity ghast, final Player target, final int shotIndex) {
+        final Location eye = ghast.getEyeLocation();
+        final Location aim = target.getLocation().clone().add(0.0,
+                Math.max(0.2, target.getEyeHeight() * 0.5), 0.0);
+        Vector direction = aim.toVector().subtract(eye.toVector());
+        if (direction.lengthSquared() < 1.0e-6) {
+            return;
+        }
+        direction.normalize();
+        // [remake] deterministic yaw fan around the Y axis (-4 deg / 0 / +4 deg for 3 shots).
+        final double yaw = Math.toRadians(FireballRules.ghastSpreadYawDegrees(shotIndex));
+        final double cos = Math.cos(yaw);
+        final double sin = Math.sin(yaw);
+        direction = new Vector(direction.getX() * cos - direction.getZ() * sin, direction.getY(),
+                direction.getX() * sin + direction.getZ() * cos);
+        final Location spawn = eye.clone().add(
+                direction.clone().multiply(FireballRules.GHAST_FIREBALL_SPAWN_OFFSET));
+        final World world = ghast.getWorld();
+        try {
+            final LargeFireball fireball = world.spawn(spawn, LargeFireball.class, f -> {
+                f.setShooter(ghast);
+                f.setIsIncendiary(false);
+                f.setYield((float) FireballRules.GHAST_FIREBALL_EXPLOSION_RADIUS);
+                f.getPersistentDataContainer().set(ghastFireballKey, PersistentDataType.BYTE, (byte) 1);
+            });
+            // [remake] initial speed; vanilla fireball drag/acceleration still applies.
+            fireball.setVelocity(direction.clone().multiply(FireballRules.GHAST_FIREBALL_SPEED));
+        } catch (final RuntimeException ex) {
+            plugin.getLogger().log(Level.WARNING, "Could not launch Ghast fireball", ex);
+        }
+    }
+
+    /**
+     * Custom Ghast fireball blast (gap G-05): [remake] linear fall-off damage
+     * to living participants only, explosion sound, no blocks, no fire and no
+     * damage to other session zombies. The vanilla explosion is never created
+     * (see {@link #handleExplosionPrime}); the fireball itself is discarded by
+     * vanilla right after the cancelled prime event.
+     */
+    private void detonateGhastFireball(final Fireball fireball) {
+        final Location center = fireball.getLocation().clone();
+        final World world = center.getWorld();
+        if (world == null) {
+            return;
+        }
+        // Attribute the knock-down to the tracked Ghast while it is still
+        // alive (killerDisplayName -> "Ghast"); otherwise use generic damage.
+        LivingEntity shooter = null;
+        final ProjectileSource source = fireball.getShooter();
+        if (source instanceof final LivingEntity living && living.isValid() && !living.isDead()
+                && zombies.containsKey(living.getUniqueId())) {
+            shooter = living;
+        }
+        damagePlayersAround(center, FireballRules::ghastFireballDamage, shooter);
+        world.playSound(center, Sound.ENTITY_GENERIC_EXPLODE, 1.0f, 1.25f);
+    }
+
+    /**
+     * Custom Charged Creeper detonation (gap G-04): [remake] fall-off player
+     * damage, explosion sound, then the creeper removes itself. No blocks, no
+     * fire, no damage to other session zombies. Paper 26.2's vanilla creeper
+     * explosion ends with {@code discard(EXPLODE)} and never fires
+     * EntityDeathEvent, so the tracked accounting is settled here exactly like
+     * the no-killer branch of {@link #handleEntityDeath}: remaining zombies is
+     * decremented, no player gets a kill / gold, and no power-up drop roll is
+     * made for a self-detonation.
+     */
+    private void detonateChargedCreeper(final LivingEntity creeper) {
+        final Location center = creeper.getLocation().clone();
+        final World world = center.getWorld();
+        if (world == null) {
+            return;
+        }
+        final int hit = damagePlayersAround(center, FireballRules::creeperExplosionDamage, creeper);
+        world.playSound(center, Sound.ENTITY_GENERIC_EXPLODE, 1.0f, 0.9f);
+        creeper.remove();
+        settleSelfDetonated(creeper.getUniqueId());
+        plugin.getLogger().info("[creeper] Charged Creeper detonated at " + center.getBlockX() + ","
+                + center.getBlockY() + "," + center.getBlockZ() + " (remake radius "
+                + FireballRules.CREEPER_EXPLOSION_RADIUS + "): " + hit
+                + " player(s) hit; vanilla blocks/fire suppressed");
+    }
+
+    /**
+     * Applies a plugin-controlled blast to every living participant around
+     * {@code center} with the [remake] fall-off {@code damageAt} (0 outside
+     * the radius). {@link Player#setNoDamageTicks(int)} is reset to 0 right
+     * before each hit so all three fireballs of a volley (4 ticks apart) —
+     * and a fireball's vanilla direct hit followed by its explosion — actually
+     * land for the remade numbers instead of being swallowed by the vanilla
+     * hurt-immunity window. The damage call fires the normal damage events,
+     * so GameManager.handleEntityDamage still turns lethal damage into the
+     * existing downPlayer path. {@code damager} is the session zombie that
+     * gets blamed for a knock-down (null -> generic damage, "Unknown").
+     */
+    private int damagePlayersAround(final Location center, final java.util.function.DoubleUnaryOperator damageAt,
+                                    final Entity damager) {
+        final World world = center.getWorld();
+        if (world == null || session == null) {
+            return 0;
+        }
+        int hit = 0;
+        for (final GamePlayer gp : session.getPlayers()) {
+            if (gp.isDowned() || session.getPhase() != GamePhase.RUNNING) {
+                continue;
+            }
+            final Player player = Bukkit.getPlayer(gp.getUuid());
+            if (player == null || !player.isOnline() || player.isDead() || player.getWorld() != world) {
+                continue;
+            }
+            final double distance = player.getLocation().distance(center);
+            final double damage = damageAt.applyAsDouble(distance);
+            if (damage <= 0.0) {
+                continue;
+            }
+            player.setNoDamageTicks(0);
+            if (damager != null) {
+                player.damage(damage, damager);
+            } else {
+                player.damage(damage);
+            }
+            hit++;
+        }
+        return hit;
+    }
+
+    /**
+     * Settles a tracked zombie that removed itself (Charged Creeper
+     * detonation): the same bookkeeping as the invalid-entity branch of
+     * {@link #maintainZombies} / the no-killer branch of
+     * {@link #handleEntityDeath} — drop every per-zombie state entry, decrement
+     * remaining zombies while RUNNING and run the round-clear check.
+     */
+    private void settleSelfDetonated(final UUID zombieId) {
+        final TrackedZombie tracked = zombies.remove(zombieId);
+        if (tracked == null) {
+            return;
+        }
+        nextWindowBreak.remove(zombieId);
+        burnUntil.remove(zombieId);
+        zombieNavNext.remove(zombieId);
+        cubeNextGrowAt.remove(zombieId);
+        cubeGrowAttempts.remove(zombieId);
+        megaChainCubes.remove(zombieId);
+        clearRainbowVolleyState(zombieId);
+        ghastVolleys.remove(zombieId);
+        if (session == null || session.getPhase() != GamePhase.RUNNING) {
+            return;
+        }
+        session.discardRemainingZombie();
+        if (session.isRoundClear()) {
+            onRoundCleared();
+        } else {
+            updateHud();
+        }
+    }
+
     // --------------------------------------------------------------- cleanup
 
     protected void abortSetup() {
@@ -2002,6 +2388,8 @@ public abstract class ZombieManager extends MapRuntime {
             windowRepairTask = null;
             cancelTask(slimeWalkTask);
             slimeWalkTask = null;
+            cancelTask(ghastVolleyTask);
+            ghastVolleyTask = null;
             clearDoorHolograms();
             sneakRepairNextAt.clear();
             clearComponentDisplays();
@@ -2081,6 +2469,8 @@ public abstract class ZombieManager extends MapRuntime {
             windowRepairTask = null;
             cancelTask(slimeWalkTask);
             slimeWalkTask = null;
+            cancelTask(ghastVolleyTask);
+            ghastVolleyTask = null;
             clearDoorHolograms();
             sneakRepairNextAt.clear();
             clearComponentDisplays();

@@ -1329,7 +1329,7 @@ public final class GameCoreSelfTest {
     }
 
     // ------------------------------------------------------------------
-    // DEAD (30 s revive window expired) + next-round resurrection
+    // DEAD (25 s revive window expired) + next-round resurrection
     // ------------------------------------------------------------------
 
     private static void testDeadAndRoundStartRevive() {
