@@ -40,8 +40,10 @@ public final class ZombiesAAPlugin extends JavaPlugin {
         getServer().getPluginManager().registerEvents(new GameListener(gameManager), this);
         // M4Runtime carries a handful of its own @EventHandler methods (lucky-chest
         // claim via right-clicking the floating reward, Team Machine / Perk Vending
-        // menu clicks, power-up pickups, revive armor-stand interactions). It must be
-        // registered as its own listener or none of those events ever reach it.
+        // menu clicks, power-up pickups, revive armor-stand interactions). It is
+        // registered HERE exactly once and must NOT also self-register inside its
+        // constructor: doing both made every M4 event fire twice (2026-12-19
+        // feedback: a picked-up power-up printed its chat message twice).
         getServer().getPluginManager().registerEvents(gameManager.m4Runtime(), this);
         lobbyManager = new LobbyManager(this, worldManager, gameManager);
         getServer().getPluginManager().registerEvents(lobbyManager, this);

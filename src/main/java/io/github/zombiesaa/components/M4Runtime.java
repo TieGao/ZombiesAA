@@ -80,7 +80,10 @@ public final class M4Runtime implements Listener {
         handlers.put(ComponentType.ULTIMATE_MACHINE, new UltimateMachine());
         handlers.put(ComponentType.AMMO_REFILL, new AmmoRefillMachine());
         handlers.put(ComponentType.WEAPON_SHOP, new WeaponShopMachine());
-        plugin.getServer().getPluginManager().registerEvents(this, plugin);
+        // NOTE: do NOT register this listener here. ZombiesAAPlugin.onEnable
+        // registers it once; registering in both places made every
+        // @EventHandler fire twice (2026-12-19 21:0x feedback: a picked-up
+        // power-up printed its chat message twice).
         luckyClaims.sweepStaleMarkers();
         revives.sweepStaleMarkers();
         powerUps.sweepStaleMarkers();

@@ -928,6 +928,20 @@ final class RuntimeSelfTest {
                         "Ammo Refill", "", "", 0L, null, 0, 21, false)
                         .equals("Ammo Refill — 500 G"),
                 "round 21 = Ammo Refill — 500 G");
+        // Regression guard for the 2026-12-19 double-registration bug: every
+        // M4Runtime @EventHandler must be registered exactly ONCE, otherwise
+        // power-up pickups / menu clicks / lucky-chest claims run twice (the
+        // picked-up power-up printed its chat message twice).
+        int m4PickupListeners = 0;
+        for (final org.bukkit.plugin.RegisteredListener registered
+                : org.bukkit.event.entity.EntityPickupItemEvent.getHandlerList()
+                        .getRegisteredListeners()) {
+            if (registered.getListener() instanceof io.github.zombiesaa.components.M4Runtime) {
+                m4PickupListeners++;
+            }
+        }
+        check(lines, counts, "m4.event_registration.single", m4PickupListeners == 1,
+                "m4_pickup_listeners=" + m4PickupListeners);
         int validPool = 0;
         for (final String token : map.luckyChestPool()) {
             try {
