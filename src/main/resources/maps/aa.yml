@@ -2713,7 +2713,8 @@ components:
     y: 72
     z: 27
   confirmed: true
-  note: Quartz-pillar machine x5..7,y72..75,z28 at the Park Entrance; the player marked the armor upgrade point at 6,72,27 (quartz_pillar); client note-1 盔甲.
+  note: Quartz-pillar machine x5..7,y72..75,z28 at the Park Entrance; area trigger radius 3.0 around (6,72,27). The temporary anchor pillar placed there on 2026-12-19 19:32 was removed per player request at 19:38.
+  radius: 3.0
 - id: real_lucky_chest_coaster
   type: lucky_chest
   name: Lucky Chest (Roller Coaster)

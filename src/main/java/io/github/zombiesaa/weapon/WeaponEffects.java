@@ -339,8 +339,7 @@ public abstract class WeaponEffects extends ZombieManager {
             if (!inCone && !pointBlank) {
                 continue;
             }
-            final RayTraceResult blockHit = activeWorld.rayTraceBlocks(eye, toUnit, distance,
-                    FluidCollisionMode.NEVER, true);
+            final RayTraceResult blockHit = traceOccludingBlock(eye, toUnit, distance);
             if (blockHit != null && blockHit.getHitPosition() != null) {
                 final double blockDistance = blockHit.getHitPosition().distance(eye.toVector());
                 if (blockDistance < distance - SHOTGUN_LINE_OF_SIGHT_MARGIN) {
@@ -381,8 +380,7 @@ public abstract class WeaponEffects extends ZombieManager {
     public PelletTrace tracePellet(final Location eye, final Vector direction, final double maxRange,
                                    final double hitbox) {
         double range = maxRange;
-        final RayTraceResult blockHit = activeWorld.rayTraceBlocks(eye, direction, range,
-                FluidCollisionMode.NEVER, true);
+        final RayTraceResult blockHit = traceOccludingBlock(eye, direction, range);
         double blockDistance = -1.0;
         if (blockHit != null && blockHit.getHitPosition() != null) {
             blockDistance = blockHit.getHitPosition().distance(eye.toVector());
@@ -401,5 +399,47 @@ public abstract class WeaponEffects extends ZombieManager {
             endpoint = blockHit.getHitPosition().toLocation(activeWorld);
         }
         return new PelletTrace(entityHit, blockHit, blockDistance, endpoint);
+    }
+
+    /**
+     * Bullet-blocking rule (2026-12-19 19:38 user feedback: "枪不应该能被木板半砖
+     * 阻挡"): wooden planks and (half) slabs — e.g. the window barricades and
+     * their sill — keep their collision box for movement but no longer terminate
+     * a hitscan ray. Every other solid block still blocks the shot.
+     */
+    private static boolean ignoresBullet(final Material type) {
+        if (type == null) {
+            return false;
+        }
+        final String name = type.name();
+        return name.endsWith("_PLANKS") || name.endsWith("_SLAB");
+    }
+
+    /**
+     * First block hit along {@code direction} that actually stops a bullet.
+     * Wooden planks and slabs are skipped: the trace continues just past them
+     * (max 12 passes) until a real occluder or {@code maxRange} is reached.
+     */
+    private RayTraceResult traceOccludingBlock(final Location eye, final Vector direction,
+                                                final double maxRange) {
+        Location from = eye.clone();
+        double travelled = 0.0;
+        for (int pass = 0; pass < 12; pass++) {
+            final double remaining = maxRange - travelled;
+            if (remaining <= 0.05) {
+                return null;
+            }
+            final RayTraceResult hit = activeWorld.rayTraceBlocks(from, direction, remaining,
+                    FluidCollisionMode.NEVER, true);
+            if (hit == null || hit.getHitPosition() == null || hit.getHitBlock() == null) {
+                return null;
+            }
+            if (!ignoresBullet(hit.getHitBlock().getType())) {
+                return hit;
+            }
+            from = hit.getHitPosition().toLocation(activeWorld).add(direction.clone().multiply(0.02));
+            travelled = from.toVector().distance(eye.toVector());
+        }
+        return null;
     }
 }

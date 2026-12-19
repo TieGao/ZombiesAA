@@ -588,16 +588,6 @@ public abstract class MapRuntime extends HudManager {
                 index++;
                 continue;
             }
-            // Session-start safety: an exact-trigger machine with an air trigger
-            // block cannot be clicked (and its selftest anchor check fails);
-            // restore the quartz-pillar anchor if something removed it.
-            if (component.radius() <= 0.0) {
-                final BlockPos trigger = component.trigger();
-                final Block triggerBlock = activeWorld.getBlockAt(trigger.x(), trigger.y(), trigger.z());
-                if (triggerBlock.getType().isAir() || triggerBlock.isLiquid()) {
-                    triggerBlock.setType(Material.QUARTZ_PILLAR, false);
-                }
-            }
             // Displays float over the average of every trigger block (main +
             // extra-triggers), so the double Lucky Chest's label is centered
             // between its two halves; single-trigger components are unchanged.

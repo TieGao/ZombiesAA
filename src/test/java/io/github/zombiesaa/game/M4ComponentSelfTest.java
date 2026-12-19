@@ -896,10 +896,16 @@ public final class M4ComponentSelfTest {
 
         final ComponentDefinition armor = map.component("real_armor_shop_parkentrance").orElseThrow();
         eq(new BlockPos(6, 72, 27), armor.trigger(),
-                "armor shop trigger moved to the marked quartz pillar (6,72,27)");
-        eq(0.0, armor.radius(), "armor shop stays exact-trigger only");
+                "armor shop trigger stays at the marked point (6,72,27)");
+        // 2026-12-19 19:40: the temporary quartz-pillar anchor block at the
+        // trigger was removed per player request ("把这个从地图删了"), so the
+        // armor shop now uses a 3-block area trigger around the quartz-pillar
+        // machine wall (z=28) instead of requiring an exact air block.
+        eq(3.0, armor.radius(), "armor shop uses the area trigger radius 3.0");
         eq(armor, map.componentAt(new BlockPos(6, 72, 27)).orElse(null),
-                "armor shop matches the marked quartz pillar");
+                "armor shop exact trigger still matches");
+        eq(armor, map.componentNear(new BlockPos(6, 72, 27)).orElse(null),
+                "armor shop area trigger matches near the machine");
         check(map.componentAt(new BlockPos(6, 73, 28)).isEmpty(),
                 "old armor shop trigger (6,73,28) is no longer mapped");
 
