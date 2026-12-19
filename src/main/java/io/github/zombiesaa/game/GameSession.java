@@ -211,6 +211,16 @@ public final class GameSession {
     public static final long INSTA_KILL_KILL_GOLD = 50L;
 
     /**
+     * Base gold paid to the caster for one successful Lightning Rod cast,
+     * before the session gold multiplier is applied (2026-12-20 in-game
+     * screenshots: the strike line is followed by {@code +50 Gold (Lightning
+     * Rod)}). Paid once per cast via {@link #awardSkillGold(UUID, long, long)};
+     * Double Gold scales it to 100 G. It is independent of Insta Kill's
+     * per-kill reward (which may also fire for the zombies this cast kills).
+     */
+    public static final long LIGHTNING_ROD_SKILL_GOLD = 50L;
+
+    /**
      * Result of {@link #tryOpenLuckyChest(String, long, int, UUID, long)}.
      *
      * @param outcome       what happened
@@ -599,6 +609,46 @@ public final class GameSession {
     /** Convenience overload using {@link System#currentTimeMillis()} as {@code now}. */
     public long awardInstaKillKillGold(final UUID playerUuid) {
         return awardInstaKillKillGold(playerUuid, System.currentTimeMillis());
+    }
+
+    /**
+     * Credits gold for a successful skill cast while RUNNING (2026-12-20
+     * screenshots: Lightning Rod pays {@code +50 Gold (Lightning Rod)} to the
+     * caster once per successful cast). The reward is
+     * {@code floor(baseGold * effectiveGoldMultiplierPercent(now) / 100)} like
+     * every other gold award, so Double Gold doubles it (50 G -> 100 G).
+     *
+     * <p>Unlike {@link #awardWeaponHitGold(UUID, long, long)} this is NOT
+     * suppressed while Insta Kill is active: the cast's own +50 is separate
+     * from the Insta Kill per-kill reward that {@code damageZombieFromSession}
+     * may credit for the zombies it kills. It does not change the kill counter
+     * or the remaining-zombie count.</p>
+     *
+     * <p>Returns 0 and changes nothing when the session is not RUNNING, the
+     * player is null/unknown, or {@code baseGold < 0}. A 0% multiplier or a
+     * zero base is a valid call that credits 0.</p>
+     *
+     * @param playerUuid UUID of the caster receiving the skill gold
+     * @param baseGold   base skill gold before the session multiplier (>= 0)
+     * @param now        wall-clock milliseconds used for Double Gold expiry
+     * @return gold actually added to the player (0 on refusal or zero award)
+     */
+    public long awardSkillGold(final UUID playerUuid, final long baseGold, final long now) {
+        if (baseGold < 0L || phase != GamePhase.RUNNING) {
+            return 0L;
+        }
+        final GamePlayer player = getPlayer(playerUuid);
+        if (player == null) {
+            return 0L;
+        }
+        final long reward = GameRules.applyPercent(baseGold, effectiveGoldMultiplierPercent(now));
+        player.addGold(reward);
+        return reward;
+    }
+
+    /** Convenience overload using {@link System#currentTimeMillis()} as {@code now}. */
+    public long awardSkillGold(final UUID playerUuid, final long baseGold) {
+        return awardSkillGold(playerUuid, baseGold, System.currentTimeMillis());
     }
 
     /**

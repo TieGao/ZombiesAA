@@ -217,9 +217,19 @@ public final class M4Runtime implements Listener {
         return powerUps.debugPowerUp(sender, playerName, powerUpId);
     }
 
-    /** Called by the zombie layer when a tracked zombie dies. */
+    /**
+     * Called by the zombie layer when a tracked zombie dies. Power-up drops are
+     * non-critical cosmetics: any runtime failure is logged and swallowed here
+     * so it can never abort {@code ZombieManager.handleEntityDeath} (cube
+     * split / worm spawn / round-clear / HUD update run after this hook).
+     */
     public void onZombieKilled(final Location deathLocation, final double dropChance, final int lifetimeSeconds) {
-        powerUps.onZombieKilled(deathLocation, dropChance, lifetimeSeconds);
+        try {
+            powerUps.onZombieKilled(deathLocation, dropChance, lifetimeSeconds);
+        } catch (final RuntimeException ex) {
+            plugin.getLogger().log(java.util.logging.Level.WARNING,
+                    "Power-up drop hook failed — ignored so the death event can finish", ex);
+        }
     }
 
     /** Drops a visible tagged power-up item; exposed for admin/testing hooks. */

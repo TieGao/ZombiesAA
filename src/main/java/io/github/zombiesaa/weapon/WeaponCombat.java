@@ -4,6 +4,7 @@ import io.github.zombiesaa.game.CombatRules;
 import io.github.zombiesaa.game.GamePhase;
 import io.github.zombiesaa.game.GamePlayer;
 import io.github.zombiesaa.game.GameRules;
+import io.github.zombiesaa.game.GameFeedbackText;
 import io.github.zombiesaa.game.GameRuntimeBase.HitAccumulator;
 import io.github.zombiesaa.game.GameRuntimeBase.PelletTrace;
 import io.github.zombiesaa.game.GameRuntimeBase.ShotgunTarget;
@@ -39,6 +40,7 @@ import io.github.zombiesaa.weapon.ShotBehavior;
 import io.github.zombiesaa.zombie.ZombieKind;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.title.Title;
 import org.bukkit.Bukkit;
 import org.bukkit.Color;
@@ -133,6 +135,15 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
      */
     private static final long DOOR_REFUSAL_THROTTLE_MILLIS = 1_000L;
     private final Map<UUID, Map<String, Long>> doorRefusalAt = new HashMap<>();
+
+    /**
+     * Empty-ammo chat hint throttle (2026-12-20 screenshot ③): at most one
+     * "This weapon is out of ammo! ..." line per player per second, so
+     * repeatedly right-clicking a dry gun cannot flood chat. Auto-reload and
+     * the "Reloading..." feedback are untouched.
+     */
+    private static final long OUT_OF_AMMO_FEEDBACK_THROTTLE_MILLIS = 1_000L;
+    private final Map<UUID, Long> outOfAmmoMessageAt = new HashMap<>();
 
     protected WeaponCombat(final ZombiesAAPlugin plugin, final WorldManager worldManager) {
         super(plugin, worldManager);
@@ -508,13 +519,47 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
             maybeAutoReload(player, gp, type, System.currentTimeMillis());
         } else if (result == WeaponState.FireResult.EMPTY) {
             if (!maybeAutoReload(player, gp, type, now)) {
-                feedback(player, type.getDisplayName() + " is out of ammo.", NamedTextColor.RED);
+                // 2026-12-20 screenshot ③: the old red actionbar
+                // "<Name> is out of ammo." becomes a coloured chat hint.
+                sendOutOfAmmoMessage(player);
             }
         } else if (result == WeaponState.FireResult.RELOADING) {
             feedback(player, "Reloading...", NamedTextColor.YELLOW);
         }
         // COOLDOWN: silently ignore the extra click. It is the gun's shoot
         // cooldown, not a reload; the next click after the interval fires.
+    }
+
+    /**
+     * Chat line shown when the player tries to fire with an empty magazine and
+     * no reserve ammo (2026-12-20 screenshot ③):
+     * {@code This weapon is out of ammo! You can refill ammo at the place that
+     * you purchased the weapon, with the Max Ammo Power Up, or at the Refill
+     * Ammo wall shop.}
+     * Red sentence, with "Max Ammo" and "Power Up" highlighted in bold blue.
+     * Sent through chat, never the actionbar, and throttled per player.
+     */
+    static Component outOfAmmoMessage() {
+        return Component.text(GameFeedbackText.OUT_OF_AMMO_PREFIX, NamedTextColor.RED)
+                .append(Component.text(GameFeedbackText.MAX_AMMO_LABEL, NamedTextColor.BLUE,
+                        TextDecoration.BOLD))
+                .append(Component.text(" "))
+                .append(Component.text(GameFeedbackText.POWER_UP_LABEL, NamedTextColor.BLUE,
+                        TextDecoration.BOLD))
+                .append(Component.text(GameFeedbackText.OUT_OF_AMMO_MIDDLE, NamedTextColor.RED))
+                .append(Component.text(GameFeedbackText.REFILL_AMMO_WALL_SHOP_LABEL, NamedTextColor.RED))
+                .append(Component.text(".", NamedTextColor.RED));
+    }
+
+    /** Sends {@link #outOfAmmoMessage()} to {@code player} at most once per second. */
+    private void sendOutOfAmmoMessage(final Player player) {
+        final long now = System.currentTimeMillis();
+        final Long last = outOfAmmoMessageAt.get(player.getUniqueId());
+        if (last != null && now - last < OUT_OF_AMMO_FEEDBACK_THROTTLE_MILLIS) {
+            return;
+        }
+        outOfAmmoMessageAt.put(player.getUniqueId(), now);
+        player.sendMessage(outOfAmmoMessage());
     }
 
     /**
@@ -611,13 +656,14 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
     }
 
     /**
-     * Hit feedback as a chat message, matching the original server's tellraw
-     * (2026-12-20 in-game chat screenshots):
-     * {@code +<gold> Gold (<total>)} in gold with the post-credit gold balance
-     * in gray, and {@code " (Critical Hit)"} in gold before the total for a
-     * critical hit. Never shown in the actionbar. Delegates to the instance
-     * {@link #sendGoldChat(Player, long, boolean)} so it can read the player's
-     * current gold from the session.
+     * Hit feedback as a chat message, matching the original server's tellraw:
+     * {@code +<gold> Gold[ (Critical Hit)]} in gold. Never shown in the
+     * actionbar. Delegates to {@link #sendGoldChat(Player, long, boolean)}.
+     *
+     * <p>2026-12-20 user feedback: the trailing gray running balance
+     * {@code " (<total>)"} is intentionally NOT shown on the gold-gain line
+     * (the sidebar already shows gold); the format is only
+     * {@code +N Gold} / {@code +N Gold (Critical Hit)}.</p>
      */
     protected void sendHitGold(final Player player, final long gold, final boolean critical) {
         sendGoldChat(player, gold, critical);

@@ -2,6 +2,7 @@ package io.github.zombiesaa.components;
 
 import io.github.zombiesaa.game.GamePhase;
 import io.github.zombiesaa.game.GamePlayer;
+import io.github.zombiesaa.game.GameFeedbackText;
 import io.github.zombiesaa.game.GameSession;
 import io.github.zombiesaa.map.ComponentDefinition;
 import net.kyori.adventure.text.Component;
@@ -233,8 +234,8 @@ public final class PerkVendingMachine implements MachineHandler {
             case MAX_TIER -> M4Runtime.message(player, "Extra Health is already at tier "
                     + PerkType.MAX_EXTRA_HEALTH_TIER + ".", NamedTextColor.YELLOW);
             case INSUFFICIENT_GOLD -> {
-                M4Runtime.message(player, perk.getDisplayName() + " costs " + result.cost()
-                        + " G (you have " + result.remainingGold() + " G).", NamedTextColor.RED);
+                // 2026-12-20 screenshot ④: generic insufficient-gold line.
+                M4Runtime.message(player, GameFeedbackText.NOT_ENOUGH_GOLD, NamedTextColor.RED);
                 player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.7f, 1.0f);
             }
             default -> M4Runtime.message(player, "You cannot buy that perk now.", NamedTextColor.RED);

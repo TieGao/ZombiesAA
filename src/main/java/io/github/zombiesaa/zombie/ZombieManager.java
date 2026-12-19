@@ -496,9 +496,13 @@ public abstract class ZombieManager extends MapRuntime {
      * landing column exists the zombie falls back to the normal window spawn
      * so the wave count stays intact.
      */
-    /** Giant-family kind (all three armour tiers use the same 3 street spawn points). */
+    /**
+     * Giant-family kind (gold/iron/diamond + R61+ dedicated rainbow giant):
+     * every Giant uses the same 3 street spawn points and 9 s warning.
+     */
     protected static boolean isGiantKind(final ZombieKind kind) {
-        return kind == ZombieKind.GIANT || kind == ZombieKind.GIANT_IRON || kind == ZombieKind.GIANT_DIAMOND;
+        return kind == ZombieKind.GIANT || kind == ZombieKind.GIANT_IRON
+                || kind == ZombieKind.GIANT_DIAMOND || kind == ZombieKind.RAINBOW_GIANT;
     }
 
     /**

@@ -1,6 +1,7 @@
 package io.github.zombiesaa.components;
 
 import io.github.zombiesaa.game.GamePlayer;
+import io.github.zombiesaa.game.GameFeedbackText;
 import io.github.zombiesaa.game.GameSession;
 import io.github.zombiesaa.map.ComponentDefinition;
 import io.github.zombiesaa.weapon.WeaponState;
@@ -47,8 +48,8 @@ public final class AmmoRefillMachine implements MachineHandler {
         final int round = session.getRound();
         final long cost = AmmoRefillRules.costForRound(round);
         if (!gp.spendGold(cost)) {
-            M4Runtime.message(player, "Ammo Refill costs " + cost + " G in round " + round
-                    + " (you have " + gp.getGold() + " G).", NamedTextColor.RED);
+            // 2026-12-20 screenshot ④: generic insufficient-gold line.
+            M4Runtime.message(player, GameFeedbackText.NOT_ENOUGH_GOLD, NamedTextColor.RED);
             player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.7f, 1.0f);
             return;
         }

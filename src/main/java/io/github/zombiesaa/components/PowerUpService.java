@@ -75,6 +75,18 @@ public final class PowerUpService {
     private static final long DROP_FLASH_PERIOD_MILLIS = 500L;
     /** [remake] §1: original drops hover roughly two blocks above the floor. */
     private static final double DROP_HOVER_HEIGHT = 2.0;
+    /**
+     * Placeholder profile name for the textured power-up heads. Paper 26.2's
+     * {@code CraftPlayerProfile.createAuthLibProfile} (called by
+     * {@code Bukkit.createProfile}) rejects names longer than 16 characters
+     * with {@code IllegalArgumentException: Name cannot be longer than 16
+     * characters}; the previous value {@code "zombiesaa_powerup"} (18 chars)
+     * made every CARPENTER / INSTA_KILL head drop throw during zombie death.
+     * This is 12 chars; the owner UUID below is still the synthetic id, the
+     * name is only the profile placeholder. (ZombieHead uses
+     * {@code "zombiesaa_head"}, 14 chars, which is fine.)
+     */
+    static final String HEAD_PROFILE_NAME = "zombiesaa_pu";
 
     private final M4Runtime host;
     private final NamespacedKey powerUpKey;
@@ -318,6 +330,23 @@ public final class PowerUpService {
      * single random AA power-up item is dropped at the death spot.
      */
     public void onZombieKilled(final Location deathLocation, final double dropChance, final int lifetimeSeconds) {
+        try {
+            trySpawnDropOnKill(deathLocation, dropChance, lifetimeSeconds);
+        } catch (final RuntimeException ex) {
+            // 2026-12-20 live log: an IllegalArgumentException from
+            // Bukkit.createProfile (profile name > 16 chars) escaped this hook
+            // through ZombieManager.handleEntityDeath and skipped
+            // splitCubeOnDeath / onRoundCleared / updateHud. A power-up drop is
+            // non-critical cosmetics: log and swallow so the death settlement
+            // always finishes.
+            host.plugin.getLogger().log(java.util.logging.Level.WARNING,
+                    "Power-up drop failed on a zombie kill — skipped (death settlement continues)", ex);
+        }
+    }
+
+    /** The actual drop roll; always called inside the try/catch of {@link #onZombieKilled}. */
+    private void trySpawnDropOnKill(final Location deathLocation, final double dropChance,
+                                    final int lifetimeSeconds) {
         final GameSession session = host.game.currentSession();
         prunePowerUpDrops();
         if (session == null || session.getPhase() != GamePhase.RUNNING || deathLocation == null
@@ -436,16 +465,30 @@ public final class PowerUpService {
      * source head name/hash/base64 are on {@link PowerUpType} and recorded in
      * {@code verify/2026-12-19_powerup_drop_styles.md}.
      */
-    private static void applyHeadTexture(final SkullMeta skull, final PowerUpType type) {
+    private void applyHeadTexture(final SkullMeta skull, final PowerUpType type) {
         final String base64 = type.headTextureBase64();
         if (base64 == null) {
             return;
         }
-        final UUID ownerId = UUID.nameUUIDFromBytes(
-                ("zombiesaa:powerup:" + type.getId()).getBytes(StandardCharsets.UTF_8));
-        final PlayerProfile profile = Bukkit.createProfile(ownerId, "zombiesaa_powerup");
-        profile.setProperty(new ProfileProperty("textures", base64));
-        skull.setPlayerProfile(profile);
+        try {
+            // Paper 26.2 rejects profile names > 16 chars (HEAD_PROFILE_NAME is 12).
+            final UUID ownerId = UUID.nameUUIDFromBytes(
+                    ("zombiesaa:powerup:" + type.getId()).getBytes(StandardCharsets.UTF_8));
+            final PlayerProfile profile = Bukkit.createProfile(ownerId, HEAD_PROFILE_NAME);
+            profile.setProperty(new ProfileProperty("textures", base64));
+            skull.setPlayerProfile(profile);
+        } catch (final RuntimeException ex) {
+            // Cosmetic only: fall back to a plain PLAYER_HEAD item (the drop,
+            // its PDC tag, title and pickup logic are unaffected) and never let
+            // a skull/profile failure escape into the death event.
+            try {
+                skull.setPlayerProfile(null);
+            } catch (final RuntimeException ignored) {
+                // keep the untextured head even if clearing the profile fails
+            }
+            host.plugin.getLogger().warning("Could not apply " + type.getId()
+                    + " head texture — falling back to a plain PLAYER_HEAD: " + ex);
+        }
     }
 
     /**

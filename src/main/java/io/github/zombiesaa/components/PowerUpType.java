@@ -21,16 +21,24 @@ import java.util.Locale;
  * chest, Carpenter / Insta Kill = textured player heads. Only the pure-JDK
  * model kind and head metadata (name/hash/base64) live here; PowerUpService
  * maps them to Bukkit {@code Material} / {@code SkullMeta}.</p>
+ *
+ * <p><b>2026-12-20 02:40 head-texture correction:</b> the user's WorldTools
+ * captures ({@code out/_user_zips/car_heads_entities.json} and
+ * {@code insta_kill_heads_entities.json}) show the real power-up heads. The
+ * earlier guesses from {@code out/_web/heads.csv} (Lumberjack
+ * {@code f209d141…}, Glowing Skull {@code e18f2127…}) are obsolete; the hashes
+ * below are the captured {@code textures} property values. See
+ * {@code verify/2026-12-19_powerup_drop_styles.md}.</p>
  */
 public enum PowerUpType {
     INSTA_KILL("insta_kill", "Insta Kill", 10_000L, false, 'c',
-            DropModel.PLAYER_HEAD, "Glowing Skull",
-            "e18f2127d727647c2365249b519ad676aacc76c6752d61f85801f7bfd444d330"),
+            DropModel.PLAYER_HEAD, "Insta Kill",
+            "b9628d9b3d76827f433c833ea9d951b4b87a5fa78a7b87e5e2bbbe4de3166d3"),
     MAX_AMMO("max_ammo", "Max Ammo", 0L, false, '9', DropModel.ARROW, null, null),
     DOUBLE_GOLD("double_gold", "Double Gold", 30_000L, false, '6', DropModel.SUNFLOWER, null, null),
     SHOPPING_SPREE("shopping_spree", "Shopping Spree", 20_000L, false, '5', DropModel.ENDER_CHEST, null, null),
-    CARPENTER("carpenter", "Carpenter", 0L, false, '9', DropModel.PLAYER_HEAD, "Lumberjack",
-            "f209d141b81927b569c6cd1d4fe5dca31253ce2052f26267ced54c83412813c8"),
+    CARPENTER("carpenter", "Carpenter", 0L, false, '9', DropModel.PLAYER_HEAD, "Carpenter",
+            "862dea35e1d345416e8139777563c3b6b04073bab952531154da6834d7cf5aa"),
     BONUS_GOLD("bonus_gold", "Bonus Gold", 0L, true, '6', DropModel.GOLD_BLOCK, null, null);
 
     /** Item model of the ground drop; PowerUpService maps each value to one Bukkit Material. */
@@ -45,7 +53,11 @@ public enum PowerUpType {
     /** Legacy {@code &} colour code of the drop title / bold chat accent (§1). */
     private final char themedColorCode;
     private final DropModel dropModel;
-    /** minecraft-heads CSV display name of the head texture; null for non-head models. */
+    /**
+     * Internal label of the head texture (the in-game power-up label from the
+     * WorldTools capture: "Insta Kill" / "Carpenter"); null for non-head models.
+     * Not shown to players — the drop title comes from {@link #allCapsTitle()}.
+     */
     private final String headName;
     /** textures.minecraft.net hash of the head texture; null for non-head models. */
     private final String headHash;

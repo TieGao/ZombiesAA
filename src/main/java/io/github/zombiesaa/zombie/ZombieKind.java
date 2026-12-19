@@ -3,9 +3,10 @@ package io.github.zombiesaa.zombie;
 import java.util.Locale;
 
 /**
- * Every enemy kind spawned across rounds 1-60 of Alien Arcadium (18 kinds from
- * R1-R30 plus 4 added for R31-R60), plus {@link #EARTHWORM}, the small variant
- * a Worm Zombie turns into on death (summoned, not listed in the round tables).
+ * Every enemy kind spawned across rounds 1-105 of Alien Arcadium (18 kinds
+ * from R1-R30, 4 added for R31-R60 and 8 added for R61-R105 = 30 round kinds),
+ * plus {@link #EARTHWORM}, the small variant a Worm Zombie turns into on death
+ * (summoned, not listed in the round tables).
  *
  * <p>The kind names (and which rounds use them) come from the archived wave
  * table {@code 02_数值表/AA全回合刷怪表.json} and the zombiesutils-core 2.7.1
@@ -15,6 +16,15 @@ import java.util.Locale;
  * placeholder values, and most of the later kinds are explicit "M5 playable
  * placeholders" that must be replaced when real data is found. A few R31-R60
  * additions do have an archived anchor (see the per-constant javadoc).</p>
+ *
+ * <p>R61-R105 additions (2026-12-20): {@link #ZOMBIE_WOLF}, {@link #BLAZE},
+ * {@link #FIRE_LORD}, {@link #MOLTEN_ZOMBIE}, {@link #RAINBOW_GIANT},
+ * {@link #DA_BOMB}, {@link #GUARDIAN_ZOMBIE} and {@link #WORLD_ENDER}. All
+ * eight already had a registered {@code ZombieAppearance} entry; their
+ * HP/attack/speed values are explicit {@code [remake]} placeholders unless
+ * noted (World Ender HP 500 is the archived NamuWiki figure). Their special
+ * AI/mechanics are not modelled yet — see
+ * {@code verify/2026-12-20_rounds_61_105.md}.</p>
  *
  * <p>{@link #ranged()} marks a ranged / special-threat kind; not all of those
  * are wired to a custom ranged attack yet. Keep this enum free of Bukkit
@@ -73,6 +83,74 @@ public enum ZombieKind {
      * [remake]. The charged/powered visual comes from the appearance entry.
      */
     CHARGED_CREEPER("charged_creeper", "Charged Creeper", 20.0, 0.0, 0.25, false),
+    /**
+     * Zombie Wolf (WINDOW spawn class, R61-93). Wiki: faster than normal
+     * zombies and can enter through windows without breaking as many
+     * barricades; the R61+ variant is "even more dangerous than the wolves in
+     * RIP Dead End". HP 24 / attack 4.0 / speed 0.35 are [remake] placeholders
+     * (no archived exact numbers). Appearance zombie_wolf = angry vanilla wolf.
+     */
+    ZOMBIE_WOLF("zombie_wolf", "Zombie Wolf", 24.0, 4.0, 0.35, false),
+    /**
+     * Blaze (BLAZE spawn class, R64-95; 20+6 per cycle round). Wiki: vanilla
+     * Blaze that cannot move and deals no melee damage but has the highest
+     * health of the non-boss mobs; the AA R64+ variant has more health/damage
+     * than Dead End's. HP 40 / attack 0.0 / speed 0.20 are [remake]
+     * placeholders; vanilla blaze AI is kept and the stationary/no-melee
+     * details are not fully modelled.
+     */
+    BLAZE("blaze", "Blaze", 40.0, 0.0, 0.20, true),
+    /**
+     * Fire Lord (WINDOW spawn class, R65/75/85/95). Wiki: a fire zombie that
+     * can melt players, deals high damage and produces magma cubes when it
+     * attacks; appearance fire_lord = Surtur head + blaze rod. HP 80 /
+     * attack 8.0 / speed 0.25 are [remake] placeholders; the melt/burn aura
+     * and magma-cube summon are not modelled.
+     */
+    FIRE_LORD("fire_lord", "Fire Lord", 80.0, 8.0, 0.25, false),
+    /**
+     * Molten Zombie (WINDOW spawn class, R65-97). Wiki: can melt players and
+     * deal high damage; appearance molten_zombie = Fire Golem head + leather
+     * armour + golden sword. HP 50 / attack 8.0 / speed 0.25 are [remake]
+     * placeholders; melting/burn mechanics are not modelled.
+     */
+    MOLTEN_ZOMBIE("molten_zombie", "Molten Zombie", 50.0, 8.0, 0.25, false),
+    /**
+     * Rainbow Giant (GIANT spawn class, R54-100; dedicated kind from R61+).
+     * Wiki: like a Giant with rainbow leather armour and a golden sword,
+     * upgraded to a diamond sword from R85 / R90 / R95 onwards. HP 150 /
+     * attack 10.0 / speed 0.26 are [remake] placeholders matched to the gold
+     * {@link #GIANT}; the appearance keeps the golden sword (the per-round
+     * diamond sword upgrades are not modelled). Included in
+     * {@code ZombieManager.isGiantKind} so it uses the Giant street points and
+     * the 9 s Giant warning.
+     */
+    RAINBOW_GIANT("rainbow_giant", "Rainbow Giant", 150.0, 10.0, 0.26, false),
+    /**
+     * Da Bomb / Boom (WINDOW spawn class, R66-98). Wiki: a baby zombie with a
+     * black bomb on its head that explodes on death; appearance da_bomb =
+     * baby zombie + Bob-Omb player head. HP 20 / attack 3.0 / speed 0.28 are
+     * [remake] placeholders; the death explosion is not modelled.
+     */
+    DA_BOMB("da_bomb", "Da Bomb", 20.0, 3.0, 0.28, false),
+    /**
+     * Guardian Zombie (WINDOW spawn class, R89/99; replaces Eye Hunter in the
+     * X9b variant). Wiki: the second most dangerous zombie, periodically fires
+     * laser beams; R89+ is "even more dangerous" than Dead End's. Appearance
+     * guardian_zombie = Guardian player head on a zombie. HP 40 / attack 6.0 /
+     * speed 0.25 are [remake] placeholders; the laser attack is not modelled.
+     */
+    GUARDIAN_ZOMBIE("guardian_zombie", "Guardian Zombie", 40.0, 6.0, 0.25, true),
+    /**
+     * World Ender (BOSS spawn class, R101 only: 1 at 5 s). NamuWiki
+     * cross-check: 500 HP, 20 armour, spawns on the midfield red carpet and
+     * wipes the whole team with lightning after 5 seconds unless killed.
+     * Appearance world_ender = wither skeleton + enchanted diamond armour +
+     * diamond sword. HP 500 is archived; armour 20, the 5 s wipe, the red
+     * carpet spawn and its boss AI are not modelled yet. Attack 0.0 / speed
+     * 0.20 are [remake] placeholders (it has no melee attack).
+     */
+    WORLD_ENDER("world_ender", "World Ender", 500.0, 0.0, 0.20, true),
     /**
      * Summoned small variant of Worm Zombie (not in the round tables): when a
      * {@link #WORM_ZOMBIE} dies it turns into this baby zombie with the

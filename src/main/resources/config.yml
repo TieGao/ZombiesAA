@@ -34,7 +34,11 @@ party:
 # M2 AA runtime tunables (seconds unless noted). A new /zombies start or
 # /party join aa reads them again, so /zombies reload is enough between games.
 game:
-  countdown-seconds: 3
+  # Opening intro/preparation phase before round 1 (2026-12-20 feedback, default 30).
+  # The whole intro (title + waiting-lobby sidebar + PINK bossbar + countdown tick
+  # sounds) runs during this phase; 0 skips it and starts round 1 immediately.
+  # Clamped to 0..120 by GameManager.readTimingConfig().
+  countdown-seconds: 30
   round-gap-seconds: 3
   game-over-delay-seconds: 3
   # Zombies break one intact window board when within this radius of it.

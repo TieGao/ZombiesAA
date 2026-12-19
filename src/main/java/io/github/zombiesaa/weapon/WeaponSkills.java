@@ -4,6 +4,7 @@ import io.github.zombiesaa.game.CombatRules;
 import io.github.zombiesaa.game.GamePhase;
 import io.github.zombiesaa.game.GamePlayer;
 import io.github.zombiesaa.game.GameRules;
+import io.github.zombiesaa.game.GameFeedbackText;
 import io.github.zombiesaa.game.GameSession;
 import io.github.zombiesaa.game.HotbarLayout;
 import io.github.zombiesaa.components.M4Runtime;
@@ -35,6 +36,7 @@ import io.github.zombiesaa.weapon.ShotBehavior;
 import io.github.zombiesaa.zombie.ZombieKind;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.title.Title;
 import org.bukkit.Bukkit;
 import org.bukkit.Color;
@@ -148,11 +150,21 @@ public abstract class WeaponSkills extends WeaponEffects {
                 return;
             }
             gp.startSkillCooldown(now);
+            // 2026-12-20 in-game screenshots: every successful cast (non-empty
+            // targets, at least one struck zombie) pays the caster +50 Gold
+            // (Lightning Rod), scaled by Double Gold. It is credited up front,
+            // like weapon hit gold, so the cast that kills the final round's
+            // last zombie still pays before the session can move to GAME_OVER;
+            // the strike line and the source-tagged gold line are sent after
+            // the hits in the screenshot's order. Insta Kill's own per-kill
+            // reward from damageZombieFromSession is separate and unaffected.
+            final long castGold = session.awardSkillGold(gp.getUuid(),
+                    GameSession.LIGHTNING_ROD_SKILL_GOLD, now);
             final Location origin = player.getEyeLocation();
             Location previous = origin.clone();
             Location firstLocation = null;
             int hit = 0;
-            int killed = 0;
+            String struckName = null;
             for (final LivingEntity target : targets) {
                 if (target == null || !target.isValid() || target.isDead() || target.getHealth() <= 0.0
                         || session == null || session.getPhase() != GamePhase.RUNNING) {
@@ -161,12 +173,15 @@ public abstract class WeaponSkills extends WeaponEffects {
                 final Location center = target.getLocation().clone()
                         .add(0.0, target.getHeight() * 0.55, 0.0);
                 final Location targetLocation = target.getLocation().clone();
-                damageZombieFromSession(target, player, LIGHTNING_ROD_DAMAGE);
-                final boolean dead = !target.isValid() || target.isDead() || target.getHealth() <= 0.0;
-                hit++;
-                if (dead) {
-                    killed++;
+                if (hit == 0) {
+                    // Single-target "You struck <Name>" line: tracked kind's
+                    // display name (Worm Zombie -> "Worm"), else the entity name.
+                    final TrackedZombie tracked = zombies.get(target.getUniqueId());
+                    struckName = GameFeedbackText.lightningRodTargetName(
+                            tracked == null ? null : tracked.kind(), target.getName());
                 }
+                damageZombieFromSession(target, player, LIGHTNING_ROD_DAMAGE);
+                hit++;
                 drawParticleLine(previous, center, 0.35, Particle.ELECTRIC_SPARK);
                 activeWorld.spawnParticle(Particle.ELECTRIC_SPARK, center, 12, 0.25, 0.35, 0.25, 0.1);
                 if (firstLocation == null) {
@@ -178,8 +193,15 @@ public abstract class WeaponSkills extends WeaponEffects {
                 activeWorld.strikeLightningEffect(firstLocation);
                 activeWorld.playSound(firstLocation, Sound.ENTITY_LIGHTNING_BOLT_THUNDER, 0.8f, 1.15f);
             }
-            feedback(player, "Lightning Rod: " + formatDamage(LIGHTNING_ROD_DAMAGE) + " HP x " + hit
-                    + (killed > 0 ? "  (" + killed + " killed)" : ""), NamedTextColor.AQUA);
+            if (hit > 0) {
+                // Chat (not the actionbar): strike line first, then the cast
+                // gold "+50 Gold (Lightning Rod)" (gold, no balance tail, no
+                // critical tag). The old "80 HP x N" actionbar text is gone.
+                player.sendMessage(lightningRodStrikeMessage(hit, struckName));
+                if (castGold > 0L) {
+                    sendGoldChat(player, castGold, false, GameFeedbackText.LIGHTNING_ROD_SOURCE);
+                }
+            }
             updateHud();
             return;
         }
@@ -188,6 +210,35 @@ public abstract class WeaponSkills extends WeaponEffects {
             applyHeal(player);
             updateHud();
         }
+    }
+
+    /**
+     * Coloured Lightning Rod strike chat line (2026-12-20 in-game screenshots):
+     * {@code You struck <N> enemies with your Lightning Rod Skill!} for two or
+     * more struck enemies ("You struck " / " enemies with your " / " Skill!"
+     * green, the number yellow, "Lightning Rod" bold aqua) or
+     * {@code You struck <Name> with your Lightning Rod Skill!} for exactly one
+     * (name red). The plain text matches
+     * {@link GameFeedbackText#lightningRodStrikeLine(int, String)}.
+     */
+    static Component lightningRodStrikeMessage(final int hit, final String singleTargetName) {
+        final Component message = Component.text("You struck ", NamedTextColor.GREEN);
+        if (hit >= 2) {
+            return message
+                    .append(Component.text(String.valueOf(hit), NamedTextColor.YELLOW))
+                    .append(Component.text(" enemies with your ", NamedTextColor.GREEN))
+                    .append(Component.text(GameFeedbackText.LIGHTNING_ROD_SOURCE, NamedTextColor.AQUA,
+                            TextDecoration.BOLD))
+                    .append(Component.text(" Skill!", NamedTextColor.GREEN));
+        }
+        final String name = singleTargetName == null || singleTargetName.isBlank()
+                ? GameFeedbackText.UNKNOWN_TARGET_NAME : singleTargetName;
+        return message
+                .append(Component.text(name, NamedTextColor.RED))
+                .append(Component.text(" with your ", NamedTextColor.GREEN))
+                .append(Component.text(GameFeedbackText.LIGHTNING_ROD_SOURCE, NamedTextColor.AQUA,
+                        TextDecoration.BOLD))
+                .append(Component.text(" Skill!", NamedTextColor.GREEN));
     }
 
     /** Zombies hit by Lightning Rod: primary aimed target plus nearby ones, capped at 50. */

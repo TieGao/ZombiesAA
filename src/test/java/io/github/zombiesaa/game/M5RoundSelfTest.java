@@ -24,12 +24,15 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Dependency-free M5 self-test for the first sixty rounds' spawn table:
- * the 23-kind {@link ZombieKind} catalog, multi-wave {@link RoundDefinition}s,
- * the {@code waves:} map schema in {@link MapLoader}, and the bundled
- * {@code maps/aa.yml} R1–R60 data checked against the archived table
- * ({@code 02_数值表/AA全回合刷怪表.json}) plus the zombiesutils-core 2.7.1
- * wave data ({@code tools/moddata/wavedata_aa.json}).
+ * Dependency-free M5 self-test for the full 105-round spawn table:
+ * the 31-kind {@link ZombieKind} catalog (30 round kinds + EARTHWORM summon),
+ * multi-wave {@link RoundDefinition}s, the {@code waves:} map schema in
+ * {@link MapLoader}, and the bundled {@code maps/aa.yml} R1–R105 data checked
+ * against the archived table ({@code 02_数值表/AA全回合刷怪表.json}) plus the
+ * zombiesutils-core 2.7.1 wave data ({@code tools/moddata/wavedata_aa.json}).
+ * R61–R105 (appended 2026-12-20 by {@code tools/m5_rounds_from_mod_61_105.py})
+ * add the eight new kinds zombie_wolf, blaze, fire_lord, molten_zombie,
+ * rainbow_giant, da_bomb, guardian_zombie and world_ender.
  *
  * <p>Run with {@code scripts/test-m5.ps1}. Only the pure-JDK classes plus the
  * SnakeYAML jar (for MapLoader) are on the classpath — no Paper API.</p>
@@ -210,20 +213,124 @@ public final class M5RoundSelfTest {
             {"the_old_one:13"},
             {"the_old_one:2", "mini_space_blaster:60"}};
 
+    // ------------------------------------------------------------------
+    // R61-R105 (zombiesutils-core 2.7.1 wave data, appended 2026-12-20 by
+    // tools/m5_rounds_from_mod_61_105.py; exact totals/waves/delays and exact
+    // spawn classes per wave; only the species split inside multi-species
+    // WINDOW classes is the documented listed-order weight estimate).
+    // ------------------------------------------------------------------
+
+    /** Per-round zombie totals R61-R105 (mod zombie_count sum; 45 rounds). */
+    static final int[] R61_105_TOTALS = {
+            90, 70, 90, 92, 87, 89, 86, 87, 87, 84, 95, 73, 92, 90, 86, 91, 89, 90, 89, 89,
+            95, 75, 95, 96, 93, 94, 94, 93, 92, 91, 97, 77, 97, 98, 95, 95, 94, 95, 95, 97,
+            1, 1, 1, 1, 1};
+
+    /**
+     * Per-wave offsets (seconds) R61-R105 (mod ticks/20).  All R61-R100 cycles
+     * are 6 waves @10/14/18/22/26/30s except R75/R76 (mod ticks 540/640 ->
+     * 27s/32s, the archive's template says 26s/30s) and the R101-R105 final
+     * rounds (@5s, one wave).
+     */
+    static final int[][] R61_105_DELAYS = {
+            {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30},
+            {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30},
+            {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30},
+            {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30},
+            {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 27, 32},
+            {10, 14, 18, 22, 27, 32}, {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30},
+            {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30},
+            {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30},
+            {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30},
+            {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30},
+            {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30},
+            {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30},
+            {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30},
+            {10, 14, 18, 22, 26, 30}, {5}, {5}, {5}, {5}, {5}};
+
+    /** Per-wave zombie_count R61-R105 (mod zombie_count, exact). */
+    static final int[][] R61_105_WAVE_COUNTS = {
+            {20, 14, 14, 14, 14, 14}, {20, 10, 10, 10, 10, 10}, {10, 16, 16, 16, 16, 16},
+            {20, 14, 14, 14, 15, 15}, {20, 16, 12, 13, 13, 13}, {10, 16, 12, 17, 17, 17},
+            {10, 15, 15, 15, 15, 16}, {10, 15, 15, 15, 16, 16}, {10, 15, 15, 15, 16, 16},
+            {10, 14, 13, 16, 15, 16}, {20, 15, 15, 15, 15, 15}, {20, 12, 11, 10, 10, 10},
+            {10, 17, 17, 16, 16, 16}, {17, 14, 14, 15, 15, 15}, {18, 14, 13, 14, 14, 13},
+            {11, 17, 12, 17, 17, 17}, {10, 17, 16, 15, 15, 16}, {12, 16, 15, 15, 16, 16},
+            {10, 16, 16, 15, 16, 16}, {10, 15, 15, 16, 16, 17}, {20, 15, 15, 15, 15, 15},
+            {20, 12, 12, 11, 10, 10}, {10, 17, 17, 17, 17, 17}, {20, 15, 15, 16, 15, 15},
+            {20, 16, 14, 15, 15, 13}, {11, 17, 13, 18, 18, 17}, {10, 17, 17, 17, 15, 18},
+            {13, 16, 16, 16, 16, 16}, {11, 17, 17, 15, 16, 16}, {10, 15, 15, 17, 17, 17},
+            {20, 16, 16, 15, 15, 15}, {20, 12, 12, 12, 11, 10}, {10, 18, 18, 17, 17, 17},
+            {20, 15, 15, 16, 16, 16}, {20, 16, 14, 15, 15, 15}, {11, 17, 13, 18, 18, 18},
+            {10, 17, 17, 17, 17, 16}, {13, 16, 16, 16, 17, 17}, {11, 17, 17, 16, 17, 17},
+            {11, 16, 16, 18, 18, 18}, {1}, {1}, {1}, {1}, {1}};
+
+    /** Per-round per-kind totals R61-R105 (pins the reviewed species allocation). */
+    static final String[][] R61_105_KIND_TOTALS = {
+            {"magma_blob:20", "zombie_wolf:70"},
+            {"clown:70"},
+            {"charged_creeper:60", "zombie_wolf:30"},
+            {"worm_zombie:70", "the_old_one:2", "blaze:20"},
+            {"sentinel:39", "blaze:6", "fire_lord:26", "molten_zombie:13", "rainbow_giant:3"},
+            {"magma_blob:15", "charged_creeper:49", "da_bomb:25"},
+            {"magma_blob:35", "the_old_one:1", "fire_lord:33", "molten_zombie:17"},
+            {"worm_zombie:40", "iron_golem:25", "the_old_one:2", "da_bomb:20"},
+            {"eye_hunter:43", "clown:28", "the_old_one:2", "mini_space_blaster:14"},
+            {"clown:45", "iron_golem:25", "the_old_one:8", "rainbow_giant:6"},
+            {"magma_blob:20", "zombie_wolf:75"},
+            {"clown:73"},
+            {"charged_creeper:61", "zombie_wolf:31"},
+            {"worm_zombie:67", "the_old_one:3", "blaze:20"},
+            {"sentinel:38", "blaze:6", "fire_lord:26", "molten_zombie:13", "rainbow_giant:3"},
+            {"magma_blob:15", "charged_creeper:51", "da_bomb:25"},
+            {"magma_blob:35", "the_old_one:1", "fire_lord:35", "molten_zombie:18"},
+            {"worm_zombie:42", "iron_golem:25", "the_old_one:2", "da_bomb:21"},
+            {"eye_hunter:44", "clown:29", "the_old_one:2", "mini_space_blaster:14"},
+            {"clown:48", "iron_golem:25", "the_old_one:10", "rainbow_giant:6"},
+            {"magma_blob:20", "zombie_wolf:75"},
+            {"clown:75"},
+            {"charged_creeper:63", "zombie_wolf:32"},
+            {"worm_zombie:73", "the_old_one:3", "blaze:20"},
+            {"sentinel:42", "blaze:6", "fire_lord:28", "molten_zombie:14", "rainbow_giant:3"},
+            {"magma_blob:15", "charged_creeper:53", "da_bomb:26"},
+            {"magma_blob:35", "the_old_one:1", "fire_lord:39", "molten_zombie:19"},
+            {"worm_zombie:44", "iron_golem:25", "the_old_one:2", "da_bomb:22"},
+            {"clown:45", "the_old_one:2", "mini_space_blaster:30", "guardian_zombie:15"},
+            {"clown:50", "iron_golem:25", "the_old_one:10", "rainbow_giant:6"},
+            {"magma_blob:20", "zombie_wolf:77"},
+            {"clown:77"},
+            {"charged_creeper:65", "zombie_wolf:32"},
+            {"worm_zombie:75", "the_old_one:3", "blaze:20"},
+            {"sentinel:43", "blaze:6", "fire_lord:29", "molten_zombie:14", "rainbow_giant:3"},
+            {"magma_blob:15", "charged_creeper:53", "da_bomb:27"},
+            {"magma_blob:35", "the_old_one:1", "fire_lord:39", "molten_zombie:19"},
+            {"worm_zombie:45", "iron_golem:25", "the_old_one:2", "da_bomb:23"},
+            {"clown:47", "the_old_one:2", "mini_space_blaster:31", "guardian_zombie:15"},
+            {"clown:56", "iron_golem:25", "the_old_one:10", "rainbow_giant:6"},
+            {"world_ender:1"},
+            {"the_old_one:1"},
+            {"the_old_one:1"},
+            {"the_old_one:1"},
+            {"the_old_one:1"}};
+
     private static int srcTotal(final int r) {
-        return r <= 30 ? SOURCE_TOTALS[r - 1] : R31_60_TOTALS[r - 31];
+        return r <= 30 ? SOURCE_TOTALS[r - 1]
+                : r <= 60 ? R31_60_TOTALS[r - 31] : R61_105_TOTALS[r - 61];
     }
 
     private static int[] srcDelays(final int r) {
-        return r <= 30 ? SOURCE_DELAYS[r - 1] : R31_60_DELAYS[r - 31];
+        return r <= 30 ? SOURCE_DELAYS[r - 1]
+                : r <= 60 ? R31_60_DELAYS[r - 31] : R61_105_DELAYS[r - 61];
     }
 
     private static int[] modWaveCounts(final int r) {
-        return r <= 30 ? MOD_WAVE_COUNTS[r - 1] : R31_60_WAVE_COUNTS[r - 31];
+        return r <= 30 ? MOD_WAVE_COUNTS[r - 1]
+                : r <= 60 ? R31_60_WAVE_COUNTS[r - 31] : R61_105_WAVE_COUNTS[r - 61];
     }
 
     private static String[] kindTotals(final int r) {
-        return r <= 30 ? EXPECTED_KIND_TOTALS[r - 1] : R31_60_KIND_TOTALS[r - 31];
+        return r <= 30 ? EXPECTED_KIND_TOTALS[r - 1]
+                : r <= 60 ? R31_60_KIND_TOTALS[r - 31] : R61_105_KIND_TOTALS[r - 61];
     }
 
     public static void main(final String[] args) throws Exception {
@@ -232,6 +339,7 @@ public final class M5RoundSelfTest {
         testBundledRoundTable();
         testWaveAllocationInvariants();
         testR31to60Table();
+        testR61to105Table();
         testMapLoaderWavesSchema();
         testMapLoaderRejectsBadRounds();
         testCubeSplitRules();
@@ -248,16 +356,19 @@ public final class M5RoundSelfTest {
     // ------------------------------------------------------------------ kinds
 
     private static void testZombieKindCatalog() {
-        eq(23L, ZombieKind.values().length,
-                "18 R1-R30 + 4 R31-R60 round kinds + EARTHWORM summon = 23 ZombieKind constants");
+        eq(31L, ZombieKind.values().length,
+                "18 R1-R30 + 4 R31-R60 + 8 R61-R105 round kinds + EARTHWORM summon = 31 ZombieKind constants");
         final List<String> expectedIds = List.of("alien", "eye_hunter", "pig_zombie", "space_grunt",
                 "worm_zombie", "space_blaster", "rainbow_zombie", "blob", "sentinel", "clown", "ghast",
                 "chagluglu", "iron_golem", "giant", "giant_iron", "giant_diamond", "magma_blob", "mega_blob",
                 "the_old_one", "mega_magma", "mini_space_blaster", "charged_creeper",
+                "zombie_wolf", "blaze", "fire_lord", "molten_zombie", "rainbow_giant", "da_bomb",
+                "guardian_zombie", "world_ender",
                 "earthworm");
         final EnumSet<ZombieKind> ranged = EnumSet.of(ZombieKind.EYE_HUNTER, ZombieKind.SPACE_BLASTER,
                 ZombieKind.RAINBOW_ZOMBIE, ZombieKind.CLOWN, ZombieKind.GHAST,
-                ZombieKind.MINI_SPACE_BLASTER);
+                ZombieKind.MINI_SPACE_BLASTER, ZombieKind.BLAZE, ZombieKind.GUARDIAN_ZOMBIE,
+                ZombieKind.WORLD_ENDER);
         final List<String> ids = new ArrayList<>();
         for (final ZombieKind kind : ZombieKind.values()) {
             ids.add(kind.id());
@@ -284,6 +395,22 @@ public final class M5RoundSelfTest {
         eq(20.0, ZombieKind.EYE_HUNTER.maxHealth(), "Eye Hunter keeps 20 HP");
         eq(0.25, ZombieKind.EYE_HUNTER.movementSpeed(), "Eye Hunter keeps 0.25 speed");
         check(ZombieKind.EYE_HUNTER.ranged(), "Eye Hunter is ranged (skeleton bow)");
+        // R61-R105 additions: ids parse and the documented/remake stats stay pinned.
+        eq(ZombieKind.ZOMBIE_WOLF, ZombieKind.byId("Zombie Wolf"), "byId 'Zombie Wolf' -> zombie_wolf");
+        eq(ZombieKind.RAINBOW_GIANT, ZombieKind.byId("rainbow-giant"), "byId 'rainbow-giant' -> rainbow_giant");
+        eq(ZombieKind.GUARDIAN_ZOMBIE, ZombieKind.byId("guardian_zombie"), "byId guardian_zombie");
+        eq(ZombieKind.WORLD_ENDER, ZombieKind.byId("world_ender"), "byId world_ender");
+        eq(24.0, ZombieKind.ZOMBIE_WOLF.maxHealth(), "Zombie Wolf [remake] HP 24");
+        eq(40.0, ZombieKind.BLAZE.maxHealth(), "Blaze [remake] HP 40");
+        eq(0.0, ZombieKind.BLAZE.attackDamage(), "Blaze no melee damage (attack 0)");
+        eq(80.0, ZombieKind.FIRE_LORD.maxHealth(), "Fire Lord [remake] HP 80");
+        eq(50.0, ZombieKind.MOLTEN_ZOMBIE.maxHealth(), "Molten Zombie [remake] HP 50");
+        eq(150.0, ZombieKind.RAINBOW_GIANT.maxHealth(), "Rainbow Giant [remake] HP 150 (gold giant tier)");
+        eq(20.0, ZombieKind.DA_BOMB.maxHealth(), "Da Bomb [remake] HP 20");
+        eq(40.0, ZombieKind.GUARDIAN_ZOMBIE.maxHealth(), "Guardian Zombie [remake] HP 40");
+        eq(500.0, ZombieKind.WORLD_ENDER.maxHealth(), "World Ender HP 500 (archived NamuWiki cross-check)");
+        eq(0.0, ZombieKind.WORLD_ENDER.attackDamage(), "World Ender has no modelled melee attack");
+        check(ZombieKind.RAINBOW_GIANT.movementSpeed() > 0.0, "Rainbow Giant has positive speed");
     }
 
     // ----------------------------------------------------------- value objects
@@ -366,10 +493,10 @@ public final class M5RoundSelfTest {
 
     private static void testBundledRoundTable() throws Exception {
         final MapDefinition map = loadBundled();
-        eq(60, map.maxRound(), "bundled map maxRound is 60 (R1-R60 table installed)");
-        eq(60, map.rounds().size(), "bundled map has 60 rounds");
+        eq(105, map.maxRound(), "bundled map maxRound is 105 (R1-R105 table installed)");
+        eq(105, map.rounds().size(), "bundled map has 105 rounds");
         final EnumSet<ZombieKind> used = EnumSet.noneOf(ZombieKind.class);
-        for (int r = 1; r <= 60; r++) {
+        for (int r = 1; r <= 105; r++) {
             final RoundDefinition rd = map.round(r).orElse(null);
             check(rd != null, "round " + r + " present");
             eq(r, rd.number(), "round " + r + " number");
@@ -396,7 +523,7 @@ public final class M5RoundSelfTest {
         }
         final EnumSet<ZombieKind> expectedUsed = EnumSet.allOf(ZombieKind.class);
         expectedUsed.remove(ZombieKind.EARTHWORM);
-        eq(expectedUsed, used, "all 23 round kinds (and not the earthworm summon) are used in R1-R60");
+        eq(expectedUsed, used, "all 30 round kinds (and not the earthworm summon) are used in R1-R105");
         // legacy R1-R3 placeholder totals must be gone
         check(map.round(1).get().totalZombies() != 6, "R1 is no longer the old M2 6-zombie placeholder");
         // notes preserved from the source table (— means omitted)
@@ -405,8 +532,9 @@ public final class M5RoundSelfTest {
         eq("巨人开始穿戴钻石套", map.round(30).get().note(), "R30 note");
         eq("", map.round(4).get().note(), "R4 source note '—' becomes an empty note");
         eq("", map.round(19).get().note(), "R19 source note '—' becomes an empty note");
-        eq(3124, totalOf(map), "R1-R60 total zombies = 3124 (1025 R1-R30 + 2099 R31-R60)");
-        eq(265, wavesOf(map), "R1-R60 total waves = 265 (154 R1-R30 + 111 R31-R60)");
+        eq(6733, totalOf(map), "R1-R105 total zombies = 6733 (1025 R1-R30 + 2099 R31-R60 + 3609 R61-R105)");
+        eq(510, wavesOf(map), "R1-R105 total waves = 510 (154 R1-R30 + 111 R31-R60 + 245 R61-R105)");
+        check(map.round(106).isEmpty(), "round 106 is absent (no extra round past R105)");
     }
 
     private static int totalOf(final MapDefinition map) {
@@ -553,6 +681,190 @@ public final class M5RoundSelfTest {
         // R39 lists an explicit (66) for magma_blob and a (3) giant count
         eq(66, map.round(39).orElseThrow().zombies().get(ZombieKind.MAGMA_BLOB), "R39 magma_blob = 66 (explicit)");
         eq(3, map.round(39).orElseThrow().zombies().get(ZombieKind.GIANT_DIAMOND), "R39 giant = 3 (explicit)");
+    }
+
+    // ---------------------------------------------------- R61-R105 specifics
+
+    /**
+     * R61-R105 spot checks against the zombiesutils-core 2.7.1 wave data and
+     * cycle templates: new kinds (zombie_wolf, blaze, fire_lord, molten_zombie,
+     * rainbow_giant, da_bomb, guardian_zombie, world_ender), the multi-species
+     * WINDOW estimates, the X0 six-wave structure, the mod-vs-archive number
+     * differences (R71/R74/R87/R99 totals; R75/R76 27/32s), and the R101-R105
+     * final rounds.  The generic per-round loop above already pins every
+     * total / wave count / offset / kind total for all 105 rounds.
+     */
+    private static void testR61to105Table() throws Exception {
+        final MapDefinition map = loadBundled();
+        int subTotal = 0;
+        int subWaves = 0;
+        final EnumSet<ZombieKind> usedR61 = EnumSet.noneOf(ZombieKind.class);
+        for (int r = 61; r <= 105; r++) {
+            final RoundDefinition rd = map.round(r).orElseThrow();
+            subTotal += rd.totalZombies();
+            subWaves += rd.waveCount();
+            usedR61.addAll(rd.zombies().keySet());
+            for (final WaveDefinition wave : rd.waves()) {
+                check(wave.totalZombies() > 0, "R" + r + " has no empty wave");
+                check(wave.zombies().values().stream().allMatch(c -> c > 0),
+                        "R" + r + " has no non-positive count");
+            }
+        }
+        eq(3609, subTotal, "R61-R105 total zombies = 3609 (mod wave data)");
+        eq(245, subWaves, "R61-R105 total waves = 245");
+        for (final ZombieKind k : new ZombieKind[] {ZombieKind.ZOMBIE_WOLF, ZombieKind.BLAZE,
+                ZombieKind.FIRE_LORD, ZombieKind.MOLTEN_ZOMBIE, ZombieKind.RAINBOW_GIANT,
+                ZombieKind.DA_BOMB, ZombieKind.GUARDIAN_ZOMBIE, ZombieKind.WORLD_ENDER}) {
+            check(usedR61.contains(k), "R61-R105 uses the new kind " + k.id());
+        }
+        eq(17, usedR61.size(), "R61-R105 uses 17 distinct kinds (8 new + 9 returning)");
+        check(!usedR61.contains(ZombieKind.EARTHWORM), "R61-R105 never lists the earthworm summon");
+
+        // X1 / X2 / X3 (R61-63): single/multi-species WINDOW + SLIME.
+        eq(90, map.round(61).orElseThrow().totalZombies(), "R61 total 90");
+        eq(6, map.round(61).orElseThrow().waveCount(), "R61 6 waves");
+        eq(70, map.round(61).orElseThrow().zombies().get(ZombieKind.ZOMBIE_WOLF), "R61 zombie wolf = 70");
+        eq(20, map.round(61).orElseThrow().zombies().get(ZombieKind.MAGMA_BLOB), "R61 magma blob = 20");
+        eq(20, at(map, 61, 0, ZombieKind.ZOMBIE_WOLF), "R61 wave 1 (10s) zombie wolf = 20");
+        eq(4, at(map, 61, 1, ZombieKind.MAGMA_BLOB), "R61 wave 2 magma blob = 4");
+        eq(70, map.round(62).orElseThrow().zombies().get(ZombieKind.CLOWN), "R62 pure clown = 70");
+        eq(60, map.round(63).orElseThrow().zombies().get(ZombieKind.CHARGED_CREEPER), "R63 charged creeper = 60");
+        eq(30, map.round(63).orElseThrow().zombies().get(ZombieKind.ZOMBIE_WOLF), "R63 zombie wolf = 30");
+
+        // X4 (R64/74/84/94): worm + blaze + o1; o1 at 26/30s for R64, 22/26/30s for R74+.
+        eq(92, map.round(64).orElseThrow().totalZombies(), "R64 total 92");
+        eq(70, map.round(64).orElseThrow().zombies().get(ZombieKind.WORM_ZOMBIE), "R64 worm zombie = 70");
+        eq(20, map.round(64).orElseThrow().zombies().get(ZombieKind.BLAZE), "R64 blaze = 20");
+        eq(2, map.round(64).orElseThrow().zombies().get(ZombieKind.THE_OLD_ONE), "R64 the_old_one = 2");
+        eq(4, at(map, 64, 1, ZombieKind.BLAZE), "R64 wave 2 blaze = 4");
+        eq(1, at(map, 64, 4, ZombieKind.THE_OLD_ONE), "R64 o1 at 26s");
+        eq(1, at(map, 64, 5, ZombieKind.THE_OLD_ONE), "R64 o1 at 30s");
+        eq(0, at(map, 64, 3, ZombieKind.THE_OLD_ONE), "R64 no o1 at 22s");
+        eq(90, map.round(74).orElseThrow().totalZombies(), "R74 total 90 (mod; archive says 86)");
+        eq(3, map.round(74).orElseThrow().zombies().get(ZombieKind.THE_OLD_ONE), "R74 o1 = 3");
+        eq(1, at(map, 74, 3, ZombieKind.THE_OLD_ONE), "R74 o1 at 22s");
+        eq(1, at(map, 74, 4, ZombieKind.THE_OLD_ONE), "R74 o1 at 26s");
+        eq(1, at(map, 74, 5, ZombieKind.THE_OLD_ONE), "R74 o1 at 30s");
+
+        // X5 (R65/75/85/95): sentinel/fire_lord/molten split + blaze 6 + 3 rainbow giants.
+        eq(39, map.round(65).orElseThrow().zombies().get(ZombieKind.SENTINEL), "R65 sentinel = 39");
+        eq(6, map.round(65).orElseThrow().zombies().get(ZombieKind.BLAZE), "R65 blaze = 6");
+        eq(26, map.round(65).orElseThrow().zombies().get(ZombieKind.FIRE_LORD), "R65 fire lord = 26");
+        eq(13, map.round(65).orElseThrow().zombies().get(ZombieKind.MOLTEN_ZOMBIE), "R65 molten zombie = 13");
+        eq(3, map.round(65).orElseThrow().zombies().get(ZombieKind.RAINBOW_GIANT), "R65 rainbow giant = 3");
+        eq(1, at(map, 65, 3, ZombieKind.RAINBOW_GIANT), "R65 rainbow giant at 22s");
+        eq(1, at(map, 65, 4, ZombieKind.RAINBOW_GIANT), "R65 rainbow giant at 26s");
+        eq(1, at(map, 65, 5, ZombieKind.RAINBOW_GIANT), "R65 rainbow giant at 30s");
+        eq(6, at(map, 65, 1, ZombieKind.BLAZE), "R65 blaze wave 2 = 6");
+        eq(86, map.round(75).orElseThrow().totalZombies(), "R75 total 86");
+        eq(27, map.round(75).orElseThrow().waves().get(4).atSeconds(), "R75 wave 5 at 27s (mod ticks 540)");
+        eq(32, map.round(75).orElseThrow().lastWaveSeconds(), "R75 last wave at 32s (mod ticks 640)");
+        eq(1, at(map, 75, 5, ZombieKind.RAINBOW_GIANT), "R75 rainbow giant at 32s");
+        eq(3, map.round(85).orElseThrow().zombies().get(ZombieKind.RAINBOW_GIANT), "R85 rainbow giant = 3");
+        eq(3, map.round(95).orElseThrow().zombies().get(ZombieKind.RAINBOW_GIANT), "R95 rainbow giant = 3");
+
+        // X6 (R66-96): magma_blob + charged_creeper/da_bomb split.
+        eq(15, map.round(66).orElseThrow().zombies().get(ZombieKind.MAGMA_BLOB), "R66 magma blob = 15");
+        eq(49, map.round(66).orElseThrow().zombies().get(ZombieKind.CHARGED_CREEPER), "R66 charged creeper = 49");
+        eq(25, map.round(66).orElseThrow().zombies().get(ZombieKind.DA_BOMB), "R66 da bomb = 25");
+        eq(5, at(map, 66, 3, ZombieKind.MAGMA_BLOB), "R66 wave 4 magma blob = 5");
+        eq(91, map.round(76).orElseThrow().totalZombies(), "R76 total 91");
+        eq(27, map.round(76).orElseThrow().waves().get(4).atSeconds(), "R76 wave 5 at 27s (mod ticks 540)");
+        eq(32, map.round(76).orElseThrow().lastWaveSeconds(), "R76 last wave at 32s (mod ticks 640)");
+        eq(51, map.round(76).orElseThrow().zombies().get(ZombieKind.CHARGED_CREEPER), "R76 charged creeper = 51");
+        eq(27, map.round(96).orElseThrow().zombies().get(ZombieKind.DA_BOMB), "R96 da bomb = 27");
+
+        // X7 (R67-97): magma_blob 35 + fire_lord/molten split + one o1 at 30s only.
+        eq(35, map.round(67).orElseThrow().zombies().get(ZombieKind.MAGMA_BLOB), "R67 magma blob = 35");
+        eq(33, map.round(67).orElseThrow().zombies().get(ZombieKind.FIRE_LORD), "R67 fire lord = 33");
+        eq(17, map.round(67).orElseThrow().zombies().get(ZombieKind.MOLTEN_ZOMBIE), "R67 molten zombie = 17");
+        eq(1, map.round(67).orElseThrow().zombies().get(ZombieKind.THE_OLD_ONE), "R67 o1 = 1");
+        eq(0, at(map, 67, 4, ZombieKind.THE_OLD_ONE), "R67 no o1 at 26s");
+        eq(1, at(map, 67, 5, ZombieKind.THE_OLD_ONE), "R67 o1 at 30s");
+        eq(10, at(map, 67, 0, ZombieKind.MAGMA_BLOB), "R67 wave 1 is 10 magma blobs only");
+        eq(94, map.round(87).orElseThrow().totalZombies(), "R87 total 94 (mod; archive says 92)");
+        eq(39, map.round(87).orElseThrow().zombies().get(ZombieKind.FIRE_LORD), "R87 fire lord = 39");
+        eq(19, map.round(87).orElseThrow().zombies().get(ZombieKind.MOLTEN_ZOMBIE), "R87 molten zombie = 19");
+
+        // X8 (R68-98): worm/da_bomb split, golem 25, two o1 at 26/30s.
+        eq(40, map.round(68).orElseThrow().zombies().get(ZombieKind.WORM_ZOMBIE), "R68 worm zombie = 40");
+        eq(25, map.round(68).orElseThrow().zombies().get(ZombieKind.IRON_GOLEM), "R68 iron golem = 25");
+        eq(20, map.round(68).orElseThrow().zombies().get(ZombieKind.DA_BOMB), "R68 da bomb = 20");
+        eq(2, map.round(68).orElseThrow().zombies().get(ZombieKind.THE_OLD_ONE), "R68 o1 = 2");
+        eq(1, at(map, 68, 4, ZombieKind.THE_OLD_ONE), "R68 o1 at 26s");
+        eq(1, at(map, 68, 5, ZombieKind.THE_OLD_ONE), "R68 o1 at 30s");
+        eq(23, map.round(98).orElseThrow().zombies().get(ZombieKind.DA_BOMB), "R98 da bomb = 23");
+        eq(45, map.round(98).orElseThrow().zombies().get(ZombieKind.WORM_ZOMBIE), "R98 worm zombie = 45");
+
+        // X9a (R69/79) and X9b (R89/99): three-species WINDOW split + two o1.
+        eq(43, map.round(69).orElseThrow().zombies().get(ZombieKind.EYE_HUNTER), "R69 eye hunter = 43");
+        eq(28, map.round(69).orElseThrow().zombies().get(ZombieKind.CLOWN), "R69 clown = 28");
+        eq(14, map.round(69).orElseThrow().zombies().get(ZombieKind.MINI_SPACE_BLASTER), "R69 mini space blaster = 14");
+        eq(2, map.round(69).orElseThrow().zombies().get(ZombieKind.THE_OLD_ONE), "R69 o1 = 2");
+        eq(92, map.round(89).orElseThrow().totalZombies(), "R89 total 92");
+        eq(45, map.round(89).orElseThrow().zombies().get(ZombieKind.CLOWN), "R89 clown = 45");
+        eq(30, map.round(89).orElseThrow().zombies().get(ZombieKind.MINI_SPACE_BLASTER), "R89 mini space blaster = 30");
+        eq(15, map.round(89).orElseThrow().zombies().get(ZombieKind.GUARDIAN_ZOMBIE), "R89 guardian zombie = 15");
+        check(!map.round(89).orElseThrow().zombies().containsKey(ZombieKind.EYE_HUNTER),
+                "R89 has no eye hunter (replaced by guardian zombie)");
+        eq(3, at(map, 89, 5, ZombieKind.GUARDIAN_ZOMBIE), "R89 guardian zombie at 30s = 3");
+        eq(1, at(map, 89, 4, ZombieKind.THE_OLD_ONE), "R89 o1 at 26s");
+        eq(1, at(map, 89, 5, ZombieKind.THE_OLD_ONE), "R89 o1 at 30s");
+        eq(95, map.round(99).orElseThrow().totalZombies(), "R99 total 95 (mod; archive says 94)");
+        eq(47, map.round(99).orElseThrow().zombies().get(ZombieKind.CLOWN), "R99 clown = 47");
+        eq(31, map.round(99).orElseThrow().zombies().get(ZombieKind.MINI_SPACE_BLASTER), "R99 mini space blaster = 31");
+        eq(15, map.round(99).orElseThrow().zombies().get(ZombieKind.GUARDIAN_ZOMBIE), "R99 guardian zombie = 15");
+
+        // X0 (R70/80/90/100): clown + golem 25 + 6 rainbow giants + 8/10 o1, 6 waves incl 10s opener.
+        for (final int r : new int[] {70, 80, 90, 100}) {
+            eq(6, map.round(r).orElseThrow().waveCount(), "R" + r + " X0 has 6 waves (mod; archive says 5)");
+            eq(25, map.round(r).orElseThrow().zombies().get(ZombieKind.IRON_GOLEM), "R" + r + " iron golem = 25");
+            eq(6, map.round(r).orElseThrow().zombies().get(ZombieKind.RAINBOW_GIANT), "R" + r + " rainbow giant = 6");
+            eq(2, at(map, r, 3, ZombieKind.RAINBOW_GIANT), "R" + r + " 2 rainbow giants at 22s");
+            eq(2, at(map, r, 4, ZombieKind.RAINBOW_GIANT), "R" + r + " 2 rainbow giants at 26s");
+            eq(2, at(map, r, 5, ZombieKind.RAINBOW_GIANT), "R" + r + " 2 rainbow giants at 30s");
+            eq(at(map, r, 0, ZombieKind.CLOWN), map.round(r).orElseThrow().waves().get(0).totalZombies(),
+                    "R" + r + " wave 1 @10s is clown-only");
+            eq(2, at(map, r, 3, ZombieKind.THE_OLD_ONE), "R" + r + " 2 o1 at 22s");
+            eq(2, at(map, r, 5, ZombieKind.THE_OLD_ONE), "R" + r + " 2 o1 at 30s");
+        }
+        eq(45, map.round(70).orElseThrow().zombies().get(ZombieKind.CLOWN), "R70 clown = 45");
+        eq(8, map.round(70).orElseThrow().zombies().get(ZombieKind.THE_OLD_ONE), "R70 o1 = 8 (mod; archive 8 or 10)");
+        eq(48, map.round(80).orElseThrow().zombies().get(ZombieKind.CLOWN), "R80 clown = 48");
+        eq(10, map.round(80).orElseThrow().zombies().get(ZombieKind.THE_OLD_ONE), "R80 o1 = 10");
+        eq(50, map.round(90).orElseThrow().zombies().get(ZombieKind.CLOWN), "R90 clown = 50");
+        eq(56, map.round(100).orElseThrow().zombies().get(ZombieKind.CLOWN), "R100 clown = 56");
+        eq(97, map.round(100).orElseThrow().totalZombies(), "R100 total 97");
+
+        // R101 World Ender (BOSS) + R102-R105 paper o1 welfare/final rounds.
+        final RoundDefinition r101 = map.round(101).orElseThrow();
+        eq(1, r101.totalZombies(), "R101 total 1");
+        eq(1, r101.waveCount(), "R101 one wave");
+        eq(5, r101.waves().get(0).atSeconds(), "R101 boss at 5s");
+        eq(1, r101.zombies().size(), "R101 exactly one kind");
+        eq(1, r101.zombies().get(ZombieKind.WORLD_ENDER), "R101 world_ender = 1");
+        check(!r101.zombies().containsKey(ZombieKind.THE_OLD_ONE), "R101 has no the_old_one");
+        check(r101.note().contains("World Ender") && r101.note().contains("5 秒"),
+                "R101 note names World Ender and the 5 s wipe");
+        for (int r = 102; r <= 105; r++) {
+            final RoundDefinition rd = map.round(r).orElseThrow();
+            eq(1, rd.totalZombies(), "R" + r + " total 1");
+            eq(1, rd.waveCount(), "R" + r + " one wave");
+            eq(5, rd.waves().get(0).atSeconds(), "R" + r + " wave at 5s");
+            eq(1, rd.zombies().size(), "R" + r + " exactly one kind");
+            eq(1, rd.zombies().get(ZombieKind.THE_OLD_ONE), "R" + r + " the_old_one = 1");
+            check(!rd.zombies().containsKey(ZombieKind.WORLD_ENDER), "R" + r + " has no world_ender");
+        }
+        check(map.round(105).orElseThrow().note().contains("You Win")
+                && map.round(105).orElseThrow().note().contains("通关"),
+                "R105 note records the You Win! / clear condition");
+
+        // Source notes name the cycle / mod ticks (spot checks incl. R75/R76 27/32s).
+        check(map.round(61).orElseThrow().note().contains("循环模板 X1"), "R61 note names template X1");
+        check(map.round(70).orElseThrow().note().contains("X0")
+                && map.round(70).orElseThrow().note().contains("10s 首波"), "R70 note explains the 6th (10s) wave");
+        check(map.round(75).orElseThrow().note().contains("22/27/32s"), "R75 note uses mod giant ticks 22/27/32s");
+        check(map.round(89).orElseThrow().note().contains("守卫者僵尸替换眼球猎手"), "R89 note names the X9b guardian swap");
     }
 
     // -------------------------------------------------------- MapLoader schema

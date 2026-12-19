@@ -225,6 +225,96 @@ final class RuntimeSelfTest {
                 "used=" + usedKinds31.size() + " newKinds(the_old_one/mega_magma/mini_space_blaster/"
                         + "charged_creeper)=" + usedKinds31.containsAll(expectedNewKinds));
 
+        // ---- M5 R61-R105: zombiesutils-core 2.7.1 wave data (appended 2026-12-20) ----
+        // Expected round totals and wave offsets (mod ticks/20) for R61-R105.
+        // Totals/waves/offsets/spawn classes come straight from the mod data
+        // (the archive's R71/R74/R87/R99 totals and X0 wave counts differ; the
+        // mod wins).  R61-R100 include the eight new kinds (zombie_wolf, blaze,
+        // fire_lord, molten_zombie, rainbow_giant, da_bomb, guardian_zombie,
+        // world_ender); R101 is the World Ender BOSS and R102-R105 are the
+        // paper-holding the_old_one welfare rounds that end in victory.
+        final int[] m5Totals61 = {90, 70, 90, 92, 87, 89, 86, 87, 87, 84, 95, 73, 92, 90, 86, 91, 89, 90, 89, 89,
+                95, 75, 95, 96, 93, 94, 94, 93, 92, 91, 97, 77, 97, 98, 95, 95, 94, 95, 95, 97, 1, 1, 1, 1, 1};
+        final int[][] m5Delays61 = {
+                {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30},
+                {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30},
+                {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30},
+                {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30},
+                {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 27, 32},
+                {10, 14, 18, 22, 27, 32}, {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30},
+                {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30},
+                {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30},
+                {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30},
+                {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30},
+                {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30},
+                {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30},
+                {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30},
+                {10, 14, 18, 22, 26, 30}, {5}, {5}, {5}, {5}, {5}};
+        boolean structureOk61 = map.maxRound() == 105 && map.rounds().size() == 105;
+        final StringBuilder structureProblems61 = new StringBuilder();
+        final EnumSet<ZombieKind> usedKinds61 = EnumSet.noneOf(ZombieKind.class);
+        for (int r = 61; r <= 105; r++) {
+            final RoundDefinition rd = map.round(r).orElse(null);
+            if (rd == null) {
+                structureOk61 = false;
+                structureProblems61.append('R').append(r).append(":missing ");
+                continue;
+            }
+            usedKinds61.addAll(rd.zombies().keySet());
+            if (rd.totalZombies() != m5Totals61[r - 61] || rd.waveCount() != m5Delays61[r - 61].length) {
+                structureOk61 = false;
+                structureProblems61.append('R').append(r).append(":total/waves=")
+                        .append(rd.totalZombies()).append('/').append(rd.waveCount()).append(' ');
+                continue;
+            }
+            final List<io.github.zombiesaa.map.WaveDefinition> waves = rd.waves();
+            for (int w = 0; w < waves.size(); w++) {
+                if (waves.get(w).atSeconds() != m5Delays61[r - 61][w]) {
+                    structureOk61 = false;
+                    structureProblems61.append('R').append(r).append(":at[").append(w).append("]=")
+                            .append(waves.get(w).atSeconds()).append(' ');
+                }
+            }
+        }
+        check(lines, counts, "rounds.r61_105.structure", structureOk61,
+                "maxRound=" + map.maxRound() + " rounds=" + map.rounds().size() + " checked=61..105"
+                        + (structureProblems61.length() == 0 ? "" : " problems=" + structureProblems61));
+        final EnumSet<ZombieKind> expectedNewKinds61 = EnumSet.of(ZombieKind.ZOMBIE_WOLF,
+                ZombieKind.BLAZE, ZombieKind.FIRE_LORD, ZombieKind.MOLTEN_ZOMBIE,
+                ZombieKind.RAINBOW_GIANT, ZombieKind.DA_BOMB, ZombieKind.GUARDIAN_ZOMBIE,
+                ZombieKind.WORLD_ENDER);
+        final boolean newKindsOk61 = usedKinds61.containsAll(expectedNewKinds61)
+                && usedKinds61.size() == 17
+                && !usedKinds61.contains(ZombieKind.EARTHWORM)
+                && !usedKinds61.contains(ZombieKind.GIANT_DIAMOND);
+        check(lines, counts, "rounds.r61_105.kinds", newKindsOk61,
+                "used=" + usedKinds61.size() + "/17 newKinds(zombie_wolf/blaze/fire_lord/molten_zombie/"
+                        + "rainbow_giant/da_bomb/guardian_zombie/world_ender)="
+                        + usedKinds61.containsAll(expectedNewKinds61));
+        final boolean finalRoundsOk = map.round(101).map(rd -> rd.totalZombies() == 1
+                        && rd.waveCount() == 1 && rd.waves().get(0).atSeconds() == 5
+                        && rd.zombies().size() == 1
+                        && rd.zombies().getOrDefault(ZombieKind.WORLD_ENDER, 0) == 1).orElse(false)
+                && map.round(102).map(rd -> rd.totalZombies() == 1
+                        && rd.zombies().getOrDefault(ZombieKind.THE_OLD_ONE, 0) == 1).orElse(false)
+                && map.round(105).map(rd -> rd.totalZombies() == 1 && rd.waveCount() == 1
+                        && rd.waves().get(0).atSeconds() == 5
+                        && rd.zombies().size() == 1
+                        && rd.zombies().getOrDefault(ZombieKind.THE_OLD_ONE, 0) == 1).orElse(false)
+                && map.round(106).isEmpty();
+        check(lines, counts, "rounds.r61_105.final_rounds", finalRoundsOk,
+                "R101=world_ender@5s, R102..R105=the_old_one@5s, R106 absent, maxRound=" + map.maxRound());
+        // Victory path: onRoundCleared() marks victory when the just-cleared
+        // round >= maxRound; with maxRound=105 and R105 total=1, killing R105's
+        // last zombie (remaining -> 0) reaches markGameOver(true) and never
+        // starts a round 106.  This pins the data prerequisite for that path.
+        final int lastRound = map.maxRound();
+        final boolean lastKillWins = lastRound == 105
+                && map.round(lastRound).map(rd -> rd.totalZombies() == 1).orElse(false)
+                && map.round(lastRound + 1).isEmpty();
+        check(lines, counts, "rounds.r61_105.last_round_victory_data", lastKillWins,
+                "maxRound=" + lastRound + " R105 total=1, round 106 absent");
+
         for (final DoorDefinition door : map.doors()) {
             check(lines, counts, "door." + door.id() + ".trigger_near_body",
                     door.blocks().stream().anyMatch(b -> Math.abs(b.x() - door.trigger().x()) <= 2
@@ -1071,6 +1161,56 @@ final class RuntimeSelfTest {
                         && "10.0".equals(io.github.zombiesaa.hud.HudManager.formatPowerUpSeconds(10_000L))
                         && "0.0".equals(io.github.zombiesaa.hud.HudManager.formatPowerUpSeconds(0L)),
                 "6.6/6.6/6.7/0.1/10.0/0.0");
+        // 2026-12-20 feedback: 30 s opening intro / waiting lobby, bilingual
+        // per player client language (English + Simplified-Chinese screenshots).
+        check(lines, counts, "intro.titles",
+                "Zombies".equals(GameIntroText.title(GameIntroText.EN))
+                        && "僵尸末日".equals(GameIntroText.title(GameIntroText.ZH)),
+                "en=" + GameIntroText.title(GameIntroText.EN) + " zh=" + GameIntroText.title(GameIntroText.ZH));
+        check(lines, counts, "intro.quotes.four_and_aligned",
+                GameIntroText.quoteCount() == 4
+                        && "Be afraid.".equals(GameIntroText.quoteFor(GameIntroText.EN, 0))
+                        && "害怕吧。".equals(GameIntroText.quoteFor(GameIntroText.ZH, 0))
+                        && "The fallen have come back for their revenge.".equals(
+                                GameIntroText.quoteFor(GameIntroText.EN, 1))
+                        && "堕落之人就此回归，不为别的，只为了报仇。".equals(
+                                GameIntroText.quoteFor(GameIntroText.ZH, 1))
+                        && "Your nightmare comes true.".equals(GameIntroText.quoteFor(GameIntroText.EN, 2))
+                        && "你的梦魇将化为现实。".equals(GameIntroText.quoteFor(GameIntroText.ZH, 2)),
+                "quoteCount=" + GameIntroText.quoteCount());
+        check(lines, counts, "intro.locale.zh_vs_en",
+                GameIntroText.ZH.equals(GameIntroText.languageFor(java.util.Locale.SIMPLIFIED_CHINESE))
+                        && GameIntroText.EN.equals(GameIntroText.languageFor(java.util.Locale.US))
+                        && GameIntroText.EN.equals(GameIntroText.languageFor(null)),
+                "zh_CN->zh, en_US->en, null->en");
+        final List<String> lobbyEn = GameIntroText.waitingLobbyBodyLines(
+                GameIntroText.EN, "12/19/26", "aa", "Alien Arcadium", 4, 4, 17);
+        final List<String> lobbyZh = GameIntroText.waitingLobbyBodyLines(
+                GameIntroText.ZH, "12/19/26", "aa", "Alien Arcadium", 1, 4, 20);
+        check(lines, counts, "intro.lobby.en_rows",
+                lobbyEn.size() == 8
+                        && "Map: Alien Arcadium".equals(lobbyEn.get(2).replaceAll("\u00a7.", ""))
+                        && "Players: 4/4".equals(lobbyEn.get(3).replaceAll("\u00a7.", ""))
+                        && "Starting in 17s".equals(lobbyEn.get(5).replaceAll("\u00a7.", "")),
+                "en=" + lobbyEn);
+        check(lines, counts, "intro.lobby.zh_rows",
+                lobbyZh.size() == 8
+                        && "地图: 外星游乐园".equals(lobbyZh.get(2).replaceAll("\u00a7.", ""))
+                        && "玩家: 1/4".equals(lobbyZh.get(3).replaceAll("\u00a7.", ""))
+                        && "即将开始: 20秒".equals(lobbyZh.get(5).replaceAll("\u00a7.", "")),
+                "zh=" + lobbyZh);
+        final net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer introPlain =
+                net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText();
+        final Component introEn = io.github.zombiesaa.hud.HudManager.introBossBarTitle(GameIntroText.EN);
+        final Component introZh = io.github.zombiesaa.hud.HudManager.introBossBarTitle(GameIntroText.ZH);
+        check(lines, counts, "intro.bossbar.bilingual_titles",
+                "Playing ZOMBIES on MC.HYPIXEL.NET".equals(introPlain.serialize(introEn))
+                        && "在MC.HYPIXEL.NET体验僵尸末日".equals(introPlain.serialize(introZh)),
+                "en=" + introPlain.serialize(introEn) + " zh=" + introPlain.serialize(introZh));
+        check(lines, counts, "intro.chat.start_broadcast",
+                "The game starts in 30 seconds!".equals(GameIntroText.startBroadcast(GameIntroText.EN, 30))
+                        && "游戏将在20秒后开始！".equals(GameIntroText.startBroadcast(GameIntroText.ZH, 20)),
+                "en/zh start broadcast");
         // Regression guard for the 2026-12-19 double-registration bug: every
         // M4Runtime @EventHandler must be registered exactly ONCE, otherwise
         // power-up pickups / menu clicks / lucky-chest claims run twice (the

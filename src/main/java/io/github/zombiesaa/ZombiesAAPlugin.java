@@ -67,6 +67,13 @@ public final class ZombiesAAPlugin extends JavaPlugin {
         zombies.setExecutor(zombiesExecutor);
         zombies.setTabCompleter(new ZombiesAdminTabCompleter(this, zombiesExecutor));
 
+        // 2026-12-20 feedback ("forcestart命令"): standalone /forcestart (alias
+        // /fs) in addition to /zombies forcestart and /zb forcestart. Permission
+        // zombies.admin is enforced by plugin.yml, so non-ops are refused by
+        // Bukkit before reaching the executor.
+        final PluginCommand forceStart = requireCommand("forcestart");
+        forceStart.setExecutor((sender, command, label, args) -> gameManager.forceStart(sender));
+
         final PluginCommand zgui = requireCommand("zgui");
         zgui.setExecutor(quickMenu);
         zgui.setTabCompleter(quickMenu);
@@ -81,7 +88,7 @@ public final class ZombiesAAPlugin extends JavaPlugin {
         zombiesMark.setExecutor(markExecutor);
         zombiesMark.setTabCompleter(markExecutor);
 
-        getLogger().info("ZombiesAA enabled; commands: /zombies (alias /zb), /zgui (aliases /zg, /zmenu), /party, /zombiesmark (alias /zm); loaded worlds: "
+        getLogger().info("ZombiesAA enabled; commands: /zombies (alias /zb), /forcestart (alias /fs), /zgui (aliases /zg, /zmenu), /party, /zombiesmark (alias /zm); loaded worlds: "
                 + worldManager.loadedWorldKeys() + "; AA gameplay=" + gameManager.isGameMap("aa"));
     }
 

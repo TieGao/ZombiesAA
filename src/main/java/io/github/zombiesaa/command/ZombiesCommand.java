@@ -55,6 +55,7 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
             case "tp" -> teleport(sender, args);
             case "start" -> start(sender, args);
             case "stop" -> gameManager.stopGame(sender);
+            case "forcestart" -> gameManager.forceStart(sender);
             case "status" -> gameManager.sendStatus(sender);
             case "gui" -> gui(sender, args);
             case "debug" -> debug(sender, args);
@@ -165,7 +166,7 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
 
     private static void sendUsage(final CommandSender sender) {
         sender.sendMessage(Component.text(
-                "Usage: /zombies <worlds|tp <player> <key>|spawn <key>|start <map> [player...]  (empty = your party)|stop|status|gui [player]|reload|selftest|debug ...>",
+                "Usage: /zombies <worlds|tp <player> <key>|spawn <key>|start <map> [player...]  (empty = your party)|stop|forcestart|status|gui [player]|reload|selftest|debug ...>",
                 NamedTextColor.YELLOW));
     }
 
@@ -311,7 +312,8 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
     public List<String> onTabComplete(final CommandSender sender, final Command command,
                                       final String alias, final String[] args) {
         if (args.length == 1) {
-            return filter(List.of("worlds", "spawn", "tp", "start", "stop", "status", "gui", "reload", "debug", "selftest"), args[0]);
+            return filter(List.of("worlds", "spawn", "tp", "start", "stop", "forcestart", "status", "gui",
+                    "reload", "debug", "selftest"), args[0]);
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("gui")) {
             return filter(Bukkit.getOnlinePlayers().stream().map(Player::getName).toList(), args[1]);

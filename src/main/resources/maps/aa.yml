@@ -4,11 +4,12 @@
 #        (Ferris 59 / Bumper 36 / Roller 39 blocks incl spruce/barrier); block-materials
 #        re-seal them deterministically each game start.
 # Spawning: only active areas spawn (Park Entrance always; a room activates when its door is bought).
-# Rounds: R1-R60 from zombiesutils-core 2.7.1 wavedata (tools/moddata/wavedata_aa.json,
+# Rounds: R1-R105 from zombiesutils-core 2.7.1 wavedata (tools/moddata/wavedata_aa.json,
 #         Modrinth release for MC 26.2, fetched 2026-12-19): per-wave ticks (=absolute seconds
 #         after round start), zombie_count and spawn classes (WINDOW/SLIME/GHAST/GIANT/GOLEM/
 #         BLAZE/OLD_ONE/BOSS) are exact. Only the WINDOW class is still split into species by our
-#         documented estimate -> docs/M5前三十回合刷怪.md and docs/M5_31-60回合刷怪.md.
+#         documented estimate -> docs/M5前三十回合刷怪.md, docs/M5_31-60回合刷怪.md and
+#         verify/2026-12-20_rounds_61_105.md (R61-R105 appended 2026-12-20).
 #         Verify with scripts/test-m5.ps1.
 # Detail: docs/AA点位_客户端实测确认_2026-12-18.md
 id: aa
@@ -2583,6 +2584,1300 @@ rounds:
     zombies:
       the_old_one: 1
   note: 250血高伤迷你太空射手首次登场
+- round: 61
+  total: 90
+  waves:
+  - at: 10
+    zombies:
+      zombie_wolf: 20
+  - at: 14
+    zombies:
+      magma_blob: 4
+      zombie_wolf: 10
+  - at: 18
+    zombies:
+      magma_blob: 4
+      zombie_wolf: 10
+  - at: 22
+    zombies:
+      magma_blob: 4
+      zombie_wolf: 10
+  - at: 26
+    zombies:
+      magma_blob: 4
+      zombie_wolf: 10
+  - at: 30
+    zombies:
+      magma_blob: 4
+      zombie_wolf: 10
+  note: 循环模板 X1；zombiesutils-core 2.7.1 wavedata 逐波 class 精确（6 波 @10/14/18/22/26/30s）；存档模板物种：岩浆史莱姆团、僵尸狼 (Zombie Wolf)
+- round: 62
+  total: 70
+  waves:
+  - at: 10
+    zombies:
+      clown: 20
+  - at: 14
+    zombies:
+      clown: 10
+  - at: 18
+    zombies:
+      clown: 10
+  - at: 22
+    zombies:
+      clown: 10
+  - at: 26
+    zombies:
+      clown: 10
+  - at: 30
+    zombies:
+      clown: 10
+  note: 循环模板 X2；zombiesutils-core 2.7.1 wavedata 逐波 class 精确（6 波 @10/14/18/22/26/30s）；存档模板物种：纯小丑 (Clown)
+- round: 63
+  total: 90
+  waves:
+  - at: 10
+    zombies:
+      charged_creeper: 7
+      zombie_wolf: 3
+  - at: 14
+    zombies:
+      charged_creeper: 11
+      zombie_wolf: 5
+  - at: 18
+    zombies:
+      charged_creeper: 11
+      zombie_wolf: 5
+  - at: 22
+    zombies:
+      charged_creeper: 10
+      zombie_wolf: 6
+  - at: 26
+    zombies:
+      charged_creeper: 11
+      zombie_wolf: 5
+  - at: 30
+    zombies:
+      charged_creeper: 10
+      zombie_wolf: 6
+  note: 循环模板 X3；zombiesutils-core 2.7.1 wavedata 逐波 class 精确（6 波 @10/14/18/22/26/30s）；存档模板物种：高压苦力怕、僵尸狼；WINDOW 内多物种按存档列表权重（k..1）最大余数估计 [remake]
+- round: 64
+  total: 92
+  waves:
+  - at: 10
+    zombies:
+      worm_zombie: 20
+  - at: 14
+    zombies:
+      worm_zombie: 10
+      blaze: 4
+  - at: 18
+    zombies:
+      worm_zombie: 10
+      blaze: 4
+  - at: 22
+    zombies:
+      worm_zombie: 10
+      blaze: 4
+  - at: 26
+    zombies:
+      worm_zombie: 10
+      the_old_one: 1
+      blaze: 4
+  - at: 30
+    zombies:
+      worm_zombie: 10
+      the_old_one: 1
+      blaze: 4
+  note: 循环模板 X4；zombiesutils-core 2.7.1 wavedata 逐波 class 精确（6 波 @10/14/18/22/26/30s）；存档模板物种：蠕虫僵尸、烈焰人 (Blaze)、o1；o1 于 26/30s 各 1 只
+- round: 65
+  total: 87
+  waves:
+  - at: 10
+    zombies:
+      sentinel: 10
+      fire_lord: 7
+      molten_zombie: 3
+  - at: 14
+    zombies:
+      sentinel: 5
+      blaze: 6
+      fire_lord: 3
+      molten_zombie: 2
+  - at: 18
+    zombies:
+      sentinel: 6
+      fire_lord: 4
+      molten_zombie: 2
+  - at: 22
+    zombies:
+      sentinel: 6
+      fire_lord: 4
+      molten_zombie: 2
+      rainbow_giant: 1
+  - at: 26
+    zombies:
+      sentinel: 6
+      fire_lord: 4
+      molten_zombie: 2
+      rainbow_giant: 1
+  - at: 30
+    zombies:
+      sentinel: 6
+      fire_lord: 4
+      molten_zombie: 2
+      rainbow_giant: 1
+  note: 循环模板 X5；zombiesutils-core 2.7.1 wavedata 逐波 class 精确（6 波 @10/14/18/22/26/30s）；存档模板物种：哨兵、烈焰人、火焰领主 (Fire Lord)、熔融僵尸 (Molten Zombie)、彩虹巨人 (3)；WINDOW 内多物种按存档列表权重（k..1）最大余数估计 [remake]；彩虹巨人 3 只（22/26/30s 各 1，GIANT class；原稿 X5 waves 留空，mod 确认 6 波）
+- round: 66
+  total: 89
+  waves:
+  - at: 10
+    zombies:
+      charged_creeper: 7
+      da_bomb: 3
+  - at: 14
+    zombies:
+      charged_creeper: 11
+      da_bomb: 5
+  - at: 18
+    zombies:
+      charged_creeper: 8
+      da_bomb: 4
+  - at: 22
+    zombies:
+      magma_blob: 5
+      charged_creeper: 8
+      da_bomb: 4
+  - at: 26
+    zombies:
+      magma_blob: 5
+      charged_creeper: 8
+      da_bomb: 4
+  - at: 30
+    zombies:
+      magma_blob: 5
+      charged_creeper: 7
+      da_bomb: 5
+  note: 循环模板 X6；zombiesutils-core 2.7.1 wavedata 逐波 class 精确（6 波 @10/14/18/22/26/30s）；存档模板物种：岩浆史莱姆团、高压苦力怕、炸弹僵尸 (Da Bomb)；WINDOW 内多物种按存档列表权重（k..1）最大余数估计 [remake]
+- round: 67
+  total: 86
+  waves:
+  - at: 10
+    zombies:
+      magma_blob: 10
+  - at: 14
+    zombies:
+      magma_blob: 5
+      fire_lord: 7
+      molten_zombie: 3
+  - at: 18
+    zombies:
+      magma_blob: 5
+      fire_lord: 7
+      molten_zombie: 3
+  - at: 22
+    zombies:
+      magma_blob: 5
+      fire_lord: 6
+      molten_zombie: 4
+  - at: 26
+    zombies:
+      magma_blob: 5
+      fire_lord: 7
+      molten_zombie: 3
+  - at: 30
+    zombies:
+      magma_blob: 5
+      the_old_one: 1
+      fire_lord: 6
+      molten_zombie: 4
+  note: 循环模板 X7；zombiesutils-core 2.7.1 wavedata 逐波 class 精确（6 波 @10/14/18/22/26/30s）；存档模板物种：岩浆史莱姆团、火焰领主、熔融僵尸、o1 (1)；WINDOW 内多物种按存档列表权重（k..1）最大余数估计 [remake]；o1 于 30s 各 1 只
+- round: 68
+  total: 87
+  waves:
+  - at: 10
+    zombies:
+      worm_zombie: 7
+      da_bomb: 3
+  - at: 14
+    zombies:
+      worm_zombie: 7
+      iron_golem: 5
+      da_bomb: 3
+  - at: 18
+    zombies:
+      worm_zombie: 7
+      iron_golem: 5
+      da_bomb: 3
+  - at: 22
+    zombies:
+      worm_zombie: 6
+      iron_golem: 5
+      da_bomb: 4
+  - at: 26
+    zombies:
+      worm_zombie: 7
+      iron_golem: 5
+      the_old_one: 1
+      da_bomb: 3
+  - at: 30
+    zombies:
+      worm_zombie: 6
+      iron_golem: 5
+      the_old_one: 1
+      da_bomb: 4
+  note: 循环模板 X8；zombiesutils-core 2.7.1 wavedata 逐波 class 精确（6 波 @10/14/18/22/26/30s）；存档模板物种：蠕虫僵尸、铁傀儡、炸弹僵尸、o1 (2)；WINDOW 内多物种按存档列表权重（k..1）最大余数估计 [remake]；o1 于 26/30s 各 1 只
+- round: 69
+  total: 87
+  waves:
+  - at: 10
+    zombies:
+      eye_hunter: 5
+      clown: 3
+      mini_space_blaster: 2
+  - at: 14
+    zombies:
+      eye_hunter: 8
+      clown: 5
+      mini_space_blaster: 2
+  - at: 18
+    zombies:
+      eye_hunter: 8
+      clown: 5
+      mini_space_blaster: 2
+  - at: 22
+    zombies:
+      eye_hunter: 7
+      clown: 5
+      mini_space_blaster: 3
+  - at: 26
+    zombies:
+      eye_hunter: 8
+      clown: 5
+      the_old_one: 1
+      mini_space_blaster: 2
+  - at: 30
+    zombies:
+      eye_hunter: 7
+      clown: 5
+      the_old_one: 1
+      mini_space_blaster: 3
+  note: 循环模板 X9a；zombiesutils-core 2.7.1 wavedata 逐波 class 精确（6 波 @10/14/18/22/26/30s）；存档模板物种：眼球猎手、小丑、迷你太空射手、o1 (2)；WINDOW 内多物种按存档列表权重（k..1）最大余数估计 [remake]；o1 于 26/30s 各 1 只；X9a 变体（R69/R79）
+- round: 70
+  total: 84
+  waves:
+  - at: 10
+    zombies:
+      clown: 10
+  - at: 14
+    zombies:
+      clown: 7
+      iron_golem: 5
+      the_old_one: 2
+  - at: 18
+    zombies:
+      clown: 7
+      iron_golem: 5
+      the_old_one: 1
+  - at: 22
+    zombies:
+      clown: 7
+      iron_golem: 5
+      the_old_one: 2
+      rainbow_giant: 2
+  - at: 26
+    zombies:
+      clown: 7
+      iron_golem: 5
+      the_old_one: 1
+      rainbow_giant: 2
+  - at: 30
+    zombies:
+      clown: 7
+      iron_golem: 5
+      the_old_one: 2
+      rainbow_giant: 2
+  note: 循环模板 X0；zombiesutils-core 2.7.1 wavedata 逐波 class 精确（6 波 @10/14/18/22/26/30s）；存档模板物种：小丑、铁傀儡、彩虹巨人 (6)、o1 (8 或 10)；mod 6 波（含 10s 首波；存档只列 14–30s 五波）；彩虹巨人 6 只（22/26/30s 各 2）+ o1 共 8 只（14/18/22/26/30s 逐波）
+- round: 71
+  total: 95
+  waves:
+  - at: 10
+    zombies:
+      zombie_wolf: 20
+  - at: 14
+    zombies:
+      magma_blob: 4
+      zombie_wolf: 11
+  - at: 18
+    zombies:
+      magma_blob: 4
+      zombie_wolf: 11
+  - at: 22
+    zombies:
+      magma_blob: 4
+      zombie_wolf: 11
+  - at: 26
+    zombies:
+      magma_blob: 4
+      zombie_wolf: 11
+  - at: 30
+    zombies:
+      magma_blob: 4
+      zombie_wolf: 11
+  note: 循环模板 X1；zombiesutils-core 2.7.1 wavedata 逐波 class 精确（6 波 @10/14/18/22/26/30s）；存档模板物种：岩浆史莱姆团、僵尸狼 (Zombie Wolf)
+- round: 72
+  total: 73
+  waves:
+  - at: 10
+    zombies:
+      clown: 20
+  - at: 14
+    zombies:
+      clown: 12
+  - at: 18
+    zombies:
+      clown: 11
+  - at: 22
+    zombies:
+      clown: 10
+  - at: 26
+    zombies:
+      clown: 10
+  - at: 30
+    zombies:
+      clown: 10
+  note: 循环模板 X2；zombiesutils-core 2.7.1 wavedata 逐波 class 精确（6 波 @10/14/18/22/26/30s）；存档模板物种：纯小丑 (Clown)
+- round: 73
+  total: 92
+  waves:
+  - at: 10
+    zombies:
+      charged_creeper: 7
+      zombie_wolf: 3
+  - at: 14
+    zombies:
+      charged_creeper: 11
+      zombie_wolf: 6
+  - at: 18
+    zombies:
+      charged_creeper: 11
+      zombie_wolf: 6
+  - at: 22
+    zombies:
+      charged_creeper: 11
+      zombie_wolf: 5
+  - at: 26
+    zombies:
+      charged_creeper: 11
+      zombie_wolf: 5
+  - at: 30
+    zombies:
+      charged_creeper: 10
+      zombie_wolf: 6
+  note: 循环模板 X3；zombiesutils-core 2.7.1 wavedata 逐波 class 精确（6 波 @10/14/18/22/26/30s）；存档模板物种：高压苦力怕、僵尸狼；WINDOW 内多物种按存档列表权重（k..1）最大余数估计 [remake]
+- round: 74
+  total: 90
+  waves:
+  - at: 10
+    zombies:
+      worm_zombie: 17
+  - at: 14
+    zombies:
+      worm_zombie: 10
+      blaze: 4
+  - at: 18
+    zombies:
+      worm_zombie: 10
+      blaze: 4
+  - at: 22
+    zombies:
+      worm_zombie: 10
+      the_old_one: 1
+      blaze: 4
+  - at: 26
+    zombies:
+      worm_zombie: 10
+      the_old_one: 1
+      blaze: 4
+  - at: 30
+    zombies:
+      worm_zombie: 10
+      the_old_one: 1
+      blaze: 4
+  note: 循环模板 X4；zombiesutils-core 2.7.1 wavedata 逐波 class 精确（6 波 @10/14/18/22/26/30s）；存档模板物种：蠕虫僵尸、烈焰人 (Blaze)、o1；o1 于 22/26/30s 各 1 只
+- round: 75
+  total: 86
+  waves:
+  - at: 10
+    zombies:
+      sentinel: 9
+      fire_lord: 6
+      molten_zombie: 3
+  - at: 14
+    zombies:
+      sentinel: 4
+      blaze: 6
+      fire_lord: 3
+      molten_zombie: 1
+  - at: 18
+    zombies:
+      sentinel: 7
+      fire_lord: 4
+      molten_zombie: 2
+  - at: 22
+    zombies:
+      sentinel: 6
+      fire_lord: 5
+      molten_zombie: 2
+      rainbow_giant: 1
+  - at: 27
+    zombies:
+      sentinel: 6
+      fire_lord: 4
+      molten_zombie: 3
+      rainbow_giant: 1
+  - at: 32
+    zombies:
+      sentinel: 6
+      fire_lord: 4
+      molten_zombie: 2
+      rainbow_giant: 1
+  note: 循环模板 X5；zombiesutils-core 2.7.1 wavedata 逐波 class 精确（6 波 @10/14/18/22/27/32s）；存档模板物种：哨兵、烈焰人、火焰领主 (Fire Lord)、熔融僵尸 (Molten Zombie)、彩虹巨人 (3)；WINDOW 内多物种按存档列表权重（k..1）最大余数估计 [remake]；彩虹巨人 3 只（22/27/32s 各 1，GIANT class；原稿 X5 waves 留空，mod 确认 6 波）
+- round: 76
+  total: 91
+  waves:
+  - at: 10
+    zombies:
+      charged_creeper: 7
+      da_bomb: 4
+  - at: 14
+    zombies:
+      charged_creeper: 12
+      da_bomb: 5
+  - at: 18
+    zombies:
+      charged_creeper: 8
+      da_bomb: 4
+  - at: 22
+    zombies:
+      magma_blob: 5
+      charged_creeper: 8
+      da_bomb: 4
+  - at: 27
+    zombies:
+      magma_blob: 5
+      charged_creeper: 8
+      da_bomb: 4
+  - at: 32
+    zombies:
+      magma_blob: 5
+      charged_creeper: 8
+      da_bomb: 4
+  note: 循环模板 X6；zombiesutils-core 2.7.1 wavedata 逐波 class 精确（6 波 @10/14/18/22/27/32s）；存档模板物种：岩浆史莱姆团、高压苦力怕、炸弹僵尸 (Da Bomb)；WINDOW 内多物种按存档列表权重（k..1）最大余数估计 [remake]
+- round: 77
+  total: 89
+  waves:
+  - at: 10
+    zombies:
+      magma_blob: 10
+  - at: 14
+    zombies:
+      magma_blob: 5
+      fire_lord: 8
+      molten_zombie: 4
+  - at: 18
+    zombies:
+      magma_blob: 5
+      fire_lord: 7
+      molten_zombie: 4
+  - at: 22
+    zombies:
+      magma_blob: 5
+      fire_lord: 7
+      molten_zombie: 3
+  - at: 26
+    zombies:
+      magma_blob: 5
+      fire_lord: 7
+      molten_zombie: 3
+  - at: 30
+    zombies:
+      magma_blob: 5
+      the_old_one: 1
+      fire_lord: 6
+      molten_zombie: 4
+  note: 循环模板 X7；zombiesutils-core 2.7.1 wavedata 逐波 class 精确（6 波 @10/14/18/22/26/30s）；存档模板物种：岩浆史莱姆团、火焰领主、熔融僵尸、o1 (1)；WINDOW 内多物种按存档列表权重（k..1）最大余数估计 [remake]；o1 于 30s 各 1 只
+- round: 78
+  total: 90
+  waves:
+  - at: 10
+    zombies:
+      worm_zombie: 8
+      da_bomb: 4
+  - at: 14
+    zombies:
+      worm_zombie: 7
+      iron_golem: 5
+      da_bomb: 4
+  - at: 18
+    zombies:
+      worm_zombie: 7
+      iron_golem: 5
+      da_bomb: 3
+  - at: 22
+    zombies:
+      worm_zombie: 7
+      iron_golem: 5
+      da_bomb: 3
+  - at: 26
+    zombies:
+      worm_zombie: 7
+      iron_golem: 5
+      the_old_one: 1
+      da_bomb: 3
+  - at: 30
+    zombies:
+      worm_zombie: 6
+      iron_golem: 5
+      the_old_one: 1
+      da_bomb: 4
+  note: 循环模板 X8；zombiesutils-core 2.7.1 wavedata 逐波 class 精确（6 波 @10/14/18/22/26/30s）；存档模板物种：蠕虫僵尸、铁傀儡、炸弹僵尸、o1 (2)；WINDOW 内多物种按存档列表权重（k..1）最大余数估计 [remake]；o1 于 26/30s 各 1 只
+- round: 79
+  total: 89
+  waves:
+  - at: 10
+    zombies:
+      eye_hunter: 5
+      clown: 3
+      mini_space_blaster: 2
+  - at: 14
+    zombies:
+      eye_hunter: 8
+      clown: 5
+      mini_space_blaster: 3
+  - at: 18
+    zombies:
+      eye_hunter: 8
+      clown: 6
+      mini_space_blaster: 2
+  - at: 22
+    zombies:
+      eye_hunter: 8
+      clown: 5
+      mini_space_blaster: 2
+  - at: 26
+    zombies:
+      eye_hunter: 8
+      clown: 5
+      the_old_one: 1
+      mini_space_blaster: 2
+  - at: 30
+    zombies:
+      eye_hunter: 7
+      clown: 5
+      the_old_one: 1
+      mini_space_blaster: 3
+  note: 循环模板 X9a；zombiesutils-core 2.7.1 wavedata 逐波 class 精确（6 波 @10/14/18/22/26/30s）；存档模板物种：眼球猎手、小丑、迷你太空射手、o1 (2)；WINDOW 内多物种按存档列表权重（k..1）最大余数估计 [remake]；o1 于 26/30s 各 1 只；X9a 变体（R69/R79）
+- round: 80
+  total: 89
+  waves:
+  - at: 10
+    zombies:
+      clown: 10
+  - at: 14
+    zombies:
+      clown: 8
+      iron_golem: 5
+      the_old_one: 2
+  - at: 18
+    zombies:
+      clown: 8
+      iron_golem: 5
+      the_old_one: 2
+  - at: 22
+    zombies:
+      clown: 7
+      iron_golem: 5
+      the_old_one: 2
+      rainbow_giant: 2
+  - at: 26
+    zombies:
+      clown: 7
+      iron_golem: 5
+      the_old_one: 2
+      rainbow_giant: 2
+  - at: 30
+    zombies:
+      clown: 8
+      iron_golem: 5
+      the_old_one: 2
+      rainbow_giant: 2
+  note: 循环模板 X0；zombiesutils-core 2.7.1 wavedata 逐波 class 精确（6 波 @10/14/18/22/26/30s）；存档模板物种：小丑、铁傀儡、彩虹巨人 (6)、o1 (8 或 10)；mod 6 波（含 10s 首波；存档只列 14–30s 五波）；彩虹巨人 6 只（22/26/30s 各 2）+ o1 共 10 只（14/18/22/26/30s 逐波）
+- round: 81
+  total: 95
+  waves:
+  - at: 10
+    zombies:
+      zombie_wolf: 20
+  - at: 14
+    zombies:
+      magma_blob: 4
+      zombie_wolf: 11
+  - at: 18
+    zombies:
+      magma_blob: 4
+      zombie_wolf: 11
+  - at: 22
+    zombies:
+      magma_blob: 4
+      zombie_wolf: 11
+  - at: 26
+    zombies:
+      magma_blob: 4
+      zombie_wolf: 11
+  - at: 30
+    zombies:
+      magma_blob: 4
+      zombie_wolf: 11
+  note: 循环模板 X1；zombiesutils-core 2.7.1 wavedata 逐波 class 精确（6 波 @10/14/18/22/26/30s）；存档模板物种：岩浆史莱姆团、僵尸狼 (Zombie Wolf)
+- round: 82
+  total: 75
+  waves:
+  - at: 10
+    zombies:
+      clown: 20
+  - at: 14
+    zombies:
+      clown: 12
+  - at: 18
+    zombies:
+      clown: 12
+  - at: 22
+    zombies:
+      clown: 11
+  - at: 26
+    zombies:
+      clown: 10
+  - at: 30
+    zombies:
+      clown: 10
+  note: 循环模板 X2；zombiesutils-core 2.7.1 wavedata 逐波 class 精确（6 波 @10/14/18/22/26/30s）；存档模板物种：纯小丑 (Clown)
+- round: 83
+  total: 95
+  waves:
+  - at: 10
+    zombies:
+      charged_creeper: 7
+      zombie_wolf: 3
+  - at: 14
+    zombies:
+      charged_creeper: 11
+      zombie_wolf: 6
+  - at: 18
+    zombies:
+      charged_creeper: 11
+      zombie_wolf: 6
+  - at: 22
+    zombies:
+      charged_creeper: 11
+      zombie_wolf: 6
+  - at: 26
+    zombies:
+      charged_creeper: 12
+      zombie_wolf: 5
+  - at: 30
+    zombies:
+      charged_creeper: 11
+      zombie_wolf: 6
+  note: 循环模板 X3；zombiesutils-core 2.7.1 wavedata 逐波 class 精确（6 波 @10/14/18/22/26/30s）；存档模板物种：高压苦力怕、僵尸狼；WINDOW 内多物种按存档列表权重（k..1）最大余数估计 [remake]
+- round: 84
+  total: 96
+  waves:
+  - at: 10
+    zombies:
+      worm_zombie: 20
+  - at: 14
+    zombies:
+      worm_zombie: 11
+      blaze: 4
+  - at: 18
+    zombies:
+      worm_zombie: 11
+      blaze: 4
+  - at: 22
+    zombies:
+      worm_zombie: 11
+      the_old_one: 1
+      blaze: 4
+  - at: 26
+    zombies:
+      worm_zombie: 10
+      the_old_one: 1
+      blaze: 4
+  - at: 30
+    zombies:
+      worm_zombie: 10
+      the_old_one: 1
+      blaze: 4
+  note: 循环模板 X4；zombiesutils-core 2.7.1 wavedata 逐波 class 精确（6 波 @10/14/18/22/26/30s）；存档模板物种：蠕虫僵尸、烈焰人 (Blaze)、o1；o1 于 22/26/30s 各 1 只
+- round: 85
+  total: 93
+  waves:
+  - at: 10
+    zombies:
+      sentinel: 10
+      fire_lord: 7
+      molten_zombie: 3
+  - at: 14
+    zombies:
+      sentinel: 5
+      blaze: 6
+      fire_lord: 3
+      molten_zombie: 2
+  - at: 18
+    zombies:
+      sentinel: 7
+      fire_lord: 5
+      molten_zombie: 2
+  - at: 22
+    zombies:
+      sentinel: 7
+      fire_lord: 5
+      molten_zombie: 2
+      rainbow_giant: 1
+  - at: 26
+    zombies:
+      sentinel: 7
+      fire_lord: 4
+      molten_zombie: 3
+      rainbow_giant: 1
+  - at: 30
+    zombies:
+      sentinel: 6
+      fire_lord: 4
+      molten_zombie: 2
+      rainbow_giant: 1
+  note: 循环模板 X5；zombiesutils-core 2.7.1 wavedata 逐波 class 精确（6 波 @10/14/18/22/26/30s）；存档模板物种：哨兵、烈焰人、火焰领主 (Fire Lord)、熔融僵尸 (Molten Zombie)、彩虹巨人 (3)；WINDOW 内多物种按存档列表权重（k..1）最大余数估计 [remake]；彩虹巨人 3 只（22/26/30s 各 1，GIANT class；原稿 X5 waves 留空，mod 确认 6 波）；R85 第 3 只升级为钻剑彩虹巨人 [remake：外观仍金剑]
+- round: 86
+  total: 94
+  waves:
+  - at: 10
+    zombies:
+      charged_creeper: 7
+      da_bomb: 4
+  - at: 14
+    zombies:
+      charged_creeper: 12
+      da_bomb: 5
+  - at: 18
+    zombies:
+      charged_creeper: 9
+      da_bomb: 4
+  - at: 22
+    zombies:
+      magma_blob: 5
+      charged_creeper: 9
+      da_bomb: 4
+  - at: 26
+    zombies:
+      magma_blob: 5
+      charged_creeper: 8
+      da_bomb: 5
+  - at: 30
+    zombies:
+      magma_blob: 5
+      charged_creeper: 8
+      da_bomb: 4
+  note: 循环模板 X6；zombiesutils-core 2.7.1 wavedata 逐波 class 精确（6 波 @10/14/18/22/26/30s）；存档模板物种：岩浆史莱姆团、高压苦力怕、炸弹僵尸 (Da Bomb)；WINDOW 内多物种按存档列表权重（k..1）最大余数估计 [remake]
+- round: 87
+  total: 94
+  waves:
+  - at: 10
+    zombies:
+      magma_blob: 10
+  - at: 14
+    zombies:
+      magma_blob: 5
+      fire_lord: 8
+      molten_zombie: 4
+  - at: 18
+    zombies:
+      magma_blob: 5
+      fire_lord: 8
+      molten_zombie: 4
+  - at: 22
+    zombies:
+      magma_blob: 5
+      fire_lord: 8
+      molten_zombie: 4
+  - at: 26
+    zombies:
+      magma_blob: 5
+      fire_lord: 7
+      molten_zombie: 3
+  - at: 30
+    zombies:
+      magma_blob: 5
+      the_old_one: 1
+      fire_lord: 8
+      molten_zombie: 4
+  note: 循环模板 X7；zombiesutils-core 2.7.1 wavedata 逐波 class 精确（6 波 @10/14/18/22/26/30s）；存档模板物种：岩浆史莱姆团、火焰领主、熔融僵尸、o1 (1)；WINDOW 内多物种按存档列表权重（k..1）最大余数估计 [remake]；o1 于 30s 各 1 只
+- round: 88
+  total: 93
+  waves:
+  - at: 10
+    zombies:
+      worm_zombie: 9
+      da_bomb: 4
+  - at: 14
+    zombies:
+      worm_zombie: 7
+      iron_golem: 5
+      da_bomb: 4
+  - at: 18
+    zombies:
+      worm_zombie: 7
+      iron_golem: 5
+      da_bomb: 4
+  - at: 22
+    zombies:
+      worm_zombie: 7
+      iron_golem: 5
+      da_bomb: 4
+  - at: 26
+    zombies:
+      worm_zombie: 7
+      iron_golem: 5
+      the_old_one: 1
+      da_bomb: 3
+  - at: 30
+    zombies:
+      worm_zombie: 7
+      iron_golem: 5
+      the_old_one: 1
+      da_bomb: 3
+  note: 循环模板 X8；zombiesutils-core 2.7.1 wavedata 逐波 class 精确（6 波 @10/14/18/22/26/30s）；存档模板物种：蠕虫僵尸、铁傀儡、炸弹僵尸、o1 (2)；WINDOW 内多物种按存档列表权重（k..1）最大余数估计 [remake]；o1 于 26/30s 各 1 只
+- round: 89
+  total: 92
+  waves:
+  - at: 10
+    zombies:
+      clown: 5
+      mini_space_blaster: 4
+      guardian_zombie: 2
+  - at: 14
+    zombies:
+      clown: 9
+      mini_space_blaster: 5
+      guardian_zombie: 3
+  - at: 18
+    zombies:
+      clown: 8
+      mini_space_blaster: 6
+      guardian_zombie: 3
+  - at: 22
+    zombies:
+      clown: 8
+      mini_space_blaster: 5
+      guardian_zombie: 2
+  - at: 26
+    zombies:
+      clown: 8
+      the_old_one: 1
+      mini_space_blaster: 5
+      guardian_zombie: 2
+  - at: 30
+    zombies:
+      clown: 7
+      the_old_one: 1
+      mini_space_blaster: 5
+      guardian_zombie: 3
+  note: 循环模板 X9b；zombiesutils-core 2.7.1 wavedata 逐波 class 精确（6 波 @10/14/18/22/26/30s）；存档模板物种：小丑、迷你太空射手、守卫者僵尸 (Guardian Zombie)、o1 (2)；WINDOW 内多物种按存档列表权重（k..1）最大余数估计 [remake]；o1 于 26/30s 各 1 只；守卫者僵尸替换眼球猎手（高伤激光 [remake]）
+- round: 90
+  total: 91
+  waves:
+  - at: 10
+    zombies:
+      clown: 10
+  - at: 14
+    zombies:
+      clown: 8
+      iron_golem: 5
+      the_old_one: 2
+  - at: 18
+    zombies:
+      clown: 8
+      iron_golem: 5
+      the_old_one: 2
+  - at: 22
+    zombies:
+      clown: 8
+      iron_golem: 5
+      the_old_one: 2
+      rainbow_giant: 2
+  - at: 26
+    zombies:
+      clown: 8
+      iron_golem: 5
+      the_old_one: 2
+      rainbow_giant: 2
+  - at: 30
+    zombies:
+      clown: 8
+      iron_golem: 5
+      the_old_one: 2
+      rainbow_giant: 2
+  note: 循环模板 X0；zombiesutils-core 2.7.1 wavedata 逐波 class 精确（6 波 @10/14/18/22/26/30s）；存档模板物种：小丑、铁傀儡、彩虹巨人 (6)、o1 (8 或 10)；mod 6 波（含 10s 首波；存档只列 14–30s 五波）；彩虹巨人 6 只（22/26/30s 各 2）+ o1 共 10 只（14/18/22/26/30s 逐波）；R90/R100 全部为钻剑彩虹巨人 [remake：外观仍金剑]
+- round: 91
+  total: 97
+  waves:
+  - at: 10
+    zombies:
+      zombie_wolf: 20
+  - at: 14
+    zombies:
+      magma_blob: 4
+      zombie_wolf: 12
+  - at: 18
+    zombies:
+      magma_blob: 4
+      zombie_wolf: 12
+  - at: 22
+    zombies:
+      magma_blob: 4
+      zombie_wolf: 11
+  - at: 26
+    zombies:
+      magma_blob: 4
+      zombie_wolf: 11
+  - at: 30
+    zombies:
+      magma_blob: 4
+      zombie_wolf: 11
+  note: 循环模板 X1；zombiesutils-core 2.7.1 wavedata 逐波 class 精确（6 波 @10/14/18/22/26/30s）；存档模板物种：岩浆史莱姆团、僵尸狼 (Zombie Wolf)
+- round: 92
+  total: 77
+  waves:
+  - at: 10
+    zombies:
+      clown: 20
+  - at: 14
+    zombies:
+      clown: 12
+  - at: 18
+    zombies:
+      clown: 12
+  - at: 22
+    zombies:
+      clown: 12
+  - at: 26
+    zombies:
+      clown: 11
+  - at: 30
+    zombies:
+      clown: 10
+  note: 循环模板 X2；zombiesutils-core 2.7.1 wavedata 逐波 class 精确（6 波 @10/14/18/22/26/30s）；存档模板物种：纯小丑 (Clown)
+- round: 93
+  total: 97
+  waves:
+  - at: 10
+    zombies:
+      charged_creeper: 7
+      zombie_wolf: 3
+  - at: 14
+    zombies:
+      charged_creeper: 12
+      zombie_wolf: 6
+  - at: 18
+    zombies:
+      charged_creeper: 12
+      zombie_wolf: 6
+  - at: 22
+    zombies:
+      charged_creeper: 11
+      zombie_wolf: 6
+  - at: 26
+    zombies:
+      charged_creeper: 12
+      zombie_wolf: 5
+  - at: 30
+    zombies:
+      charged_creeper: 11
+      zombie_wolf: 6
+  note: 循环模板 X3；zombiesutils-core 2.7.1 wavedata 逐波 class 精确（6 波 @10/14/18/22/26/30s）；存档模板物种：高压苦力怕、僵尸狼；WINDOW 内多物种按存档列表权重（k..1）最大余数估计 [remake]
+- round: 94
+  total: 98
+  waves:
+  - at: 10
+    zombies:
+      worm_zombie: 20
+  - at: 14
+    zombies:
+      worm_zombie: 11
+      blaze: 4
+  - at: 18
+    zombies:
+      worm_zombie: 11
+      blaze: 4
+  - at: 22
+    zombies:
+      worm_zombie: 11
+      the_old_one: 1
+      blaze: 4
+  - at: 26
+    zombies:
+      worm_zombie: 11
+      the_old_one: 1
+      blaze: 4
+  - at: 30
+    zombies:
+      worm_zombie: 11
+      the_old_one: 1
+      blaze: 4
+  note: 循环模板 X4；zombiesutils-core 2.7.1 wavedata 逐波 class 精确（6 波 @10/14/18/22/26/30s）；存档模板物种：蠕虫僵尸、烈焰人 (Blaze)、o1；o1 于 22/26/30s 各 1 只
+- round: 95
+  total: 95
+  waves:
+  - at: 10
+    zombies:
+      sentinel: 10
+      fire_lord: 7
+      molten_zombie: 3
+  - at: 14
+    zombies:
+      sentinel: 5
+      blaze: 6
+      fire_lord: 3
+      molten_zombie: 2
+  - at: 18
+    zombies:
+      sentinel: 7
+      fire_lord: 5
+      molten_zombie: 2
+  - at: 22
+    zombies:
+      sentinel: 7
+      fire_lord: 5
+      molten_zombie: 2
+      rainbow_giant: 1
+  - at: 26
+    zombies:
+      sentinel: 7
+      fire_lord: 5
+      molten_zombie: 2
+      rainbow_giant: 1
+  - at: 30
+    zombies:
+      sentinel: 7
+      fire_lord: 4
+      molten_zombie: 3
+      rainbow_giant: 1
+  note: 循环模板 X5；zombiesutils-core 2.7.1 wavedata 逐波 class 精确（6 波 @10/14/18/22/26/30s）；存档模板物种：哨兵、烈焰人、火焰领主 (Fire Lord)、熔融僵尸 (Molten Zombie)、彩虹巨人 (3)；WINDOW 内多物种按存档列表权重（k..1）最大余数估计 [remake]；彩虹巨人 3 只（22/26/30s 各 1，GIANT class；原稿 X5 waves 留空，mod 确认 6 波）；R95 第 2/3 只升级为钻剑彩虹巨人 [remake：外观仍金剑]
+- round: 96
+  total: 95
+  waves:
+  - at: 10
+    zombies:
+      charged_creeper: 7
+      da_bomb: 4
+  - at: 14
+    zombies:
+      charged_creeper: 11
+      da_bomb: 6
+  - at: 18
+    zombies:
+      charged_creeper: 9
+      da_bomb: 4
+  - at: 22
+    zombies:
+      magma_blob: 5
+      charged_creeper: 9
+      da_bomb: 4
+  - at: 26
+    zombies:
+      magma_blob: 5
+      charged_creeper: 9
+      da_bomb: 4
+  - at: 30
+    zombies:
+      magma_blob: 5
+      charged_creeper: 8
+      da_bomb: 5
+  note: 循环模板 X6；zombiesutils-core 2.7.1 wavedata 逐波 class 精确（6 波 @10/14/18/22/26/30s）；存档模板物种：岩浆史莱姆团、高压苦力怕、炸弹僵尸 (Da Bomb)；WINDOW 内多物种按存档列表权重（k..1）最大余数估计 [remake]
+- round: 97
+  total: 94
+  waves:
+  - at: 10
+    zombies:
+      magma_blob: 10
+  - at: 14
+    zombies:
+      magma_blob: 5
+      fire_lord: 8
+      molten_zombie: 4
+  - at: 18
+    zombies:
+      magma_blob: 5
+      fire_lord: 8
+      molten_zombie: 4
+  - at: 22
+    zombies:
+      magma_blob: 5
+      fire_lord: 8
+      molten_zombie: 4
+  - at: 26
+    zombies:
+      magma_blob: 5
+      fire_lord: 8
+      molten_zombie: 4
+  - at: 30
+    zombies:
+      magma_blob: 5
+      the_old_one: 1
+      fire_lord: 7
+      molten_zombie: 3
+  note: 循环模板 X7；zombiesutils-core 2.7.1 wavedata 逐波 class 精确（6 波 @10/14/18/22/26/30s）；存档模板物种：岩浆史莱姆团、火焰领主、熔融僵尸、o1 (1)；WINDOW 内多物种按存档列表权重（k..1）最大余数估计 [remake]；o1 于 30s 各 1 只
+- round: 98
+  total: 95
+  waves:
+  - at: 10
+    zombies:
+      worm_zombie: 9
+      da_bomb: 4
+  - at: 14
+    zombies:
+      worm_zombie: 7
+      iron_golem: 5
+      da_bomb: 4
+  - at: 18
+    zombies:
+      worm_zombie: 7
+      iron_golem: 5
+      da_bomb: 4
+  - at: 22
+    zombies:
+      worm_zombie: 7
+      iron_golem: 5
+      da_bomb: 4
+  - at: 26
+    zombies:
+      worm_zombie: 8
+      iron_golem: 5
+      the_old_one: 1
+      da_bomb: 3
+  - at: 30
+    zombies:
+      worm_zombie: 7
+      iron_golem: 5
+      the_old_one: 1
+      da_bomb: 4
+  note: 循环模板 X8；zombiesutils-core 2.7.1 wavedata 逐波 class 精确（6 波 @10/14/18/22/26/30s）；存档模板物种：蠕虫僵尸、铁傀儡、炸弹僵尸、o1 (2)；WINDOW 内多物种按存档列表权重（k..1）最大余数估计 [remake]；o1 于 26/30s 各 1 只
+- round: 99
+  total: 95
+  waves:
+  - at: 10
+    zombies:
+      clown: 5
+      mini_space_blaster: 4
+      guardian_zombie: 2
+  - at: 14
+    zombies:
+      clown: 9
+      mini_space_blaster: 5
+      guardian_zombie: 3
+  - at: 18
+    zombies:
+      clown: 9
+      mini_space_blaster: 6
+      guardian_zombie: 2
+  - at: 22
+    zombies:
+      clown: 8
+      mini_space_blaster: 5
+      guardian_zombie: 3
+  - at: 26
+    zombies:
+      clown: 8
+      the_old_one: 1
+      mini_space_blaster: 6
+      guardian_zombie: 2
+  - at: 30
+    zombies:
+      clown: 8
+      the_old_one: 1
+      mini_space_blaster: 5
+      guardian_zombie: 3
+  note: 循环模板 X9b；zombiesutils-core 2.7.1 wavedata 逐波 class 精确（6 波 @10/14/18/22/26/30s）；存档模板物种：小丑、迷你太空射手、守卫者僵尸 (Guardian Zombie)、o1 (2)；WINDOW 内多物种按存档列表权重（k..1）最大余数估计 [remake]；o1 于 26/30s 各 1 只；守卫者僵尸替换眼球猎手（高伤激光 [remake]）
+- round: 100
+  total: 97
+  waves:
+  - at: 10
+    zombies:
+      clown: 11
+  - at: 14
+    zombies:
+      clown: 9
+      iron_golem: 5
+      the_old_one: 2
+  - at: 18
+    zombies:
+      clown: 9
+      iron_golem: 5
+      the_old_one: 2
+  - at: 22
+    zombies:
+      clown: 9
+      iron_golem: 5
+      the_old_one: 2
+      rainbow_giant: 2
+  - at: 26
+    zombies:
+      clown: 9
+      iron_golem: 5
+      the_old_one: 2
+      rainbow_giant: 2
+  - at: 30
+    zombies:
+      clown: 9
+      iron_golem: 5
+      the_old_one: 2
+      rainbow_giant: 2
+  note: 循环模板 X0；zombiesutils-core 2.7.1 wavedata 逐波 class 精确（6 波 @10/14/18/22/26/30s）；存档模板物种：小丑、铁傀儡、彩虹巨人 (6)、o1 (8 或 10)；mod 6 波（含 10s 首波；存档只列 14–30s 五波）；彩虹巨人 6 只（22/26/30s 各 2）+ o1 共 10 只（14/18/22/26/30s 逐波）；R90/R100 全部为钻剑彩虹巨人 [remake：外观仍金剑]
+- round: 101
+  total: 1
+  waves:
+  - at: 5
+    zombies:
+      world_ender: 1
+  note: 最终 Boss 灭世者（World Ender，BOSS 1 只@5s）；生成于中场红毯，出现 5 秒后全屏秒杀闪电，须在 5 秒内击杀；HP 500/防 20 来自 NamuWiki 核对 [remake：红毯定点/5s 秒杀计时/20 防未建模，沿用 wither_skeleton 外观与普通刷怪路径]
+- round: 102
+  total: 1
+  waves:
+  - at: 5
+    zombies:
+      the_old_one: 1
+  note: 持有纸张的 o1（OLD_ONE 1 只@5s）；福利回合，900 血但几乎无攻击力，刷新弹药补给 [remake：沿用 the_old_one 250HP/钻石剑，纸片/900HP/计时未建模]
+- round: 103
+  total: 1
+  waves:
+  - at: 5
+    zombies:
+      the_old_one: 1
+  note: 持有纸张的 o1（OLD_ONE 1 只@5s）；福利回合，无威胁 [remake：沿用 the_old_one 250HP/钻石剑，纸片/900HP/计时未建模]
+- round: 104
+  total: 1
+  waves:
+  - at: 5
+    zombies:
+      the_old_one: 1
+  note: 持有纸张的 o1（OLD_ONE 1 只@5s）；福利回合，无威胁 [remake：沿用 the_old_one 250HP/钻石剑，纸片/900HP/计时未建模]
+- round: 105
+  total: 1
+  waves:
+  - at: 5
+    zombies:
+      the_old_one: 1
+  note: 持有纸张的 o1（OLD_ONE 1 只@5s）；福利回合，击杀后正式显示 You Win! 并通关（第 105 回合清场 → victory）[remake：沿用 the_old_one 250HP/钻石剑，纸片/900HP/计时未建模]
 components:
 - id: m4_demo_power_switch
   type: power_switch

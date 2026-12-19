@@ -6,6 +6,7 @@ import io.github.zombiesaa.game.GamePlayer;
 import io.github.zombiesaa.game.GameRules;
 import io.github.zombiesaa.game.GameSession;
 import io.github.zombiesaa.game.HotbarLayout;
+import io.github.zombiesaa.game.GameIntroText;
 import io.github.zombiesaa.components.M4Runtime;
 import io.github.zombiesaa.game.PlayerSnapshot;
 
@@ -35,6 +36,7 @@ import io.github.zombiesaa.weapon.ShotBehavior;
 import io.github.zombiesaa.zombie.ZombieKind;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.bossbar.BossBar;
 import net.kyori.adventure.title.Title;
 import org.bukkit.Bukkit;
@@ -133,6 +135,26 @@ public abstract class HudManager extends GameRuntimeBase {
      * {@code GameManager.startHudTask()} and cancelled with the other HUD tasks.
      */
     protected BukkitTask powerUpBarTask;
+    /**
+     * One PINK waiting-lobby BossBar per player during the COUNTDOWN intro
+     * phase (2026-12-20 feedback, English + Simplified-Chinese client
+     * screenshots): {@code Playing ZOMBIES on MC.HYPIXEL.NET} for English
+     * clients, {@code 在MC.HYPIXEL.NET体验僵尸末日} for Chinese clients. Kept
+     * separate from {@link #powerUpBars} (which only has data for active timed
+     * power-ups in RUNNING), so the two bars can never stack or overwrite.
+     */
+    private final Map<UUID, IntroBarState> introBars = new HashMap<>();
+
+    /** One player's intro bar plus the language its title was last rendered in. */
+    private static final class IntroBarState {
+        final BossBar bar;
+        String language;
+
+        IntroBarState(final BossBar bar, final String language) {
+            this.bar = bar;
+            this.language = language;
+        }
+    }
 
     /**
      * Cached merged bar for one player: the {@link BossBar} is created once and
@@ -176,50 +198,85 @@ public abstract class HudManager extends GameRuntimeBase {
             }
             final long now = System.currentTimeMillis();
             final List<String> lines = new ArrayList<>();
-            // 2026-12-19 newest client evidence (`右侧面板显示内容.md` §一 + §六,
-            // updated 22:23): the original in-game sidebar order is
-            // date (server id omitted per user request) / Round (+ wave
-            // progress as text) / Zombies Left / one row per participant /
-            // Time / Kills / Area. Ammo stays on the EXP bar and timed power-ups
-            // on the top bossbar, so none of the old remake rows stay here.
-            lines.add("\u00a77" + LocalDate.now().format(SIDEBAR_DATE));
-            switch (session.getPhase()) {
-                case COUNTDOWN -> lines.add("\u00a7fStarting in \u00a7e"
-                        + Math.max(0, countdownLeft) + "s");
-                case RUNNING -> {
-                    if (roundTransitionPending) {
-                        lines.add("\u00a7fRound \u00a7a" + session.getRound() + " \u00a77cleared");
-                    } else {
-                        final StringBuilder roundLine = new StringBuilder("\u00a7fRound \u00a7e")
-                                .append(session.getRound());
-                        if (wavesTotal > 0) {
-                            // Round progress stays TEXT in the scoreboard (the
-                            // original never used a bossbar for it).
-                            roundLine.append(" \u00a77(").append(wavesSpawned).append("/")
-                                    .append(wavesTotal).append(")");
+            final boolean introPhase = session.getPhase() == GamePhase.COUNTDOWN;
+            final Component sidebarHeader;
+            if (introPhase) {
+                // 2026-12-20 feedback ("游戏开始 intro 准备阶段"): waiting-lobby
+                // sidebar from the English + Simplified-Chinese client
+                // screenshots, in the player's own client language (Paper
+                // Player.locale(): language "zh" -> Chinese, otherwise English).
+                // The bold gold game name is the scoreboard objective's display
+                // name; the body has date / blank / Map / Players / blank /
+                // Starting in Ns / blank / www.hypixel.net. No gold rows, Time,
+                // Kills or Area during COUNTDOWN.
+                final String introLang = GameIntroText.languageFor(player.locale());
+                sidebarHeader = Component.text(GameIntroText.lobbyHeader(introLang), NamedTextColor.GOLD)
+                        .decorate(TextDecoration.BOLD);
+                lines.addAll(GameIntroText.waitingLobbyBodyLines(
+                        introLang,
+                        LocalDate.now().format(SIDEBAR_DATE),
+                        activeMap == null ? "" : activeMap.id(),
+                        activeMap == null ? "" : activeMap.displayName(),
+                        players.size(),
+                        activeMap == null ? players.size() : activeMap.maxPlayers(),
+                        Math.max(0, countdownLeft)));
+            } else {
+                sidebarHeader = Component.text("ALIEN ARCARIUM", NamedTextColor.GOLD);
+                // 2026-12-19 newest client evidence (`右侧面板显示内容.md` §一 + §六,
+                // updated 22:23): the original in-game sidebar order is
+                // date (server id omitted per user request) / Round (+ wave
+                // progress as text) / Zombies Left / one row per participant /
+                // Time / Kills / Area. Ammo stays on the EXP bar and timed power-ups
+                // on the top bossbar, so none of the old remake rows stay here.
+                lines.add("\u00a77" + LocalDate.now().format(SIDEBAR_DATE));
+                switch (session.getPhase()) {
+                    case RUNNING -> {
+                        if (roundTransitionPending) {
+                            lines.add("\u00a7fRound \u00a7a" + session.getRound() + " \u00a77cleared");
+                        } else {
+                            final StringBuilder roundLine = new StringBuilder("\u00a7fRound \u00a7e")
+                                    .append(session.getRound());
+                            if (wavesTotal > 0) {
+                                // Round progress stays TEXT in the scoreboard (the
+                                // original never used a bossbar for it).
+                                roundLine.append(" \u00a77(").append(wavesSpawned).append("/")
+                                        .append(wavesTotal).append(")");
+                            }
+                            lines.add(roundLine.toString());
+                            lines.add("\u00a7fZombies Left: \u00a7c" + session.getRemainingZombies());
                         }
-                        lines.add(roundLine.toString());
-                        lines.add("\u00a7fZombies Left: \u00a7c" + session.getRemainingZombies());
+                    }
+                    case GAME_OVER -> lines.add("\u00a7fStatus: "
+                            + (session.isVictory() ? "\u00a7aVICTORY" : "\u00a7cGAME OVER"));
+                    default -> {
+                        // COUNTDOWN is handled in the introPhase branch above.
                     }
                 }
-                case GAME_OVER -> lines.add("\u00a7fStatus: "
-                        + (session.isVictory() ? "\u00a7aVICTORY" : "\u00a7cGAME OVER"));
-            }
-            for (final GamePlayer row : players) {
-                if (row.isDead()) {
-                    // 30 s revive window expired: no longer revivable this round.
-                    lines.add("\u00a7f" + row.getName() + ": \u00a7cDEAD");
-                } else if (row.isDowned()) {
-                    lines.add("\u00a7f" + row.getName() + ": \u00a7cREVIVE");
-                } else {
-                    lines.add("\u00a7f" + row.getName() + ": \u00a7e" + formatGold(row.getGold()));
+                for (final GamePlayer row : players) {
+                    if (row.isDead()) {
+                        // 30 s revive window expired: no longer revivable this round.
+                        lines.add("\u00a7f" + row.getName() + ": \u00a7cDEAD");
+                    } else if (row.isDowned()) {
+                        lines.add("\u00a7f" + row.getName() + ": \u00a7cREVIVE");
+                    } else {
+                        lines.add("\u00a7f" + row.getName() + ": \u00a7e" + formatGold(row.getGold()));
+                    }
                 }
+                lines.add("\u00a7fTime: \u00a7e" + formatClock(session.getElapsedMillis(now)));
+                lines.add("\u00a7fKills: \u00a7e" + gp.getKills());
+                lines.add("\u00a7fArea: \u00a7f" + AARegions.areaAt(
+                        player.getLocation().getX(), player.getLocation().getZ()));
             }
-            lines.add("\u00a7fTime: \u00a7e" + formatClock(session.getElapsedMillis(now)));
-            lines.add("\u00a7fKills: \u00a7e" + gp.getKills());
-            lines.add("\u00a7fArea: \u00a7f" + AARegions.areaAt(
-                    player.getLocation().getX(), player.getLocation().getZ()));
+            // Sidebar header = the objective's display name: gold bold "ZOMBIES"
+            // in the COUNTDOWN waiting lobby, the usual gold "ALIEN ARCARIUM"
+            // during the match. Only touched when it actually changes.
+            final org.bukkit.scoreboard.Objective sidebarObjective =
+                    hud.board().getObjective("zombiesaa");
+            if (sidebarObjective != null && !sidebarHeader.equals(sidebarObjective.displayName())) {
+                sidebarObjective.displayName(sidebarHeader);
+            }
             hud.update(lines);
+            updateIntroBar(player, introPhase);
             updatePowerUpBar(player, session, now);
             updateXpBar(player, gp, now);
             // Transient actionbar feedback (reload, purchases, errors) is held
@@ -393,6 +450,86 @@ public abstract class HudManager extends GameRuntimeBase {
     }
 
     /**
+     * Title of the COUNTDOWN waiting-lobby bossbar, in the player's client
+     * language (2026-12-20 English + Simplified-Chinese screenshots):
+     * <ul>
+     *   <li>en — {@code Playing ZOMBIES on MC.HYPIXEL.NET}: {@code Playing } and
+     *       {@code  on } gold, {@code ZOMBIES} gold + bold,
+     *       {@code MC.HYPIXEL.NET} green + bold;</li>
+     *   <li>zh — {@code 在MC.HYPIXEL.NET体验僵尸末日}: {@code 在}/{@code 体验}
+     *       gold, {@code MC.HYPIXEL.NET} green + bold, {@code 僵尸末日} white.</li>
+     * </ul>
+     * The bar itself is PINK / overlay PROGRESS / progress 1.0 in both.
+     */
+    public static Component introBossBarTitle(final String language) {
+        if (GameIntroText.isChinese(language)) {
+            return Component.text("在", NamedTextColor.GOLD)
+                    .append(Component.text("MC.HYPIXEL.NET", NamedTextColor.GREEN).decorate(TextDecoration.BOLD))
+                    .append(Component.text("体验", NamedTextColor.GOLD))
+                    .append(Component.text("僵尸末日", NamedTextColor.WHITE));
+        }
+        return Component.text("Playing ", NamedTextColor.GOLD)
+                .append(Component.text("ZOMBIES", NamedTextColor.GOLD).decorate(TextDecoration.BOLD))
+                .append(Component.text(" on ", NamedTextColor.GOLD))
+                .append(Component.text("MC.HYPIXEL.NET", NamedTextColor.GREEN).decorate(TextDecoration.BOLD));
+    }
+
+    /**
+     * Shows / hides one player's PINK waiting-lobby bossbar. The bar is created
+     * once when the COUNTDOWN intro starts and reused for the whole countdown;
+     * leaving COUNTDOWN (RUNNING / cleanup / quit) hides and forgets it. The
+     * title follows the player's own client language ({@link Player#locale()}),
+     * and is re-rendered only if that language changes mid-countdown.
+     */
+    private void updateIntroBar(final Player player, final boolean show) {
+        final UUID id = player.getUniqueId();
+        final IntroBarState existing = introBars.get(id);
+        if (!show) {
+            if (existing != null) {
+                player.hideBossBar(existing.bar);
+                introBars.remove(id);
+            }
+            return;
+        }
+        final String language = GameIntroText.languageFor(player.locale());
+        if (existing == null) {
+            final BossBar bar = BossBar.bossBar(introBossBarTitle(language), 1.0f,
+                    BossBar.Color.PINK, BossBar.Overlay.PROGRESS);
+            introBars.put(id, new IntroBarState(bar, language));
+            player.showBossBar(bar);
+        } else if (!language.equals(existing.language)) {
+            existing.bar.name(introBossBarTitle(language));
+            existing.language = language;
+        }
+    }
+
+    /**
+     * Hides one player's intro bossbar (quit) — called from
+     * {@link #clearPowerUpBars(UUID)} so the existing quit hook covers both bars.
+     */
+    private void clearIntroBar(final UUID playerId) {
+        final IntroBarState state = introBars.remove(playerId);
+        if (state == null) {
+            return;
+        }
+        final Player player = Bukkit.getPlayer(playerId);
+        if (player != null) {
+            player.hideBossBar(state.bar);
+        }
+    }
+
+    /** Hides every waiting-lobby intro bossbar (COUNTDOWN → RUNNING, cleanup, shutdown). */
+    protected void clearIntroBars() {
+        for (final Map.Entry<UUID, IntroBarState> entry : introBars.entrySet()) {
+            final Player player = Bukkit.getPlayer(entry.getKey());
+            if (player != null) {
+                player.hideBossBar(entry.getValue().bar);
+            }
+        }
+        introBars.clear();
+    }
+
+    /**
      * Lightweight 2-tick refresh for the merged power-up bossbars so the
      * countdown shows 0.1 s precision (the main HUD task runs every 10 ticks =
      * 0.5 s). It never rebuilds a bar: {@link #updatePowerUpBar} reuses the
@@ -412,7 +549,10 @@ public abstract class HudManager extends GameRuntimeBase {
         }
     }
 
-    /** Hides every power-up bossbar and cancels the 2-tick refresh task (session cleanup). */
+    /**
+     * Hides every power-up bossbar and every waiting-lobby intro bossbar, and
+     * cancels the 2-tick refresh task (session cleanup / shutdown).
+     */
     protected void clearPowerUpBars() {
         cancelTask(powerUpBarTask);
         powerUpBarTask = null;
@@ -424,10 +564,17 @@ public abstract class HudManager extends GameRuntimeBase {
             player.hideBossBar(entry.getValue().bar);
         }
         powerUpBars.clear();
+        // The waiting-lobby intro bar uses the same cleanup hooks (quit /
+        // abortSetup / cleanupSession / shutdown) so it can never leak.
+        clearIntroBars();
     }
 
-    /** Hides one player's power-up bossbar and drops its cached state (quit during a session). */
+    /**
+     * Hides one player's power-up bossbar and waiting-lobby intro bossbar and
+     * drops their cached state (quit during a session).
+     */
     protected void clearPowerUpBars(final UUID playerId) {
+        clearIntroBar(playerId);
         final PowerUpBarState state = powerUpBars.remove(playerId);
         if (state == null) {
             return;

@@ -99,6 +99,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.logging.Level;
 import io.github.zombiesaa.game.GameRuntimeBase;
 import io.github.zombiesaa.hud.HudManager;
@@ -118,6 +119,13 @@ import io.github.zombiesaa.zombie.ZombieManager;
  * Bukkit event entry points.</p>
  */
 public final class GameManager extends DebugCommands {
+
+    /**
+     * Index (0..3) of the subtitle quote picked for the current game's intro.
+     * One index per game, so every player gets the matching quote in their own
+     * language; re-rolled each time {@link #beginCountdown()} runs.
+     */
+    private int introQuoteIndex;
 
     public GameManager(final ZombiesAAPlugin plugin, final WorldManager worldManager) {
         super(plugin, worldManager);
@@ -482,7 +490,10 @@ public final class GameManager extends DebugCommands {
     // -------------------------------------------------------------- countdown
 
     private void readTimingConfig() {
-        countdownSeconds = clampInt(plugin.getConfig().getInt("game.countdown-seconds", 3), 0, 60);
+        // 2026-12-20 feedback ("游戏开始 intro 准备阶段(30s)"): the default
+        // countdown is now the 30 s opening intro/preparation phase; allowed
+        // range 0..120, where 0 skips the intro and starts round 1 at once.
+        countdownSeconds = clampInt(plugin.getConfig().getInt("game.countdown-seconds", 30), 0, 120);
         roundGapSeconds = clampInt(plugin.getConfig().getInt("game.round-gap-seconds", 3), 0, 60);
         gameOverDelaySeconds = clampInt(plugin.getConfig().getInt("game.game-over-delay-seconds", 3), 0, 60);
         windowBreakIntervalMillis = (long) (Math.max(0.25,
@@ -497,7 +508,19 @@ public final class GameManager extends DebugCommands {
 
     private void beginCountdown() {
         countdownLeft = countdownSeconds;
-        showTitleAll("ALIEN ARCARIUM", "Starting in " + countdownLeft + "s", NamedTextColor.GOLD, NamedTextColor.GRAY);
+        // 2026-12-20 feedback ("游戏开始 intro 准备阶段(30s)", English + Chinese
+        // client screenshots): the whole intro is shown once per game —
+        //   • ONE title: red Zombies / 僵尸末日 + one gray quote (per-game pick),
+        //   • a PINK bossbar + waiting-lobby sidebar (HudManager, COUNTDOWN),
+        //   • one "The game starts in N seconds!" / "游戏将在N秒后开始！" chat line,
+        //   • one BLOCK_NOTE_BLOCK_HAT tick per elapsed second.
+        // The title is NEVER re-sent every second (the old behaviour re-showed
+        // ALIEN ARCARIUM each tick); its stay time spans the countdown so it
+        // stays visible through the whole preparation phase.
+        introQuoteIndex = ThreadLocalRandom.current().nextInt(GameIntroText.quoteCount());
+        showIntroTitle();
+        broadcastIntroStart();
+        playCountdownTick();
         updateHud();
         countdownTask = Bukkit.getScheduler().runTaskTimer(plugin, () -> {
             if (session == null || cleaningUp) {
@@ -507,8 +530,7 @@ public final class GameManager extends DebugCommands {
             }
             countdownLeft--;
             if (countdownLeft > 0) {
-                showTitleAll("ALIEN ARCARIUM", "Starting in " + countdownLeft + "s",
-                        NamedTextColor.GOLD, NamedTextColor.GRAY);
+                playCountdownTick();
                 updateHud();
             } else {
                 cancelTask(countdownTask);
@@ -516,6 +538,49 @@ public final class GameManager extends DebugCommands {
                 beginRunningRoundOne();
             }
         }, 20L, 20L);
+    }
+
+    /**
+     * Sends the ONE countdown title: red {@code Zombies} (en) / {@code 僵尸末日}
+     * (zh) over a gray subtitle quote picked for this game
+     * ({@link #introQuoteIndex}), each player in their own client language.
+     * The stay duration spans the remaining countdown (fade in/out capped at
+     * 0.5 s) so the title is still visible late into the phase (the reference
+     * screenshot is taken at "Starting in 17s") without being re-sent.
+     */
+    private void showIntroTitle() {
+        final long totalMillis = Math.max(0L, countdownLeft) * 1000L;
+        final long fade = Math.min(500L, totalMillis / 4L);
+        final long stay = Math.max(0L, totalMillis - fade * 2L);
+        final Title.Times times = Title.Times.times(
+                Duration.ofMillis(fade), Duration.ofMillis(stay), Duration.ofMillis(fade));
+        for (final Player player : onlineParticipants()) {
+            final String lang = GameIntroText.languageFor(player.locale());
+            final Title shown = Title.title(
+                    Component.text(GameIntroText.title(lang), NamedTextColor.RED),
+                    Component.text(GameIntroText.quoteFor(lang, introQuoteIndex), NamedTextColor.GRAY),
+                    times);
+            player.showTitle(shown);
+        }
+    }
+
+    /**
+     * One chat line per online participant in their own language:
+     * {@code The game starts in N seconds!} (en) / {@code 游戏将在N秒后开始！} (zh).
+     */
+    private void broadcastIntroStart() {
+        for (final Player player : onlineParticipants()) {
+            final String lang = GameIntroText.languageFor(player.locale());
+            player.sendMessage(Component.text(GameIntroText.startBroadcast(lang, countdownLeft),
+                    NamedTextColor.YELLOW));
+        }
+    }
+
+    /** One BLOCK_NOTE_BLOCK_HAT countdown tick (volume 1.0, pitch 1.0, [remake]) for every online participant. */
+    private void playCountdownTick() {
+        for (final Player player : onlineParticipants()) {
+            player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_HAT, 1.0f, 1.0f);
+        }
     }
 
     private void beginRunningRoundOne() {
@@ -526,8 +591,46 @@ public final class GameManager extends DebugCommands {
             return;
         }
         roundTransitionPending = false;
+        // 2026-12-20: the PINK waiting-lobby intro bossbar belongs to COUNTDOWN
+        // only; hide it immediately. The ROUND 1 title below replaces the intro
+        // title, and the next HUD update restores the normal match sidebar.
+        clearIntroBars();
         showTitleAll("ROUND 1", "Alien + Eye Hunter are incoming", NamedTextColor.RED, NamedTextColor.GRAY);
         spawnRound(session.getRound());
+    }
+
+    /**
+     * 2026-12-20 feedback ("forcestart命令"): ends the COUNTDOWN intro phase
+     * immediately and starts round 1. Usable by console or any op — the sender
+     * does not have to be a participant; only online participants are
+     * broadcast to. Returns {@code false} with a reason when there is no active
+     * game or the game is not in COUNTDOWN.
+     */
+    public boolean forceStart(final CommandSender sender) {
+        final String name = sender == null ? "Server" : sender.getName();
+        if (session == null) {
+            send(sender, "No active game to force start.", NamedTextColor.RED);
+            return false;
+        }
+        if (session.getPhase() != GamePhase.COUNTDOWN) {
+            send(sender, "The game is not in the intro/countdown phase.", NamedTextColor.RED);
+            return false;
+        }
+        // Cancel the countdown task FIRST so none of its remaining ticks can
+        // call beginRunningRoundOne() again; beginRunningRoundOne() itself
+        // keeps its phase/markRunning guards for repeated calls.
+        cancelTask(countdownTask);
+        countdownTask = null;
+        countdownLeft = 0;
+        plugin.getLogger().info("[game] forcestart by " + name);
+        final Component broadcastLine = Component.text(name, NamedTextColor.AQUA)
+                .append(Component.text(" force-started the game!", NamedTextColor.YELLOW));
+        for (final Player player : onlineParticipants()) {
+            player.sendMessage(broadcastLine);
+        }
+        send(sender, "Force-started the game.", NamedTextColor.GREEN);
+        beginRunningRoundOne();
+        return true;
     }
 
     // ------------------------------------------------------------------- HUD

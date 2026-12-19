@@ -667,41 +667,60 @@ public abstract class GameRuntimeBase {
     }
 
     /**
-     * Chat gold feedback matching the original server's tellraw (2026-12-20
-     * in-game chat screenshots): {@code +<gold> Gold (<total>)} where
-     * {@code +<gold> Gold} is gold, a critical hit appends
-     * {@code " (Critical Hit)"} in gold, and {@code (<total>)} is the player's
-     * gold balance <b>after</b> this credit in gray. Real examples:
-     * {@code +8 Gold (111)}, {@code +12 Gold (Critical Hit) (148)},
-     * {@code +50 Gold (3)}. Never shown in the actionbar. A non-positive gold
-     * amount sends nothing at all, so a "+0 Gold" line can never appear -- e.g.
-     * when Insta Kill has suppressed the per-hit gold for a target that is not
-     * a tracked session zombie.
+     * Chat gold feedback matching the original server's tellraw:
+     * {@code +<gold> Gold[ (Critical Hit)]} — the gain is gold and a critical
+     * hit appends {@code " (Critical Hit)"} in gold. Examples:
+     * {@code +8 Gold}, {@code +12 Gold (Critical Hit)}, {@code +50 Gold}.
      *
-     * <p>Every caller credits the gold ({@code awardWeaponHitGold} /
-     * {@code awardInstaKillKillGold}) before calling this, so
-     * {@code session.getPlayer(uuid).getGold()} is the post-credit total.</p>
+     * <p><b>2026-12-20 user feedback:</b> the trailing gray running balance
+     * {@code " (<total>)"} that a previous round added from the screenshots must
+     * NOT be shown on the gold-gain line — the balance belongs in the sidebar,
+     * not in every "+N Gold" chat message. It was removed here together with the
+     * per-message {@code gp.getGold()} lookup.</p>
+     *
+     * <p>Never shown in the actionbar. A non-positive gold amount sends nothing
+     * at all, so a "+0 Gold" line can never appear -- e.g. when Insta Kill has
+     * suppressed the per-hit gold for a target that is not a tracked session
+     * zombie.</p>
+     *
+     * <p><b>2026-12-20 screenshots:</b> an optional {@code sourceTag} appends
+     * {@code " (<source>)"} in gold after the gain (and after any critical
+     * tag), e.g. the Lightning Rod cast line {@code +50 Gold (Lightning Rod)}.
+     * The two-argument form is unchanged; neither form ever shows the balance.</p>
      */
     protected void sendGoldChat(final Player player, final long gold, final boolean critical) {
+        sendGoldChat(player, gold, critical, null);
+    }
+
+    /** Source-tagged gold feedback: {@code +<gold> Gold[ (Critical Hit)][ (<source>)]}. */
+    protected void sendGoldChat(final Player player, final long gold, final boolean critical,
+                                final String sourceTag) {
         if (player == null || gold <= 0L) {
             return;
         }
-        final GamePlayer gp = session == null ? null : session.getPlayer(player.getUniqueId());
-        final long total = gp == null ? 0L : gp.getGold();
-        player.sendMessage(goldChatMessage(gold, critical, total));
+        player.sendMessage(goldChatMessage(gold, critical, sourceTag));
     }
 
     /**
-     * Builds the original gold feedback line:
-     * {@code +<gold> Gold[ (Critical Hit)] (<total>)} — the gain and the
-     * critical tag are gold, the post-credit total is gray.
+     * Builds the original gold feedback line: {@code +<gold> Gold} in gold,
+     * with {@code " (Critical Hit)"} in gold appended for a critical hit. No
+     * trailing running balance (2026-12-20 user feedback: the real-time total
+     * should not be shown here; the sidebar already shows gold).
+     * The two-argument form never carries a source tag; see
+     * {@link #goldChatMessage(long, boolean, String)} for the tagged variant.
      */
-    static Component goldChatMessage(final long gold, final boolean critical, final long total) {
-        Component message = Component.text("+" + Math.max(0L, gold) + " Gold", NamedTextColor.GOLD);
-        if (critical) {
-            message = message.append(Component.text(" (Critical Hit)", NamedTextColor.GOLD));
-        }
-        return message.append(Component.text(" (" + total + ")", NamedTextColor.GRAY));
+    static Component goldChatMessage(final long gold, final boolean critical) {
+        return goldChatMessage(gold, critical, null);
+    }
+
+    /**
+     * Source-tagged variant of {@link #goldChatMessage(long, boolean)}:
+     * {@code +<gold> Gold[ (Critical Hit)][ (<sourceTag>)]}, all in gold, still
+     * without the running balance. Text comes from
+     * {@link GameFeedbackText#goldLine(long, boolean, String)}.
+     */
+    static Component goldChatMessage(final long gold, final boolean critical, final String sourceTag) {
+        return Component.text(GameFeedbackText.goldLine(gold, critical, sourceTag), NamedTextColor.GOLD);
     }
 
     protected void broadcast(final String message, final NamedTextColor color) {

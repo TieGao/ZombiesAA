@@ -24,20 +24,19 @@ import java.util.Map;
  * optional player-head texture ({@link ZombieHead}) + armor / hand items, as
  * the original game does it (no resource pack).
  *
- * <p>Rounds 1-60 spawn every {@link ZombieKind} except the EARTHWORM summon
- * (see {@code 02_数值表/AA全回合刷怪表.json} + zombiesutils 2.7.1 wave data),
- * and every {@code ZombieKind.id()} resolves through {@link #of(ZombieKind)} to
- * a non-null entry registered here (by direct id or alias): {@code alien},
- * {@code eye_hunter}, {@code pig_zombie}, {@code space_grunt},
- * {@code worm_zombie}, {@code space_blaster}, {@code rainbow_zombie},
- * {@code blob}, {@code sentinel}, {@code clown}, {@code ghast},
- * {@code chagluglu}, {@code iron_golem}, {@code giant}, {@code giant_iron},
- * {@code giant_diamond}, {@code magma_blob}, {@code mega_blob}, plus the
- * R31-R60 additions {@code the_old_one} (aliases old_one / o1),
- * {@code mega_magma}, {@code mini_space_blaster} and {@code charged_creeper}.
- * The remaining entries (incl. {@code rainbow_giant}, {@code blaze},
- * {@code world_ender}, ...) are the table's wider roster for future rounds.
- * Unknown ids fall back to a plain zombie body.</p>
+ * <p>Rounds 1-105 spawn every round {@link ZombieKind} (all except the
+ * EARTHWORM death-summon; see {@code 02_数值表/AA全回合刷怪表.json} +
+ * zombiesutils 2.7.1 wave data), and every {@code ZombieKind.id()} resolves
+ * through {@link #of(ZombieKind)} to a non-null entry registered here (by
+ * direct id or alias): the 18 R1-R30 kinds, the R31-R60 additions
+ * {@code the_old_one} (aliases old_one / o1), {@code mega_magma},
+ * {@code mini_space_blaster}, {@code charged_creeper}, the R61-R105 additions
+ * {@code zombie_wolf}, {@code blaze}, {@code fire_lord}, {@code molten_zombie},
+ * {@code rainbow_giant}, {@code da_bomb}, {@code guardian_zombie},
+ * {@code world_ender}, plus the {@code earthworm} summon. The wider entries
+ * that were reserved for future rounds ({@code rainbow_giant}, {@code blaze},
+ * {@code world_ender}, ...) are now enabled as dedicated kinds. Unknown ids
+ * fall back to a plain zombie body.</p>
  *
  * <p>2026-12-19 15:04 head update: all 13 named zombie-type monsters now have
  * a player head from the table's §2 (12 head textures; The Old One and Rainbow
@@ -275,9 +274,9 @@ public final class ZombieAppearance {
                 .chestplate(Material.LEATHER_CHESTPLATE).leggings(Material.LEATHER_LEGGINGS)
                 .boots(Material.LEATHER_BOOTS).mainHand(Material.GOLDEN_SWORD)
                 .note("§2/§4 Fire Golem head + leather armor + golden sword (like DE magma zombies)").build());
-        register(new Builder("the_old_one", "The Old One", EntityType.ZOMBIE)
+    register(new Builder("the_old_one", "The Old One", EntityType.ZOMBIE)
                 .baby(true).head(ZombieHead.SHELDON_J_PLANKTON).mainHand(Material.DIAMOND_SWORD)
-                .note("§2/§4 baby zombie with Sheldon J. Plankton head + diamond sword (R102-105 uses paper in M5)").build(),
+                .note("§2/§4 baby zombie with Sheldon J. Plankton head + diamond sword (R102-105 archive: paper instead of sword, 900 HP — [remake] paper/900 HP/timer not modelled, keeps diamond sword)").build(),
                 "old_one", "o1");
         register(new Builder("sentinel", "Sentinel", EntityType.ZOMBIE)
                 .invisible(true).head(ZombieHead.SENTINEL)

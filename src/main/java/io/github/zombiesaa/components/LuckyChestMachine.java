@@ -1,6 +1,7 @@
 package io.github.zombiesaa.components;
 
 import io.github.zombiesaa.game.GamePlayer;
+import io.github.zombiesaa.game.GameFeedbackText;
 import io.github.zombiesaa.game.GameSession;
 import io.github.zombiesaa.map.ComponentDefinition;
 import io.github.zombiesaa.map.MapDefinition;
@@ -56,8 +57,9 @@ public final class LuckyChestMachine implements MachineHandler {
                 host.luckyClaims.begin(player, gp, session, definition, reward, result);
             }
             case EMPTY -> M4Runtime.message(player, "This Lucky Chest is empty.", NamedTextColor.YELLOW);
-            case INSUFFICIENT_GOLD -> M4Runtime.message(player, "This Lucky Chest roll costs " + result.cost()
-                    + " G (you have " + result.remainingGold() + " G).", NamedTextColor.RED);
+            // 2026-12-20 screenshot ④: generic insufficient-gold line.
+            case INSUFFICIENT_GOLD -> M4Runtime.message(player, GameFeedbackText.NOT_ENOUGH_GOLD,
+                    NamedTextColor.RED);
             default -> M4Runtime.message(player, "You cannot open that Lucky Chest now.", NamedTextColor.RED);
         }
     }

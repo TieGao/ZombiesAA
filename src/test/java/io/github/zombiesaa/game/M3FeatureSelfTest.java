@@ -7,6 +7,7 @@ import io.github.zombiesaa.weapon.ShotBehavior;
 import io.github.zombiesaa.weapon.WeaponFamily;
 import io.github.zombiesaa.weapon.WeaponState;
 import io.github.zombiesaa.weapon.WeaponType;
+import io.github.zombiesaa.zombie.ZombieKind;
 
 import java.util.EnumMap;
 import java.util.HashSet;
@@ -71,6 +72,7 @@ public final class M3FeatureSelfTest {
         testPuncherSpecialCooldown();
         testShotgunPelletLedger();
         testInstaKillGold();
+        testSkillGoldAndFeedbackText();
         System.out.println("M3_SELFTEST_PASS=" + passed);
     }
 
@@ -674,5 +676,136 @@ public final class M3FeatureSelfTest {
         eq(0L, over.awardWeaponHitGold(o.getUuid(), 10L, 2_000L),
                 "GAME_OVER refuses hit gold as before");
         eq(0L, o.getGold(), "refused awards credit nothing");
+    }
+
+    /**
+     * 2026-12-20 screenshots: Lightning Rod cast gold (+50 per successful
+     * cast, Double Gold -> 100, NOT suppressed by Insta Kill), the
+     * source-tagged gold chat text, the Lightning Rod strike lines (including
+     * the Worm short name), the empty-ammo chat hint, the generic
+     * insufficient-gold line and the Ultimate Machine target text (DBSG ->
+     * Ultimate I/II/III).
+     */
+    private static void testSkillGoldAndFeedbackText() {
+        // --- awardSkillGold: once per successful cast, multiplier-aware. ---
+        final GamePlayer p = new GamePlayer(id(301), "Rod");
+        final GameSession s = running(p);
+        s.beginRound(1, 4);
+        eq(50L, GameSession.LIGHTNING_ROD_SKILL_GOLD, "Lightning Rod cast base gold is 50");
+        eq(0L, p.getGold(), "fresh caster starts at 0 gold");
+        eq(50L, s.awardSkillGold(p.getUuid(), GameSession.LIGHTNING_ROD_SKILL_GOLD, 1_000L),
+                "one Lightning Rod cast pays 50 G");
+        eq(50L, p.getGold(), "Lightning Rod cast gold credited to the balance");
+        eq(0L, s.awardSkillGold(p.getUuid(), -1L, 1_000L), "negative skill gold is refused");
+        eq(0L, s.awardSkillGold(id(999), 50L, 1_000L), "unknown player earns no skill gold");
+        eq(0L, s.awardSkillGold(null, 50L, 1_000L), "null player earns no skill gold");
+        eq(50L, s.awardSkillGold(p.getUuid(), GameSession.LIGHTNING_ROD_SKILL_GOLD, 1_000L),
+                "a second cast pays its own 50 G (once per cast)");
+        eq(100L, p.getGold(), "two casts credited 100 G in total");
+        eq(0L, s.awardSkillGold(p.getUuid(), 0L, 1_000L), "zero base skill gold pays 0");
+        eq(4, s.getRemainingZombies(), "skill gold does not change remaining zombies");
+        eq(0, p.getKills(), "skill gold does not change the kill counter");
+
+        // Double Gold doubles the cast reward; Insta Kill must NOT suppress it.
+        final GamePlayer d = new GamePlayer(id(302), "Bolt");
+        final GameSession ds = running(d);
+        ds.beginRound(1, 4);
+        ds.activatePowerUp(PowerUpType.DOUBLE_GOLD, 1_000L); // deadline t=31000
+        ds.activatePowerUp(PowerUpType.INSTA_KILL, 1_000L);  // deadline t=11000
+        eq(100L, ds.awardSkillGold(d.getUuid(), GameSession.LIGHTNING_ROD_SKILL_GOLD, 1_000L),
+                "Double Gold doubles the Lightning Rod cast reward to 100 G");
+        eq(0L, ds.awardWeaponHitGold(d.getUuid(), 10L, 1_000L),
+                "Insta Kill still suppresses weapon hit gold (skill gold is separate)");
+        eq(100L, d.getGold(), "Insta Kill does not suppress the cast's own +50");
+        eq(50L, ds.awardSkillGold(d.getUuid(), GameSession.LIGHTNING_ROD_SKILL_GOLD, 31_000L),
+                "after Double Gold expires the cast reward is 50 G again");
+        eq(150L, d.getGold(), "post-expiry cast reward credited");
+
+        // Non-RUNNING phases refuse skill gold like every other gold award.
+        final GamePlayer c = new GamePlayer(id(303), "Idle");
+        final GameSession countdown = new GameSession("aa", c);
+        eq(0L, countdown.awardSkillGold(c.getUuid(), GameSession.LIGHTNING_ROD_SKILL_GOLD, 0L),
+                "COUNTDOWN refuses skill gold");
+        eq(0L, c.getGold(), "refused skill gold credits nothing");
+
+        // --- Gold chat text: sourceTag overload and unchanged two-arg form. ---
+        eq("+50 Gold (Lightning Rod)",
+                GameFeedbackText.goldLine(50L, false, GameFeedbackText.LIGHTNING_ROD_SOURCE),
+                "Lightning Rod gold line text");
+        eq("+100 Gold (Lightning Rod)",
+                GameFeedbackText.goldLine(100L, false, GameFeedbackText.LIGHTNING_ROD_SOURCE),
+                "Double Gold Lightning Rod gold line text");
+        eq("+8 Gold", GameFeedbackText.goldLine(8L, false), "plain gold line unchanged");
+        eq("+12 Gold (Critical Hit)", GameFeedbackText.goldLine(12L, true),
+                "critical gold line unchanged");
+        eq("+12 Gold (Critical Hit)", GameFeedbackText.goldLine(12L, true, null),
+                "null source tag adds nothing");
+        eq("+12 Gold (Critical Hit)", GameFeedbackText.goldLine(12L, true, "  "),
+                "blank source tag adds nothing");
+        eq("+50 Gold (Lightning Rod)", GameFeedbackText.goldLine(50L, false, "Lightning Rod"),
+                "source-tagged line carries no running balance");
+        eq("+12 Gold (Critical Hit) (Lightning Rod)",
+                GameFeedbackText.goldLine(12L, true, "Lightning Rod"),
+                "critical tag precedes an optional source tag");
+
+        // --- Lightning Rod strike lines + Worm short name. ---
+        eq("You struck 2 enemies with your Lightning Rod Skill!",
+                GameFeedbackText.lightningRodStrikeLine(2, "Worm"), "two struck enemies plural line");
+        eq("You struck 5 enemies with your Lightning Rod Skill!",
+                GameFeedbackText.lightningRodStrikeLine(5, "Alien"), "five struck enemies plural line");
+        eq("You struck Worm with your Lightning Rod Skill!",
+                GameFeedbackText.lightningRodStrikeLine(1, "Worm"), "single-target line uses the struck name");
+        eq("Worm", GameFeedbackText.lightningRodTargetName(ZombieKind.WORM_ZOMBIE, "fallback"),
+                "Worm Zombie is shown as Worm in the single-target line");
+        eq(ZombieKind.EARTHWORM.displayName(),
+                GameFeedbackText.lightningRodTargetName(ZombieKind.EARTHWORM, "fallback"),
+                "other kinds keep their display name");
+        eq("EntityName", GameFeedbackText.lightningRodTargetName(null, "EntityName"),
+                "unknown kind falls back to the entity name");
+        eq(GameFeedbackText.UNKNOWN_TARGET_NAME, GameFeedbackText.lightningRodTargetName(null, null),
+                "missing name falls back to Zombie");
+
+        // --- Empty-ammo chat hint. ---
+        eq("This weapon is out of ammo! You can refill ammo at the place that you purchased the weapon, "
+                        + "with the Max Ammo Power Up, or at the Refill Ammo wall shop.",
+                GameFeedbackText.OUT_OF_AMMO_FULL, "empty-ammo chat line text");
+        check(GameFeedbackText.OUT_OF_AMMO_FULL.contains("Max Ammo Power Up"),
+                "Max Ammo Power Up stays in one phrase");
+        check(GameFeedbackText.OUT_OF_AMMO_FULL.endsWith("Refill Ammo wall shop."),
+                "empty-ammo line ends with the wall shop phrase");
+
+        // --- Generic insufficient-gold line. ---
+        eq("You don't have enough Gold!", GameFeedbackText.NOT_ENOUGH_GOLD, "generic insufficient-gold line");
+
+        // --- Ultimate Machine target text. ---
+        eq("Ultimate I", GameFeedbackText.ultimateUpgradeTarget(WeaponType.DOUBLE_BARREL_SHOTGUN_I),
+                "DBSG base -> Ultimate I");
+        eq("Ultimate II", GameFeedbackText.ultimateUpgradeTarget(WeaponType.DOUBLE_BARREL_SHOTGUN_II),
+                "DBSG I -> Ultimate II");
+        eq("Ultimate III", GameFeedbackText.ultimateUpgradeTarget(WeaponType.DOUBLE_BARREL_SHOTGUN_III),
+                "DBSG II -> Ultimate III");
+        eq("You have upgraded your Double Barrel Shotgun to Ultimate I!",
+                GameFeedbackText.ultimateUpgradeLine(WeaponType.DOUBLE_BARREL_SHOTGUN,
+                        WeaponType.DOUBLE_BARREL_SHOTGUN_I),
+                "screenshot DBSG upgrade line to Ultimate I");
+        eq("You have upgraded your Double Barrel Shotgun I to Ultimate II!",
+                GameFeedbackText.ultimateUpgradeLine(WeaponType.DOUBLE_BARREL_SHOTGUN_I,
+                        WeaponType.DOUBLE_BARREL_SHOTGUN_II),
+                "DBSG I -> Ultimate II full line");
+        eq("You have upgraded your Double Barrel Shotgun II to Ultimate III!",
+                GameFeedbackText.ultimateUpgradeLine(WeaponType.DOUBLE_BARREL_SHOTGUN_II,
+                        WeaponType.DOUBLE_BARREL_SHOTGUN_III),
+                "DBSG II -> Ultimate III full line");
+        eq("Ultimate", GameFeedbackText.ultimateUpgradeTarget(WeaponType.PISTOL_ULTIMATE),
+                "Ultimate-tier forms still read plain Ultimate");
+        eq("You have upgraded your Pistol to Ultimate!",
+                GameFeedbackText.ultimateUpgradeLine(WeaponType.PISTOL, WeaponType.PISTOL_ULTIMATE),
+                "Pistol -> Ultimate line unchanged");
+        eq("Gold Digger I", GameFeedbackText.ultimateUpgradeTarget(WeaponType.GOLD_DIGGER_I),
+                "Gold Digger keeps its upgraded display name");
+        eq("Rainbow Rifle I", GameFeedbackText.ultimateUpgradeTarget(WeaponType.RAINBOW_RIFLE_I),
+                "Rainbow Rifle keeps its upgraded display name");
+        eq("Upgraded Puncher", GameFeedbackText.ultimateUpgradeTarget(WeaponType.PUNCHER_UPGRADED),
+                "Puncher keeps its upgraded display name");
     }
 }
