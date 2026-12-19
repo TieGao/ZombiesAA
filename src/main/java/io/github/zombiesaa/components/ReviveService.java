@@ -5,6 +5,7 @@ import io.github.zombiesaa.game.GamePlayer;
 import io.github.zombiesaa.game.GameSession;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import io.papermc.paper.datacomponent.item.ResolvableProfile;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
@@ -12,12 +13,15 @@ import org.bukkit.Sound;
 import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
-import org.bukkit.entity.ArmorStand;
-import org.bukkit.entity.EntityType;
+import org.bukkit.entity.Mannequin;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Pose;
 import org.bukkit.event.player.PlayerArmorStandManipulateEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.scheduler.BukkitTask;
 
@@ -28,13 +32,21 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Teammate revive markers: a downed participant gets an invisible ArmorStand
- * marked with PDC; a living teammate right-clicks it to start a revive whose
- * duration comes from {@link GamePlayer#getReviveDurationMillis()} (1.5 s
- * normally, 0.3 s with Quick Revive). Also used by the Team Machine's
+ * Teammate revive markers: a downed participant becomes a <b>lying corpse</b>
+ * (2026-12-19 feedback "死了表现应该为横躺的尸体 还原它"). The corpse is a
+ * vanilla {@link Mannequin} — the 26.2 player-model entity — spawned at the
+ * death spot with the player's skin/profile, equipped with the player's armor
+ * and set to {@link Pose#SLEEPING}, so it reads as a body lying on the ground.
+ * A living teammate right-clicks the corpse to start a revive whose duration
+ * comes from {@link GamePlayer#getReviveDurationMillis()} (1.5 s normally,
+ * 0.3 s with Quick Revive). The reviver also gets the original post-revive
+ * Speed II boost (2026-12-19: about 3–5 s). Also used by the Team Machine's
  * Full Revive service and by the startup stale-marker sweep.
  */
 public final class ReviveService {
+    /** Post-revive Speed II given to the reviver (original ~3-5 s; 4 s here). */
+    private static final int REVIVE_SPEED_TICKS = 80;
+    private static final int REVIVE_SPEED_AMPLIFIER = 1;
     private static final class PendingRevive {
         private final UUID target;
         private final UUID reviver;
@@ -51,7 +63,7 @@ public final class ReviveService {
     private final M4Runtime host;
     private final NamespacedKey markerKey;
     private final Map<UUID, UUID> markerToDowned = new HashMap<>();
-    private final Map<UUID, ArmorStand> downedMarkers = new HashMap<>();
+    private final Map<UUID, Mannequin> downedMarkers = new HashMap<>();
     private final Map<UUID, PendingRevive> pendingRevives = new HashMap<>();
 
     ReviveService(final M4Runtime host) {
@@ -66,27 +78,48 @@ public final class ReviveService {
             return;
         }
         removeMarker(player.getUniqueId());
-        final ArmorStand marker;
+        final Mannequin corpse;
         try {
-            marker = (ArmorStand) player.getWorld()
-                    .spawnEntity(player.getLocation().clone(), EntityType.ARMOR_STAND);
+            corpse = player.getWorld().spawn(player.getLocation().clone(), Mannequin.class, m -> {
+                m.setProfile(ResolvableProfile.resolvableProfile(player.getPlayerProfile()));
+                m.setImmovable(true);
+                m.setGravity(false);
+                m.setInvulnerable(true);
+                m.setSilent(true);
+                m.setPersistent(true);
+                m.setRemoveWhenFarAway(false);
+                try {
+                    m.setPose(Pose.SLEEPING);
+                } catch (final RuntimeException ignored) {
+                    // Older API without the sleeping pose on mannequins.
+                }
+                m.setDescription(Component.text(gp.getName() + " — RIGHT-CLICK to revive",
+                        NamedTextColor.RED));
+                final var equipment = m.getEquipment();
+                if (equipment != null) {
+                    final var inventory = player.getInventory();
+                    equipment.setHelmet(copyOf(inventory.getHelmet()));
+                    equipment.setChestplate(copyOf(inventory.getChestplate()));
+                    equipment.setLeggings(copyOf(inventory.getLeggings()));
+                    equipment.setBoots(copyOf(inventory.getBoots()));
+                    equipment.setItemInMainHand(copyOf(inventory.getItemInMainHand()));
+                    for (final EquipmentSlot slot : EquipmentSlot.values()) {
+                        equipment.setDropChance(slot, 0.0f);
+                    }
+                }
+            });
         } catch (final RuntimeException ex) {
-            host.plugin.getLogger().warning("Could not create revive marker for " + player.getName()
+            host.plugin.getLogger().warning("Could not create revive corpse for " + player.getName()
                     + ": " + ex);
             return;
         }
-        marker.setInvisible(true);
-        marker.setGravity(false);
-        marker.setInvulnerable(true);
-        marker.setBasePlate(false);
-        marker.setArms(false);
-        marker.setCustomNameVisible(true);
-        marker.customName(Component.text("DOWN: " + gp.getName() + " — right-click to revive",
-                NamedTextColor.RED));
-        marker.setRemoveWhenFarAway(false);
-        marker.getPersistentDataContainer().set(markerKey, PersistentDataType.BYTE, (byte) 1);
-        downedMarkers.put(player.getUniqueId(), marker);
-        markerToDowned.put(marker.getUniqueId(), player.getUniqueId());
+        corpse.getPersistentDataContainer().set(markerKey, PersistentDataType.BYTE, (byte) 1);
+        downedMarkers.put(player.getUniqueId(), corpse);
+        markerToDowned.put(corpse.getUniqueId(), player.getUniqueId());
+    }
+
+    private static ItemStack copyOf(final ItemStack item) {
+        return item == null ? new ItemStack(org.bukkit.Material.AIR) : item.clone();
     }
 
     /**
@@ -96,9 +129,9 @@ public final class ReviveService {
      */
     void sweepStaleMarkers() {
         for (final World world : Bukkit.getWorlds()) {
-            for (final ArmorStand stand : world.getEntitiesByClass(ArmorStand.class)) {
-                if (stand.getPersistentDataContainer().has(markerKey, PersistentDataType.BYTE)) {
-                    stand.remove();
+            for (final org.bukkit.entity.Entity entity : world.getEntities()) {
+                if (entity.getPersistentDataContainer().has(markerKey, PersistentDataType.BYTE)) {
+                    entity.remove();
                 }
             }
         }
@@ -145,7 +178,7 @@ public final class ReviveService {
         if (pendingRevives.containsKey(targetId)) {
             return;
         }
-        final ArmorStand marker = downedMarkers.get(targetId);
+        final Mannequin marker = downedMarkers.get(targetId);
         final Location location = marker != null && marker.isValid()
                 ? marker.getLocation().clone() : null;
         if (location == null) {
@@ -185,6 +218,10 @@ public final class ReviveService {
         reviveRuntime(target, targetGp, pending.location);
         M4Runtime.broadcast(session, targetGp.getName() + " was revived by " + reviver.getName() + ".",
                 NamedTextColor.GREEN);
+        // Original post-revive boost: the reviver gets Speed II for ~4 s.
+        reviver.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, REVIVE_SPEED_TICKS,
+                REVIVE_SPEED_AMPLIFIER, false, true, true));
+        reviver.playSound(reviver.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.7f, 1.9f);
         host.game.refreshHud();
     }
 
@@ -194,6 +231,8 @@ public final class ReviveService {
         if (target == null || !target.isOnline()) {
             return;
         }
+        // Wake the lying corpse before restoring the normal body state.
+        target.wakeup(true);
         target.setGameMode(org.bukkit.GameMode.ADVENTURE);
         if (location != null) {
             target.teleport(location);
@@ -209,7 +248,7 @@ public final class ReviveService {
     }
 
     private void removeMarker(final UUID targetId) {
-        final ArmorStand marker = downedMarkers.remove(targetId);
+        final Mannequin marker = downedMarkers.remove(targetId);
         if (marker != null) {
             markerToDowned.remove(marker.getUniqueId());
             if (marker.isValid()) {
@@ -244,7 +283,7 @@ public final class ReviveService {
             }
         }
         pendingRevives.clear();
-        for (final ArmorStand marker : downedMarkers.values()) {
+        for (final Mannequin marker : downedMarkers.values()) {
             if (marker != null && marker.isValid()) {
                 marker.remove();
             }

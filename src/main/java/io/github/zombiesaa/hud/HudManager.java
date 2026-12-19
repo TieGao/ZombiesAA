@@ -86,6 +86,8 @@ import org.bukkit.util.Vector;
 import java.io.IOException;
 import java.io.InputStream;
 import java.time.Duration;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -120,6 +122,8 @@ public abstract class HudManager extends GameRuntimeBase {
 
     /** Top bossbar per active timed power-up (original puts countdowns here, not in the sidebar). */
     private final Map<UUID, Map<PowerUpType, BossBar>> powerUpBars = new HashMap<>();
+    /** Original sidebar row 1: date in MM/dd/yy (2026-12-19 client capture §一/§六). */
+    private static final DateTimeFormatter SIDEBAR_DATE = DateTimeFormatter.ofPattern("MM/dd/yy");
 
     protected HudManager(final ZombiesAAPlugin plugin, final WorldManager worldManager) {
         super(plugin, worldManager);
@@ -139,29 +143,27 @@ public abstract class HudManager extends GameRuntimeBase {
                 hud = new PlayerHud(player);
                 huds.put(gp.getUuid(), hud);
             }
-            // A player who quit and reconnected during this session has no
-            // snapshot any more (it was restored on quit). Keep them visually
-            // and mechanically downed instead of walking around in their old
-            // lobby mode; the cleanup fallback below removes their HUD later.
+            // Downed players are represented by a lying Mannequin corpse; the
+            // real player is hidden in spectator (2026-12-19 corpse feedback).
+            // This also covers a reconnect that restored the old lobby mode.
             if (gp.isDowned() && player.getGameMode() != GameMode.SPECTATOR) {
                 player.setGameMode(GameMode.SPECTATOR);
             }
             final long now = System.currentTimeMillis();
             final List<String> lines = new ArrayList<>();
-            // 2026-12-19 feedback ("玩家右侧面板信息找全了 替换掉现有面板"):
-            // the sidebar now mirrors the researched original AA scoreboard
-            // fields — area, round (+ wave progress as text), zombies left,
-            // one row per participant (gold = alive / REVIVE = downed), kills
-            // and elapsed time. Ammo lives on the EXP bar and timed power-ups
+            // 2026-12-19 newest client evidence (`右侧面板显示内容.md` §一 + §六,
+            // updated 22:23): the original in-game sidebar order is
+            // date (server id omitted per user request) / Round (+ wave
+            // progress as text) / Zombies Left / one row per participant /
+            // Time / Kills / Area. Ammo stays on the EXP bar and timed power-ups
             // on the top bossbar, so none of the old remake rows stay here.
-            lines.add("\u00a7f" + AARegions.areaAt(
-                    player.getLocation().getX(), player.getLocation().getZ()));
+            lines.add("\u00a77" + LocalDate.now().format(SIDEBAR_DATE));
             switch (session.getPhase()) {
-                case COUNTDOWN -> lines.add("\u00a7fStatus: \u00a7eStarting in "
+                case COUNTDOWN -> lines.add("\u00a7fStarting in \u00a7e"
                         + Math.max(0, countdownLeft) + "s");
                 case RUNNING -> {
                     if (roundTransitionPending) {
-                        lines.add("\u00a7fStatus: \u00a7aRound " + session.getRound() + " cleared");
+                        lines.add("\u00a7fRound \u00a7a" + session.getRound() + " \u00a77cleared");
                     } else {
                         final StringBuilder roundLine = new StringBuilder("\u00a7fRound \u00a7e")
                                 .append(session.getRound());
@@ -178,8 +180,6 @@ public abstract class HudManager extends GameRuntimeBase {
                 case GAME_OVER -> lines.add("\u00a7fStatus: "
                         + (session.isVictory() ? "\u00a7aVICTORY" : "\u00a7cGAME OVER"));
             }
-            // Unique blank separators: scoreboard entries must be distinct strings.
-            lines.add("\u00a77 ");
             for (final GamePlayer row : players) {
                 if (row.isDowned()) {
                     lines.add("\u00a7f" + row.getName() + ": \u00a7cREVIVE");
@@ -187,9 +187,10 @@ public abstract class HudManager extends GameRuntimeBase {
                     lines.add("\u00a7f" + row.getName() + ": \u00a7e" + formatGold(row.getGold()));
                 }
             }
-            lines.add("\u00a77  ");
-            lines.add("\u00a7fKills: \u00a7e" + gp.getKills());
             lines.add("\u00a7fTime: \u00a7e" + formatClock(session.getElapsedMillis(now)));
+            lines.add("\u00a7fKills: \u00a7e" + gp.getKills());
+            lines.add("\u00a7fArea: \u00a7f" + AARegions.areaAt(
+                    player.getLocation().getX(), player.getLocation().getZ()));
             hud.update(lines);
             updatePowerUpBars(player, session, now);
             updateXpBar(player, gp, now);

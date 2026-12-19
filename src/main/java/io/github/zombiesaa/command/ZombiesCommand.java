@@ -29,13 +29,16 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
     private final WorldManager worldManager;
     private final GameManager gameManager;
     private final QuickMenu quickMenu;
+    private final io.github.zombiesaa.party.PartyManager partyManager;
 
     public ZombiesCommand(final ZombiesAAPlugin plugin, final WorldManager worldManager,
-                          final GameManager gameManager, final QuickMenu quickMenu) {
+                          final GameManager gameManager, final QuickMenu quickMenu,
+                          final io.github.zombiesaa.party.PartyManager partyManager) {
         this.plugin = plugin;
         this.worldManager = worldManager;
         this.gameManager = gameManager;
         this.quickMenu = quickMenu;
+        this.partyManager = partyManager;
     }
 
     @Override
@@ -133,7 +136,25 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
                 targets.add(target.getUniqueId());
             }
         } else if (sender instanceof final Player player) {
-            targets.add(player.getUniqueId());
+            // 2026-12-19 feedback ("组队了也没进入游戏"): `/zombies start aa`
+            // used to start a solo game even when the player was in a party.
+            // Now the whole party is included (all members must be online).
+            final List<UUID> party = partyManager == null
+                    ? List.of() : partyManager.getPartyMembers(player.getUniqueId());
+            if (party.isEmpty()) {
+                targets.add(player.getUniqueId());
+            } else {
+                for (final UUID member : party) {
+                    final Player online = Bukkit.getPlayer(member);
+                    if (online == null || !online.isOnline()) {
+                        sender.sendMessage(Component.text(
+                                "A party member is offline: " + member + " — party start cancelled.",
+                                NamedTextColor.RED));
+                        return;
+                    }
+                    targets.add(member);
+                }
+            }
         } else {
             for (final Player online : Bukkit.getOnlinePlayers()) {
                 targets.add(online.getUniqueId());
@@ -144,7 +165,7 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
 
     private static void sendUsage(final CommandSender sender) {
         sender.sendMessage(Component.text(
-                "Usage: /zombies <worlds|tp <player> <key>|spawn <key>|start <map> [player...]|stop|status|gui [player]|reload|selftest|debug ...>",
+                "Usage: /zombies <worlds|tp <player> <key>|spawn <key>|start <map> [player...]  (empty = your party)|stop|status|gui [player]|reload|selftest|debug ...>",
                 NamedTextColor.YELLOW));
     }
 

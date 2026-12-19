@@ -62,7 +62,8 @@ public final class ZombiesAAPlugin extends JavaPlugin {
         final PluginCommand zombies = requireCommand("zombies");
         final QuickMenu quickMenu = new QuickMenu(this, gameManager);
         getServer().getPluginManager().registerEvents(quickMenu, this);
-        final ZombiesCommand zombiesExecutor = new ZombiesCommand(this, worldManager, gameManager, quickMenu);
+        final ZombiesCommand zombiesExecutor = new ZombiesCommand(this, worldManager, gameManager,
+                quickMenu, partyManager);
         zombies.setExecutor(zombiesExecutor);
         zombies.setTabCompleter(new ZombiesAdminTabCompleter(this, zombiesExecutor));
 

@@ -1204,10 +1204,13 @@ public abstract class ZombieManager extends MapRuntime {
         }
         player.setHealth(1.0);
         player.setFireTicks(0);
+        // 2026-12-19 feedback ("死了表现应该为横躺的尸体 还原它"): hide the real
+        // player in spectator and let ReviveService spawn a lying Mannequin
+        // corpse (player skin + armor) at the death spot instead.
         player.setGameMode(GameMode.SPECTATOR);
         m4Runtime.onDown(player, gp);
         player.showTitle(Title.title(
-                Component.text("DOWN", NamedTextColor.RED),
+                Component.text("REVIVE", NamedTextColor.RED),
                 Component.text("Waiting for your team...", NamedTextColor.GRAY),
                 Title.Times.times(Duration.ofMillis(200), Duration.ofSeconds(1), Duration.ofMillis(300))));
         broadcast(gp.getName() + " is down!", NamedTextColor.RED);
@@ -1946,6 +1949,8 @@ public abstract class ZombieManager extends MapRuntime {
             waveGeneration++;
             cancelTask(windowRepairTask);
             windowRepairTask = null;
+            cancelTask(slimeWalkTask);
+            slimeWalkTask = null;
             clearDoorHolograms();
             sneakRepairNextAt.clear();
             clearComponentDisplays();
@@ -1957,6 +1962,7 @@ public abstract class ZombieManager extends MapRuntime {
                 final Player online = Bukkit.getPlayer(id);
                 if (snapshot != null && online != null) {
                     try {
+                        online.wakeup(true);
                         snapshot.restore(online, null);
                     } catch (final RuntimeException ex) {
                         plugin.getLogger().log(Level.WARNING, "Rollback restore failed for " + online.getName(), ex);
@@ -1968,6 +1974,7 @@ public abstract class ZombieManager extends MapRuntime {
             for (final Map.Entry<UUID, PlayerHud> entry : huds.entrySet()) {
                 final Player online = Bukkit.getPlayer(entry.getKey());
                 if (online != null && !restored.contains(entry.getKey())) {
+                    online.wakeup(true);
                     online.setScoreboard(Bukkit.getScoreboardManager().getMainScoreboard());
                     online.sendActionBar(Component.empty());
                     online.resetTitle();
@@ -2040,6 +2047,7 @@ public abstract class ZombieManager extends MapRuntime {
                     continue;
                 }
                 try {
+                    player.wakeup(true);
                     snapshot.restore(player, lobby);
                 } catch (final RuntimeException ex) {
                     plugin.getLogger().log(Level.WARNING, "Restore failed for " + player.getName(), ex);
@@ -2059,6 +2067,7 @@ public abstract class ZombieManager extends MapRuntime {
             for (final Map.Entry<UUID, PlayerHud> entry : huds.entrySet()) {
                 final Player player = Bukkit.getPlayer(entry.getKey());
                 if (player != null && !restored.contains(entry.getKey())) {
+                    player.wakeup(true);
                     player.setScoreboard(Bukkit.getScoreboardManager().getMainScoreboard());
                     player.sendActionBar(Component.empty());
                     player.resetTitle();

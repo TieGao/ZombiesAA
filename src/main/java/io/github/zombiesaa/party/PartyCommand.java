@@ -55,8 +55,14 @@ public final class PartyCommand implements CommandExecutor, TabCompleter {
             case "join" -> join(player, args);
             case "help" -> usage(player);
             default -> {
-                player.sendMessage(Component.text("Unknown party subcommand: " + args[0], NamedTextColor.RED));
-                usage(player);
+                // 2026-12-19 feedback: "/party <player>" should also invite,
+                // so the common short form does not need the "invite" keyword.
+                if (args.length == 1 && Bukkit.getPlayerExact(args[0]) != null) {
+                    invite(player, new String[]{"invite", args[0]});
+                } else {
+                    player.sendMessage(Component.text("Unknown party subcommand: " + args[0], NamedTextColor.RED));
+                    usage(player);
+                }
             }
         }
         return true;
@@ -280,10 +286,10 @@ public final class PartyCommand implements CommandExecutor, TabCompleter {
     }
 
     private void usage(final Player player) {
-        player.sendMessage(Component.text("/party invite <player>", NamedTextColor.YELLOW));
+        player.sendMessage(Component.text("/party <player>  (alias /p) - invite (same as /party invite <player>)", NamedTextColor.YELLOW));
         player.sendMessage(Component.text("/party accept | leave | list | disband", NamedTextColor.YELLOW));
         player.sendMessage(Component.text("/party kick <player>", NamedTextColor.YELLOW));
-        player.sendMessage(Component.text("/party join <map>  - start Alien Arcadium with your party, or teleport to another map", NamedTextColor.YELLOW));
+        player.sendMessage(Component.text("/party join <map>  - start Alien Arcadium with your whole party, or teleport to another map", NamedTextColor.YELLOW));
     }
 
     private static String nameOf(final UUID id) {

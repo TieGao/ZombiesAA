@@ -649,8 +649,11 @@ public abstract class MapRuntime extends HudManager {
             // stand. The stand now stands on the floor and the icon floats above
             // its head, keeping both decorations visible like the other machines.
             final double standOffset = baseOffset;
-            final double itemOffset = baseOffset + (armorShop ? 1.15 : 0.0);
-            final double labelOffset = itemOffset + 1.2;
+            // 2026-12-19 feedback: raise the floating item by one more block and
+            // put the hologram text into the first grid (the block the item
+            // used to occupy), i.e. item at +1 and label back down one grid.
+            final double itemOffset = baseOffset + 1.0 + (armorShop ? 1.15 : 0.0);
+            final double labelOffset = itemOffset - 1.0;
             try {
                 final org.bukkit.entity.ArmorStand label = activeWorld.spawn(
                         displayBase.clone().add(0.0, labelOffset, 0.0), org.bukkit.entity.ArmorStand.class, s -> {

@@ -669,6 +669,7 @@ public final class GameManager extends DebugCommands {
         final PlayerSnapshot snapshot = snapshots.remove(id);
         if (snapshot != null) {
             try {
+                player.wakeup(true);
                 snapshot.restore(player, null);
             } catch (final RuntimeException ex) {
                 plugin.getLogger().warning("Could not restore quitting player " + player.getName() + ": " + ex);
