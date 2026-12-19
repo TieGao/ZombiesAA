@@ -16,6 +16,7 @@ import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.Plugin;
 
 import java.util.List;
+import java.util.ArrayList;
 import java.util.Objects;
 
 /**
@@ -126,6 +127,14 @@ public final class WeaponItemFactory {
         // GameManager#handlePlayerItemDamage.
         meta.setUnbreakable(false);
         meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES);
+        // 2026-12-19 feedback ("终极进化的武器应当有附魔光效"): every upgraded
+        // form produced by the Ultimate Machine glints, base forms stay plain.
+        // Use the vanilla glint override instead of adding a real enchantment,
+        // so the tooltip gains no fake enchant line and nothing else about the
+        // item (durability bar, ammo count, hold-to-fire data) changes.
+        if (type.getUpgradeLevel() > 0) {
+            meta.setEnchantmentGlintOverride(Boolean.TRUE);
+        }
         meta.getPersistentDataContainer().set(weaponKey, PersistentDataType.STRING, type.getId());
         item.setItemMeta(meta);
         if (type.isFirearm()) {
@@ -162,9 +171,9 @@ public final class WeaponItemFactory {
     }
 
     /**
-     * Two lore lines: the existing "Alien Arcadium" label and the upgrade
-     * tier. Upgraded forms get a {@code (MAX)} suffix when no further tier
-     * exists.
+     * Tooltip lore: the weapon's in-game flavor description (white), a blank
+     * line, then the existing "Alien Arcadium" label and upgrade tier.
+     * Upgraded forms get a {@code (MAX)} suffix when no further tier exists.
      */
     private static List<Component> lore(final WeaponType type) {
         final String tier = type.isMaxUpgrade()
@@ -172,8 +181,14 @@ public final class WeaponItemFactory {
                 : "Upgrade tier: " + type.getUpgradeTierLabel();
         final NamedTextColor tierColor = type.getUpgradeLevel() == 0
                 ? NamedTextColor.GRAY : NamedTextColor.YELLOW;
-        return List.of(
-                Component.text("Alien Arcadium", NamedTextColor.GRAY),
-                Component.text(tier, tierColor));
+        final List<Component> lines = new ArrayList<>(6);
+        for (final String line : WeaponDescriptions.forType(type)) {
+            lines.add(Component.text(line, NamedTextColor.WHITE));
+        }
+        lines.add(Component.empty());
+        lines.add(Component.text("Alien Arcadium", NamedTextColor.GRAY));
+        lines.add(Component.text(tier, tierColor));
+        return List.copyOf(lines);
     }
+
 }

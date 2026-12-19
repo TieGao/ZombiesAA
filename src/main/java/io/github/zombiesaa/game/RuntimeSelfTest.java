@@ -290,6 +290,27 @@ final class RuntimeSelfTest {
                     meta == null ? "meta=null" : "display=" + meta.hasDisplayName()
                             + " lore=" + meta.hasLore() + " unbreakable=" + meta.isUnbreakable()
                             + " damageable=" + (meta instanceof Damageable));
+            // 2026-12-19 feedback: upgraded (Ultimate Machine output) weapons
+            // glint; base forms do not. The override carries no enchantment
+            // data and must not leak onto unupgraded forms.
+            // getEnchantmentGlintOverride() throws when the override is absent;
+            // the has...() guard is required.
+            final Boolean glint = meta != null && meta.hasEnchantmentGlintOverride()
+                    ? meta.getEnchantmentGlintOverride() : null;
+            final boolean glintOk = type.getUpgradeLevel() > 0
+                    ? Boolean.TRUE.equals(glint) : glint == null;
+            check(lines, counts, "item." + type.getId() + ".upgrade_glint", glintOk,
+                    "upgradeLevel=" + type.getUpgradeLevel() + " glintOverride=" + glint);
+            // 2026-12-19 feedback ("看武器描述 把描述都补上"): every weapon
+            // tooltip starts with its in-game flavor description.
+            final java.util.List<Component> itemLore = meta == null ? null : meta.lore();
+            final String firstDescription =
+                    io.github.zombiesaa.weapon.WeaponDescriptions.forType(type).get(0);
+            final boolean descriptionOk = itemLore != null && itemLore.size() >= 4
+                    && itemLore.get(0).equals(Component.text(firstDescription, NamedTextColor.WHITE));
+            check(lines, counts, "item." + type.getId() + ".description", descriptionOk,
+                    itemLore == null ? "lore=null" : "first=" + itemLore.get(0)
+                            + " lines=" + itemLore.size());
             // M3: item stack count carries the magazine ammo; durability bar is
             // reserved for reload progress (must be writable, hence not Unbreakable).
             final ItemStack countItem = weapons.create(type);
@@ -333,6 +354,12 @@ final class RuntimeSelfTest {
             }
             check(lines, counts, "item." + type.getId() + ".durability_bar",
                     barOk, "maxDurability=" + maxDurability + " damage=" + barDamage);
+            final ItemMeta barMetaForGlint = barItem.getItemMeta();
+            final Boolean barGlint = barMetaForGlint != null && barMetaForGlint.hasEnchantmentGlintOverride()
+                    ? barMetaForGlint.getEnchantmentGlintOverride() : null;
+            check(lines, counts, "item." + type.getId() + ".upgrade_glint_after_meta_roundtrip",
+                    type.getUpgradeLevel() > 0 ? Boolean.TRUE.equals(barGlint) : barGlint == null,
+                    "upgradeLevel=" + type.getUpgradeLevel() + " glintOverride=" + barGlint);
             // The ammo/damage sync clones and rewrites ItemMeta every time a
             // shot or reload tick changes the stack; the hold-use data must
             // survive that round-trip.

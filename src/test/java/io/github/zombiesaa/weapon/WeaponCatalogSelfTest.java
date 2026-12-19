@@ -33,6 +33,7 @@ public final class WeaponCatalogSelfTest {
         testCatalogData();
         testFamiliesAndHelpers();
         testUpgradeChains();
+        testDescriptions();
         testStateSmoke();
 
         System.out.println("WEAPON_SELFTEST_PASS=" + passed);
@@ -547,6 +548,40 @@ public final class WeaponCatalogSelfTest {
     // ------------------------------------------------------------------
     // Existing WeaponState consumes the new catalog without changes
     // ------------------------------------------------------------------
+
+    /** 2026-12-19 feedback: every weapon tooltip carries an in-game description. */
+    private static void testDescriptions() {
+        for (final WeaponType type : WeaponType.values()) {
+            final List<String> lines = WeaponDescriptions.forType(type);
+            check(!lines.isEmpty(), type.getId() + " has a description");
+            for (final String line : lines) {
+                check(line != null && line.length() >= 15,
+                        type.getId() + " description line is real text: '" + line + "'");
+            }
+        }
+        eq(List.of("This is your starter gun. You're gonna want to upgrade this at some point."),
+                WeaponDescriptions.forType(WeaponType.PISTOL), "base Pistol 26.2 short description");
+        eq(List.of("This is your starter gun. Fires 2 bullets at once."),
+                WeaponDescriptions.forType(WeaponType.PISTOL_ULTIMATE), "Ultimate Pistol description");
+        eq(List.of("Shoots at a faster rate than the Pistol."),
+                WeaponDescriptions.forType(WeaponType.RIFLE), "Rifle 2017 description");
+        eq(List.of("Shoots a barrage of bullets. Good for close range combat."),
+                WeaponDescriptions.forType(WeaponType.SHOTGUN), "Shotgun 2017 description");
+        eq(WeaponDescriptions.forType(WeaponType.SHOTGUN),
+                WeaponDescriptions.forType(WeaponType.SHOTGUN_ULTIMATE), "upgraded tier keeps family description");
+        eq(List.of("Sprays fire on enemies. Less effective on fire zombies."),
+                WeaponDescriptions.forType(WeaponType.FLAMETHROWER), "Flamethrower 2017 description");
+        check(WeaponDescriptions.forType(WeaponType.GOLD_DIGGER).get(0).contains("pursues gold"),
+                "Gold Digger description mentions gold");
+        check(WeaponDescriptions.forType(WeaponType.PUNCHER_UPGRADED).get(0).contains("knocks them back"),
+                "Puncher description mentions knockback");
+        check(WeaponDescriptions.forType(WeaponType.ZAPPER_ULTIMATE).get(0).contains("electrified"),
+                "Zapper description mentions chain electrification");
+        check(WeaponDescriptions.forType(WeaponType.RAINBOW_RIFLE_III).get(0).contains("colors"),
+                "Rainbow Rifle description mentions colors");
+        check(WeaponDescriptions.forType(WeaponType.DOUBLE_BARREL_SHOTGUN_III).get(0).contains("twice"),
+                "Double Barrel description mentions the double shot");
+    }
 
     private static void testStateSmoke() {
         final WeaponState pistolUlt = new WeaponState(WeaponType.PISTOL_ULTIMATE);
