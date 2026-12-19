@@ -245,6 +245,36 @@ doors:
   - - 11
     - 74
     - 27
+  - - 11
+    - 75
+    - 25
+  - - 11
+    - 75
+    - 26
+  - - 11
+    - 75
+    - 27
+  - - 12
+    - 75
+    - 21
+  - - 12
+    - 75
+    - 22
+  - - 12
+    - 75
+    - 23
+  - - 12
+    - 75
+    - 24
+  - - 13
+    - 75
+    - 19
+  - - 14
+    - 75
+    - 17
+  - - 14
+    - 75
+    - 18
   block-materials:
   - minecraft:mossy_stone_bricks
   - minecraft:stone_brick_slab[type=bottom,waterlogged=false]
@@ -305,8 +335,18 @@ doors:
   - minecraft:barrier[waterlogged=false]
   - minecraft:barrier[waterlogged=false]
   - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
   confirmed: true
-  evidence: Door body captured in-game via /zm doormark; re-marked 2026-12-19 18:2x (59 blocks, incl spruce/barrier).
+  evidence: Door body captured in-game via /zm doormark; re-marked 2026-12-19 18:2x (59 blocks) and merged with the earlier 18:03 capture to keep the old top/barrier and surface blocks (69 blocks total) so every visible door block stays clickable and resealing is complete (19:4x rework).
 - id: door_bumper_cars
   name: Bumper Cars
   area: bumper_cars
@@ -424,6 +464,27 @@ doors:
   - - 14
     - 74
     - 7
+  - - 11
+    - 75
+    - 1
+  - - 11
+    - 75
+    - 2
+  - - 12
+    - 75
+    - 3
+  - - 12
+    - 75
+    - 4
+  - - 13
+    - 75
+    - 5
+  - - 13
+    - 75
+    - 6
+  - - 14
+    - 75
+    - 7
   block-materials:
   - minecraft:cobblestone
   - minecraft:stone_brick_slab[type=bottom,waterlogged=false]
@@ -461,8 +522,15 @@ doors:
   - minecraft:barrier[waterlogged=false]
   - minecraft:barrier[waterlogged=false]
   - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
   confirmed: true
-  evidence: Door body captured in-game via /zm doormark; re-marked 2026-12-19 18:2x (36 blocks, incl spruce/barrier).
+  evidence: Door body captured in-game via /zm doormark; re-marked 2026-12-19 18:2x (36 blocks) and merged with the earlier 18:03 capture to keep the old top/barrier and surface blocks (43 blocks total) so every visible door block stays clickable and resealing is complete (19:4x rework).
 - id: door_roller_coaster
   name: Roller Coaster
   area: roller_coaster
@@ -589,6 +657,30 @@ doors:
   - - -11
     - 74
     - 25
+  - - -14
+    - 75
+    - 20
+  - - -14
+    - 75
+    - 21
+  - - -13
+    - 75
+    - 22
+  - - -12
+    - 75
+    - 23
+  - - -12
+    - 75
+    - 24
+  - - -11
+    - 75
+    - 25
+  - - -11
+    - 75
+    - 26
+  - - -11
+    - 75
+    - 27
   block-materials:
   - minecraft:mossy_stone_bricks
   - minecraft:mossy_stone_bricks
@@ -629,8 +721,16 @@ doors:
   - minecraft:barrier[waterlogged=false]
   - minecraft:barrier[waterlogged=false]
   - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
   confirmed: true
-  evidence: Door body captured in-game via /zm doormark; re-marked 2026-12-19 18:2x (39 blocks, incl spruce/barrier).
+  evidence: Door body captured in-game via /zm doormark; re-marked 2026-12-19 18:2x (39 blocks) and merged with the earlier 18:03 capture to keep the old top/barrier and surface blocks (47 blocks total) so every visible door block stays clickable and resealing is complete (19:4x rework).
 windows:
 - id: win_parkentrance_w1
   area: park_entrance

@@ -364,6 +364,15 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
                     handleDoorClick(player, gp, door.get());
                     return;
                 }
+                // 2026-12-19 19:4x rework: the re-marked door bodies do not cover
+                // every visible wooden/stair block the player right-clicks, so
+                // accept a nearby door trigger/body block as the door too.
+                final Optional<DoorDefinition> nearbyDoor = doorNear(pos, 2.5);
+                if (nearbyDoor.isPresent()) {
+                    event.setCancelled(true);
+                    handleDoorClick(player, gp, nearbyDoor.get());
+                    return;
+                }
             }
             final SkillType skill = skillItems.skillOf(event.getItem());
             if (skill != null) {

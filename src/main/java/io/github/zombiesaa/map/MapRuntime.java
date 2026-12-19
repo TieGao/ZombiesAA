@@ -297,6 +297,8 @@ public abstract class MapRuntime extends HudManager {
                 for (final Player online : onlineParticipants()) {
                     online.playSound(online.getLocation(), Sound.BLOCK_IRON_DOOR_OPEN, 1.0f, 0.8f);
                 }
+                plugin.getLogger().info("[door] opened " + door.id() + " by " + player.getName()
+                        + " for " + result.cost() + " G (blocks=" + door.blocks().size() + ")");
                 removeDoorHologram(door.id());
                 updateHud();
             }
@@ -304,6 +306,8 @@ public abstract class MapRuntime extends HudManager {
             case INSUFFICIENT_GOLD -> {
                 feedback(player, "Need " + door.cost() + " G to open " + door.name()
                         + " (you have " + result.remainingGold() + " G).", NamedTextColor.RED);
+                plugin.getLogger().info("[door] " + player.getName() + " lacked gold for " + door.id()
+                        + " need=" + result.cost() + " have=" + result.remainingGold());
                 player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.8f, 1.0f);
             }
             case NOT_RUNNING -> feedback(player, "The game is not running.", NamedTextColor.RED);
@@ -475,6 +479,44 @@ public abstract class MapRuntime extends HudManager {
         return Optional.empty();
     }
 
+    /**
+     * Forgiving door interaction (2026-12-19 19:4x rework after "木门还是打不开"):
+     * also match the nearest door when the clicked block is within {@code radius}
+     * of the door trigger or any of its body blocks. The re-marked door bodies do
+     * not always cover every visible wooden/stair block the player naturally
+     * right-clicks, so a 2.5-block halo keeps the door usable without hijacking
+     * component clicks (components are checked first).
+     */
+    protected Optional<DoorDefinition> doorNear(final BlockPos pos, final double radius) {
+        if (pos == null || activeMap == null || radius <= 0.0) {
+            return Optional.empty();
+        }
+        DoorDefinition best = null;
+        double bestDist = radius * radius;
+        for (final DoorDefinition door : activeMap.doors()) {
+            double d = distanceSquared(pos, door.trigger());
+            if (d <= bestDist) {
+                bestDist = d;
+                best = door;
+            }
+            for (final BlockPos block : door.blocks()) {
+                d = distanceSquared(pos, block);
+                if (d <= bestDist) {
+                    bestDist = d;
+                    best = door;
+                }
+            }
+        }
+        return Optional.ofNullable(best);
+    }
+
+    private static double distanceSquared(final BlockPos a, final BlockPos b) {
+        final double dx = a.x() - b.x();
+        final double dy = a.y() - b.y();
+        final double dz = a.z() - b.z();
+        return dx * dx + dy * dy + dz * dz;
+    }
+
     /** Floating name/price holograms above each door (removed on cleanup/opened). */
     protected void spawnDoorHolograms() {
         clearDoorHolograms();
@@ -570,13 +612,10 @@ public abstract class MapRuntime extends HudManager {
             }
             final double count = triggers.size();
             final Location loc = new Location(activeWorld, sx / count, sy / count, sz / count);
-            // 2026-12-19 user feedback (in-game debug): the ammo-refill machine
-            // is registered on an AIR trigger in front of its quartz pillar, so
-            // the display floated one block north/high of the machine. Anchor the
-            // display to the nearest non-air machine block when every trigger is
-            // air; otherwise keep the trigger centroid (multi-trigger double
-            // chests stay centred between their halves).
-            final Location displayBase = displayAnchorFor(component, loc);
+            // 2026-12-19 (rework after feedback "纠正 y 轴怎么把 x 搞乱了"): keep
+            // the X/Z exactly at the trigger centroid — only the Y offset was
+            // wrong. Do NOT re-anchor horizontally.
+            final Location displayBase = loc.clone();
             final Material icon = switch (component.type()) {
                 case ARMOR_SHOP -> Material.IRON_CHESTPLATE;
                 case PERK_MACHINE, PERK_VENDING -> Material.ENCHANTED_BOOK;
