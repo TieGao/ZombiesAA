@@ -100,12 +100,20 @@ public final class ShotgunBehavior implements WeaponBehavior {
         if (ledger.isEmpty()) {
             return;
         }
+        // 2026-12-19 bug fix ("买了霰弹枪后金币就不再增长"): the per-pellet
+        // ledger only *computed* the gold; it was never credited to the player,
+        // so shotgun hits paid 0 and the balance stayed at the post-purchase
+        // value. Award each settled target's accumulated pellet gold through
+        // the session (which also applies the Double Gold multiplier), then
+        // settle the damage. Pellets voided after a kill still pay nothing.
+        long awardedGold = 0L;
         boolean anySurvivor = false;
         for (final TargetHit hit : ledger.targets()) {
             final LivingEntity zombie = hitEntities.get(hit.id());
             if (zombie == null) {
                 continue;
             }
+            awardedGold += ctx.session().awardWeaponHitGold(player.getUniqueId(), hit.gold(), now);
             ctx.damageZombieFromSession(zombie, player, hit.damage());
             final boolean dead = !zombie.isValid() || zombie.isDead() || zombie.getHealth() <= 0.0;
             if (!dead) {
@@ -120,6 +128,6 @@ public final class ShotgunBehavior implements WeaponBehavior {
         if (anySurvivor) {
             ctx.playHitSound(player, type, critical);
         }
-        ctx.goldFeedback(player, ledger.totalGold(), critical);
+        ctx.goldFeedback(player, awardedGold, critical);
     }
 }
