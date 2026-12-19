@@ -5,57 +5,54 @@ import io.github.zombiesaa.ZombiesAAPlugin;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.World;
-import org.bukkit.attribute.Attribute;
-import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityRegainHealthEvent;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
 import org.bukkit.scheduler.BukkitTask;
 
+import java.util.HashMap;
 import java.util.Map;
+import java.util.UUID;
 
 /**
- * Hypixel-style 1.8.9 slow natural regeneration for AA game sessions.
+ * Hypixel-style AA regeneration (2026-12-19 newest feedback):
  *
- * <p>Why this exists:</p>
- * <ol>
- *   <li>The lobby grants a permanent Saturation effect (comfort buff). It is
- *       stripped on entry, but any hidden saturation left on the player would
- *       otherwise trigger vanilla's fast "saturation boost" heal (1 HP every
- *       10 ticks at full hunger) and completely break Zombies balance.</li>
- *   <li>1.8.9 shows a permanently full hunger bar, so we cannot lower the
- *       visible food level to slow healing down.</li>
- *   <li>Regeneration potion effects (e.g. the Heal skill) must keep working;
- *       only passive food/saturation healing is replaced.</li>
- * </ol>
- *
- * <p>The method:</p>
  * <ul>
- *   <li>Turn off the {@code naturalRegeneration} gamerule on every game world.
- *       That kills both the slow 80-tick heal and the fast saturation boost in
- *       one engine-level switch, independent of the player's food/saturation.</li>
- *   <li>Provide all in-game passive healing from a deterministic scheduler:
- *       +1 HP (half a heart) every 80 ticks (4 s), which is vanilla's slow
- *       natural regeneration interval and matches the 1.8.9 feel.</li>
- *   <li>Cancel any surviving {@link EntityRegainHealthEvent.RegainReason#SATIATED}
- *       heal for session participants as a belt-and-suspenders guard, in case a
- *       game world's gamerule is changed at runtime.</li>
+ *   <li>Every in-game player permanently carries <b>Regeneration I</b> and
+ *       <b>Mining Fatigue V</b> (the original server's passive effects).</li>
+ *   <li>Out-of-combat rule: after the player takes no damage for <b>3 s</b>
+ *       (and is not burning/poisoned/withered), the Regeneration effect is
+ *       upgraded to <b>Regeneration III</b> (amplifier 2) for fast natural
+ *       healing; the next damage reverts it to Regeneration I and restarts the
+ *       3 s timer. This replaces the old "1 HP every 4 s" manual heal.</li>
+ *   <li>World {@code natural_health_regeneration} stays off and any
+ *       {@link EntityRegainHealthEvent.RegainReason#SATIATED} heal is denied, so
+ *       only the deterministic potion-driven regeneration runs. Heal skill /
+ *       golden-apple MAGIC heals are untouched.</li>
  * </ul>
- *
- * <p>Food stays at 20/20 throughout a session; there is deliberately no
- * hidden saturation reservoir to exploit.</p>
  */
 public final class HealthRegenManager implements Listener {
-    /** One unit of {@code Player#getHealth()} is half a vanilla heart. */
-    private static final double HEAL_PER_INTERVAL = 1.0;
-    /** 80 ticks = 4 seconds: vanilla slow natural-regeneration interval. */
-    private static final long HEAL_INTERVAL_TICKS = 80L;
+    /** Regeneration I (permanent baseline). */
+    private static final int REGEN_BASE_AMPLIFIER = 0;
+    /** Regeneration III once out of combat (original "fast" out-of-combat heal). */
+    private static final int REGEN_FAST_AMPLIFIER = 2;
+    /** Mining Fatigue V (amplifier 4). */
+    private static final int MINING_FATIGUE_AMPLIFIER = 4;
+    /** No damage for this long (and no fire/poison/wither) upgrades the regen level. */
+    private static final long OUT_OF_COMBAT_MILLIS = 3_000L;
+    /** The effect/timer sweep runs once per second. */
+    private static final long TICK_PERIOD_TICKS = 20L;
 
     private final ZombiesAAPlugin plugin;
     private final WorldManager worldManager;
     private final GameManager gameManager;
+    /** Last real damage time per participant; drives the 3 s out-of-combat rule. */
+    private final Map<UUID, Long> lastDamageAt = new HashMap<>();
 
     private BukkitTask healTask;
 
@@ -66,7 +63,7 @@ public final class HealthRegenManager implements Listener {
         this.gameManager = gameManager;
     }
 
-    /** Applies world rules and starts the slow-heal task. Safe to call once. */
+    /** Applies world rules and starts the effect/regen task. Safe to call once. */
     public void enable() {
         disable();
         for (final Map.Entry<String, World> entry : worldManager.snapshot().entrySet()) {
@@ -75,7 +72,7 @@ public final class HealthRegenManager implements Listener {
             }
         }
         healTask = Bukkit.getScheduler().runTaskTimer(plugin, this::tick,
-                HEAL_INTERVAL_TICKS, HEAL_INTERVAL_TICKS);
+                TICK_PERIOD_TICKS, TICK_PERIOD_TICKS);
     }
 
     /** Stops the task. World gamerules are left as-is (they are world state). */
@@ -84,6 +81,7 @@ public final class HealthRegenManager implements Listener {
             healTask.cancel();
             healTask = null;
         }
+        lastDamageAt.clear();
     }
 
     private static void applyNoNaturalRegeneration(final World world) {
@@ -96,20 +94,45 @@ public final class HealthRegenManager implements Listener {
         if (!gameManager.hasActiveSession()) {
             return;
         }
+        final long now = System.currentTimeMillis();
         for (final Player player : Bukkit.getOnlinePlayers()) {
             if (!gameManager.isParticipant(player.getUniqueId())
                     || player.isDead()
                     || player.getGameMode() != GameMode.ADVENTURE) {
-                // Dead/downed players are SPECTATOR; only living participants heal.
+                // Downed players are SPECTATOR corpses; only living participants
+                // carry the AA effects / out-of-combat regeneration.
                 continue;
             }
-            final AttributeInstance maxHealthAttribute = player.getAttribute(Attribute.MAX_HEALTH);
-            final double maxHealth = maxHealthAttribute == null ? 20.0 : maxHealthAttribute.getValue();
-            final double health = player.getHealth();
-            if (health >= maxHealth) {
-                continue;
-            }
-            player.heal(Math.min(HEAL_PER_INTERVAL, maxHealth - health));
+            final boolean outOfCombat = now - lastDamageAt.getOrDefault(player.getUniqueId(), 0L)
+                            >= OUT_OF_COMBAT_MILLIS
+                    && player.getFireTicks() <= 0
+                    && !player.hasPotionEffect(PotionEffectType.POISON)
+                    && !player.hasPotionEffect(PotionEffectType.WITHER);
+            ensureEffect(player, PotionEffectType.REGENERATION,
+                    outOfCombat ? REGEN_FAST_AMPLIFIER : REGEN_BASE_AMPLIFIER);
+            ensureEffect(player, PotionEffectType.MINING_FATIGUE, MINING_FATIGUE_AMPLIFIER);
+        }
+    }
+
+    /** Keeps one infinite effect at the wanted amplifier, without re-spamming it every tick. */
+    private static void ensureEffect(final Player player, final PotionEffectType type, final int amplifier) {
+        final PotionEffect current = player.getPotionEffect(type);
+        if (current != null && current.getAmplifier() == amplifier
+                && current.getDuration() == PotionEffect.INFINITE_DURATION) {
+            return;
+        }
+        player.addPotionEffect(new PotionEffect(type, PotionEffect.INFINITE_DURATION,
+                amplifier, false, false, false));
+    }
+
+    /** Records real damage so the next 3 s are "in combat" (Regeneration I only). */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onPlayerDamage(final EntityDamageEvent event) {
+        if (!(event.getEntity() instanceof final Player player) || event.getFinalDamage() <= 0.0) {
+            return;
+        }
+        if (gameManager.isParticipant(player.getUniqueId())) {
+            lastDamageAt.put(player.getUniqueId(), System.currentTimeMillis());
         }
     }
 

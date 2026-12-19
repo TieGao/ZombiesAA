@@ -103,9 +103,6 @@ public final class ReviveService {
                     equipment.setLeggings(copyOf(inventory.getLeggings()));
                     equipment.setBoots(copyOf(inventory.getBoots()));
                     equipment.setItemInMainHand(copyOf(inventory.getItemInMainHand()));
-                    for (final EquipmentSlot slot : EquipmentSlot.values()) {
-                        equipment.setDropChance(slot, 0.0f);
-                    }
                 }
             });
         } catch (final RuntimeException ex) {
@@ -231,8 +228,6 @@ public final class ReviveService {
         if (target == null || !target.isOnline()) {
             return;
         }
-        // Wake the lying corpse before restoring the normal body state.
-        target.wakeup(true);
         target.setGameMode(org.bukkit.GameMode.ADVENTURE);
         if (location != null) {
             target.teleport(location);

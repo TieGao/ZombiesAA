@@ -402,17 +402,19 @@ public abstract class WeaponEffects extends ZombieManager {
     }
 
     /**
-     * Bullet-blocking rule (2026-12-19 19:38 user feedback: "枪不应该能被木板半砖
-     * 阻挡"): wooden planks and (half) slabs — e.g. the window barricades and
-     * their sill — keep their collision box for movement but no longer terminate
-     * a hitscan ray. Every other solid block still blocks the shot.
+     * Bullet-blocking rule (2026-12-19 19:38 "枪不应该能被木板半砖阻挡" + newest
+     * feedback "子弹允许穿过不完整方块，如楼梯、台阶等，速通玩家用这个穿墙打怪"):
+     * wooden planks / slabs (window barricades and sill) and every
+     * <b>non-occluding</b> block (stairs, slabs, fences, trapdoors, glass, ...)
+     * keep their collision box for movement but no longer terminate a hitscan
+     * ray. Full opaque cubes still block the shot.
      */
     private static boolean ignoresBullet(final Material type) {
         if (type == null) {
             return false;
         }
         final String name = type.name();
-        return name.endsWith("_PLANKS") || name.endsWith("_SLAB");
+        return name.endsWith("_PLANKS") || name.endsWith("_SLAB") || !type.isOccluding();
     }
 
     /**

@@ -1962,7 +1962,6 @@ public abstract class ZombieManager extends MapRuntime {
                 final Player online = Bukkit.getPlayer(id);
                 if (snapshot != null && online != null) {
                     try {
-                        online.wakeup(true);
                         snapshot.restore(online, null);
                     } catch (final RuntimeException ex) {
                         plugin.getLogger().log(Level.WARNING, "Rollback restore failed for " + online.getName(), ex);
@@ -1974,7 +1973,6 @@ public abstract class ZombieManager extends MapRuntime {
             for (final Map.Entry<UUID, PlayerHud> entry : huds.entrySet()) {
                 final Player online = Bukkit.getPlayer(entry.getKey());
                 if (online != null && !restored.contains(entry.getKey())) {
-                    online.wakeup(true);
                     online.setScoreboard(Bukkit.getScoreboardManager().getMainScoreboard());
                     online.sendActionBar(Component.empty());
                     online.resetTitle();
@@ -2047,7 +2045,6 @@ public abstract class ZombieManager extends MapRuntime {
                     continue;
                 }
                 try {
-                    player.wakeup(true);
                     snapshot.restore(player, lobby);
                 } catch (final RuntimeException ex) {
                     plugin.getLogger().log(Level.WARNING, "Restore failed for " + player.getName(), ex);
@@ -2067,7 +2064,6 @@ public abstract class ZombieManager extends MapRuntime {
             for (final Map.Entry<UUID, PlayerHud> entry : huds.entrySet()) {
                 final Player player = Bukkit.getPlayer(entry.getKey());
                 if (player != null && !restored.contains(entry.getKey())) {
-                    player.wakeup(true);
                     player.setScoreboard(Bukkit.getScoreboardManager().getMainScoreboard());
                     player.sendActionBar(Component.empty());
                     player.resetTitle();
