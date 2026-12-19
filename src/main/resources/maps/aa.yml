@@ -706,6 +706,15 @@ windows:
   - - -7
     - 73
     - -2
+  - - -7
+    - 74
+    - -4
+  - - -7
+    - 74
+    - -3
+  - - -7
+    - 74
+    - -2
   sill:
   - - -7
     - 72
@@ -718,7 +727,7 @@ windows:
     - -2
   board-block: minecraft:oak_slab
   confirmed: true
-  evidence: Client-marked + archive oak_slab panel (plane x=-7); repair trigger = light_gray_carpet (-6,71,-3). 2026-12-19 client asked to drop the three y=74 slabs; boards are the two rows y=72 and y=73 (6 boards, bottom oak_slab). 2026-12-19 窗槛拆分：最低 y 一行 3 块 oak_slab 移入 sill（装饰，不被僵尸破坏/不计修窗），blocks 仅保留上方 3 块可破坏/可修复窗板。
+  evidence: 'Client-marked 2026-12-19 19:27 as the special 3-row window: 6 boards at y=73 and y=74 + 3 oak_slab sill at y=72 (sill is decorative and not repairable; the two upper rows are the breakable/repairable boards). Only this window was changed; the other 10 windows keep boards=3 + sill=3.'
 - id: win_parkentrance_e1
   area: park_entrance
   trigger:

@@ -546,6 +546,16 @@ public abstract class MapRuntime extends HudManager {
                 index++;
                 continue;
             }
+            // Session-start safety: an exact-trigger machine with an air trigger
+            // block cannot be clicked (and its selftest anchor check fails);
+            // restore the quartz-pillar anchor if something removed it.
+            if (component.radius() <= 0.0) {
+                final BlockPos trigger = component.trigger();
+                final Block triggerBlock = activeWorld.getBlockAt(trigger.x(), trigger.y(), trigger.z());
+                if (triggerBlock.getType().isAir() || triggerBlock.isLiquid()) {
+                    triggerBlock.setType(Material.QUARTZ_PILLAR, false);
+                }
+            }
             // Displays float over the average of every trigger block (main +
             // extra-triggers), so the double Lucky Chest's label is centered
             // between its two halves; single-trigger components are unchanged.
@@ -560,6 +570,13 @@ public abstract class MapRuntime extends HudManager {
             }
             final double count = triggers.size();
             final Location loc = new Location(activeWorld, sx / count, sy / count, sz / count);
+            // 2026-12-19 user feedback (in-game debug): the ammo-refill machine
+            // is registered on an AIR trigger in front of its quartz pillar, so
+            // the display floated one block north/high of the machine. Anchor the
+            // display to the nearest non-air machine block when every trigger is
+            // air; otherwise keep the trigger centroid (multi-trigger double
+            // chests stay centred between their halves).
+            final Location displayBase = displayAnchorFor(component, loc);
             final Material icon = switch (component.type()) {
                 case ARMOR_SHOP -> Material.IRON_CHESTPLATE;
                 case PERK_MACHINE, PERK_VENDING -> Material.ENCHANTED_BOOK;
@@ -576,7 +593,7 @@ public abstract class MapRuntime extends HudManager {
             final String text = componentDisplayText(component);
             try {
                 final org.bukkit.entity.ArmorStand label = activeWorld.spawn(
-                        loc.clone().add(0.0, 2.2, 0.0), org.bukkit.entity.ArmorStand.class, s -> {
+                        displayBase.clone().add(0.0, 2.2, 0.0), org.bukkit.entity.ArmorStand.class, s -> {
                             s.setInvisible(true);
                             s.setMarker(true);
                             s.setGravity(false);
@@ -585,12 +602,12 @@ public abstract class MapRuntime extends HudManager {
                             s.customName(Component.text(text, NamedTextColor.AQUA));
                         });
                 componentDisplays.add(label.getUniqueId());
-                componentLabels.add(new ComponentLabel(index, loc.clone(), label.getUniqueId()));
+                componentLabels.add(new ComponentLabel(index, displayBase.clone(), label.getUniqueId()));
                 // 2026-12-19 19:2x 用户反馈：悬浮图标应该是"掉落的物品"实体停在
                 // 石英倒台阶上方，而不是一个顶着物品的隐形盔甲架。物品实体用
                 // 无重力/不可拾取/不老化，全息字仍由上面的 marker 盔甲架显示。
                 final org.bukkit.entity.Item drop = activeWorld.dropItem(
-                        loc.clone().add(0.0, 1.35, 0.0), new ItemStack(icon));
+                        displayBase.clone().add(0.0, 1.0, 0.0), new ItemStack(icon));
                 drop.setGravity(false);
                 drop.setVelocity(new org.bukkit.util.Vector(0.0, 0.0, 0.0));
                 drop.setPickupDelay(Integer.MAX_VALUE);
@@ -624,6 +641,52 @@ public abstract class MapRuntime extends HudManager {
             }
             index++;
         }
+    }
+
+    /**
+     * Where the floating item / hologram of one component should float.
+     *
+     * <p>Normally the component trigger centroid (so the double Lucky Chest is
+     * centred between its two halves). When <b>every</b> trigger block is air
+     * (area machines such as the ammo refill, which sit in front of their quartz
+     * pillar), the trigger centroid would float beside/above empty space; the
+     * method then searches the component radius for the nearest non-air machine
+     * block and anchors the display to that block. [2026-12-19 19:2x user
+     * feedback from in-game debug: the floating item should be
+     * {@code (-6,73,28)}, not one block higher.]</p>
+     */
+    private Location displayAnchorFor(final ComponentDefinition component, final Location centroid) {
+        for (final BlockPos p : component.allTriggers()) {
+            final Block block = activeWorld.getBlockAt(p.x(), p.y(), p.z());
+            if (!block.getType().isAir() && !block.isLiquid()) {
+                return centroid.clone();
+            }
+        }
+        final int radius = Math.max(2, (int) Math.ceil(component.radius()));
+        final int bx = centroid.getBlockX();
+        final int by = centroid.getBlockY();
+        final int bz = centroid.getBlockZ();
+        BlockPos best = null;
+        double bestScore = Double.MAX_VALUE;
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                for (int dy = 0; dy >= -1; dy--) {
+                    final Block block = activeWorld.getBlockAt(bx + dx, by + dy, bz + dz);
+                    if (block.getType().isAir() || block.isLiquid()) {
+                        continue;
+                    }
+                    final double score = dx * dx + dz * dz + 8.0 * dy * dy;
+                    if (score < bestScore) {
+                        bestScore = score;
+                        best = new BlockPos(bx + dx, by + dy, bz + dz);
+                    }
+                }
+            }
+        }
+        if (best == null) {
+            return centroid.clone();
+        }
+        return new Location(activeWorld, best.centerX(), best.y(), best.centerZ());
     }
 
     /**

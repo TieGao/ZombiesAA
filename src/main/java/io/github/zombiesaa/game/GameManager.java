@@ -142,6 +142,7 @@ public final class GameManager extends DebugCommands {
             }
             final MapDefinition definition = MapLoader.load(in);
             maps.put(definition.id().toLowerCase(Locale.ROOT), definition);
+            ensureComponentAnchors(definition);
             plugin.getLogger().info("Loaded map '" + definition.id() + "': spawn="
                     + definition.spawn() + " (confirmed=" + definition.spawnConfirmed() + ")"
                     + ", doors=" + definition.doors().size()
@@ -150,6 +151,33 @@ public final class GameManager extends DebugCommands {
                     + ", rounds=" + definition.rounds().size());
         } catch (final IOException | RuntimeException ex) {
             plugin.getLogger().log(Level.SEVERE, "Failed to load maps/aa.yml; AA gameplay is unavailable", ex);
+        }
+    }
+
+    /**
+     * Some real machines are only visual pillar/stair blocks and were registered
+     * with an all-air trigger block (e.g. the Armor Shop at {@code (6,72,27)}).
+     * An exact-trigger component cannot be right-clicked while that block is
+     * air, and the runtime selftest's {@code trigger_block} check fails. This
+     * restores the machine anchor block whenever the map is (re)loaded. Radius-
+     * based components are skipped because an air trigger there is intentional.
+     */
+    private void ensureComponentAnchors(final MapDefinition definition) {
+        final org.bukkit.World world = worldManager.getWorld(definition.id().toLowerCase(Locale.ROOT));
+        if (world == null) {
+            return;
+        }
+        for (final ComponentDefinition component : definition.components()) {
+            if (!component.confirmed() || component.radius() > 0.0) {
+                continue;
+            }
+            final BlockPos trigger = component.trigger();
+            final org.bukkit.block.Block block = world.getBlockAt(trigger.x(), trigger.y(), trigger.z());
+            if (block.getType().isAir() || block.isLiquid()) {
+                block.setType(Material.QUARTZ_PILLAR, false);
+                plugin.getLogger().info("Restored machine anchor block for component '"
+                        + component.id() + "' at " + trigger);
+            }
         }
     }
 

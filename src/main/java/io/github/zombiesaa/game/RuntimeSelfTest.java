@@ -233,10 +233,14 @@ final class RuntimeSelfTest {
         for (final WindowDefinition window : map.windows()) {
             check(lines, counts, "window." + window.id() + ".trigger_not_in_blocks",
                     !window.blocks().contains(window.trigger()), "trigger=" + window.trigger());
-            // 2026-12-19 sill split: only the upper 3 oak slabs are boards; the
-            // lower 3 are a decorative sill (not broken / not repaired).
+            // 2026-12-19 sill split: the lower oak-slab row is a decorative sill
+            // (not broken / not repaired), the upper row(s) are the boards.
+            // win_parkentrance_n1 is the player-marked "special" 3-row window:
+            // 6 boards at y=73/74 + 3 sill blocks at y=72; the other 10 windows
+            // keep one board row (3) + one sill row (3).
+            final int expectedBoards = "win_parkentrance_n1".equals(window.id()) ? 6 : 3;
             check(lines, counts, "window." + window.id() + ".boards",
-                    window.blocks().size() == 3, "boards=" + window.blocks().size());
+                    window.blocks().size() == expectedBoards, "boards=" + window.blocks().size());
             final java.util.List<BlockPos> sill = window.sill();
             final boolean sillOk = sill.size() == 3
                     && !sill.contains(window.trigger())
