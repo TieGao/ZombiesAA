@@ -640,20 +640,16 @@ public abstract class MapRuntime extends HudManager {
             // never spawns inside the machine.
             final Block baseBlock = activeWorld.getBlockAt(displayBase.getBlockX(),
                     displayBase.getBlockY(), displayBase.getBlockZ());
-            final boolean baseAir = baseBlock.getType().isAir() || baseBlock.isLiquid();
-            final boolean armorShop = component.type() == ComponentType.ARMOR_SHOP;
-            final double baseOffset = baseAir ? 0.0 : 1.0;
-            // 2026-12-19 feedback ("买盔甲的地方没有额外的凋落物 只有盔甲架"): the
-            // armor shop's own small armor stand and its dropped-item icon used to
-            // spawn at the same spot, so the chestplate icon was hidden inside the
-            // stand. The stand now stands on the floor and the icon floats above
-            // its head, keeping both decorations visible like the other machines.
-            final double standOffset = baseOffset;
-            // 2026-12-19 feedback: raise the floating item by one more block and
-            // put the hologram text into the first grid (the block the item
-            // used to occupy), i.e. item at +1 and label back down one grid.
-            final double itemOffset = baseOffset + 1.0 + (armorShop ? 1.15 : 0.0);
-            final double labelOffset = itemOffset - 1.0;
+            final double standOffset = 0.0;
+            // 2026-12-19 newest feedback: every machine display is standardised
+            // to the Park Entrance quartz-stair look — the dropped item floats
+            // at triggerY+1 (=y 73 for the y72 machines) and the hologram text
+            // sits on the quartz stair at triggerY (=y 72). A full opaque trigger
+            // block (e.g. the Lucky Chest's chest) keeps the label one block
+            // higher so it is not buried inside the block.
+            final boolean solidTrigger = baseBlock.getType().isOccluding();
+            final double itemOffset = solidTrigger ? 2.0 : 1.0;
+            final double labelOffset = solidTrigger ? 1.0 : 0.0;
             try {
                 final org.bukkit.entity.ArmorStand label = activeWorld.spawn(
                         displayBase.clone().add(0.0, labelOffset, 0.0), org.bukkit.entity.ArmorStand.class, s -> {
