@@ -233,19 +233,21 @@ final class RuntimeSelfTest {
         for (final WindowDefinition window : map.windows()) {
             check(lines, counts, "window." + window.id() + ".trigger_not_in_blocks",
                     !window.blocks().contains(window.trigger()), "trigger=" + window.trigger());
-            // 2026-12-19 sill split: the lower oak-slab row is a decorative sill
-            // (not broken / not repaired), the upper row(s) are the boards.
-            // win_parkentrance_n1 is the player-marked "special" 3-row window:
-            // 6 boards at y=73/74 + 3 sill blocks at y=72; the other 10 windows
-            // keep one board row (3) + one sill row (3).
-            final int expectedBoards = "win_parkentrance_n1".equals(window.id()) ? 6 : 3;
+            // 2026-12-19 20:0x: zombies could not break the other windows' bottom
+            // board row when it was modelled as a decorative sill. Every normal
+            // window is back to 6 breakable boards (no sill); only the player-
+            // marked special win_parkentrance_n1 keeps 6 boards + 3 sill blocks.
+            final int expectedBoards = 6;
+            final boolean specialWindow = "win_parkentrance_n1".equals(window.id());
             check(lines, counts, "window." + window.id() + ".boards",
                     window.blocks().size() == expectedBoards, "boards=" + window.blocks().size());
             final java.util.List<BlockPos> sill = window.sill();
-            final boolean sillOk = sill.size() == 3
-                    && !sill.contains(window.trigger())
-                    && java.util.Collections.disjoint(sill, window.blocks())
-                    && new java.util.HashSet<>(sill).size() == sill.size();
+            final boolean sillOk = specialWindow
+                    ? sill.size() == 3
+                        && !sill.contains(window.trigger())
+                        && java.util.Collections.disjoint(sill, window.blocks())
+                        && new java.util.HashSet<>(sill).size() == sill.size()
+                    : sill.isEmpty();
             check(lines, counts, "window." + window.id() + ".sill_present", sillOk,
                     "sill=" + sill.size() + " boards=" + window.blocks().size()
                             + (sill.isEmpty() ? " (missing)" : ""));

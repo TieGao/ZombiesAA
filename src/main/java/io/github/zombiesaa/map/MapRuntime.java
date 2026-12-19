@@ -620,9 +620,19 @@ public abstract class MapRuntime extends HudManager {
                 }
             };
             final String text = componentDisplayText(component);
+            // 2026-12-19 20:0x user feedback ("悬浮物品仍然高一格"): put the
+            // dropped item in the air block the trigger sits in (directly above
+            // the machine's top face) instead of one block higher. When the
+            // trigger block itself is solid, hover one block above it so the item
+            // never spawns inside the machine.
+            final Block baseBlock = activeWorld.getBlockAt(displayBase.getBlockX(),
+                    displayBase.getBlockY(), displayBase.getBlockZ());
+            final boolean baseAir = baseBlock.getType().isAir() || baseBlock.isLiquid();
+            final double itemOffset = baseAir ? 0.0 : 1.0;
+            final double labelOffset = baseAir ? 1.2 : 2.2;
             try {
                 final org.bukkit.entity.ArmorStand label = activeWorld.spawn(
-                        displayBase.clone().add(0.0, 2.2, 0.0), org.bukkit.entity.ArmorStand.class, s -> {
+                        displayBase.clone().add(0.0, labelOffset, 0.0), org.bukkit.entity.ArmorStand.class, s -> {
                             s.setInvisible(true);
                             s.setMarker(true);
                             s.setGravity(false);
@@ -636,7 +646,7 @@ public abstract class MapRuntime extends HudManager {
                 // 石英倒台阶上方，而不是一个顶着物品的隐形盔甲架。物品实体用
                 // 无重力/不可拾取/不老化，全息字仍由上面的 marker 盔甲架显示。
                 final org.bukkit.entity.Item drop = activeWorld.dropItem(
-                        displayBase.clone().add(0.0, 1.0, 0.0), new ItemStack(icon));
+                        displayBase.clone().add(0.0, itemOffset, 0.0), new ItemStack(icon));
                 drop.setGravity(false);
                 drop.setVelocity(new org.bukkit.util.Vector(0.0, 0.0, 0.0));
                 drop.setPickupDelay(Integer.MAX_VALUE);

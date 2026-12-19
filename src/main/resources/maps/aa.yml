@@ -740,27 +740,26 @@ windows:
     z: 7
   blocks:
   - - -15
+    - 73
+    - 6
+  - - -15
     - 74
     - 6
+  - - -15
+    - 73
+    - 7
   - - -15
     - 74
     - 7
   - - -15
-    - 74
+    - 73
     - 8
-  sill:
   - - -15
-    - 73
-    - 6
-  - - -15
-    - 73
-    - 7
-  - - -15
-    - 73
+    - 74
     - 8
   board-block: minecraft:oak_slab
   confirmed: true
-  evidence: Client-marked + archive oak_slab panel (plane x=-15); repair trigger = light_gray_carpet (-14,71,7). 2026-12-19 窗槛拆分：最低 y 一行 3 块 oak_slab 移入 sill（装饰，不被僵尸破坏/不计修窗），blocks 仅保留上方 3 块可破坏/可修复窗板。
+  evidence: 'Client-marked + archive oak_slab panel (plane x=-15); repair trigger = light_gray_carpet (-14,71,7). 2026-12-19 窗槛拆分：最低 y 一行 3 块 oak_slab 移入 sill（装饰，不被僵尸破坏/不计修窗），blocks 仅保留上方 3 块可破坏/可修复窗板。 2026-12-19 20:0x: bottom row restored to breakable boards (6 boards, no sill); zombies must be able to break through the whole window. Only the special win_parkentrance_n1 keeps a decorative sill (player-marked).'
 - id: win_parkentrance_w2
   area: park_entrance
   trigger:
@@ -769,27 +768,26 @@ windows:
     z: 17
   blocks:
   - - -15
+    - 73
+    - 16
+  - - -15
     - 74
     - 16
+  - - -15
+    - 73
+    - 17
   - - -15
     - 74
     - 17
   - - -15
-    - 74
+    - 73
     - 18
-  sill:
   - - -15
-    - 73
-    - 16
-  - - -15
-    - 73
-    - 17
-  - - -15
-    - 73
+    - 74
     - 18
   board-block: minecraft:oak_slab
   confirmed: true
-  evidence: Client-marked + archive oak_slab panel (plane x=-15); repair trigger = light_gray_carpet (-14,71,17). 2026-12-19 窗槛拆分：最低 y 一行 3 块 oak_slab 移入 sill（装饰，不被僵尸破坏/不计修窗），blocks 仅保留上方 3 块可破坏/可修复窗板。
+  evidence: 'Client-marked + archive oak_slab panel (plane x=-15); repair trigger = light_gray_carpet (-14,71,17). 2026-12-19 窗槛拆分：最低 y 一行 3 块 oak_slab 移入 sill（装饰，不被僵尸破坏/不计修窗），blocks 仅保留上方 3 块可破坏/可修复窗板。 2026-12-19 20:0x: bottom row restored to breakable boards (6 boards, no sill); zombies must be able to break through the whole window. Only the special win_parkentrance_n1 keeps a decorative sill (player-marked).'
 - id: win_parkentrance_n1
   area: park_entrance
   trigger:
@@ -836,27 +834,26 @@ windows:
     z: 10
   blocks:
   - - 15
+    - 73
+    - 9
+  - - 15
     - 74
     - 9
+  - - 15
+    - 73
+    - 10
   - - 15
     - 74
     - 10
   - - 15
-    - 74
+    - 73
     - 11
-  sill:
   - - 15
-    - 73
-    - 9
-  - - 15
-    - 73
-    - 10
-  - - 15
-    - 73
+    - 74
     - 11
   board-block: minecraft:oak_slab
   confirmed: true
-  evidence: Client-marked + archive oak_slab panel (plane x=15); repair trigger = light_gray_carpet (14,71,10). 2026-12-19 窗槛拆分：最低 y 一行 3 块 oak_slab 移入 sill（装饰，不被僵尸破坏/不计修窗），blocks 仅保留上方 3 块可破坏/可修复窗板。
+  evidence: 'Client-marked + archive oak_slab panel (plane x=15); repair trigger = light_gray_carpet (14,71,10). 2026-12-19 窗槛拆分：最低 y 一行 3 块 oak_slab 移入 sill（装饰，不被僵尸破坏/不计修窗），blocks 仅保留上方 3 块可破坏/可修复窗板。 2026-12-19 20:0x: bottom row restored to breakable boards (6 boards, no sill); zombies must be able to break through the whole window. Only the special win_parkentrance_n1 keeps a decorative sill (player-marked).'
 - id: win_parkentrance_s1
   area: park_entrance
   trigger:
@@ -865,27 +862,26 @@ windows:
     z: 28
   blocks:
   - - -1
-    - 74
+    - 73
     - 29
-  - - 0
-    - 74
-    - 29
-  - - 1
-    - 74
-    - 29
-  sill:
   - - -1
-    - 73
+    - 74
     - 29
   - - 0
     - 73
     - 29
+  - - 0
+    - 74
+    - 29
   - - 1
     - 73
+    - 29
+  - - 1
+    - 74
     - 29
   board-block: minecraft:oak_slab
   confirmed: true
-  evidence: Client-marked + archive oak_slab panel (plane z=29); repair trigger = light_gray_carpet (0,71,28). 2026-12-19 窗槛拆分：最低 y 一行 3 块 oak_slab 移入 sill（装饰，不被僵尸破坏/不计修窗），blocks 仅保留上方 3 块可破坏/可修复窗板。
+  evidence: 'Client-marked + archive oak_slab panel (plane z=29); repair trigger = light_gray_carpet (0,71,28). 2026-12-19 窗槛拆分：最低 y 一行 3 块 oak_slab 移入 sill（装饰，不被僵尸破坏/不计修窗），blocks 仅保留上方 3 块可破坏/可修复窗板。 2026-12-19 20:0x: bottom row restored to breakable boards (6 boards, no sill); zombies must be able to break through the whole window. Only the special win_parkentrance_n1 keeps a decorative sill (player-marked).'
 - id: win_bumper_n1
   area: bumper_cars
   trigger:
@@ -894,27 +890,26 @@ windows:
     z: -9
   blocks:
   - - 24
-    - 75
+    - 74
     - -10
-  - - 25
-    - 75
-    - -10
-  - - 26
-    - 75
-    - -10
-  sill:
   - - 24
-    - 74
+    - 75
     - -10
   - - 25
     - 74
     - -10
+  - - 25
+    - 75
+    - -10
   - - 26
     - 74
+    - -10
+  - - 26
+    - 75
     - -10
   board-block: minecraft:oak_slab
   confirmed: true
-  evidence: Client-marked + archive oak_slab panel (plane z=-10); repair trigger = light_gray_carpet (25,72,-9). 2026-12-19 窗槛拆分：最低 y 一行 3 块 oak_slab 移入 sill（装饰，不被僵尸破坏/不计修窗），blocks 仅保留上方 3 块可破坏/可修复窗板。
+  evidence: 'Client-marked + archive oak_slab panel (plane z=-10); repair trigger = light_gray_carpet (25,72,-9). 2026-12-19 窗槛拆分：最低 y 一行 3 块 oak_slab 移入 sill（装饰，不被僵尸破坏/不计修窗），blocks 仅保留上方 3 块可破坏/可修复窗板。 2026-12-19 20:0x: bottom row restored to breakable boards (6 boards, no sill); zombies must be able to break through the whole window. Only the special win_parkentrance_n1 keeps a decorative sill (player-marked).'
 - id: win_bumper_e1
   area: bumper_cars
   trigger:
@@ -923,27 +918,26 @@ windows:
     z: 1
   blocks:
   - - 29
+    - 74
+    - 0
+  - - 29
     - 75
     - 0
+  - - 29
+    - 74
+    - 1
   - - 29
     - 75
     - 1
   - - 29
-    - 75
+    - 74
     - 2
-  sill:
   - - 29
-    - 74
-    - 0
-  - - 29
-    - 74
-    - 1
-  - - 29
-    - 74
+    - 75
     - 2
   board-block: minecraft:oak_slab
   confirmed: true
-  evidence: Client-marked + archive oak_slab panel (plane x=29); repair trigger = light_gray_carpet (28,72,1). 2026-12-19 窗槛拆分：最低 y 一行 3 块 oak_slab 移入 sill（装饰，不被僵尸破坏/不计修窗），blocks 仅保留上方 3 块可破坏/可修复窗板。
+  evidence: 'Client-marked + archive oak_slab panel (plane x=29); repair trigger = light_gray_carpet (28,72,1). 2026-12-19 窗槛拆分：最低 y 一行 3 块 oak_slab 移入 sill（装饰，不被僵尸破坏/不计修窗），blocks 仅保留上方 3 块可破坏/可修复窗板。 2026-12-19 20:0x: bottom row restored to breakable boards (6 boards, no sill); zombies must be able to break through the whole window. Only the special win_parkentrance_n1 keeps a decorative sill (player-marked).'
 - id: win_ferris_w1
   area: ferris_wheel
   trigger:
@@ -952,27 +946,26 @@ windows:
     z: 27
   blocks:
   - - 23
+    - 73
+    - 26
+  - - 23
     - 74
     - 26
+  - - 23
+    - 73
+    - 27
   - - 23
     - 74
     - 27
   - - 23
-    - 74
+    - 73
     - 28
-  sill:
   - - 23
-    - 73
-    - 26
-  - - 23
-    - 73
-    - 27
-  - - 23
-    - 73
+    - 74
     - 28
   board-block: minecraft:oak_slab
   confirmed: true
-  evidence: Client-marked + archive oak_slab panel (plane x=23); repair trigger = light_gray_carpet (22,71,27). 2026-12-19 窗槛拆分：最低 y 一行 3 块 oak_slab 移入 sill（装饰，不被僵尸破坏/不计修窗），blocks 仅保留上方 3 块可破坏/可修复窗板。
+  evidence: 'Client-marked + archive oak_slab panel (plane x=23); repair trigger = light_gray_carpet (22,71,27). 2026-12-19 窗槛拆分：最低 y 一行 3 块 oak_slab 移入 sill（装饰，不被僵尸破坏/不计修窗），blocks 仅保留上方 3 块可破坏/可修复窗板。 2026-12-19 20:0x: bottom row restored to breakable boards (6 boards, no sill); zombies must be able to break through the whole window. Only the special win_parkentrance_n1 keeps a decorative sill (player-marked).'
 - id: win_ferris_s1
   area: ferris_wheel
   trigger:
@@ -981,27 +974,26 @@ windows:
     z: 39
   blocks:
   - - 13
-    - 74
+    - 73
     - 40
-  - - 14
-    - 74
-    - 40
-  - - 15
-    - 74
-    - 40
-  sill:
   - - 13
-    - 73
+    - 74
     - 40
   - - 14
     - 73
     - 40
+  - - 14
+    - 74
+    - 40
   - - 15
     - 73
+    - 40
+  - - 15
+    - 74
     - 40
   board-block: minecraft:oak_slab
   confirmed: true
-  evidence: Client-marked + archive oak_slab panel (plane z=40); repair trigger = light_gray_carpet (14,71,39). 2026-12-19 窗槛拆分：最低 y 一行 3 块 oak_slab 移入 sill（装饰，不被僵尸破坏/不计修窗），blocks 仅保留上方 3 块可破坏/可修复窗板。
+  evidence: 'Client-marked + archive oak_slab panel (plane z=40); repair trigger = light_gray_carpet (14,71,39). 2026-12-19 窗槛拆分：最低 y 一行 3 块 oak_slab 移入 sill（装饰，不被僵尸破坏/不计修窗），blocks 仅保留上方 3 块可破坏/可修复窗板。 2026-12-19 20:0x: bottom row restored to breakable boards (6 boards, no sill); zombies must be able to break through the whole window. Only the special win_parkentrance_n1 keeps a decorative sill (player-marked).'
 - id: win_coaster_e1
   area: roller_coaster
   trigger:
@@ -1010,27 +1002,26 @@ windows:
     z: 24
   blocks:
   - - -25
+    - 73
+    - 23
+  - - -25
     - 74
     - 23
+  - - -25
+    - 73
+    - 24
   - - -25
     - 74
     - 24
   - - -25
-    - 74
+    - 73
     - 25
-  sill:
   - - -25
-    - 73
-    - 23
-  - - -25
-    - 73
-    - 24
-  - - -25
-    - 73
+    - 74
     - 25
   board-block: minecraft:oak_slab
   confirmed: true
-  evidence: Client-marked + archive oak_slab panel (plane x=-25); repair trigger = light_gray_carpet (-24,71,24). 2026-12-19 窗槛拆分：最低 y 一行 3 块 oak_slab 移入 sill（装饰，不被僵尸破坏/不计修窗），blocks 仅保留上方 3 块可破坏/可修复窗板。
+  evidence: 'Client-marked + archive oak_slab panel (plane x=-25); repair trigger = light_gray_carpet (-24,71,24). 2026-12-19 窗槛拆分：最低 y 一行 3 块 oak_slab 移入 sill（装饰，不被僵尸破坏/不计修窗），blocks 仅保留上方 3 块可破坏/可修复窗板。 2026-12-19 20:0x: bottom row restored to breakable boards (6 boards, no sill); zombies must be able to break through the whole window. Only the special win_parkentrance_n1 keeps a decorative sill (player-marked).'
 - id: win_coaster_s1
   area: roller_coaster
   trigger:
@@ -1039,27 +1030,26 @@ windows:
     z: 34
   blocks:
   - - -17
-    - 74
+    - 73
     - 35
-  - - -16
-    - 74
-    - 35
-  - - -15
-    - 74
-    - 35
-  sill:
   - - -17
-    - 73
+    - 74
     - 35
   - - -16
     - 73
     - 35
+  - - -16
+    - 74
+    - 35
   - - -15
     - 73
+    - 35
+  - - -15
+    - 74
     - 35
   board-block: minecraft:oak_slab
   confirmed: true
-  evidence: Client-marked + archive oak_slab panel (plane z=35); repair trigger = light_gray_carpet (-16,71,34). 2026-12-19 窗槛拆分：最低 y 一行 3 块 oak_slab 移入 sill（装饰，不被僵尸破坏/不计修窗），blocks 仅保留上方 3 块可破坏/可修复窗板。
+  evidence: 'Client-marked + archive oak_slab panel (plane z=35); repair trigger = light_gray_carpet (-16,71,34). 2026-12-19 窗槛拆分：最低 y 一行 3 块 oak_slab 移入 sill（装饰，不被僵尸破坏/不计修窗），blocks 仅保留上方 3 块可破坏/可修复窗板。 2026-12-19 20:0x: bottom row restored to breakable boards (6 boards, no sill); zombies must be able to break through the whole window. Only the special win_parkentrance_n1 keeps a decorative sill (player-marked).'
 spawn-points:
 - x: -16
   y: 72
