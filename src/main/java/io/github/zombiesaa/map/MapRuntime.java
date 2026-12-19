@@ -12,10 +12,9 @@ import io.github.zombiesaa.game.PlayerSnapshot;
 
 import io.github.zombiesaa.WorldManager;
 import io.github.zombiesaa.ZombiesAAPlugin;
-import io.github.zombiesaa.components.AmmoRefillRules;
 import io.github.zombiesaa.components.ArmorTier;
+import io.github.zombiesaa.components.ComponentHologramText;
 import io.github.zombiesaa.components.ComponentType;
-import io.github.zombiesaa.components.PerkType;
 import io.github.zombiesaa.components.PowerUpType;
 import io.github.zombiesaa.components.SkillItemFactory;
 import io.github.zombiesaa.components.SkillType;
@@ -119,6 +118,9 @@ public abstract class MapRuntime extends HudManager {
     protected MapRuntime(final ZombiesAAPlugin plugin, final WorldManager worldManager) {
         super(plugin, worldManager);
     }
+    /** Last hologram text written per label stand (avoids re-setting the name every tick). */
+    private final Map<UUID, String> componentLabelTexts = new HashMap<>();
+
     /** Nearest window (by any board block) within {@code radius}, or null. */
     protected WindowRuntime nearestWindowTo(final Location loc, final double radius) {
         WindowRuntime best = null;
@@ -619,7 +621,12 @@ public abstract class MapRuntime extends HudManager {
                     yield shopWeapon == null ? Material.CHEST : WeaponItemFactory.materialFor(shopWeapon);
                 }
             };
-            final String text = componentDisplayText(component);
+            // Live text: the Ammo Refill / weapon-shop ammo price follows the
+            // current round and the armor ladder follows the nearest player, so
+            // the hologram is refreshed every HUD tick (see
+            // updateComponentLabelVisibility).
+            final String text = componentDisplayText(component, null,
+                    session == null ? 0 : session.getRound());
             // 2026-12-19 20:0x user feedback ("悬浮物品仍然高一格"): put the
             // dropped item in the air block the trigger sits in (directly above
             // the machine's top face) instead of one block higher. When the
@@ -628,8 +635,16 @@ public abstract class MapRuntime extends HudManager {
             final Block baseBlock = activeWorld.getBlockAt(displayBase.getBlockX(),
                     displayBase.getBlockY(), displayBase.getBlockZ());
             final boolean baseAir = baseBlock.getType().isAir() || baseBlock.isLiquid();
-            final double itemOffset = baseAir ? 0.0 : 1.0;
-            final double labelOffset = baseAir ? 1.2 : 2.2;
+            final boolean armorShop = component.type() == ComponentType.ARMOR_SHOP;
+            final double baseOffset = baseAir ? 0.0 : 1.0;
+            // 2026-12-19 feedback ("买盔甲的地方没有额外的凋落物 只有盔甲架"): the
+            // armor shop's own small armor stand and its dropped-item icon used to
+            // spawn at the same spot, so the chestplate icon was hidden inside the
+            // stand. The stand now stands on the floor and the icon floats above
+            // its head, keeping both decorations visible like the other machines.
+            final double standOffset = baseOffset;
+            final double itemOffset = baseOffset + (armorShop ? 1.15 : 0.0);
+            final double labelOffset = itemOffset + 1.2;
             try {
                 final org.bukkit.entity.ArmorStand label = activeWorld.spawn(
                         displayBase.clone().add(0.0, labelOffset, 0.0), org.bukkit.entity.ArmorStand.class, s -> {
@@ -662,7 +677,8 @@ public abstract class MapRuntime extends HudManager {
                     // The original armor shop shows a small armor stand wearing
                     // the set that is currently for sale.
                     final org.bukkit.entity.ArmorStand gear = activeWorld.spawn(
-                            loc.clone().add(0.0, 0.5, 0.0), org.bukkit.entity.ArmorStand.class, s -> {
+                            displayBase.clone().add(0.0, standOffset, 0.0),
+                            org.bukkit.entity.ArmorStand.class, s -> {
                                 s.setInvisible(false);
                                 s.setMarker(false);
                                 s.setSmall(true);
@@ -683,68 +699,31 @@ public abstract class MapRuntime extends HudManager {
     }
 
     /**
-     * Where the floating item / hologram of one component should float.
-     *
-     * <p>Normally the component trigger centroid (so the double Lucky Chest is
-     * centred between its two halves). When <b>every</b> trigger block is air
-     * (area machines such as the ammo refill, which sit in front of their quartz
-     * pillar), the trigger centroid would float beside/above empty space; the
-     * method then searches the component radius for the nearest non-air machine
-     * block and anchors the display to that block. [2026-12-19 19:2x user
-     * feedback from in-game debug: the floating item should be
-     * {@code (-6,73,28)}, not one block higher.]</p>
+     * Hologram text for one confirmed component. Every line stays short
+     * ({@link ComponentHologramText}); the Ammo Refill and owned weapon-shop
+     * ammo prices use the current round, so the label is recomputed live for the
+     * nearest player instead of printing a price range.
      */
-    private Location displayAnchorFor(final ComponentDefinition component, final Location centroid) {
-        for (final BlockPos p : component.allTriggers()) {
-            final Block block = activeWorld.getBlockAt(p.x(), p.y(), p.z());
-            if (!block.getType().isAir() && !block.isLiquid()) {
-                return centroid.clone();
-            }
-        }
-        final int radius = Math.max(2, (int) Math.ceil(component.radius()));
-        final int bx = centroid.getBlockX();
-        final int by = centroid.getBlockY();
-        final int bz = centroid.getBlockZ();
-        BlockPos best = null;
-        double bestScore = Double.MAX_VALUE;
-        for (int dx = -radius; dx <= radius; dx++) {
-            for (int dz = -radius; dz <= radius; dz++) {
-                for (int dy = 0; dy >= -1; dy--) {
-                    final Block block = activeWorld.getBlockAt(bx + dx, by + dy, bz + dz);
-                    if (block.getType().isAir() || block.isLiquid()) {
-                        continue;
-                    }
-                    final double score = dx * dx + dz * dz + 8.0 * dy * dy;
-                    if (score < bestScore) {
-                        bestScore = score;
-                        best = new BlockPos(bx + dx, by + dy, bz + dz);
-                    }
-                }
-            }
-        }
-        if (best == null) {
-            return centroid.clone();
-        }
-        return new Location(activeWorld, best.centerX(), best.y(), best.centerZ());
+    private static String componentDisplayText(final ComponentDefinition component, final GamePlayer gp,
+                                               final int round) {
+        final ArmorTier armorTier = gp == null ? null : gp.getArmorTier();
+        final int extraHealthTier = gp == null ? 0 : gp.getExtraHealthTier();
+        final boolean ownsFamily = component.type() == ComponentType.WEAPON_SHOP
+                && ownsWeaponFamily(gp, WeaponType.byId(component.weaponId()));
+        return ComponentHologramText.text(component, armorTier, extraHealthTier, round, ownsFamily);
     }
 
-    /**
-     * Hologram text for one confirmed component: name plus its price. The
-     * round-based Ammo Refill shows its 400–600 G range and the excluded
-     * families, the perk vending machine shows its starting perk price, and
-     * every other type keeps the original "name — cost G (needs power)" form.
-     */
-    private static String componentDisplayText(final ComponentDefinition component) {
-        final String powerSuffix = component.requiresPower() ? "  (needs power)" : "";
-        return switch (component.type()) {
-            case PERK_VENDING -> component.name() + "  —  perks from "
-                    + PerkType.SPEED.getBaseCost() + " G" + powerSuffix;
-            case AMMO_REFILL -> component.name() + "  —  " + AmmoRefillRules.priceRangeLabel()
-                    + " (Rifle & Shotgun excluded)" + powerSuffix;
-            default -> component.name()
-                    + (component.cost() > 0L ? "  —  " + component.cost() + " G" : "")
-                    + powerSuffix;
-        };
+    /** Whether {@code gp} owns any weapon form of {@code base}'s family. */
+    private static boolean ownsWeaponFamily(final GamePlayer gp, final WeaponType base) {
+        if (gp == null || base == null) {
+            return false;
+        }
+        for (final WeaponState state : gp.getOwnedWeaponStates()) {
+            if (state.getType().getFamily() == base.getFamily()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     protected void clearComponentDisplays() {
@@ -756,6 +735,7 @@ public abstract class MapRuntime extends HudManager {
         }
         componentDisplays.clear();
         componentLabels.clear();
+        componentLabelTexts.clear();
         armorDisplays.clear();
     }
 
@@ -841,12 +821,22 @@ public abstract class MapRuntime extends HudManager {
      * Shows only the single nearest real component's text to each player so the
      * practice-hall fixtures / adjacent machines can no longer stack long
      * hologram lines on screen at once.
+     *
+     * <p>The text is recomputed every HUD tick from the nearest player and the
+     * current round, so the Ammo Refill (and an owned weapon shop's ammo price)
+     * follows the 400/500/600 G brackets live and the armor shop shows the next
+     * tier's real price. Names are only re-applied when the text actually
+     * changed, so this does not churn entity metadata.</p>
      */
     protected void updateComponentLabelVisibility() {
-        if (componentLabels.isEmpty() || session == null) {
+        if (componentLabels.isEmpty() || session == null || activeMap == null) {
             return;
         }
+        final List<ComponentDefinition> components = activeMap.components();
+        final int round = session.getRound();
         final Set<Integer> visible = new HashSet<>();
+        final Map<Integer, GamePlayer> nearestPlayers = new HashMap<>();
+        final Map<Integer, Double> nearestDistances = new HashMap<>();
         for (final GamePlayer gp : session.getPlayers()) {
             final Player p = Bukkit.getPlayer(gp.getUuid());
             if (p == null || !p.isOnline()) {
@@ -860,6 +850,13 @@ public abstract class MapRuntime extends HudManager {
                     bestDist = d;
                     best = label;
                 }
+                // The nearest player to a hologram drives its live price, exactly
+                // like the armor-stand preview in updateArmorDisplays.
+                final Double previous = nearestDistances.get(label.componentIndex());
+                if (previous == null || d < previous) {
+                    nearestDistances.put(label.componentIndex(), d);
+                    nearestPlayers.put(label.componentIndex(), gp);
+                }
             }
             if (best != null) {
                 visible.add(best.componentIndex());
@@ -867,11 +864,22 @@ public abstract class MapRuntime extends HudManager {
         }
         for (final ComponentLabel label : componentLabels) {
             final Entity entity = Bukkit.getEntity(label.standId());
-            if (entity instanceof org.bukkit.entity.ArmorStand stand) {
-                final boolean show = visible.contains(label.componentIndex());
-                if (stand.isCustomNameVisible() != show) {
-                    stand.setCustomNameVisible(show);
-                }
+            if (!(entity instanceof org.bukkit.entity.ArmorStand stand)) {
+                continue;
+            }
+            final boolean show = visible.contains(label.componentIndex());
+            if (stand.isCustomNameVisible() != show) {
+                stand.setCustomNameVisible(show);
+            }
+            final int index = label.componentIndex();
+            if (index < 0 || index >= components.size()) {
+                continue;
+            }
+            final String text = componentDisplayText(components.get(index),
+                    nearestPlayers.get(index), round);
+            if (!text.equals(componentLabelTexts.get(label.standId()))) {
+                componentLabelTexts.put(label.standId(), text);
+                stand.customName(Component.text(text, NamedTextColor.AQUA));
             }
         }
     }
@@ -931,6 +939,14 @@ public abstract class MapRuntime extends HudManager {
         }
         int removed = 0;
         for (final org.bukkit.entity.Entity entity : activeWorld.getEntities()) {
+            // Machine/shop floating icons are un-pickupable item entities; purge
+            // icons left behind by a previous server session before spawning the
+            // fresh set, so they cannot pile up at the same display spot.
+            if (entity instanceof org.bukkit.entity.Item item && item.getPickupDelay() >= 32767) {
+                entity.remove();
+                removed++;
+                continue;
+            }
             final Location l = entity.getLocation();
             final double d2 = l.distanceSquared(new Location(activeWorld, sx, sy, sz));
             if (d2 > 70.0 * 70.0) {

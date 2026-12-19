@@ -904,6 +904,30 @@ final class RuntimeSelfTest {
                 "team_machines=" + teamMachines);
         check(lines, counts, "m4.components.perk_machines", perkMachines >= 1,
                 "perk_machines=" + perkMachines);
+        // 2026-12-19 feedback: one short hologram per machine, and the Ammo
+        // Refill price follows the current round instead of a 400–600 G range.
+        int longestHologram = 0;
+        String longestHologramId = "";
+        for (final ComponentDefinition component : map.components()) {
+            if (!component.confirmed()) {
+                continue;
+            }
+            final String hologram = io.github.zombiesaa.components.ComponentHologramText
+                    .text(component, null, 0, 1, false);
+            if (hologram.length() > longestHologram) {
+                longestHologram = hologram.length();
+                longestHologramId = component.id();
+            }
+        }
+        check(lines, counts, "m4.labels.short",
+                longestHologram <= io.github.zombiesaa.components.ComponentHologramText.MAX_LENGTH,
+                "longest=" + longestHologram + " (" + longestHologramId + ")");
+        check(lines, counts, "m4.labels.ammo_refill_round_price",
+                io.github.zombiesaa.components.ComponentHologramText.text(
+                        io.github.zombiesaa.components.ComponentType.AMMO_REFILL,
+                        "Ammo Refill", "", "", 0L, null, 0, 21, false)
+                        .equals("Ammo Refill — 500 G"),
+                "round 21 = Ammo Refill — 500 G");
         int validPool = 0;
         for (final String token : map.luckyChestPool()) {
             try {

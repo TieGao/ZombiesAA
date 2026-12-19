@@ -2,6 +2,7 @@ package io.github.zombiesaa.game;
 
 import io.github.zombiesaa.components.ArmorTier;
 import io.github.zombiesaa.components.AmmoRefillRules;
+import io.github.zombiesaa.components.ComponentHologramText;
 import io.github.zombiesaa.components.ComponentType;
 import io.github.zombiesaa.components.LuckyChestClaimRules;
 import io.github.zombiesaa.components.LuckyReward;
@@ -95,6 +96,7 @@ public final class M4ComponentSelfTest {
         testUnlimitedLuckyChest();
         testLuckyChestClaimRules();
         testAmmoRefillRules();
+        testComponentHolograms();
         testWeaponShopRules();
         testWeaponPurchase();
         testPowerUps();
@@ -570,6 +572,70 @@ public final class M4ComponentSelfTest {
                 "rifle reserve drained by one round");
         check(AmmoRefillRules.needsRefill(reserveDrained),
                 "a full magazine with a drained reserve still needs a refill");
+    }
+
+    /** 2026-12-19 feedback: short machine holograms; the Ammo Refill price follows the round. */
+    private static void testComponentHolograms() {
+        eq("Ammo Refill — 400 G", hologram(ComponentType.AMMO_REFILL, "", "", 0L, null, 0, 1, false),
+                "ammo hologram round 1");
+        eq("Ammo Refill — 500 G", hologram(ComponentType.AMMO_REFILL, "", "", 0L, null, 0, 21, false),
+                "ammo hologram follows round 21");
+        eq("Ammo Refill — 600 G", hologram(ComponentType.AMMO_REFILL, "", "", 0L, null, 0, 41, false),
+                "ammo hologram round 41");
+        eq("Ammo Refill — 400 G", hologram(ComponentType.AMMO_REFILL, "", "", 0L, null, 0, 0, false),
+                "unstarted round uses the first ammo bracket");
+
+        eq("Armor — 500 G", hologram(ComponentType.ARMOR_SHOP, "", "", 0L, null, 0, 1, false),
+                "armor hologram starts at Leather");
+        eq("Armor — 1000 G", hologram(ComponentType.ARMOR_SHOP, "", "", 0L, ArmorTier.LEATHER_SET, 0, 1, false),
+                "armor hologram follows the nearest player tier");
+        eq("Armor — MAX", hologram(ComponentType.ARMOR_SHOP, "", "", 0L, ArmorTier.DIAMOND_CHESTPLATE, 0, 1, false),
+                "armor hologram at max tier");
+
+        eq("Speed — 500 G", hologram(ComponentType.PERK_MACHINE, "speed", "", 0L, null, 0, 1, false),
+                "single perk machine hologram");
+        eq("Extra Health — 500 G", hologram(ComponentType.PERK_MACHINE, "extra_health", "", 0L, null, 0, 1, false),
+                "extra health first tier hologram");
+        eq("Extra Health — 2000 G", hologram(ComponentType.PERK_MACHINE, "extra_health", "", 0L, null, 2, 1, false),
+                "extra health tier 3 hologram");
+        eq("Extra Health — MAX", hologram(ComponentType.PERK_MACHINE, "extra_health", "", 0L, null, 10, 1, false),
+                "extra health maxed hologram");
+
+        eq("Rifle — 500 G", hologram(ComponentType.WEAPON_SHOP, "", "rifle", 500L, null, 0, 1, false),
+                "weapon shop purchase hologram");
+        eq("Rifle — 600 G", hologram(ComponentType.WEAPON_SHOP, "", "rifle", 500L, null, 0, 41, true),
+                "owned weapon shop ammo hologram follows the round");
+
+        eq("Ultimate — 1500 G", hologram(ComponentType.ULTIMATE_MACHINE, "", "", 0L, null, 0, 1, false),
+                "ultimate machine hologram");
+        eq("Lucky Chest — 1000 G", hologram(ComponentType.LUCKY_CHEST, "", "", 1000L, null, 0, 1, false),
+                "lucky chest hologram");
+        eq("Team Machine", hologram(ComponentType.TEAM_MACHINE, "", "", 0L, null, 0, 1, false),
+                "team machine hologram");
+        eq("Perks — 500 G+", hologram(ComponentType.PERK_VENDING, "", "", 0L, null, 0, 1, false),
+                "perk vending hologram");
+        eq("Power Switch", hologram(ComponentType.POWER_SWITCH, "", "", 0L, null, 0, 1, false),
+                "power switch hologram");
+
+        // No machine may fall back to the long configured map name: every
+        // hologram stays on one short line even when the configured name is long.
+        for (final ComponentType type : ComponentType.values()) {
+            final String text = ComponentHologramText.text(type, "Armor Shop (Park Entrance)",
+                    "extra_health", "rifle", 1000L, ArmorTier.IRON_SET, 0, 60, true);
+            check(text.length() <= ComponentHologramText.MAX_LENGTH,
+                    "hologram " + type.getId() + " is short (" + text.length() + "): " + text);
+            check(!text.contains("(") && !text.contains(")"),
+                    "hologram " + type.getId() + " has no long parenthetical: " + text);
+        }
+    }
+
+    private static String hologram(final ComponentType type, final String perkId, final String weaponId,
+                                   final long cost, final ArmorTier tier, final int extraHealthTier,
+                                   final int round, final boolean ownsFamily) {
+        final ComponentDefinition definition = new ComponentDefinition(
+                "hologram_" + type.getId(), type, "Armor Shop (Park Entrance)",
+                new BlockPos(0, 64, 0), perkId, weaponId, cost, 0, 0.0, List.of(), false, true, "");
+        return ComponentHologramText.text(definition, tier, extraHealthTier, round, ownsFamily);
     }
 
     private static void testWeaponShopRules() {

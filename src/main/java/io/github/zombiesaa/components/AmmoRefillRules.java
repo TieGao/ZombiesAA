@@ -55,9 +55,14 @@ public final class AmmoRefillRules {
         return LATE_ROUND_COST;
     }
 
-    /** Human-readable price range for the Ammo Refill hologram. */
-    public static String priceRangeLabel() {
-        return EARLY_ROUND_COST + "–" + LATE_ROUND_COST + " G by round";
+    /**
+     * Short price text for the Ammo Refill hologram in {@code round}, e.g.
+     * {@code "400 G"}. The hologram shows only the price the next click costs,
+     * so it follows the round live instead of printing the whole 400–600 G
+     * range (2026-12-19 feedback: no long wall of text).
+     */
+    public static String priceLabel(final int round) {
+        return costForRound(round) + " G";
     }
 
     /** Whether a family is excluded from the generic Ammo Refill point. */
