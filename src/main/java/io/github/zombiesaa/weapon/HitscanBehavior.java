@@ -35,17 +35,24 @@ public final class HitscanBehavior implements WeaponBehavior {
         final long baseGold = CombatRules.hitGold(type.getHitGold(), critical, false);
         long shotGold = 0L;
         int killCount = 0;
+        boolean instaKillHit = false;
         if (hitEntity instanceof LivingEntity target && target.isValid()
                 && !target.isDead() && target.getHealth() > 0.0) {
             final UUID targetId = target.getUniqueId();
             final TrackedZombie tracked = ctx.zombies().get(targetId);
             final String targetName = tracked == null ? target.getName() : tracked.kind().displayName();
-            final long gold = ctx.session().awardWeaponHitGold(player.getUniqueId(), baseGold, now);
+            // 2026-12-19 Insta Kill: every hit is lethal and pays the flat +50
+            // kill reward (awarded + announced inside damageZombieFromSession)
+            // instead of this weapon's per-hit / critical hit gold.
+            final boolean instaKill = ctx.instaKillActiveFor(target, now);
+            final long gold = instaKill ? 0L
+                    : ctx.session().awardWeaponHitGold(player.getUniqueId(), baseGold, now);
             ctx.damageZombieFromSession(target, player, baseDamage);
             final boolean killed = !target.isValid() || target.isDead() || target.getHealth() <= 0.0;
             if (!killed) {
                 ctx.applyBulletEffects(target, gp, type, now);
             }
+            instaKillHit = instaKill;
             final HitAccumulator acc = new HitAccumulator(targetName);
             acc.damage = baseDamage;
             acc.gold = gold;
@@ -69,7 +76,11 @@ public final class HitscanBehavior implements WeaponBehavior {
             if (killCount < hits.size()) {
                 ctx.playHitSound(player, type, critical);
             }
-            ctx.goldFeedback(player, shotGold, critical);
+            // Insta Kill kills already printed their own "+50 Gold" line; never
+            // follow them with "+0 Gold" or a "(Critical Hit)" tag.
+            if (!instaKillHit) {
+                ctx.goldFeedback(player, shotGold, critical);
+            }
         }
     }
 }

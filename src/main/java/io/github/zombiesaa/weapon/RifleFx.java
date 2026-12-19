@@ -22,9 +22,11 @@ public final class RifleFx implements WeaponFx {
     @Override
     public void hitSound(final Player player, final boolean critical) {
         final Location at = player.getLocation();
-        final float crit = critical ? 0.30f : 0.0f;
-        player.playSound(at, Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.20f, 2.00f + crit);
-        player.playSound(at, Sound.ITEM_CROSSBOW_HIT, 0.13f, 1.90f + crit * 0.5f);
+        // Normal 1.58 -> crit 1.99; layer 1.45 -> crit 1.83 (same ids, higher pitch on crit).
+        player.playSound(at, Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.20f,
+                critical ? WeaponFx.critPitch(1.58f) : 1.58f);
+        player.playSound(at, Sound.ITEM_CROSSBOW_HIT, 0.13f,
+                critical ? WeaponFx.critPitch(1.45f) : 1.45f);
     }
 
     @Override

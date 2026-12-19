@@ -120,6 +120,20 @@ import io.github.zombiesaa.zombie.ZombieManager;
 public abstract class WeaponCombat extends WeaponSkills implements WeaponContext {
     private final Map<ShotBehavior, WeaponBehavior> behaviors = new EnumMap<>(ShotBehavior.class);
 
+    /**
+     * Door-refusal feedback throttle (2026-12-19 "门的交互范围太大了 特别容易误触"):
+     * player UUID -> door id -> wall-clock ms of the last refused click. A
+     * repeated "not enough gold" click on the same door inside
+     * {@link #DOOR_REFUSAL_THROTTLE_MILLIS} is swallowed entirely, which
+     * collapses both the "Need N G to open ..." feedback and the
+     * {@code [door] ... lacked gold} info log emitted by
+     * {@code MapRuntime.handleDoorClick} into one per second. Successful
+     * opens, "already open" messages and every other outcome are never
+     * throttled.
+     */
+    private static final long DOOR_REFUSAL_THROTTLE_MILLIS = 1_000L;
+    private final Map<UUID, Map<String, Long>> doorRefusalAt = new HashMap<>();
+
     protected WeaponCombat(final ZombiesAAPlugin plugin, final WorldManager worldManager) {
         super(plugin, worldManager);
         behaviors.put(ShotBehavior.HITSCAN, new HitscanBehavior());
@@ -361,18 +375,21 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
                 final Optional<DoorDefinition> door = doorForInteraction(pos);
                 if (door.isPresent()) {
                     event.setCancelled(true);
-                    handleDoorClick(player, gp, door.get());
+                    handleDoorInteraction(player, gp, door.get());
                     return;
                 }
-                // 2026-12-19 19:4x rework: the re-marked door bodies do not cover
-                // every visible wooden/stair block the player right-clicks, so
-                // accept a nearby door trigger/body block as the door too.
-                final Optional<DoorDefinition> nearbyDoor = doorNear(pos, 2.5);
-                if (nearbyDoor.isPresent()) {
-                    event.setCancelled(true);
-                    handleDoorClick(player, gp, nearbyDoor.get());
-                    return;
-                }
+                // 2026-12-19 23:5x feedback "门的交互范围太大了 特别容易误触
+                // 缩窄它": the old forgiving doorNear(pos, 2.5) halo matched ANY
+                // click within 2.5 blocks of the trigger OR any of the door's
+                // 69/43/47 body blocks -- an invisible ~3-block-thick shell
+                // around every door that opened it while players fired at or
+                // clicked nearby machines, walls and floor. The door block
+                // list is now the union of both in-game captures and covers
+                // every visible door block, so only exact clicks on the
+                // trigger or a listed body block above count. The body halo is
+                // intentionally gone (no trigger halo either): a click on the
+                // air/floor/wall/machine beside a door must never trigger it.
+                // Right-click air still never opens a door (clicked == null).
             }
             final SkillType skill = skillItems.skillOf(event.getItem());
             if (skill != null) {
@@ -406,6 +423,35 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
         } else if (held != null && held.isMelee() && action == Action.LEFT_CLICK_BLOCK) {
             event.setCancelled(true);
         }
+    }
+
+    /**
+     * Routes a confirmed door click to {@code MapRuntime.handleDoorClick}, but
+     * collapses repeated "not enough gold" clicks by the same player on the
+     * same door into one per {@link #DOOR_REFUSAL_THROTTLE_MILLIS}. Only the
+     * refusal case is throttled: when the door is already open or the player
+     * can afford it, {@code handleDoorClick} runs every time so successful
+     * opens and "already open" feedback are untouched. The caller has already
+     * cancelled the interaction either way.
+     */
+    private void handleDoorInteraction(final Player player, final GamePlayer gp, final DoorDefinition door) {
+        final long now = System.currentTimeMillis();
+        final boolean refusal = !session.isDoorOpen(door.id()) && gp.getGold() < door.cost();
+        if (!refusal) {
+            handleDoorClick(player, gp, door);
+            return;
+        }
+        final Map<String, Long> perDoor = doorRefusalAt.computeIfAbsent(player.getUniqueId(),
+                ignored -> new HashMap<>());
+        final long last = perDoor.getOrDefault(door.id(), 0L);
+        if (last > 0L && now - last < DOOR_REFUSAL_THROTTLE_MILLIS) {
+            // Same player, same door, still cannot afford: swallow the duplicate
+            // "Need N G..." feedback, the [door] ... lacked gold log and the
+            // villager "no" sound for this click.
+            return;
+        }
+        perDoor.put(door.id(), now);
+        handleDoorClick(player, gp, door);
     }
 
     /**
@@ -565,16 +611,16 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
     }
 
     /**
-     * Hit feedback as a chat message, matching the original server's tellraw:
-     * {@code +<gold> Gold} in gold, with {@code " (Critical Hit)"} appended
-     * for a critical hit. Never shown in the actionbar.
+     * Hit feedback as a chat message, matching the original server's tellraw
+     * (2026-12-20 in-game chat screenshots):
+     * {@code +<gold> Gold (<total>)} in gold with the post-credit gold balance
+     * in gray, and {@code " (Critical Hit)"} in gold before the total for a
+     * critical hit. Never shown in the actionbar. Delegates to the instance
+     * {@link #sendGoldChat(Player, long, boolean)} so it can read the player's
+     * current gold from the session.
      */
-    protected static void sendHitGold(final Player player, final long gold, final boolean critical) {
-        Component message = Component.text("+" + Math.max(0L, gold) + " Gold", NamedTextColor.GOLD);
-        if (critical) {
-            message = message.append(Component.text(" (Critical Hit)", NamedTextColor.GOLD));
-        }
-        player.sendMessage(message);
+    protected void sendHitGold(final Player player, final long gold, final boolean critical) {
+        sendGoldChat(player, gold, critical);
     }
 
     protected void handleReload(final Player player, final GamePlayer gp, final WeaponType type) {
@@ -665,22 +711,32 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
             return;
         }
         final LivingEntity primary = (LivingEntity) event.getEntity();
-        final double damage = withInstaKill(primary, held.getDamage());
+        final double damage = withInstaKill(primary, held.getDamage(), now);
         event.setDamage(damage);
         final TrackedZombie tracked = zombies.get(primary.getUniqueId());
         final String targetName = tracked == null ? primary.getName() : tracked.kind().displayName();
         final boolean lethal = primary.getHealth() <= damage;
-        final long primaryGold = session.awardWeaponHitGold(player.getUniqueId(), held.getHitGold(), now);
+        // 2026-12-19 Insta Kill: the primary melee target is settled by the
+        // EntityDamageByEntityEvent itself (not damageZombieFromSession), so its
+        // flat +50 kill reward is credited here when the boosted hit is lethal.
+        // Regular per-hit gold (and its chat line) is suppressed while Insta
+        // Kill is active so the kill never shows "+0 Gold" or "(Critical Hit)".
+        final boolean primaryInstaKill = isInstaKillActiveFor(primary, now);
+        final long primaryGold = primaryInstaKill ? 0L
+                : session.awardWeaponHitGold(player.getUniqueId(), held.getHitGold(), now);
+        final long primaryKillGold = primaryInstaKill && lethal
+                ? session.awardInstaKillKillGold(player.getUniqueId(), now) : 0L;
         final Map<UUID, HitAccumulator> hits = new LinkedHashMap<>();
         final HitAccumulator primaryAcc = new HitAccumulator(targetName);
         primaryAcc.damage = damage;
-        primaryAcc.gold = primaryGold;
+        primaryAcc.gold = primaryGold + primaryKillGold;
         primaryAcc.projectilesHit = 1;
         primaryAcc.killed = lethal;
         hits.put(primary.getUniqueId(), primaryAcc);
         long totalGold = primaryGold;
         int killCount = lethal ? 1 : 0;
         int targetsHit = 1;
+        boolean anyInstaKillHit = primaryInstaKill;
 
         // The Puncher: every swing can hit several zombies, but the wider
         // multi-target knockback has its own 5 s (base) / 3 s (upgraded)
@@ -714,7 +770,12 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
                 }
                 final TrackedZombie otherTracked = zombies.get(other.getUniqueId());
                 final String otherName = otherTracked == null ? other.getName() : otherTracked.kind().displayName();
-                final long gold = session.awardWeaponHitGold(player.getUniqueId(), held.getHitGold(), now);
+                // Puncher splash goes through damageZombieFromSession, which
+                // pays + announces the flat +50 Insta Kill kill reward itself.
+                final boolean otherInstaKill = isInstaKillActiveFor(other, now);
+                anyInstaKillHit |= otherInstaKill;
+                final long gold = otherInstaKill ? 0L
+                        : session.awardWeaponHitGold(player.getUniqueId(), held.getHitGold(), now);
                 damageZombieFromSession(other, player, damage);
                 final boolean otherKilled = !other.isValid() || other.isDead() || other.getHealth() <= 0.0;
                 final HitAccumulator acc = hits.computeIfAbsent(other.getUniqueId(),
@@ -738,8 +799,17 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
         if (anyNonLethal) {
         playHitSound(player, held, false);
         }
-        sendHitGold(player, totalGold, false);
-        logHitGold(player, "melee", totalGold);
+        if (primaryKillGold > 0L) {
+            // Insta Kill primary kill: one "+50 Gold" line, never critical.
+            sendHitGold(player, primaryKillGold, false);
+        }
+        // Regular melee hit gold behaves exactly as before outside Insta Kill
+        // (including its old "+0 Gold" edge when the multiplier is 0%). While
+        // Insta Kill is active the hit gold is suppressed and each kill has
+        // already printed its own "+<reward> Gold" line.
+        if (!anyInstaKillHit || totalGold > 0L) {
+            sendHitGold(player, totalGold, false);
+        }
         player.playSound(player.getLocation(), Sound.ENTITY_PLAYER_ATTACK_STRONG,
                 puncher ? 0.95f : 0.8f, puncher ? 0.82f : 1.2f);
         if (special && targetsHit > 1) {
@@ -829,21 +899,13 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
     }
 
     @Override
-    public void goldFeedback(final Player player, final long gold, final boolean critical) {
-        sendHitGold(player, gold, critical);
-        logHitGold(player, "gun", gold);
+    public boolean instaKillActiveFor(final LivingEntity target, final long now) {
+        return isInstaKillActiveFor(target, now);
     }
 
-    /**
-     * Temporary gold diagnostics (2026-12-19 "买了东西后金币不再增长"):
-     * logs every hit-gold award with the post-award balance so the server log
-     * can tell a real economy stop from a display-only stop. Remove with the
-     * fix.
-     */
-    private void logHitGold(final Player player, final String source, final long gold) {
-        final GamePlayer gp = session == null ? null : session.getPlayer(player.getUniqueId());
-        plugin.getLogger().info("[gold] " + source + " " + player.getName() + " +" + gold
-                + " total=" + (gp == null ? -1L : gp.getGold()));
+    @Override
+    public void goldFeedback(final Player player, final long gold, final boolean critical) {
+        sendHitGold(player, gold, critical);
     }
 
     @Override

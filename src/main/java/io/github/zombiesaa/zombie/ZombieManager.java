@@ -241,6 +241,17 @@ public abstract class ZombieManager extends MapRuntime {
         if (!session.beginRound(round.number(), round.totalZombies())) {
             return;
         }
+        // 2026-12-19 §26.3-A: the new round brings back everyone who was still
+        // downed or DEAD (25 s revive window expired) from the previous round:
+        // at activeSpawn, full health, ADVENTURE, armor restored, corpse removed.
+        // Done before any zombie of this round spawns so the revived player
+        // never appears next to a freshly spawned mob.
+        final int revivedAtRoundStart = m4Runtime.reviveAtRoundStart(
+                activeSpawn == null ? null : activeSpawn.clone());
+        if (revivedAtRoundStart > 0) {
+            broadcast("Round " + round.number() + ": " + revivedAtRoundStart
+                    + " downed teammate(s) auto-revived at the spawn.", NamedTextColor.GREEN);
+        }
         cancelWaveTasks();
         cancelTask(roundTask);
         roundTask = null;
@@ -1190,7 +1201,20 @@ public abstract class ZombieManager extends MapRuntime {
         }
     }
 
+    /** Legacy overload without an attributed killer: uses "Unknown". */
     protected void downPlayer(final Player player) {
+        downPlayer(player, "Unknown");
+    }
+
+    /**
+     * Marks a participant downed: spectator + lying corpse + 25 s revive window.
+     * {@code killerName} is the display name shown in the original
+     * {@code <player> was knocked down by <killer> in <Area>!} broadcast
+     * (tracked zombie kind name, other entity name, or "Unknown"). The
+     * broadcast and the personal 25 s lines are sent by
+     * {@link io.github.zombiesaa.components.ReviveService#onDown(Player, GamePlayer, String)}.
+     */
+    protected void downPlayer(final Player player, final String killerName) {
         if (session == null || cleaningUp) {
             return;
         }
@@ -1208,17 +1232,37 @@ public abstract class ZombieManager extends MapRuntime {
         // player in spectator and let ReviveService spawn a lying Mannequin
         // corpse (player skin + armor) at the death spot instead.
         player.setGameMode(GameMode.SPECTATOR);
-        m4Runtime.onDown(player, gp);
+        m4Runtime.onDown(player, gp, killerName);
         player.showTitle(Title.title(
                 Component.text("REVIVE", NamedTextColor.RED),
                 Component.text("Waiting for your team...", NamedTextColor.GRAY),
                 Title.Times.times(Duration.ofMillis(200), Duration.ofSeconds(1), Duration.ofMillis(300))));
-        broadcast(gp.getName() + " is down!", NamedTextColor.RED);
+        // 2026-12-20 chat restore: ReviveService.onDown sends the original
+        // "<player> was knocked down by <killer> in <Area>!" broadcast and the
+        // 25 s personal lines; the old "X is down!" line is gone. The REVIVE
+        // title itself is kept as before.
         if (result.allDown()) {
             handleGameOverAfterState(false);
         } else {
             updateHud();
         }
+    }
+
+    /**
+     * Display name used as the "killer" in the original knocked-down chat line:
+     * tracked session zombies use their kind name (Sentinel / Blob / Alien ...),
+     * any other entity its plain name, and an absent source "Unknown".
+     */
+    protected String killerDisplayName(final Entity entity) {
+        if (entity == null) {
+            return "Unknown";
+        }
+        final TrackedZombie tracked = zombies.get(entity.getUniqueId());
+        if (tracked != null) {
+            return tracked.kind().displayName();
+        }
+        final String name = entity.getName();
+        return name == null || name.isBlank() ? "Unknown" : name;
     }
 
     // ----------------------------------------------------------- zombie death
@@ -1940,6 +1984,9 @@ public abstract class ZombieManager extends MapRuntime {
             hudTask = null;
             cancelTask(reloadBarTask);
             reloadBarTask = null;
+            // 2026-12-20: merged power-up bossbar 2-tick refresh task.
+            cancelTask(powerUpBarTask);
+            powerUpBarTask = null;
             cancelBurstTasks();
             cancelTask(countdownTask);
             countdownTask = null;
@@ -2016,6 +2063,9 @@ public abstract class ZombieManager extends MapRuntime {
             hudTask = null;
             cancelTask(reloadBarTask);
             reloadBarTask = null;
+            // 2026-12-20: merged power-up bossbar 2-tick refresh task.
+            cancelTask(powerUpBarTask);
+            powerUpBarTask = null;
             cancelBurstTasks();
             cancelTask(roundTask);
             roundTask = null;
@@ -2078,6 +2128,10 @@ public abstract class ZombieManager extends MapRuntime {
             }
             plugin.getLogger().info("M2 session cleaned up (" + reason + ")");
         } finally {
+            // 2026-12-20: also hide the merged power-up bossbar on a normal
+            // session end (previously only abortSetup called this) so the bar
+            // can never outlive the session it belongs to.
+            clearPowerUpBars();
             windowRuntimes.clear();
             nextWindowBreak.clear();
             burnUntil.clear();

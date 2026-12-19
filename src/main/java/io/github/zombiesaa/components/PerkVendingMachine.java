@@ -28,8 +28,9 @@ import java.util.UUID;
  * Perk Vending Machine (AA Bumper Cars, {@code perk_vending}): one machine
  * sells all five AA vending-machine perks through a 27-slot inventory menu
  * instead of one perk per machine. The five perk slots are Speed (500 G),
- * Frozen Bullets (500 G), Quick Fire (1000 G), Quick Revive (500 G) and Extra
- * Health (next tier of its ten-tier ladder, 500 G up to 100000 G).
+ * Frozen Bullets (500 G), Quick Fire (1000 G), Fast Revive (500 G, id
+ * {@code quick_revive}) and Extra Health (next tier of its ten-tier ladder,
+ * 500 G up to 100000 G).
  *
  * <p>Purchases go through the same pure {@link GameSession#tryBuyPerk} path as
  * the single-perk {@link PerkMachine}, including the power gate (when the
@@ -147,7 +148,8 @@ public final class PerkVendingMachine implements MachineHandler {
         return menuItem(Material.BOOK, "Perk Vending Machine", List.of(
                 Component.text("All five AA Bumper Cars perks in one machine.", NamedTextColor.GRAY),
                 Component.text("Speed 500 · Frozen Bullets 500 · Quick Fire 1000", NamedTextColor.GRAY),
-                Component.text("Quick Revive 500 · Extra Health tiers 500–100000", NamedTextColor.GRAY),
+                Component.text(PerkType.QUICK_REVIVE.getDisplayName()
+                        + " 500 · Extra Health tiers 500–100000", NamedTextColor.GRAY),
                 Component.text(powerLine, NamedTextColor.GRAY)));
     }
 
@@ -216,11 +218,14 @@ public final class PerkVendingMachine implements MachineHandler {
         switch (result.outcome()) {
             case PURCHASED -> {
                 host.game.syncPerkEffects(player, gp);
-                final String tier = perk == PerkType.EXTRA_HEALTH
-                        ? " (" + result.tier() + "/" + PerkType.MAX_EXTRA_HEALTH_TIER + ")" : "";
-                M4Runtime.message(player, "Bought " + perk.getDisplayName() + tier + " for " + result.cost()
-                        + " G (" + result.remainingGold() + " G left).", NamedTextColor.GREEN);
-                M4Runtime.playPurchaseSound(player);
+                // 2026-12-20 in-game chat screen: "You activated <Perk> Perk!"
+                // (same helper as the single-perk machine).
+                PerkMachine.sendActivated(player, perk, result.tier());
+                // [remake] §3C: the vending machine's success sound is the
+                // firework crackle (blast + delayed twinkle), not a ding. Only
+                // the PURCHASED branch plays it; failed purchases stay silent
+                // or use ENTITY_VILLAGER_NO below.
+                host.playVendingPurchaseSound(player);
                 host.game.refreshHud();
             }
             case ALREADY_OWNED -> M4Runtime.message(player, perk.getDisplayName() + " is already owned.",

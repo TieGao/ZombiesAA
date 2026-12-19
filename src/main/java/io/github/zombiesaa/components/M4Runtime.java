@@ -143,13 +143,11 @@ public final class M4Runtime implements Listener {
             return;
         }
         luckyClaims.onArmorStandManipulate(event);
-        revives.onArmorStandManipulate(event);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onInteractEntity(final PlayerInteractEntityEvent event) {
         luckyClaims.onInteractEntity(event);
-        revives.onInteractEntity(event);
     }
 
     // ------------------------------------------------------------------
@@ -158,19 +156,55 @@ public final class M4Runtime implements Listener {
 
     /**
      * Classic Hypixel "ding" for floating-item machine/shop purchases
-     * (2026-12-19 user feedback: the shops should use the classic note-block
-     * purchase sound instead of the placeholder level-up / crossbow sounds).
-     * The exact pitch is a [remake] value; volume is kept modest.
+     * (2026-12-20 user listening check: crisp note-block ding at pitch 2.0;
+     * {@code 10_武器音效与特效/游戏事件音效考证.md} §3C "其它悬浮物品购买 =
+     * BLOCK_NOTE_BLOCK_PLING pitch 2"). Covers Armor Shop, Weapon Shop
+     * (buy + refill), Ammo Refill, Ultimate Machine, Team Machine
+     * (Ammo / Revive / Wrath) and the single-perk Perk Machine. Volume 0.9 and
+     * the exact pitch are [remake] values; volume is kept modest.
+     *
+     * <p>Perk Vending Machine (AA Bumper Cars, the all-perks menu) is the one
+     * exception: it uses {@link #playVendingPurchaseSound(Player)} (firework
+     * crackle) instead of this ding.</p>
      */
     static void playPurchaseSound(final Player player) {
         if (player == null) {
             return;
         }
-        // Temporary gold diagnostics: a successful purchase shows up in the
-        // server log as [purchase], so a following "[gold] ... total=" line can
-        // prove whether hit gold still credits (2026-12-19 bug report).
-        player.getServer().getLogger().info("[purchase] " + player.getName());
-        player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 0.9f, 1.5f);
+        player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 0.9f, 2.0f);
+    }
+
+    /**
+     * [remake] Perk Vending Machine purchase-success sound: the firework
+     * crackle heard in the original (§3C of 游戏事件音效考证.md, 2026-12-19 user
+     * listening check: "自动贩卖机买 perk = 烟花的劈里啪啦声"). The exact sound
+     * IDs have no A-level evidence, so this is a reconstruction:
+     *
+     * <ul>
+     *   <li>{@code ENTITY_FIREWORK_ROCKET_BLAST} (1.0 / 1.0) plays immediately
+     *       as the purchase confirmation;</li>
+     *   <li>{@code ENTITY_FIREWORK_ROCKET_TWINKLE} (0.9 / 1.0) follows 8 ticks
+     *       (0.4 s) later, the way a glowstone-dusted firework's glitter crackle
+     *       follows its burst (plain fireworks have no twinkle);</li>
+     *   <li>{@code LAUNCH} is intentionally left out: the doc only says the
+     *       original "may" include it, and a rocket lead-in would delay the
+     *       purchase feedback.</li>
+     * </ul>
+     *
+     * Only the buyer hears it (same audience as the purchase ding). The delayed
+     * twinkle is skipped if the player has gone offline meanwhile.
+     */
+    void playVendingPurchaseSound(final Player player) {
+        if (player == null) {
+            return;
+        }
+        final Location at = player.getLocation();
+        player.playSound(at, Sound.ENTITY_FIREWORK_ROCKET_BLAST, 1.0f, 1.0f);
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (player.isOnline()) {
+                player.playSound(player.getLocation(), Sound.ENTITY_FIREWORK_ROCKET_TWINKLE, 0.9f, 1.0f);
+            }
+        }, 8L);
     }
 
     /** Applies a power-up to the active session and performs its runtime side effects. */
@@ -257,10 +291,30 @@ public final class M4Runtime implements Listener {
         powerUps.tick(now);
     }
 
-    /** Called when the runtime marks a participant downed. */
+    /** Called when the runtime marks a participant downed (no attributed killer: "Unknown"). */
     public void onDown(final Player player, final GamePlayer gp) {
+        onDown(player, gp, "Unknown");
+    }
+
+    /**
+     * Called when the runtime marks a participant downed. {@code killerName} is
+     * the display name used in the original knocked-down chat line
+     * ({@code <player> was knocked down by <killer> in <Area>!}); it is passed
+     * through to {@link ReviveService#onDown(Player, GamePlayer, String)}.
+     */
+    public void onDown(final Player player, final GamePlayer gp, final String killerName) {
         luckyClaims.onPlayerDown(player.getUniqueId());
-        revives.onDown(player, gp);
+        revives.onDown(player, gp, killerName);
+    }
+
+    /**
+     * Next-round resurrection: brings every still-downed / DEAD participant
+     * back at {@code spawn} (full health, ADVENTURE, armor, corpse removed).
+     *
+     * @return how many participants were brought back
+     */
+    public int reviveAtRoundStart(final Location spawn) {
+        return revives.reviveAtRoundStart(spawn);
     }
 
     void sweepStaleMarkers() {

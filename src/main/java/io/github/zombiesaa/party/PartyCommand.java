@@ -112,6 +112,9 @@ public final class PartyCommand implements CommandExecutor, TabCompleter {
             case ALREADY_IN_PARTY -> player.sendMessage(Component.text("You are already in a party.", NamedTextColor.RED));
             case NO_INVITE -> player.sendMessage(Component.text("You have no pending party invite.", NamedTextColor.RED));
             case INVITE_EXPIRED -> player.sendMessage(Component.text("That party invite has expired.", NamedTextColor.RED));
+            case INVITE_STALE -> player.sendMessage(Component.text(
+                    "That invite is no longer valid — the inviter's party changed. Ask them to invite you again.",
+                    NamedTextColor.RED));
             case PARTY_GONE -> player.sendMessage(Component.text("That party no longer exists.", NamedTextColor.RED));
             case PARTY_FULL -> player.sendMessage(Component.text("That party is now full.", NamedTextColor.RED));
             default -> player.sendMessage(Component.text("Could not accept the invite.", NamedTextColor.RED));

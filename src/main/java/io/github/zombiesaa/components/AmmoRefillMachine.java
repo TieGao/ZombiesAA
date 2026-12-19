@@ -8,52 +8,39 @@ import io.github.zombiesaa.weapon.WeaponType;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Sound;
 import org.bukkit.entity.Player;
-import org.bukkit.inventory.ItemStack;
-
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
 
 /**
- * Park Entrance generic Ammo Refill point ({@code ammo_refill}): fully refills
- * (magazine + reserve) every owned firearm except the Rifle and Shotgun
- * families, for the round-dependent price from
- * {@link AmmoRefillRules#costForRound(int)} (R1–20 = 400 G, R21–40 = 500 G,
- * R41+ = 600 G). Pistol forms and every Lucky-Chest / Ultimate / upgraded gun
- * of the covered families are included; Ultimate Rifle and Ultimate Shotgun
- * belong to the excluded families and are left to their own shops.
+ * Park Entrance generic Ammo Refill point ({@code ammo_refill}).
  *
- * <p>Nothing is charged when the player owns no eligible firearm or when every
- * eligible firearm is already fully loaded; insufficient gold is refused
- * without refilling anything.</p>
+ * <p>2026-12-19 latest feedback ("Individual Weapon Refill" / "Flat Rate
+ * Across Weapons"): the player must <b>hold the firearm they want refilled</b>
+ * and only that one weapon state is refilled (magazine + reserve). Any
+ * firearm family and upgrade tier is accepted — the old Rifle/Shotgun
+ * exclusion is gone — and the price depends only on the round:
+ * {@link AmmoRefillRules#costForRound(int)} (R1–20 = 400 G, R21–40 = 500 G,
+ * R41+ = 600 G).</p>
+ *
+ * <p>Empty hand, melee or a placeholder item → {@code "Hold the weapon you
+ * want to refill."} and nothing is charged; an already-full held weapon costs
+ * nothing; insufficient gold is refused without changing the weapon or the
+ * gold.</p>
  */
 public final class AmmoRefillMachine implements MachineHandler {
     @Override
     public void handle(final M4Runtime host, final Player player, final GamePlayer gp,
                        final GameSession session, final ComponentDefinition definition) {
-        // Owned = the tagged weapon item is actually in the player's inventory.
-        final Map<WeaponType, WeaponState> eligible = new LinkedHashMap<>();
-        for (final ItemStack item : player.getInventory().getContents()) {
-            final WeaponType type = host.weaponItems.weaponOf(item);
-            if (AmmoRefillRules.isEligible(type)) {
-                eligible.put(type, gp.getWeapon(type));
-            }
-        }
-        if (eligible.isEmpty()) {
-            M4Runtime.message(player, "No eligible firearms to refill — the Rifle and Shotgun "
-                    + "families have their own ammo shops.", NamedTextColor.YELLOW);
+        // Only the tagged firearm in the main hand is refilled; empty hand,
+        // melee (Knife/Puncher) and untagged placeholder items have no target.
+        final WeaponType heldType = host.weaponItems.weaponOf(
+                player.getInventory().getItemInMainHand());
+        final WeaponState held = AmmoRefillRules.heldRefillTarget(heldType, gp);
+        if (held == null) {
+            M4Runtime.message(player, "Hold the weapon you want to refill.", NamedTextColor.YELLOW);
             player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.7f, 1.0f);
             return;
         }
-        final List<WeaponState> toRefill = new ArrayList<>();
-        for (final WeaponState state : eligible.values()) {
-            if (AmmoRefillRules.needsRefill(state)) {
-                toRefill.add(state);
-            }
-        }
-        if (toRefill.isEmpty()) {
-            M4Runtime.message(player, "Your eligible firearms are already fully loaded.",
+        if (!AmmoRefillRules.needsRefill(held)) {
+            M4Runtime.message(player, heldType.getDisplayName() + " is already fully loaded.",
                     NamedTextColor.YELLOW);
             return;
         }
@@ -65,10 +52,8 @@ public final class AmmoRefillMachine implements MachineHandler {
             player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.7f, 1.0f);
             return;
         }
-        for (final WeaponState state : toRefill) {
-            state.refill();
-        }
-        M4Runtime.message(player, "Ammo Refill: " + toRefill.size() + " firearm(s) fully reloaded for "
+        held.refill();
+        M4Runtime.message(player, "Ammo Refill: " + heldType.getDisplayName() + " reloaded for "
                 + cost + " G (round " + round + "; " + gp.getGold() + " G left).", NamedTextColor.GREEN);
         M4Runtime.playPurchaseSound(player);
         host.game.refreshHud();

@@ -47,6 +47,12 @@ public final class GamePlayer {
     private long gold;
     private int kills;
     private boolean downed;
+    /**
+     * True while a downed player's revive window has run out (DEAD): they can
+     * no longer be revived by teammates / the Team Machine and only come back
+     * at the start of the next round. Always implies {@link #downed}.
+     */
+    private boolean dead;
 
     /** Highest armor ladder tier owned, or null before buying Leather. */
     private ArmorTier armorTier;
@@ -160,6 +166,7 @@ public final class GamePlayer {
             return false;
         }
         downed = true;
+        dead = false;
         // AA rule (local source: 武器/护甲保留，Perk 死亡丢失): going down
         // removes all vending-machine perks and Extra Health tiers. Armor,
         // weapon ammo/upgrades and the slot-5 skill stay (skill retention is
@@ -169,15 +176,51 @@ public final class GamePlayer {
     }
 
     /**
+     * Marks a downed player as DEAD (the 30 s revive window ran out). A dead
+     * player stays downed (spectator + corpse) but can no longer be revived
+     * by a teammate or the Team Machine; only the next round brings them back.
+     *
+     * @return {@code true} only on the transition downed -> dead
+     */
+    public boolean markDead() {
+        if (!downed || dead) {
+            return false;
+        }
+        dead = true;
+        return true;
+    }
+
+    public boolean isDead() {
+        return dead;
+    }
+
+    /**
      * Revives a downed player (Team Machine Full Revive or a teammate revive).
+     * A DEAD player (revive window expired) is refused here; only
+     * {@link #reviveAtRoundStart()} clears DEAD.
      *
      * @return {@code true} only on the transition downed -> alive
      */
     public boolean revive() {
-        if (!downed) {
+        if (!downed || dead) {
             return false;
         }
         downed = false;
+        return true;
+    }
+
+    /**
+     * Next-round resurrection: brings back any downed or DEAD player and
+     * clears both states.
+     *
+     * @return {@code true} only when the player was downed/dead before the call
+     */
+    public boolean reviveAtRoundStart() {
+        if (!downed && !dead) {
+            return false;
+        }
+        downed = false;
+        dead = false;
         return true;
     }
 

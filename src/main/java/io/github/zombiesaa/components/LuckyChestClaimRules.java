@@ -36,27 +36,81 @@ public final class LuckyChestClaimRules {
     public static final long CLAIM_WINDOW_MILLIS = 10_000L;
 
     /**
-     * Length of the Lucky Chest roll animation before the reward is revealed:
-     * 4.0 s normally, halved while Shopping Spree is active — the 2018-09
-     * official patch says the power-up "decreases the time it takes to roll".
-     * No official frame data exists, so the 4.0 s / 2.0 s pair is a
-     * <strong>[remake]</strong> value (previously the roll was only 0.7 s).
+     * Length of the Lucky Chest roll before the reward is revealed, in server
+     * ticks (20 TPS): <b>181 ticks</b> = 9.05 s.
+     *
+     * <p>This is the A-level capture of 2026-12-19 22:24 (see
+     * {@code 10_武器音效与特效/游戏事件音效考证.md} §3D.1 and the raw
+     * {@code 原始资料/幸运箱抽奖实抓_sound_sequence_2026-12-19_22-24-18-311.json}):
+     * the sequence starts with {@code block.chest.open} at t=0 and its 20th
+     * {@code block.note_block.pling} lands at t=9032 ms = 180.64 ticks,
+     * rounded up to 181 so the final note is not cut off. It replaces the
+     * earlier 4.0 s / 80 tick {@code [remake]} guess.</p>
      */
-    public static final long ROLL_DURATION_TICKS = 80L;
-    /** Shopping Spree roll length (half of {@link #ROLL_DURATION_TICKS}). */
-    public static final long SPREE_ROLL_DURATION_TICKS = 40L;
+    public static final long ROLL_DURATION_TICKS = 181L;
 
     /**
-     * Ascending note-block jingle played over the roll, one note per
-     * {@link #rollJingleIntervalTicks(boolean)} ticks (major arpeggio, Minecraft
-     * note-block pitch units). The original sound ids were never published
-     * (见 {@code 10_武器音效与特效/游戏事件音效考证.md} §三·再补 2), so this is
-     * a documented <strong>[remake]</strong> melody, not a claimed original.
+     * Shopping Spree roll length in server ticks: <b>68 ticks</b> = 3.4 s.
+     * The NamuWiki footnote (draw time 9 s → 3.4 s, see the same doc §3D)
+     * is B-level, and Shopping Spree was not part of the capture, so the
+     * compressed note schedule is a <strong>[remake]</strong> proportional
+     * squeeze of the captured 9032 ms timeline onto 3400 ms.
      */
-    private static final float[] ROLL_JINGLE_PITCHES = {
-            0.5f, 0.62996f, 0.74915f, 1.0f, 1.25992f,
-            1.49831f, 2.0f, 1.49831f, 1.25992f, 2.0f
+    public static final long SPREE_ROLL_DURATION_TICKS = 68L;
+
+    /** Captured normal roll length in milliseconds (A-level: 9032 ms). */
+    public static final int ROLL_DURATION_MILLIS = 9032;
+    /** Shopping Spree roll length in milliseconds (B-level NamuWiki: 3.4 s). */
+    public static final int SPREE_ROLL_DURATION_MILLIS = 3400;
+    /** Server tick length in milliseconds (normal difficulty, 20 TPS). */
+    private static final double MILLIS_PER_TICK = 50.0;
+
+    /** Volume of the captured {@code block.chest.open} at t=0 (A-level: 1.0). */
+    public static final float CHEST_OPEN_VOLUME = 1.0f;
+    /** Pitch of the captured {@code block.chest.open} at t=0 (A-level: 1.0). */
+    public static final float CHEST_OPEN_PITCH = 1.0f;
+    /** Volume of every captured roll {@code block.note_block.pling} (A-level: 2.0). */
+    public static final float ROLL_NOTE_VOLUME = 2.0f;
+
+    /**
+     * The four-note roll motif captured on 2026-12-19 22:24 (A-level):
+     * {@code 0.63492066 → 1.0 → 1.4920635 → 1.0} (low → middle → high →
+     * middle, Minecraft note-block pitch units). The middle pitch 1.0 occurs
+     * twice per round; the low/high pitches sit roughly ±7 semitones around
+     * the vanilla middle note.
+     */
+    private static final float[] ROLL_NOTE_MOTIF = {
+            0.63492066f, 1.0f, 1.4920635f, 1.0f
     };
+    /** How many times the motif repeats in one roll (captured: 5 rounds). */
+    private static final int ROLL_NOTE_ROUNDS = 5;
+    /** Total number of {@code block.note_block.pling} notes in one roll: 20. */
+    public static final int ROLL_NOTE_COUNT = ROLL_NOTE_MOTIF.length * ROLL_NOTE_ROUNDS;
+
+    /**
+     * Captured start offset of each roll {@code block.note_block.pling} in
+     * milliseconds after the chest open at t=0, in play order (A-level
+     * timeline, {@code §3D.1}): 278, 520, 779, 1165, 1366, 1753, 2070, 2424,
+     * 2860, 3346, 3807, 4217, 4777, 5322, 6004, 6422, 7076, 7739, 8411, 9032.
+     * Only the gap between consecutive notes grows overall (a ritardando);
+     * the raw capture's small jitter is kept verbatim. There are no HAT
+     * ticks, no experience-orb sounds and no button clicks in the capture.
+     */
+    private static final int[] ROLL_NOTE_OFFSET_MILLIS = {
+            278, 520, 779, 1165, 1366, 1753, 2070, 2424, 2860, 3346,
+            3807, 4217, 4777, 5322, 6004, 6422, 7076, 7739, 8411, 9032
+    };
+
+    /** {@link #ROLL_NOTE_MOTIF} repeated {@link #ROLL_NOTE_ROUNDS} times. */
+    private static final float[] ROLL_NOTE_PITCHES = buildRollNotePitches();
+
+    private static float[] buildRollNotePitches() {
+        final float[] pitches = new float[ROLL_NOTE_COUNT];
+        for (int i = 0; i < pitches.length; i++) {
+            pitches[i] = ROLL_NOTE_MOTIF[i % ROLL_NOTE_MOTIF.length];
+        }
+        return pitches;
+    }
 
     /** What should happen when the player tries to claim a rolled reward. */
     public enum ClaimOutcome {
@@ -158,14 +212,108 @@ public final class LuckyChestClaimRules {
         return shoppingSpree ? SPREE_ROLL_DURATION_TICKS : ROLL_DURATION_TICKS;
     }
 
-    /** Ticks between two jingle notes inside one roll (8 normal / 4 spree). */
-    public static long rollJingleIntervalTicks(final boolean shoppingSpree) {
-        return Math.max(1L, rollDurationTicks(shoppingSpree) / ROLL_JINGLE_PITCHES.length);
+    /**
+     * Jingle note pitches in play order for a normal chest (defensive copy,
+     * {@link #ROLL_NOTE_COUNT} = 20 notes): the captured four-note motif
+     * {@code 0.63492066, 1.0, 1.4920635, 1.0} repeated five times.
+     */
+    public static float[] rollJinglePitches() {
+        return ROLL_NOTE_PITCHES.clone();
     }
 
-    /** Jingle note pitches in play order (defensive copy; 10 notes). */
-    public static float[] rollJinglePitches() {
-        return ROLL_JINGLE_PITCHES.clone();
+    /**
+     * Jingle note pitches in play order for a normal / Shopping Spree chest
+     * (defensive copy, 20 notes). Shopping Spree was never captured, so the
+     * same captured motif is assumed and only squeezed in time
+     * (<strong>[remake]</strong>).
+     */
+    public static float[] rollJinglePitches(final boolean shoppingSpree) {
+        return ROLL_NOTE_PITCHES.clone();
+    }
+
+    /**
+     * Captured start offset in milliseconds of roll note {@code index}
+     * (0-based, 0..19) relative to the chest open at t=0 (A-level capture,
+     * {@code §3D.1}).
+     *
+     * @throws IndexOutOfBoundsException if {@code index} is outside 0..19
+     */
+    public static int rollNoteOffsetMillis(final int index) {
+        if (index < 0 || index >= ROLL_NOTE_OFFSET_MILLIS.length) {
+            throw new IndexOutOfBoundsException(
+                    "roll note index " + index + " outside 0.." + (ROLL_NOTE_COUNT - 1));
+        }
+        return ROLL_NOTE_OFFSET_MILLIS[index];
+    }
+
+    /**
+     * Tick offset (relative to the chest open at t=0) at which roll note
+     * {@code index} plays.
+     * <ul>
+     *   <li><b>Normal</b>: captured milliseconds → ticks, rounded to nearest:
+     *       {@code round(ms / 50)} — e.g. 278 ms → 6 ticks, 9032 ms → 181
+     *       ticks (the last note lands on the reveal tick, which is scheduled
+     *       after the roll task so the note plays first).</li>
+     *   <li><b>Shopping Spree</b> (<strong>[remake]</strong>): the same
+     *       captured offsets squeezed proportionally onto the B-level 3.4 s /
+     *       68 tick roll: {@code round(ms * 68 / 9032)} — e.g. 278 ms → 2
+     *       ticks, 9032 ms → 68 ticks.</li>
+     * </ul>
+     *
+     * @throws IndexOutOfBoundsException if {@code index} is outside 0..19
+     */
+    public static long rollNoteOffsetTicks(final int index, final boolean shoppingSpree) {
+        final int millis = rollNoteOffsetMillis(index);
+        if (shoppingSpree) {
+            return Math.round(millis * (double) SPREE_ROLL_DURATION_TICKS / ROLL_DURATION_MILLIS);
+        }
+        return Math.round(millis / MILLIS_PER_TICK);
+    }
+
+    /**
+     * Pure roll-exhibit cycle for the Lucky Chest's top display ("每个音阶更换
+     * 一个展示武器"): index into the chest's reward pool of the item exhibited
+     * after {@code notesPlayed} pling notes have sounded.
+     *
+     * <p>Before the first pling ({@code notesPlayed == 0}) the chest already
+     * shows pool item 0; each of the 20 roll pling notes advances to the next
+     * pool entry in map order and wraps around ({@code notesPlayed % poolSize}).
+     * With the bundled 10-item AA pool the 20 notes therefore cycle the exhibit
+     * exactly twice. A non-positive pool size or note count yields index 0
+     * (the caller's single-item fallback).</p>
+     */
+    public static int rollDisplayIndex(final int notesPlayed, final int poolSize) {
+        if (poolSize <= 0 || notesPlayed <= 0) {
+            return 0;
+        }
+        return notesPlayed % poolSize;
+    }
+
+    /**
+     * Parses a map's {@code lucky-chest-pool} tokens into the exhibit cycle
+     * order used by the roll hologram / preview item. Malformed or unknown
+     * tokens are skipped (the same tolerance as the roll itself); when no
+     * token survives — or the map has no pool — the single {@code fallback}
+     * reward is exhibited instead so the roll sign always has a current item.
+     *
+     * @return an unmodifiable list in map/pool order (never {@code null})
+     */
+    public static List<LuckyReward> rollDisplayPool(final List<String> poolTokens,
+                                                    final LuckyReward fallback) {
+        final java.util.ArrayList<LuckyReward> pool = new java.util.ArrayList<>();
+        if (poolTokens != null) {
+            for (final String token : poolTokens) {
+                try {
+                    pool.add(LuckyReward.parse(token));
+                } catch (final IllegalArgumentException ignored) {
+                    // A later catalog change may invalidate a configured token.
+                }
+            }
+        }
+        if (pool.isEmpty() && fallback != null) {
+            pool.add(fallback);
+        }
+        return List.copyOf(pool);
     }
 
     /**

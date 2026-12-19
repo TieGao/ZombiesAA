@@ -30,12 +30,12 @@ import io.github.zombiesaa.map.WindowDefinition;
 import io.github.zombiesaa.weapon.HeldFireCadence;
 import io.github.zombiesaa.weapon.WeaponItemFactory;
 import io.github.zombiesaa.weapon.WeaponFamily;
-import io.github.zombiesaa.weapon.WeaponState;
 import io.github.zombiesaa.weapon.WeaponType;
 import io.github.zombiesaa.weapon.ShotBehavior;
 import io.github.zombiesaa.zombie.ZombieKind;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.title.Title;
 import org.bukkit.Bukkit;
 import org.bukkit.Color;
@@ -126,6 +126,15 @@ public abstract class MapRuntime extends HudManager {
      * the player standing in front of the machine instead of at the wall.
      */
     private static final float ARMOR_DISPLAY_YAW = 180.0f;
+    /**
+     * Extra Y lift for the Armor Shop's hologram marker. After the Armor Shop's
+     * drop Item was removed (2026-12-19 latest feedback "把盔甲店的物品删了")
+     * the marker shared triggerY with the small gear armor stand at
+     * (6.5, 72, 27.5) and its text was hidden by the stand model. A small armor
+     * stand is ~0.99 block tall, so lifting the marker (and with it the name
+     * tag rendered above it) by 1.6 keeps the label clearly above its head.
+     */
+    private static final double ARMOR_LABEL_LIFT = 1.6;
 
     /** Nearest window (by any board block) within {@code radius}, or null. */
     protected WindowRuntime nearestWindowTo(final Location loc, final double radius) {
@@ -299,9 +308,11 @@ public abstract class MapRuntime extends HudManager {
                     final Block block = activeWorld.getBlockAt(pos.x(), pos.y(), pos.z());
                     setSessionBlock(block, Material.AIR.createBlockData());
                 }
-                final String message = door.name() + " opened for " + result.cost() + " G ("
-                        + player.getName() + " paid; " + result.remainingGold() + " G left).";
-                broadcast(message, NamedTextColor.GREEN);
+                // 2026-12-20 in-game chat screenshot: "<player> opened <door>!"
+                // (player AQUA, "opened"/"!" gray, door name bold green). The
+                // cost/remaining-gold sentence is replaced; charging, the
+                // [door] opened log and the door-open sound are unchanged.
+                broadcastDoorOpened(player.getName(), door.name());
                 for (final Player online : onlineParticipants()) {
                     online.playSound(online.getLocation(), Sound.BLOCK_IRON_DOOR_OPEN, 1.0f, 0.8f);
                 }
@@ -321,6 +332,29 @@ public abstract class MapRuntime extends HudManager {
             case NOT_RUNNING -> feedback(player, "The game is not running.", NamedTextColor.RED);
             default -> feedback(player, "You cannot open that door.", NamedTextColor.RED);
         }
+    }
+
+    /**
+     * [remake] Original door-opened chat line (2026-12-20 screenshot):
+     * {@code <player> opened <door>!} — player name aqua, "opened" and "!" gray,
+     * door name bold green (e.g. {@code PanGibson opened Bumper Cars!}).
+     * Sent to every online participant.
+     */
+    private void broadcastDoorOpened(final String playerName, final String doorName) {
+        final Component message = doorOpenedMessage(playerName, doorName);
+        for (final Player online : onlineParticipants()) {
+            if (online != null && online.isOnline()) {
+                online.sendMessage(message);
+            }
+        }
+    }
+
+    /** Builds the original door line: player aqua, "opened" gray, door bold green, "!" gray. */
+    static Component doorOpenedMessage(final String playerName, final String doorName) {
+        return Component.text(playerName, NamedTextColor.AQUA)
+                .append(Component.text(" opened ", NamedTextColor.GRAY))
+                .append(Component.text(doorName, NamedTextColor.GREEN, TextDecoration.BOLD))
+                .append(Component.text("!", NamedTextColor.GRAY));
     }
 
     protected void restoreBlocks() {
@@ -576,11 +610,16 @@ public abstract class MapRuntime extends HudManager {
 
     /**
      * Floating icon + name/price above every purchasable machine/shop
-     * (armor shop, perk machine, perk vending machine, ultimate, lucky chest,
-     * team machine, power switch, ammo refill point, weapon shops), mirroring
-     * the original "floating item + hologram" style. The float position is the
-     * centroid of the component's main and extra triggers, so a double-chest
-     * display (Lucky Chest) floats midway between its two halves.
+     * (perk machine, perk vending machine, ultimate, lucky chest, team machine,
+     * power switch, ammo refill point, weapon shops), mirroring the original
+     * "floating item + hologram" style. The float position is the centroid of
+     * the component's main and extra triggers, so a double-chest display
+     * (Lucky Chest) floats midway between its two halves.
+     *
+     * <p>The Armor Shop deliberately gets no floating drop Item any more:
+     * 2026-12-19 latest feedback ("把盔甲店的物品删了") removed its dropped
+     * IRON_CHESTPLATE. Its hologram label and its small armor-stand preview
+     * (gear) are kept.</p>
      */
     protected void spawnComponentDisplays() {
         clearComponentDisplays();
@@ -614,8 +653,12 @@ public abstract class MapRuntime extends HudManager {
             // the X/Z exactly at the trigger centroid — only the Y offset was
             // wrong. Do NOT re-anchor horizontally.
             final Location displayBase = loc.clone();
+            final boolean armorShop = component.type() == ComponentType.ARMOR_SHOP;
             final Material icon = switch (component.type()) {
-                case ARMOR_SHOP -> Material.IRON_CHESTPLATE;
+                // 2026-12-19 latest feedback ("把盔甲店的物品删了"): the Armor Shop
+                // no longer spawns a floating drop Item (was IRON_CHESTPLATE);
+                // only its hologram label and gear stand remain. null marks that.
+                case ARMOR_SHOP -> null;
                 case PERK_MACHINE, PERK_VENDING -> Material.ENCHANTED_BOOK;
                 case ULTIMATE_MACHINE -> Material.ANVIL;
                 case LUCKY_CHEST -> Material.CHEST;
@@ -644,12 +687,26 @@ public abstract class MapRuntime extends HudManager {
             // 2026-12-19 newest feedback: every machine display is standardised
             // to the Park Entrance quartz-stair look — the dropped item floats
             // at triggerY+1 (=y 73 for the y72 machines) and the hologram text
-            // sits on the quartz stair at triggerY (=y 72). A full opaque trigger
-            // block (e.g. the Lucky Chest's chest) keeps the label one block
-            // higher so it is not buried inside the block.
-            final boolean solidTrigger = baseBlock.getType().isOccluding();
+            // sits on the quartz stair at triggerY (=y 72). A solid machine body
+            // under the display (a full opaque block, or a chest — see
+            // isSolidTriggerBlock) keeps item at triggerY+2 and label at
+            // triggerY+1 so neither is buried inside the block.
+            //
+            // 2026-12-19 audit fix: the old test was just Material.isOccluding().
+            // Paper 26.2 derives that from BlockState.isRedstoneConductor on the
+            // default block state; a chest is not a full collision cube (14/16
+            // high), so isOccluding() is false even though the chest is clearly a
+            // solid machine body. The Lucky Chest's double-chest centroid
+            // (-23, 71, 32) therefore dropped its item at y72 and label at y71,
+            // buried inside the chest. isSolidTriggerBlock() lists chests
+            // explicitly; stairs/buttons/air triggers stay item y+1 / label y.
+            final boolean solidTrigger = isSolidTriggerBlock(baseBlock.getType());
             final double itemOffset = solidTrigger ? 2.0 : 1.0;
-            final double labelOffset = solidTrigger ? 1.0 : 0.0;
+            // The Armor Shop has no drop Item any more (icon == null below), so
+            // its marker would sit exactly on the gear stand at triggerY and be
+            // swallowed by the model; ARMOR_LABEL_LIFT raises it above the head.
+            final double labelOffset = (solidTrigger ? 1.0 : 0.0)
+                    + (armorShop ? ARMOR_LABEL_LIFT : 0.0);
             try {
                 final org.bukkit.entity.ArmorStand label = activeWorld.spawn(
                         displayBase.clone().add(0.0, labelOffset, 0.0), org.bukkit.entity.ArmorStand.class, s -> {
@@ -665,20 +722,25 @@ public abstract class MapRuntime extends HudManager {
                 // 2026-12-19 19:2x 用户反馈：悬浮图标应该是"掉落的物品"实体停在
                 // 石英倒台阶上方，而不是一个顶着物品的隐形盔甲架。物品实体用
                 // 无重力/不可拾取/不老化，全息字仍由上面的 marker 盔甲架显示。
-                final org.bukkit.entity.Item drop = activeWorld.dropItem(
-                        displayBase.clone().add(0.0, itemOffset, 0.0), new ItemStack(icon));
-                drop.setGravity(false);
-                drop.setVelocity(new org.bukkit.util.Vector(0.0, 0.0, 0.0));
-                drop.setPickupDelay(Integer.MAX_VALUE);
-                drop.setCanPlayerPickup(false);
-                drop.setCanMobPickup(false);
-                drop.setUnlimitedLifetime(true);
-                drop.setWillAge(false);
-                drop.setInvulnerable(true);
-                drop.setPersistent(true);
-                drop.setSilent(true);
-                componentDisplays.add(drop.getUniqueId());
-                if (component.type() == ComponentType.ARMOR_SHOP) {
+                // 2026-12-19 latest feedback ("把盔甲店的物品删了"): the Armor Shop
+                // skips this drop Item entirely (icon == null), so nothing is
+                // dropped or registered; every other machine still gets one.
+                if (icon != null) {
+                    final org.bukkit.entity.Item drop = activeWorld.dropItem(
+                            displayBase.clone().add(0.0, itemOffset, 0.0), new ItemStack(icon));
+                    drop.setGravity(false);
+                    drop.setVelocity(new org.bukkit.util.Vector(0.0, 0.0, 0.0));
+                    drop.setPickupDelay(Integer.MAX_VALUE);
+                    drop.setCanPlayerPickup(false);
+                    drop.setCanMobPickup(false);
+                    drop.setUnlimitedLifetime(true);
+                    drop.setWillAge(false);
+                    drop.setInvulnerable(true);
+                    drop.setPersistent(true);
+                    drop.setSilent(true);
+                    componentDisplays.add(drop.getUniqueId());
+                }
+                if (armorShop) {
                     // The original armor shop shows a small armor stand wearing
                     // the set that is currently for sale.
                     final Location gearPos = displayBase.clone().add(0.0, standOffset, 0.0);
@@ -706,31 +768,43 @@ public abstract class MapRuntime extends HudManager {
     }
 
     /**
+     * Whether a trigger block counts as a solid machine body for the display
+     * offset rule (item at triggerY+2, label at triggerY+1). Plain
+     * {@link Material#isOccluding()} is not enough: Paper 26.2 implements it as
+     * {@code BlockState.isRedstoneConductor} on the default block state, which
+     * requires a motion-blocking <em>full</em> collision cube. A chest is only
+     * 14/16 blocks tall, so it reports {@code false} and must be listed here
+     * explicitly (CHEST/TRAPPED_CHEST/ENDER_CHEST). Stairs, buttons and air
+     * triggers deliberately stay non-solid so the Park Entrance machines keep
+     * the item y+1 / label y look.
+     */
+    private static boolean isSolidTriggerBlock(final Material type) {
+        if (type == null) {
+            return false;
+        }
+        if (type.isOccluding()) {
+            return true;
+        }
+        return switch (type) {
+            case CHEST, TRAPPED_CHEST, ENDER_CHEST -> true;
+            default -> false;
+        };
+    }
+
+    /**
      * Hologram text for one confirmed component. Every line stays short
-     * ({@link ComponentHologramText}); the Ammo Refill and owned weapon-shop
-     * ammo prices use the current round, so the label is recomputed live for the
-     * nearest player instead of printing a price range.
+     * ({@link ComponentHologramText}). Only the nearest player's armor/perk
+     * tiers are player-specific; 2026-12-19 latest feedback ("所有人并不共享
+     * 购买状态") removed the weapon-shop ownership lookup, so weapon-shop
+     * labels are fixed and never re-price for the whole team from one
+     * player's inventory. The generic Ammo Refill label still follows the
+     * current round. {@code gp} may be null.
      */
     private static String componentDisplayText(final ComponentDefinition component, final GamePlayer gp,
                                                final int round) {
         final ArmorTier armorTier = gp == null ? null : gp.getArmorTier();
         final int extraHealthTier = gp == null ? 0 : gp.getExtraHealthTier();
-        final boolean ownsFamily = component.type() == ComponentType.WEAPON_SHOP
-                && ownsWeaponFamily(gp, WeaponType.byId(component.weaponId()));
-        return ComponentHologramText.text(component, armorTier, extraHealthTier, round, ownsFamily);
-    }
-
-    /** Whether {@code gp} owns any weapon form of {@code base}'s family. */
-    private static boolean ownsWeaponFamily(final GamePlayer gp, final WeaponType base) {
-        if (gp == null || base == null) {
-            return false;
-        }
-        for (final WeaponState state : gp.getOwnedWeaponStates()) {
-            if (state.getType().getFamily() == base.getFamily()) {
-                return true;
-            }
-        }
-        return false;
+        return ComponentHologramText.text(component, armorTier, extraHealthTier, round);
     }
 
     protected void clearComponentDisplays() {

@@ -322,6 +322,8 @@ public final class GameManager extends DebugCommands {
             hudTask = null;
             cancelTask(reloadBarTask);
             reloadBarTask = null;
+            // 2026-12-20: cancels the 2-tick merged power-up bossbar refresh too.
+            clearPowerUpBars();
             cancelBurstTasks();
             cancelTask(roundTask);
             roundTask = null;
@@ -535,6 +537,11 @@ public final class GameManager extends DebugCommands {
         hudTask = Bukkit.getScheduler().runTaskTimer(plugin, this::tickSession, HUD_PERIOD_TICKS, HUD_PERIOD_TICKS);
         cancelTask(reloadBarTask);
         reloadBarTask = Bukkit.getScheduler().runTaskTimer(plugin, this::tickWeaponItems, 1L, 1L);
+        // 2026-12-20 feedback (merged power-up bossbar "Double Gold, Insta Kill - 6.6s"):
+        // refresh the single merged bar every 2 ticks so its countdown shows 0.1 s
+        // precision; the 10-tick HUD task above alone would only update it every 0.5 s.
+        cancelTask(powerUpBarTask);
+        powerUpBarTask = Bukkit.getScheduler().runTaskTimer(plugin, this::tickPowerUpBars, 2L, 2L);
         cancelTask(windowRepairTask);
         windowRepairTask = Bukkit.getScheduler().runTaskTimer(plugin, this::tickSneakRepairs, 10L, 10L);
         // 2026-12-19 feedback ("史莱姆应该为x轴走路 不是自己跳跃"): their vanilla
@@ -604,7 +611,14 @@ public final class GameManager extends DebugCommands {
         }
         if (event.getFinalDamage() >= player.getHealth()) {
             event.setCancelled(true);
-            downPlayer(player);
+            // 2026-12-20 chat restore: attribute the down to the actual
+            // attacker for "X was knocked down by <killer> in <Area>!" — a
+            // tracked zombie uses its kind display name (Sentinel / Blob /
+            // Alien ...), projectile damage resolves to its shooter through
+            // getCausingEntity(), any other entity uses its name.
+            final Entity causing = event.getDamageSource().getCausingEntity();
+            final Entity direct = event.getDamageSource().getDirectEntity();
+            downPlayer(player, killerDisplayName(causing != null ? causing : direct));
         }
     }
 
@@ -621,11 +635,36 @@ public final class GameManager extends DebugCommands {
         event.getDrops().clear();
         if (session.getPhase() == GamePhase.RUNNING && !session.getPlayer(player.getUniqueId()).isDowned()) {
             player.setHealth(1.0);
-            downPlayer(player);
+            downPlayer(player, deathKillerName(player));
         } else {
             final AttributeInstance maxHealth = player.getAttribute(Attribute.MAX_HEALTH);
             player.setHealth(Math.min(1.0, maxHealth == null ? 20.0 : maxHealth.getValue()));
         }
+    }
+
+    /**
+     * Killer display name for the PlayerDeathEvent fallback: the vanilla
+     * player killer when present, otherwise the causing/direct entity of the
+     * last damage (tracked zombies map to their kind display name), otherwise
+     * "Unknown".
+     */
+    private String deathKillerName(final Player player) {
+        final Entity killer = player.getKiller();
+        if (killer != null) {
+            return killerDisplayName(killer);
+        }
+        final EntityDamageEvent last = player.getLastDamageCause();
+        if (last != null) {
+            final Entity causing = last.getDamageSource().getCausingEntity();
+            if (causing != null) {
+                return killerDisplayName(causing);
+            }
+            final Entity direct = last.getDamageSource().getDirectEntity();
+            if (direct != null) {
+                return killerDisplayName(direct);
+            }
+        }
+        return "Unknown";
     }
 
     public void handlePlayerRespawn(final PlayerRespawnEvent event) {

@@ -3,8 +3,10 @@ package io.github.zombiesaa.components;
 import io.github.zombiesaa.game.GamePhase;
 import io.github.zombiesaa.game.GamePlayer;
 import io.github.zombiesaa.game.GameSession;
+import io.github.zombiesaa.map.AARegions;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.title.Title;
 import io.papermc.paper.datacomponent.item.ResolvableProfile;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -16,16 +18,13 @@ import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.entity.Mannequin;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Pose;
-import org.bukkit.event.player.PlayerArmorStandManipulateEvent;
-import org.bukkit.event.player.PlayerInteractEntityEvent;
-import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.scheduler.BukkitTask;
 
-import java.util.ArrayList;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Map;
@@ -37,87 +36,564 @@ import java.util.UUID;
  * vanilla {@link Mannequin} — the 26.2 player-model entity — spawned at the
  * death spot with the player's skin/profile, equipped with the player's armor
  * and set to {@link Pose#SLEEPING}, so it reads as a body lying on the ground.
- * A living teammate right-clicks the corpse to start a revive whose duration
- * comes from {@link GamePlayer#getReviveDurationMillis()} (1.5 s normally,
- * 0.3 s with Quick Revive). The reviver also gets the original post-revive
- * Speed II boost (2026-12-19: about 3–5 s). Also used by the Team Machine's
- * Full Revive service and by the startup stale-marker sweep.
+ *
+ * <p><b>Revive input is HOLD SHIFT</b> (2026-12-19 feedback "救援应当为shift
+ * 而不是右键"): a living teammate who sneaks within {@link #REVIVE_RADIUS}
+ * blocks of the corpse revives the downed player after
+ * {@link GamePlayer#getReviveDurationMillis()} (1.5 s normally, 0.3 s with
+ * Quick Revive). Releasing Shift or stepping away interrupts the revive.
+ * Right-clicking the corpse does nothing.</p>
+ *
+ * <p><b>25 s revive window → DEAD → next round:</b> a downed player has
+ * {@link #REVIVE_WINDOW_SECONDS} seconds to be revived. When the window runs
+ * out they become DEAD: the sidebar shows {@code DEAD}, the corpse stays as a
+ * marker but can no longer be revived by teammates or the Team Machine. At
+ * the start of the next round every still-downed / DEAD participant is
+ * revived at the active spawn with full health, armor and perk effects.</p>
+ *
+ * <p>The reviver also gets the original post-revive Speed II boost (about
+ * 3–5 s). The service is also used by the Team Machine's Full Revive service
+ * and by the startup stale-marker sweep.</p>
  */
 public final class ReviveService {
     /** Post-revive Speed II given to the reviver (original ~3-5 s; 4 s here). */
     private static final int REVIVE_SPEED_TICKS = 80;
     private static final int REVIVE_SPEED_AMPLIFIER = 1;
-    private static final class PendingRevive {
-        private final UUID target;
-        private final UUID reviver;
-        private final Location location;
-        private BukkitTask task;
+    /**
+     * Seconds a downed player stays revivable before becoming DEAD. 25 s per
+     * the 2026-12-20 in-game chat screenshots ("You have 25s to get revived!"
+     * / "You have 25s to revive them!"), replacing the earlier 30 s guess.
+     */
+    public static final long REVIVE_WINDOW_SECONDS = 25L;
+    private static final long REVIVE_WINDOW_TICKS = REVIVE_WINDOW_SECONDS * 20L;
+    /** Max distance (blocks) between reviver and corpse while holding Shift. */
+    public static final double REVIVE_RADIUS = 3.0;
+    /** How often the hold-Shift revive progress is checked (1 tick = 50 ms). */
+    private static final long REVIVE_TICK_PERIOD = 1L;
+    private static final Title.Times DOWN_TITLE_TIMES =
+            Title.Times.times(Duration.ofMillis(200), Duration.ofSeconds(1), Duration.ofMillis(300));
 
-        private PendingRevive(final UUID target, final UUID reviver, final Location location) {
+    /** A hold-Shift revive currently in progress (keyed by reviver UUID). */
+    private static final class ReviveProgress {
+        private final UUID target;
+        private final long startedAtMillis;
+        private final long durationMillis;
+
+        private ReviveProgress(final UUID target, final long startedAtMillis, final long durationMillis) {
             this.target = target;
-            this.reviver = reviver;
-            this.location = location;
+            this.startedAtMillis = startedAtMillis;
+            this.durationMillis = durationMillis;
         }
     }
 
     private final M4Runtime host;
     private final NamespacedKey markerKey;
+    /** corpse entity UUID -> downed player UUID (reverse lookup for cleanup). */
     private final Map<UUID, UUID> markerToDowned = new HashMap<>();
+    /** downed player UUID -> lying Mannequin corpse. */
     private final Map<UUID, Mannequin> downedMarkers = new HashMap<>();
-    private final Map<UUID, PendingRevive> pendingRevives = new HashMap<>();
+    /** downed player UUID -> 25 s revive-window expiry task. */
+    private final Map<UUID, BukkitTask> downDeadlines = new HashMap<>();
+    /** reviver UUID -> hold-Shift revive in progress. */
+    private final Map<UUID, ReviveProgress> reviveProgress = new HashMap<>();
+    private BukkitTask reviveTickTask;
 
     ReviveService(final M4Runtime host) {
         this.host = host;
         this.markerKey = new NamespacedKey(host.plugin, "m4_revive_marker");
     }
 
-    /** Called when the runtime marks a participant downed. */
+    // ------------------------------------------------------------------
+    // Going down: corpse + revive window
+    // ------------------------------------------------------------------
+
+    /**
+     * Called when the runtime marks a participant downed. Also called for the
+     * last player whose down flips the session to GAME_OVER: they still get a
+     * corpse for the short game-over pause (no revive window / no Shift revive
+     * in GAME_OVER).
+     *
+     * <p>Legacy overload for callers without a killer: uses "Unknown".</p>
+     */
     public void onDown(final Player player, final GamePlayer gp) {
+        onDown(player, gp, "Unknown");
+    }
+
+    /**
+     * Marks {@code player} downed: spawns the corpse, starts the 25 s revive
+     * window (RUNNING only) and sends the original down chat lines (2026-12-20
+     * in-game chat screenshots):
+     *
+     * <ul>
+     *   <li>to every online participant: {@code <player> was knocked down by
+     *       <killer> in <Area>!} — player aqua, "was knocked down by" / "in" /
+     *       "!" yellow, killer red, area green ({@link AARegions#areaAt});</li>
+     *   <li>to the downed player (RUNNING only): {@code You have 25s to get
+     *       revived!} — "You have " / " to get revived!" yellow, "25s" red;</li>
+     *   <li>to every other online participant (RUNNING only): {@code You have
+     *       25s to revive them!} — same colours.</li>
+     * </ul>
+     *
+     * @param killerName display name of the tracked zombie kind (Sentinel /
+     *                   Blob / Alien ...) or other attacker; null/blank becomes
+     *                   "Unknown"
+     */
+    public void onDown(final Player player, final GamePlayer gp, final String killerName) {
         final GameSession session = host.game.currentSession();
-        if (session == null || session.getPhase() != GamePhase.RUNNING) {
+        if (session == null) {
             return;
         }
-        removeMarker(player.getUniqueId());
+        final GamePhase phase = session.getPhase();
+        if (phase != GamePhase.RUNNING && phase != GamePhase.GAME_OVER) {
+            return;
+        }
+        final UUID targetId = player.getUniqueId();
+        removeMarker(targetId);
+        cancelDeadline(targetId);
+        cancelProgressForTarget(targetId);
+        spawnCorpse(player, gp);
+        if (phase == GamePhase.RUNNING) {
+            scheduleDeadline(targetId);
+            ensureTickTask();
+        }
+        announceDown(session, player, gp, phase, killerName);
+    }
+
+    /**
+     * Sends the original knocked-down broadcast plus the personal 25 s lines.
+     * In GAME_OVER (the last player downed the team) only the broadcast is
+     * sent: there is no revive window and nobody can revive them.
+     */
+    private static void announceDown(final GameSession session, final Player player,
+                                     final GamePlayer gp, final GamePhase phase,
+                                     final String killerName) {
+        final String area = AARegions.areaAt(player.getLocation().getX(), player.getLocation().getZ());
+        final Component knockedDown = knockedDownMessage(gp.getName(), killerName, area);
+        final Component toDowned = reviveSelfMessage();
+        final Component toTeammates = reviveTeammatesMessage();
+        final UUID targetId = player.getUniqueId();
+        for (final GamePlayer member : session.getPlayers()) {
+            final Player online = Bukkit.getPlayer(member.getUuid());
+            if (online == null || !online.isOnline()) {
+                continue;
+            }
+            online.sendMessage(knockedDown);
+            if (phase != GamePhase.RUNNING) {
+                continue;
+            }
+            online.sendMessage(online.getUniqueId().equals(targetId) ? toDowned : toTeammates);
+        }
+    }
+
+    /**
+     * Builds the original knocked-down broadcast:
+     * {@code <player> was knocked down by <killer> in <Area>!} — player aqua,
+     * "was knocked down by" / "in" / "!" yellow, killer red, area green.
+     * A null/blank killer becomes "Unknown".
+     */
+    static Component knockedDownMessage(final String playerName, final String killerName,
+                                        final String area) {
+        final String killer = killerName == null || killerName.isBlank() ? "Unknown" : killerName;
+        return Component.text(playerName, NamedTextColor.AQUA)
+                .append(Component.text(" was knocked down by ", NamedTextColor.YELLOW))
+                .append(Component.text(killer, NamedTextColor.RED))
+                .append(Component.text(" in ", NamedTextColor.YELLOW))
+                .append(Component.text(area, NamedTextColor.GREEN))
+                .append(Component.text("!", NamedTextColor.YELLOW));
+    }
+
+    /** Builds the downed player's line: {@code You have 25s to get revived!} (25s red, rest yellow). */
+    static Component reviveSelfMessage() {
+        return Component.text("You have ", NamedTextColor.YELLOW)
+                .append(Component.text(REVIVE_WINDOW_SECONDS + "s", NamedTextColor.RED))
+                .append(Component.text(" to get revived!", NamedTextColor.YELLOW));
+    }
+
+    /** Builds the teammates' line: {@code You have 25s to revive them!} (25s red, rest yellow). */
+    static Component reviveTeammatesMessage() {
+        return Component.text("You have ", NamedTextColor.YELLOW)
+                .append(Component.text(REVIVE_WINDOW_SECONDS + "s", NamedTextColor.RED))
+                .append(Component.text(" to revive them!", NamedTextColor.YELLOW));
+    }
+
+    /** Spawns the lying Mannequin corpse at the player's current (death) spot. */
+    private void spawnCorpse(final Player player, final GamePlayer gp) {
+        final Location deathSpot = player.getLocation().clone();
         final Mannequin corpse;
         try {
-            corpse = player.getWorld().spawn(player.getLocation().clone(), Mannequin.class, m -> {
-                m.setProfile(ResolvableProfile.resolvableProfile(player.getPlayerProfile()));
-                m.setImmovable(true);
-                m.setGravity(false);
-                m.setInvulnerable(true);
-                m.setSilent(true);
-                m.setPersistent(true);
-                m.setRemoveWhenFarAway(false);
+            corpse = player.getWorld().spawn(deathSpot, Mannequin.class, m -> {
+                // Every decoration step is guarded on its own: a failed skin /
+                // pose / equipment copy must never prevent the corpse itself
+                // from spawning (the user's #1 complaint: no lying body).
+                try {
+                    m.setProfile(ResolvableProfile.resolvableProfile(player.getPlayerProfile()));
+                } catch (final RuntimeException ex) {
+                    host.plugin.getLogger().warning("Could not copy profile to revive corpse for "
+                            + player.getName() + ": " + ex);
+                }
+                try {
+                    m.setImmovable(true);
+                    m.setGravity(false);
+                    m.setInvulnerable(true);
+                    m.setSilent(true);
+                    m.setPersistent(true);
+                    m.setRemoveWhenFarAway(false);
+                } catch (final RuntimeException ex) {
+                    host.plugin.getLogger().warning("Could not freeze revive corpse for "
+                            + player.getName() + ": " + ex);
+                }
                 try {
                     m.setPose(Pose.SLEEPING);
-                } catch (final RuntimeException ignored) {
-                    // Older API without the sleeping pose on mannequins.
+                } catch (final RuntimeException ex) {
+                    host.plugin.getLogger().warning("Could not set sleeping pose on revive corpse for "
+                            + player.getName() + ": " + ex);
                 }
-                m.setDescription(Component.text(gp.getName() + " — RIGHT-CLICK to revive",
-                        NamedTextColor.RED));
-                final var equipment = m.getEquipment();
-                if (equipment != null) {
-                    final var inventory = player.getInventory();
-                    equipment.setHelmet(copyOf(inventory.getHelmet()));
-                    equipment.setChestplate(copyOf(inventory.getChestplate()));
-                    equipment.setLeggings(copyOf(inventory.getLeggings()));
-                    equipment.setBoots(copyOf(inventory.getBoots()));
-                    equipment.setItemInMainHand(copyOf(inventory.getItemInMainHand()));
+                try {
+                    m.setDescription(Component.text(descriptionFor(gp.getName(), false),
+                            NamedTextColor.RED));
+                } catch (final RuntimeException ex) {
+                    host.plugin.getLogger().warning("Could not set description on revive corpse for "
+                            + player.getName() + ": " + ex);
+                }
+                try {
+                    final var equipment = m.getEquipment();
+                    if (equipment != null) {
+                        final var inventory = player.getInventory();
+                        equipment.setHelmet(copyOf(inventory.getHelmet()));
+                        equipment.setChestplate(copyOf(inventory.getChestplate()));
+                        equipment.setLeggings(copyOf(inventory.getLeggings()));
+                        equipment.setBoots(copyOf(inventory.getBoots()));
+                        equipment.setItemInMainHand(copyOf(inventory.getItemInMainHand()));
+                    }
+                } catch (final RuntimeException ex) {
+                    host.plugin.getLogger().warning("Could not copy equipment to revive corpse for "
+                            + player.getName() + ": " + ex);
                 }
             });
         } catch (final RuntimeException ex) {
-            host.plugin.getLogger().warning("Could not create revive corpse for " + player.getName()
-                    + ": " + ex);
+            host.plugin.getLogger().log(java.util.logging.Level.WARNING,
+                    "Could not create revive corpse for " + player.getName(), ex);
             return;
         }
         corpse.getPersistentDataContainer().set(markerKey, PersistentDataType.BYTE, (byte) 1);
         downedMarkers.put(player.getUniqueId(), corpse);
         markerToDowned.put(corpse.getUniqueId(), player.getUniqueId());
+        host.plugin.getLogger().info("[revive] corpse spawned for " + player.getName() + " at "
+                + deathSpot.getBlockX() + "," + deathSpot.getBlockY() + "," + deathSpot.getBlockZ()
+                + " (pose=SLEEPING)");
+    }
+
+    private static String descriptionFor(final String name, final boolean dead) {
+        return dead ? name + " — DEAD (returns next round)"
+                : name + " — HOLD SHIFT to revive";
     }
 
     private static ItemStack copyOf(final ItemStack item) {
         return item == null ? new ItemStack(org.bukkit.Material.AIR) : item.clone();
     }
+
+    /** Schedules the 25 s window after which a still-downed player becomes DEAD. */
+    private void scheduleDeadline(final UUID targetId) {
+        final BukkitTask task = Bukkit.getScheduler().runTaskLater(host.plugin,
+                () -> expireReviveWindow(targetId), REVIVE_WINDOW_TICKS);
+        downDeadlines.put(targetId, task);
+    }
+
+    private void cancelDeadline(final UUID targetId) {
+        final BukkitTask task = downDeadlines.remove(targetId);
+        if (task != null) {
+            try {
+                task.cancel();
+            } catch (final RuntimeException ignored) {
+                // already cancelled/finished
+            }
+        }
+    }
+
+    /** 25 s elapsed without a revive: mark the player DEAD (still downed). */
+    private void expireReviveWindow(final UUID targetId) {
+        downDeadlines.remove(targetId);
+        final GameSession session = host.game.currentSession();
+        if (session == null || session.getPhase() != GamePhase.RUNNING) {
+            return;
+        }
+        final GamePlayer gp = session.getPlayer(targetId);
+        if (gp == null || !gp.isDowned() || gp.isDead()) {
+            return;
+        }
+        if (!session.markPlayerDead(targetId)) {
+            return;
+        }
+        cancelProgressForTarget(targetId);
+        final Mannequin marker = downedMarkers.get(targetId);
+        if (marker != null && marker.isValid()) {
+            try {
+                marker.setDescription(Component.text(descriptionFor(gp.getName(), true),
+                        NamedTextColor.DARK_RED));
+            } catch (final RuntimeException ex) {
+                host.plugin.getLogger().warning("Could not update DEAD corpse label for "
+                        + gp.getName() + ": " + ex);
+            }
+        }
+        final Player player = Bukkit.getPlayer(targetId);
+        if (player != null && player.isOnline()) {
+            player.showTitle(Title.title(Component.text("DEAD", NamedTextColor.DARK_RED),
+                    Component.text("You will be revived next round", NamedTextColor.GRAY),
+                    DOWN_TITLE_TIMES));
+        }
+        M4Runtime.broadcast(session, gp.getName()
+                + "'s revive time ran out — DEAD until the next round.", NamedTextColor.DARK_RED);
+        host.plugin.getLogger().info("[revive] revive window expired for " + gp.getName()
+                + " -> DEAD (round " + session.getRound() + ")");
+        host.game.refreshHud();
+    }
+
+    // ------------------------------------------------------------------
+    // Hold-Shift revive (1-tick progress loop)
+    // ------------------------------------------------------------------
+
+    private void ensureTickTask() {
+        if (reviveTickTask != null && !reviveTickTask.isCancelled()) {
+            return;
+        }
+        reviveTickTask = Bukkit.getScheduler().runTaskTimer(host.plugin,
+                this::tickRevives, REVIVE_TICK_PERIOD, REVIVE_TICK_PERIOD);
+    }
+
+    private void stopTickTask() {
+        if (reviveTickTask != null) {
+            try {
+                reviveTickTask.cancel();
+            } catch (final RuntimeException ignored) {
+                // already cancelled
+            }
+            reviveTickTask = null;
+        }
+    }
+
+    /**
+     * One tick of the hold-Shift revive loop: validate/complete in-progress
+     * revives, then start new ones for sneaking teammates next to a corpse.
+     */
+    private void tickRevives() {
+        final GameSession session = host.game.currentSession();
+        if (session == null || session.getPhase() != GamePhase.RUNNING) {
+            // No hold-Shift revive can progress outside RUNNING (GAME_OVER
+            // keeps the corpses for the pause only). Stop the 1-tick loop; a
+            // later onDown() in a new RUNNING round starts it again.
+            reviveProgress.clear();
+            stopTickTask();
+            return;
+        }
+        final long now = System.currentTimeMillis();
+        final Iterator<Map.Entry<UUID, ReviveProgress>> iterator = reviveProgress.entrySet().iterator();
+        while (iterator.hasNext()) {
+            final Map.Entry<UUID, ReviveProgress> entry = iterator.next();
+            final UUID reviverId = entry.getKey();
+            final ReviveProgress progress = entry.getValue();
+            final Player reviver = Bukkit.getPlayer(reviverId);
+            final GamePlayer reviverGp = session.getPlayer(reviverId);
+            final GamePlayer targetGp = session.getPlayer(progress.target);
+            final boolean stillValid = reviver != null && reviver.isOnline() && reviverGp != null
+                    && !reviverGp.isDowned() && reviver.isSneaking()
+                    && targetGp != null && targetGp.isDowned() && !targetGp.isDead()
+                    && corpseWithinRange(reviver, progress.target);
+            if (!stillValid) {
+                iterator.remove();
+                if (reviver != null && reviver.isOnline() && reviverGp != null
+                        && !reviverGp.isDowned()) {
+                    M4Runtime.message(reviver, "Revive interrupted.", NamedTextColor.GRAY);
+                }
+                continue;
+            }
+            if (now - progress.startedAtMillis >= progress.durationMillis) {
+                iterator.remove();
+                finishRevive(progress.target, reviver);
+            }
+        }
+        // Start new hold-Shift revives for living players who are sneaking
+        // next to a downed (not DEAD) teammate's corpse.
+        for (final GamePlayer gp : session.getPlayers()) {
+            if (gp.isDowned() || reviveProgress.containsKey(gp.getUuid())) {
+                continue;
+            }
+            final Player reviver = Bukkit.getPlayer(gp.getUuid());
+            if (reviver == null || !reviver.isOnline() || !reviver.isSneaking()) {
+                continue;
+            }
+            final UUID targetId = findReviveTarget(reviver, session);
+            if (targetId == null) {
+                continue;
+            }
+            final long duration = Math.max(1L, gp.getReviveDurationMillis());
+            reviveProgress.put(gp.getUuid(), new ReviveProgress(targetId, now, duration));
+            final GamePlayer targetGp = session.getPlayer(targetId);
+            final String targetName = targetGp == null ? "teammate" : targetGp.getName();
+            M4Runtime.message(reviver, "Reviving " + targetName + " — keep holding Shift...",
+                    NamedTextColor.YELLOW);
+            reviver.playSound(reviver.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.5f, 1.6f);
+        }
+        // Stop the 1-tick loop once nobody can be revived any more; onDown()
+        // starts it again for the next downed teammate.
+        if (reviveProgress.isEmpty() && !hasRevivableCorpse(session)) {
+            stopTickTask();
+        }
+    }
+
+    /** True while at least one downed, not-DEAD participant has a valid corpse. */
+    private boolean hasRevivableCorpse(final GameSession session) {
+        for (final Map.Entry<UUID, Mannequin> entry : downedMarkers.entrySet()) {
+            final GamePlayer gp = session.getPlayer(entry.getKey());
+            final Mannequin marker = entry.getValue();
+            if (gp != null && gp.isDowned() && !gp.isDead() && marker != null && marker.isValid()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Closest revivable (downed, not DEAD) corpse within {@link #REVIVE_RADIUS}, or null. */
+    private UUID findReviveTarget(final Player reviver, final GameSession session) {
+        UUID best = null;
+        double bestDistanceSq = REVIVE_RADIUS * REVIVE_RADIUS;
+        for (final Map.Entry<UUID, Mannequin> entry : downedMarkers.entrySet()) {
+            final UUID targetId = entry.getKey();
+            final GamePlayer targetGp = session.getPlayer(targetId);
+            if (targetGp == null || !targetGp.isDowned() || targetGp.isDead()) {
+                continue;
+            }
+            final Mannequin marker = entry.getValue();
+            if (marker == null || !marker.isValid() || marker.getWorld() != reviver.getWorld()) {
+                continue;
+            }
+            final double distanceSq = marker.getLocation().distanceSquared(reviver.getLocation());
+            if (distanceSq <= bestDistanceSq) {
+                bestDistanceSq = distanceSq;
+                best = targetId;
+            }
+        }
+        return best;
+    }
+
+    private boolean corpseWithinRange(final Player reviver, final UUID targetId) {
+        final Mannequin marker = downedMarkers.get(targetId);
+        if (marker == null || !marker.isValid() || marker.getWorld() != reviver.getWorld()) {
+            return false;
+        }
+        return marker.getLocation().distanceSquared(reviver.getLocation())
+                <= REVIVE_RADIUS * REVIVE_RADIUS;
+    }
+
+    /** Speed II + levelup for the reviver and the chat line a successful revive produces. */
+    private void finishRevive(final UUID targetId, final Player reviver) {
+        final GameSession session = host.game.currentSession();
+        if (session == null || session.getPhase() != GamePhase.RUNNING) {
+            return;
+        }
+        final GamePlayer targetGp = session.getPlayer(targetId);
+        final GamePlayer reviverGp = reviver == null ? null : session.getPlayer(reviver.getUniqueId());
+        if (targetGp == null || !targetGp.isDowned() || targetGp.isDead() || reviver == null
+                || !reviver.isOnline() || reviverGp == null || reviverGp.isDowned()) {
+            return;
+        }
+        final Mannequin marker = downedMarkers.get(targetId);
+        final Location location = marker != null && marker.isValid()
+                ? marker.getLocation().clone() : null;
+        if (!session.revivePlayer(targetId)) {
+            return;
+        }
+        final Player target = Bukkit.getPlayer(targetId);
+        reviveRuntime(target, targetGp, location);
+        M4Runtime.broadcast(session, targetGp.getName() + " was revived by " + reviver.getName() + ".",
+                NamedTextColor.GREEN);
+        // Original post-revive boost: the reviver gets Speed II for ~4 s.
+        reviver.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, REVIVE_SPEED_TICKS,
+                REVIVE_SPEED_AMPLIFIER, false, true, true));
+        reviver.playSound(reviver.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.7f, 1.9f);
+        host.game.refreshHud();
+    }
+
+    /** Drops any in-progress Shift revive aimed at {@code targetId}. */
+    private void cancelProgressForTarget(final UUID targetId) {
+        final Iterator<Map.Entry<UUID, ReviveProgress>> iterator = reviveProgress.entrySet().iterator();
+        while (iterator.hasNext()) {
+            final Map.Entry<UUID, ReviveProgress> entry = iterator.next();
+            if (entry.getValue().target.equals(targetId)) {
+                iterator.remove();
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Next-round resurrection
+    // ------------------------------------------------------------------
+
+    /**
+     * Brings back every still-downed / DEAD participant at the start of a new
+     * round: clears DOWNED + DEAD in the session, removes their corpse and
+     * revive-window tasks, and restores the online player at {@code spawn}
+     * (ADVENTURE, full health, armor, perk effects). Returns how many were
+     * brought back.
+     */
+    public int reviveAtRoundStart(final Location spawn) {
+        final GameSession session = host.game.currentSession();
+        if (session == null || session.getPhase() != GamePhase.RUNNING) {
+            return 0;
+        }
+        final Location destination = spawn != null ? spawn : host.game.activeSpawn();
+        final java.util.List<UUID> revived = session.reviveAllAtRoundStart();
+        if (revived.isEmpty()) {
+            return 0;
+        }
+        final StringBuilder names = new StringBuilder();
+        for (final UUID id : revived) {
+            final GamePlayer gp = session.getPlayer(id);
+            final Player target = Bukkit.getPlayer(id);
+            if (gp != null) {
+                reviveRuntime(target, gp, destination);
+                if (names.length() > 0) {
+                    names.append(", ");
+                }
+                names.append(gp.getName());
+            }
+        }
+        host.plugin.getLogger().info("[revive] round " + session.getRound()
+                + " auto-revived " + revived.size() + " player(s) at "
+                + (destination == null ? "no-spawn" : destination.getBlockX() + ","
+                + destination.getBlockY() + "," + destination.getBlockZ())
+                + ": " + names);
+        return revived.size();
+    }
+
+    /** Restores a downed player at {@code location} (also used by Team Machine Full Revive). */
+    void reviveRuntime(final Player target, final GamePlayer gp, final Location location) {
+        // A revived player must never keep a pending DEAD deadline or an
+        // in-progress hold-Shift revive aimed at them, whichever path revived
+        // them (Shift, Team Machine Full Revive, next-round resurrection).
+        cancelDeadline(gp.getUuid());
+        cancelProgressForTarget(gp.getUuid());
+        removeMarker(gp.getUuid());
+        if (target == null || !target.isOnline()) {
+            return;
+        }
+        target.setGameMode(org.bukkit.GameMode.ADVENTURE);
+        if (location != null) {
+            target.teleport(location);
+        }
+        final AttributeInstance maxHealth = target.getAttribute(Attribute.MAX_HEALTH);
+        if (maxHealth != null) {
+            maxHealth.setBaseValue(gp.getMaxHealth());
+        }
+        target.setHealth(gp.getMaxHealth());
+        target.setFireTicks(0);
+        target.setFallDistance(0.0f);
+        host.applyArmor(target, gp);
+        host.game.syncPerkEffects(target, gp);
+    }
+
+    // ------------------------------------------------------------------
+    // Cleanup / stale markers
+    // ------------------------------------------------------------------
 
     /**
      * Removes revive markers left behind by a previous crash/restart. Normal
@@ -134,114 +610,6 @@ public final class ReviveService {
         }
     }
 
-    void onArmorStandManipulate(final PlayerArmorStandManipulateEvent event) {
-        final UUID targetId = markerToDowned.get(event.getRightClicked().getUniqueId());
-        if (targetId == null) {
-            return;
-        }
-        event.setCancelled(true);
-        if (event.getHand() == EquipmentSlot.HAND) {
-            tryStartRevive(event.getPlayer(), targetId);
-        }
-    }
-
-    void onInteractEntity(final PlayerInteractEntityEvent event) {
-        // The armor-stand-specific event is handled above; avoid starting the
-        // same revive twice when both events are delivered.
-        if (event instanceof PlayerArmorStandManipulateEvent) {
-            return;
-        }
-        if (event.getHand() != EquipmentSlot.HAND) {
-            return;
-        }
-        final UUID targetId = markerToDowned.get(event.getRightClicked().getUniqueId());
-        if (targetId == null) {
-            return;
-        }
-        event.setCancelled(true);
-        tryStartRevive(event.getPlayer(), targetId);
-    }
-
-    private void tryStartRevive(final Player reviver, final UUID targetId) {
-        final GameSession session = host.game.currentSession();
-        if (session == null || session.getPhase() != GamePhase.RUNNING) {
-            return;
-        }
-        final GamePlayer reviverGp = session.getPlayer(reviver.getUniqueId());
-        final GamePlayer targetGp = session.getPlayer(targetId);
-        if (reviverGp == null || reviverGp.isDowned() || targetGp == null || !targetGp.isDowned()) {
-            return;
-        }
-        if (pendingRevives.containsKey(targetId)) {
-            return;
-        }
-        final Mannequin marker = downedMarkers.get(targetId);
-        final Location location = marker != null && marker.isValid()
-                ? marker.getLocation().clone() : null;
-        if (location == null) {
-            return;
-        }
-        final long duration = reviverGp.getReviveDurationMillis();
-        final PendingRevive pending = new PendingRevive(targetId, reviver.getUniqueId(), location);
-        pending.task = Bukkit.getScheduler().runTaskLater(host.plugin, () -> finishRevive(targetId),
-                Math.max(1L, (duration + 49L) / 50L));
-        pendingRevives.put(targetId, pending);
-        M4Runtime.message(reviver, "Reviving " + targetGp.getName() + " (" + duration + " ms)...",
-                NamedTextColor.YELLOW);
-        reviver.playSound(reviver.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.5f, 1.6f);
-    }
-
-    private void finishRevive(final UUID targetId) {
-        final PendingRevive pending = pendingRevives.remove(targetId);
-        if (pending == null) {
-            return;
-        }
-        final GameSession session = host.game.currentSession();
-        if (session == null || session.getPhase() != GamePhase.RUNNING) {
-            return;
-        }
-        final GamePlayer targetGp = session.getPlayer(targetId);
-        final Player reviver = Bukkit.getPlayer(pending.reviver);
-        final GamePlayer reviverGp = reviver == null ? null : session.getPlayer(reviver.getUniqueId());
-        if (targetGp == null || !targetGp.isDowned() || reviver == null || !reviver.isOnline()
-                || reviverGp == null || reviverGp.isDowned()) {
-            // Reviver died/left: leave the marker so another teammate can try.
-            return;
-        }
-        if (!session.revivePlayer(targetId)) {
-            return;
-        }
-        final Player target = Bukkit.getPlayer(targetId);
-        reviveRuntime(target, targetGp, pending.location);
-        M4Runtime.broadcast(session, targetGp.getName() + " was revived by " + reviver.getName() + ".",
-                NamedTextColor.GREEN);
-        // Original post-revive boost: the reviver gets Speed II for ~4 s.
-        reviver.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, REVIVE_SPEED_TICKS,
-                REVIVE_SPEED_AMPLIFIER, false, true, true));
-        reviver.playSound(reviver.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.7f, 1.9f);
-        host.game.refreshHud();
-    }
-
-    /** Restores a downed player at {@code location} (also used by Team Machine Full Revive). */
-    void reviveRuntime(final Player target, final GamePlayer gp, final Location location) {
-        removeMarker(gp.getUuid());
-        if (target == null || !target.isOnline()) {
-            return;
-        }
-        target.setGameMode(org.bukkit.GameMode.ADVENTURE);
-        if (location != null) {
-            target.teleport(location);
-        }
-        final AttributeInstance maxHealth = target.getAttribute(Attribute.MAX_HEALTH);
-        if (maxHealth != null) {
-            maxHealth.setBaseValue(gp.getMaxHealth());
-        }
-        target.setHealth(gp.getMaxHealth());
-        target.setFireTicks(0);
-        host.applyArmor(target, gp);
-        host.game.syncPerkEffects(target, gp);
-    }
-
     private void removeMarker(final UUID targetId) {
         final Mannequin marker = downedMarkers.remove(targetId);
         if (marker != null) {
@@ -254,30 +622,24 @@ public final class ReviveService {
 
     void onPlayerQuit(final UUID playerId) {
         removeMarker(playerId);
-        final Iterator<Map.Entry<UUID, PendingRevive>> iterator = pendingRevives.entrySet().iterator();
-        while (iterator.hasNext()) {
-            final Map.Entry<UUID, PendingRevive> entry = iterator.next();
-            final PendingRevive pending = entry.getValue();
-            if (pending.target.equals(playerId) || pending.reviver.equals(playerId)) {
-                if (pending.task != null) {
-                    pending.task.cancel();
-                }
-                iterator.remove();
-            }
-        }
+        cancelDeadline(playerId);
+        cancelProgressForTarget(playerId);
+        reviveProgress.remove(playerId);
     }
 
     void onSessionEnd() {
-        for (final PendingRevive pending : pendingRevives.values()) {
-            if (pending.task != null) {
+        stopTickTask();
+        for (final BukkitTask task : downDeadlines.values()) {
+            if (task != null) {
                 try {
-                    pending.task.cancel();
+                    task.cancel();
                 } catch (final RuntimeException ignored) {
                     // already cancelled
                 }
             }
         }
-        pendingRevives.clear();
+        downDeadlines.clear();
+        reviveProgress.clear();
         for (final Mannequin marker : downedMarkers.values()) {
             if (marker != null && marker.isValid()) {
                 marker.remove();

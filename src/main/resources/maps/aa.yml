@@ -1051,71 +1051,71 @@ windows:
   confirmed: true
   evidence: 'Client-marked + archive oak_slab panel (plane z=35); repair trigger = light_gray_carpet (-16,71,34). 2026-12-19 窗槛拆分：最低 y 一行 3 块 oak_slab 移入 sill（装饰，不被僵尸破坏/不计修窗），blocks 仅保留上方 3 块可破坏/可修复窗板。 2026-12-19 20:0x: bottom row restored to breakable boards (6 boards, no sill); zombies must be able to break through the whole window. Only the special win_parkentrance_n1 keeps a decorative sill (player-marked).'
 spawn-points:
-- x: -16
-  y: 72
-  z: 7
-  window: win_parkentrance_w1
-  note: coal_block floor just outside window (client-confirmed signature)
-  confirmed: true
-- x: -16
-  y: 72
-  z: 17
-  window: win_parkentrance_w2
-  note: coal_block floor just outside window (client-confirmed signature)
-  confirmed: true
-- x: -8
-  y: 72
-  z: -3
-  window: win_parkentrance_n1
-  note: coal_block floor just outside window (client-confirmed signature)
-  confirmed: true
-- x: 16
-  y: 72
-  z: 10
-  window: win_parkentrance_e1
-  note: coal_block floor just outside window (client-confirmed signature)
-  confirmed: true
-- x: 0
-  y: 72
-  z: 30
+- x: 6.5
+  y: 72.0
+  z: 31.5
   window: win_parkentrance_s1
-  note: coal_block floor just outside window (client-confirmed signature)
+  note: 'zombiesutils-core 2.7.1 windowdata/alien_arcadium.json5 ÷2 (PARK_ENTRANCE #1)'
   confirmed: true
-- x: 25
-  y: 73
-  z: -11
-  window: win_bumper_n1
-  note: coal_block floor just outside window (client-confirmed signature)
+- x: -22.5
+  y: 72.0
+  z: 15.5
+  window: win_parkentrance_w2
+  note: 'zombiesutils-core 2.7.1 windowdata/alien_arcadium.json5 ÷2 (PARK_ENTRANCE #2)'
   confirmed: true
-- x: 30
-  y: 73
-  z: 1
-  window: win_bumper_e1
-  note: coal_block floor just outside window (client-confirmed signature)
+- x: -21.5
+  y: 72.0
+  z: 10.5
+  window: win_parkentrance_w1
+  note: 'zombiesutils-core 2.7.1 windowdata/alien_arcadium.json5 ÷2 (PARK_ENTRANCE #3)'
   confirmed: true
-- x: 24
-  y: 72
-  z: 27
-  window: win_ferris_w1
-  note: coal_block floor just outside window (client-confirmed signature)
+- x: -10.5
+  y: 72.0
+  z: -5.5
+  window: win_parkentrance_n1
+  note: 'zombiesutils-core 2.7.1 windowdata/alien_arcadium.json5 ÷2 (PARK_ENTRANCE #4)'
   confirmed: true
-- x: 14
-  y: 72
-  z: 41
-  window: win_ferris_s1
-  note: coal_block floor just outside window (client-confirmed signature)
+- x: 22.5
+  y: 72.0
+  z: 13.5
+  window: win_parkentrance_e1
+  note: 'zombiesutils-core 2.7.1 windowdata/alien_arcadium.json5 ÷2 (PARK_ENTRANCE #5)'
   confirmed: true
-- x: -26
-  y: 72
-  z: 24
-  window: win_coaster_e1
-  note: coal_block floor just outside window (client-confirmed signature)
-  confirmed: true
-- x: -16
-  y: 72
-  z: 36
+- x: -12.5
+  y: 72.0
+  z: 39.5
   window: win_coaster_s1
-  note: coal_block floor just outside window (client-confirmed signature)
+  note: 'zombiesutils-core 2.7.1 windowdata/alien_arcadium.json5 ÷2 (ROLLER_COASTER #6)'
+  confirmed: true
+- x: -28.5
+  y: 72.0
+  z: 27.5
+  window: win_coaster_e1
+  note: 'zombiesutils-core 2.7.1 windowdata/alien_arcadium.json5 ÷2 (ROLLER_COASTER #7)'
+  confirmed: true
+- x: 27.5
+  y: 72.0
+  z: 31.5
+  window: win_ferris_w1
+  note: 'zombiesutils-core 2.7.1 windowdata/alien_arcadium.json5 ÷2 (FERRIS_WHEEL #8)'
+  confirmed: true
+- x: 17.5
+  y: 72.0
+  z: 44.5
+  window: win_ferris_s1
+  note: 'zombiesutils-core 2.7.1 windowdata/alien_arcadium.json5 ÷2 (FERRIS_WHEEL #9)'
+  confirmed: true
+- x: 22.5
+  y: 73.0
+  z: -13.5
+  window: win_bumper_n1
+  note: 'zombiesutils-core 2.7.1 windowdata/alien_arcadium.json5 ÷2 (BUMPER_CARTS #10)'
+  confirmed: true
+- x: 33.5
+  y: 73.0
+  z: -1.5
+  window: win_bumper_e1
+  note: 'zombiesutils-core 2.7.1 windowdata/alien_arcadium.json5 ÷2 (BUMPER_CARTS #11)'
   confirmed: true
 rounds:
 - round: 1
@@ -2740,7 +2740,7 @@ components:
     z: 27
   radius: 3.5
   confirmed: true
-  note: Park Entrance generic Ammo Refill point marked by the player; refills every owned firearm except the Rifle and Shotgun families for 400 G (R1-20), 500 G (R21-40) or 600 G (R41+). Area trigger radius 3.5; the trigger block is still pending in the world.
+  note: Park Entrance Ammo Refill point marked by the player; hold the firearm you want to refill (any family/upgrade) and pay the round price per held gun (400 G for R1-20, 500 G for R21-40, 600 G for R41+), flat across weapons. Area trigger radius 3.5; the trigger block is still pending in the world.
 - id: real_rifle_shop_parkentrance
   type: weapon_shop
   name: Rifle
@@ -2752,7 +2752,7 @@ components:
   radius: 3.5
   cost: 500
   confirmed: true
-  note: Park Entrance Rifle purchase/ammo point marked by the player; sells the base Rifle for 500 G, or refills owned Rifle-family ammo for the round-based price (400/500/600 G) when already owned. Area trigger radius 3.5; the trigger block is still pending in the world.
+  note: Park Entrance Rifle shop marked by the player; sells the base Rifle for 500 G per player (purchase state is individual, not shared), then refills the held Rifle-family weapon for a flat 400 G. Area trigger radius 3.5; the trigger block is still pending in the world.
 - id: real_shotgun_shop_parkentrance
   type: weapon_shop
   name: Shotgun
@@ -2764,7 +2764,7 @@ components:
   radius: 3.5
   cost: 500
   confirmed: true
-  note: Park Entrance Shotgun purchase/ammo point marked by the player; sells the base Shotgun for 500 G, or refills owned Shotgun-family ammo for the round-based price (400/500/600 G) when already owned. Area trigger radius 3.5; the trigger block is still pending in the world.
+  note: Park Entrance Shotgun shop marked by the player; sells the base Shotgun for 500 G per player (purchase state is individual, not shared), then refills the held Shotgun-family weapon for a flat 400 G. Area trigger radius 3.5; the trigger block is still pending in the world.
 lucky-chest-pool:
 - skill:heal
 - skill:lightning_rod

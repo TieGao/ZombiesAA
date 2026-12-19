@@ -1,49 +1,59 @@
 package io.github.zombiesaa.components;
 
-import io.github.zombiesaa.weapon.WeaponFamily;
+import io.github.zombiesaa.game.GamePlayer;
 import io.github.zombiesaa.weapon.WeaponState;
 import io.github.zombiesaa.weapon.WeaponType;
 
 /**
- * Pure rules for the Park Entrance generic Ammo Refill point and the
- * round-dependent ammo refill price shared by the Rifle and Shotgun shops.
- * No Bukkit types and no clock.
+ * Pure rules for the Park Entrance generic Ammo Refill point and the fixed
+ * weapon-shop ammo refill price. No Bukkit types and no clock.
  *
- * <h2>Price table (AA archive)</h2>
+ * <h2>Generic Ammo Refill point (2026-12-19 latest feedback)</h2>
  * <ul>
- *   <li>Rounds 1–20: 400 G</li>
- *   <li>Rounds 21–40: 500 G</li>
- *   <li>Round 41+: 600 G</li>
+ *   <li><b>Individual Weapon Refill</b>: the player must hold the firearm they
+ *       want refilled ({@link #heldRefillTarget}); only that one weapon state
+ *       has its magazine + reserve refilled, and the price is charged once.</li>
+ *   <li><b>Flat rate across weapons</b>: the price only depends on the round —
+ *       {@link #costForRound(int)}: rounds 1–20 = 400 G, rounds 21–40 = 500 G,
+ *       round 41+ = 600 G — never on the family, upgrade tier or purchase
+ *       count. Rounds outside 1..N (e.g. an unstarted round 0) fall into the
+ *       first bracket.</li>
+ *   <li>Every firearm family is accepted, including the Rifle and Shotgun
+ *       families and their Ultimate forms ({@link #isEligible}); the old
+ *       Rifle/Shotgun exclusion was removed. Melee weapons (Knife, Puncher) are
+ *       not firearms and have unlimited ammo.</li>
  * </ul>
- * Rounds outside 1..N (e.g. an unstarted round 0) fall into the first bracket.
  *
- * <h2>Which weapons the generic point refills</h2>
- * Every owned firearm ({@link WeaponType#isFirearm()}) except the Rifle and
- * Shotgun families ({@link WeaponFamily#RIFLE}, {@link WeaponFamily#SHOTGUN})
- * — those two families have their own Park Entrance purchase/ammo shops. The
- * Pistol and every Lucky-Chest gun / Ultimate / upgraded variant (including
- * Ultimate Rifle / Ultimate Shotgun, which belong to the excluded families)
- * are therefore covered by the family check, not by a hard-coded form list.
- * Melee weapons (Knife, Puncher) are not firearms and have unlimited ammo.
+ * <h2>Weapon-shop ammo refill</h2>
+ * The Rifle/Shotgun shops refill only the family's held gun once the player
+ * owns the family, for the flat {@link #WEAPON_SHOP_REFILL_COST} (400 G) —
+ * deliberately not the round bracket above.
  */
 public final class AmmoRefillRules {
-    /** Rounds 1–20 price for a full ammo refill. */
+    /** Rounds 1–20 price for one generic Ammo Refill. */
     public static final long EARLY_ROUND_COST = 400L;
-    /** Rounds 21–40 price for a full ammo refill. */
+    /** Rounds 21–40 price for one generic Ammo Refill. */
     public static final long MID_ROUND_COST = 500L;
-    /** Round 41+ price for a full ammo refill. */
+    /** Round 41+ price for one generic Ammo Refill. */
     public static final long LATE_ROUND_COST = 600L;
     /** Last round of the 400 G bracket (inclusive). */
     public static final int EARLY_LAST_ROUND = 20;
     /** Last round of the 500 G bracket (inclusive). */
     public static final int MID_LAST_ROUND = 40;
+    /**
+     * Fixed price (400 G) of the ammo refill at a player's own weapon shop
+     * (Rifle / Shotgun shop) once that player owns the family. Independent of
+     * {@link #costForRound(int)} and of the round.
+     */
+    public static final long WEAPON_SHOP_REFILL_COST = 400L;
 
     private AmmoRefillRules() {
     }
 
     /**
-     * Price of one full ammo refill in {@code round}: 400 G for rounds 1–20,
-     * 500 G for rounds 21–40 and 600 G for round 41 and later.
+     * Price of one generic Ammo Refill in {@code round}: 400 G for rounds
+     * 1–20, 500 G for rounds 21–40 and 600 G for round 41 and later. The same
+     * flat price applies to every firearm family and upgrade tier.
      */
     public static long costForRound(final int round) {
         if (round <= EARLY_LAST_ROUND) {
@@ -65,18 +75,29 @@ public final class AmmoRefillRules {
         return costForRound(round) + " G";
     }
 
-    /** Whether a family is excluded from the generic Ammo Refill point. */
-    public static boolean isExcludedFamily(final WeaponFamily family) {
-        return family == WeaponFamily.RIFLE || family == WeaponFamily.SHOTGUN;
+    /**
+     * Whether {@code type} can be refilled by the generic Ammo Refill point:
+     * any firearm, regardless of family or upgrade tier (Rifle, Shotgun and
+     * their Ultimates included). Null and melee/unlimited-ammo forms return
+     * {@code false}.
+     */
+    public static boolean isEligible(final WeaponType type) {
+        return type != null && type.isFirearm();
     }
 
     /**
-     * Whether {@code type} is refilled by the generic Ammo Refill point: any
-     * firearm whose family is neither Rifle nor Shotgun. Null, melee and
-     * unlimited-ammo forms return {@code false}.
+     * The single weapon state the generic Ammo Refill point acts on for a
+     * player holding {@code heldType} — the type of the tagged item in that
+     * player's main hand ({@code null} for an empty hand or any untagged
+     * placeholder item). Returns {@code null} when the held item is not a
+     * refillable firearm (empty hand, Knife, Puncher, ...), in which case the
+     * machine asks the player to hold a weapon and charges nothing.
      */
-    public static boolean isEligible(final WeaponType type) {
-        return type != null && type.isFirearm() && !isExcludedFamily(type.getFamily());
+    public static WeaponState heldRefillTarget(final WeaponType heldType, final GamePlayer gp) {
+        if (gp == null || !isEligible(heldType)) {
+            return null;
+        }
+        return gp.getWeapon(heldType);
     }
 
     /** Whether {@code state} has any missing magazine or reserve ammo. */

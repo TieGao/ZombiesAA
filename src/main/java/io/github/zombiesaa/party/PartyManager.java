@@ -15,7 +15,13 @@ public final class PartyManager {
     public enum Result {
         OK, INVALID, NOT_IN_PARTY, NOT_LEADER, ALREADY_IN_PARTY,
         TARGET_IN_PARTY, TARGET_NOT_IN_PARTY, SELF, PARTY_FULL,
-        NO_INVITE, INVITE_EXPIRED, PARTY_GONE
+        NO_INVITE, INVITE_EXPIRED, PARTY_GONE,
+        /**
+         * The invite is on file but the state it was issued from no longer
+         * holds: a solo invite whose inviter has meanwhile joined a party, or
+         * a party invite whose inviter is no longer that party's leader.
+         */
+        INVITE_STALE
     }
 
     public record QuitOutcome(boolean wasInParty, List<UUID> before, List<UUID> remaining,
@@ -31,6 +37,19 @@ public final class PartyManager {
         }
     }
 
+    /**
+     * Non-drifting invite ticket. It snapshots the inviter's state at the time
+     * the invite was issued:
+     * <ul>
+     *   <li>{@code partyId == null}: the inviter was <b>solo</b> and invited
+     *       {@code target} to form a new party together;</li>
+     *   <li>{@code partyId != null}: the inviter was the <b>leader of that
+     *       party</b> and invited {@code target} to join it.</li>
+     * </ul>
+     * {@link #accept(UUID)} only ever honours those recorded terms. It never
+     * re-resolves "whichever party the inviter happens to be in now", so an
+     * invite cannot drift into a party the inviter joined after inviting.
+     */
     private record Invite(UUID inviter, UUID partyId, long expiresAt) { }
 
     private final int maxPartySize;
@@ -74,19 +93,24 @@ public final class PartyManager {
             invitesByTarget.remove(target);
             return Result.INVITE_EXPIRED;
         }
-        if (invite.partyId() != null) {
-            final Party party = partiesById.get(invite.partyId());
-            if (party == null) {
-                invitesByTarget.remove(target);
-                return Result.PARTY_GONE;
-            }
-            return addToParty(party, target);
+        if (invite.partyId() == null) {
+            return acceptSoloTicket(invite, target);
         }
-        final UUID inviterPartyId = partyIdByMember.get(invite.inviter());
-        if (inviterPartyId != null) {
-            final Party inviterParty = partiesById.get(inviterPartyId);
-            if (inviterParty != null) return addToParty(inviterParty, target);
-            partyIdByMember.remove(invite.inviter());
+        return acceptPartyTicket(invite, target);
+    }
+
+    /**
+     * Solo ticket ("the inviter was alone when they invited you"): the only
+     * thing it can ever produce is a brand-new party of inviter + target, and
+     * only while the inviter is still solo. If the inviter has meanwhile
+     * joined another party (as its leader or as a member), the ticket is
+     * stale: accepting must never drop the target into that other party
+     * without its leader's consent.
+     */
+    private Result acceptSoloTicket(final Invite invite, final UUID target) {
+        if (partyOf(invite.inviter()) != null) {
+            invitesByTarget.remove(target);
+            return Result.INVITE_STALE;
         }
         final Party party = new Party(UUID.randomUUID(), invite.inviter());
         party.members.add(target);
@@ -94,8 +118,32 @@ public final class PartyManager {
         partyIdByMember.put(invite.inviter(), party.id);
         partyIdByMember.put(target, party.id);
         invitesByTarget.remove(target);
-        clearInvitesFrom(target);
+        // Any other invitations the same inviter sent while solo are bound to
+        // the party that just formed from their own invitation. They can then
+        // only ever bring players into this party (while the inviter still
+        // leads it) and never into some other party the inviter joins later.
+        bindOutstandingSoloInvites(invite.inviter(), party.id);
         return Result.OK;
+    }
+
+    /**
+     * Party ticket ("the inviter led party X when they invited you"): the only
+     * thing it can ever produce is joining that recorded party X. If X has
+     * been dissolved the ticket is dead ({@link Result#PARTY_GONE}); if the
+     * inviter is no longer X's leader (they left and leadership moved on), the
+     * new leader never invited the target, so the ticket is stale.
+     */
+    private Result acceptPartyTicket(final Invite invite, final UUID target) {
+        final Party party = partiesById.get(invite.partyId());
+        if (party == null) {
+            invitesByTarget.remove(target);
+            return Result.PARTY_GONE;
+        }
+        if (party.members.isEmpty() || !party.members.get(0).equals(invite.inviter())) {
+            invitesByTarget.remove(target);
+            return Result.INVITE_STALE;
+        }
+        return addToParty(party, target);
     }
 
     private Result addToParty(final Party party, final UUID target) {
@@ -103,8 +151,22 @@ public final class PartyManager {
         party.members.add(target);
         partyIdByMember.put(target, party.id);
         invitesByTarget.remove(target);
-        clearInvitesFrom(target);
         return Result.OK;
+    }
+
+    /**
+     * Rebinds every still-pending solo ticket sent by {@code inviter} to
+     * {@code newPartyId}, the party formed from that inviter's own invitation.
+     * Only tickets recorded as party-less (solo) for this exact inviter are
+     * touched.
+     */
+    private void bindOutstandingSoloInvites(final UUID inviter, final UUID newPartyId) {
+        for (final Map.Entry<UUID, Invite> entry : invitesByTarget.entrySet()) {
+            final Invite pending = entry.getValue();
+            if (pending.partyId() == null && inviter.equals(pending.inviter())) {
+                entry.setValue(new Invite(inviter, newPartyId, pending.expiresAt()));
+            }
+        }
     }
 
     public Result leave(final UUID player) {
@@ -116,7 +178,11 @@ public final class PartyManager {
         }
         party.members.remove(player);
         partyIdByMember.remove(player);
-        clearInvitesFrom(player);
+        // Invitations this player sent are NOT wiped here: accept() validates
+        // each ticket against the snapshot it recorded. A party ticket of a
+        // former leader turns into INVITE_STALE (party survived under a new
+        // leader) or PARTY_GONE (party dissolved), a solo ticket only works
+        // again once its inviter is genuinely solo again.
         if (party.members.size() < 2) dissolve(party);
         return Result.OK;
     }
@@ -130,7 +196,8 @@ public final class PartyManager {
         if (!party.members.contains(target)) return Result.TARGET_NOT_IN_PARTY;
         party.members.remove(target);
         partyIdByMember.remove(target);
-        clearInvitesFrom(target);
+        // Same snapshot rule as leave(): the kicked member's outgoing tickets
+        // are validated at accept time instead of being silently wiped.
         if (party.members.size() < 2) dissolve(party);
         return Result.OK;
     }
@@ -148,10 +215,12 @@ public final class PartyManager {
         partiesById.remove(party.id);
         for (final UUID member : party.members) {
             partyIdByMember.remove(member);
-            clearInvitesFrom(member);
         }
         party.members.clear();
-        invitesByTarget.entrySet().removeIf(e -> party.id.equals(e.getValue().partyId()));
+        // Tickets bound to this party stay in the ledger as tombstones: when
+        // the target finally accepts one, acceptPartyTicket() finds no party
+        // here and answers PARTY_GONE (and drops the ticket) instead of
+        // silently letting the invite drift to some other party.
     }
 
     public List<UUID> getPartyMembers(final UUID anyMember) {

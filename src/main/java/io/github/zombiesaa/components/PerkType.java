@@ -4,17 +4,21 @@ package io.github.zombiesaa.components;
  * The five Alien Arcadium Bumper-Cars vending-machine perks. Pure data.
  *
  * <p>Prices follow HANDOFF §4.1 and the AA vending-machine table:
- * Speed 500 / Frozen Bullets 500 / Quick Fire 1000 / Quick Revive 500 and
+ * Speed 500 / Frozen Bullets 500 / Quick Fire 1000 / Fast Revive 500 and
  * Extra Health's ten tiers. There is a local source conflict for Extra Health's
  * first tier (500 here vs 1000 in one summary table); this implementation
  * follows the explicit HANDOFF list 500,1000,2000,5000,10000,20000,50000,
  * 100000,100000,100000.</p>
+ *
+ * <p>2026-12-20 in-game chat screenshot: the perk's display name is
+ * <b>Fast Revive</b> ({@code You activated Fast Revive Perk!}); its id stays
+ * {@code quick_revive} (map config / PDC / tests keep using the id).</p>
  */
 public enum PerkType {
     SPEED("speed", "Speed", 500L, false),
     FROZEN_BULLETS("frozen_bullets", "Frozen Bullets", 500L, false),
     QUICK_FIRE("quick_fire", "Quick Fire", 1_000L, false),
-    QUICK_REVIVE("quick_revive", "Quick Revive", 500L, false),
+    QUICK_REVIVE("quick_revive", "Fast Revive", 500L, false),
     EXTRA_HEALTH("extra_health", "Extra Health", 500L, true);
 
     /** Maximum Extra Health tiers in AA. */

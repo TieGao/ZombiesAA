@@ -953,7 +953,7 @@ final class RuntimeSelfTest {
                 continue;
             }
             final String hologram = io.github.zombiesaa.components.ComponentHologramText
-                    .text(component, null, 0, 1, false);
+                    .text(component, null, 0, 1);
             if (hologram.length() > longestHologram) {
                 longestHologram = hologram.length();
                 longestHologramId = component.id();
@@ -965,9 +965,112 @@ final class RuntimeSelfTest {
         check(lines, counts, "m4.labels.ammo_refill_round_price",
                 io.github.zombiesaa.components.ComponentHologramText.text(
                         io.github.zombiesaa.components.ComponentType.AMMO_REFILL,
-                        "Ammo Refill", "", "", 0L, null, 0, 21, false)
+                        "Ammo Refill", "", "", 0L, null, 0, 21)
                         .equals("Ammo Refill — 500 G"),
                 "round 21 = Ammo Refill — 500 G");
+        // 2026-12-19 latest feedback: weapon-shop holograms are fixed (500 G
+        // base gun + 400 G flat ammo refill) and do not follow the round or any
+        // player's ownership; only the generic Ammo Refill stays round-based.
+        final String rifleRound1 = io.github.zombiesaa.components.ComponentHologramText.text(
+                io.github.zombiesaa.components.ComponentType.WEAPON_SHOP,
+                "Rifle", "", "rifle", 500L, null, 0, 1);
+        final String rifleRound41 = io.github.zombiesaa.components.ComponentHologramText.text(
+                io.github.zombiesaa.components.ComponentType.WEAPON_SHOP,
+                "Rifle", "", "rifle", 500L, null, 0, 41);
+        check(lines, counts, "m4.labels.weapon_shop_fixed_price",
+                rifleRound1.equals("Rifle — 500 G / ammo 400 G") && rifleRound1.equals(rifleRound41),
+                "round1=" + rifleRound1 + " round41=" + rifleRound41);
+        final String shotgunLabel = io.github.zombiesaa.components.ComponentHologramText.text(
+                io.github.zombiesaa.components.ComponentType.WEAPON_SHOP,
+                "Shotgun", "", "shotgun", 500L, null, 0, 41);
+        check(lines, counts, "m4.labels.weapon_shop_shotgun_short",
+                shotgunLabel.equals("Shotgun — 500 G / ammo 400 G")
+                        && shotgunLabel.length() <= io.github.zombiesaa.components.ComponentHologramText.MAX_LENGTH,
+                "shotgun=" + shotgunLabel + " len=" + shotgunLabel.length());
+        // 2026-12-20 feedback: active timed power-ups merge into ONE bossbar per
+        // player — "Double Gold, Insta Kill - 6.6s" — names in their theme
+        // colours, green 0.1 s countdown, PINK bar. The shared number follows
+        // the user's clarification "激活道具上方的时间会优先展示最长的":
+        // the LONGEST remaining (latest-expiring) active buff, with progress
+        // using that same buff's full duration. Pure snapshot checks.
+        check(lines, counts, "powerup.bossbar.none_without_session",
+                io.github.zombiesaa.hud.HudManager.powerUpBarView(null, 0L) == null,
+                "null session -> no bar");
+        final GamePlayer barPlayer = new GamePlayer(java.util.UUID.randomUUID(), "BossBarSelftest");
+        final GameSession barSession = new GameSession("aa_bossbar_selftest", barPlayer);
+        check(lines, counts, "powerup.bossbar.none_when_idle",
+                io.github.zombiesaa.hud.HudManager.powerUpBarView(barSession, 0L) == null,
+                "no active timed power-up -> no bar");
+        barSession.markRunning();
+        final long barT0 = 1_000_000L;
+        barSession.activatePowerUp(io.github.zombiesaa.components.PowerUpType.DOUBLE_GOLD, barT0);
+        barSession.activatePowerUp(io.github.zombiesaa.components.PowerUpType.INSTA_KILL, barT0 + 1_000L);
+        barSession.activatePowerUp(io.github.zombiesaa.components.PowerUpType.SHOPPING_SPREE, barT0 + 2_000L);
+        final long barNow = barT0 + 4_400L;
+        final io.github.zombiesaa.hud.HudManager.PowerUpBarView barView =
+                io.github.zombiesaa.hud.HudManager.powerUpBarView(barSession, barNow);
+        final net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer plainSerializer =
+                net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText();
+        final String barPlain = barView == null ? "<null>" : plainSerializer.serialize(barView.title());
+        check(lines, counts, "powerup.bossbar.screenshot_title",
+                "Double Gold, Insta Kill - 6.6s".equals(plainSerializer.serialize(
+                        io.github.zombiesaa.hud.HudManager.powerUpBarTitle(
+                                java.util.List.of(io.github.zombiesaa.components.PowerUpType.INSTA_KILL,
+                                        io.github.zombiesaa.components.PowerUpType.DOUBLE_GOLD), 6_600L))),
+                "title(Double Gold + Insta Kill, 6.6s) = Double Gold, Insta Kill - 6.6s");
+        check(lines, counts, "powerup.bossbar.merged_title",
+                "Double Gold, Insta Kill, Shopping Spree - 25.6s".equals(barPlain),
+                "title=" + barPlain);
+        check(lines, counts, "powerup.bossbar.longest_remaining_progress",
+                barView != null && Math.abs(barView.progress() - (25_600f / 30_000f)) < 0.0005f,
+                "progress=" + (barView == null ? "null" : barView.progress())
+                        + " (longest = Double Gold 25.6 s / 30 s)");
+        if (barView != null) {
+            final List<Component> parts = barView.title().children();
+            final boolean coloursOk = parts.size() == 6
+                    && parts.get(0) instanceof net.kyori.adventure.text.TextComponent gold
+                    && "Double Gold".equals(gold.content()) && NamedTextColor.GOLD.equals(gold.color())
+                    && parts.get(2) instanceof net.kyori.adventure.text.TextComponent red
+                    && "Insta Kill".equals(red.content()) && NamedTextColor.RED.equals(red.color())
+                    && parts.get(4) instanceof net.kyori.adventure.text.TextComponent purple
+                    && "Shopping Spree".equals(purple.content())
+                    && NamedTextColor.DARK_PURPLE.equals(purple.color())
+                    && parts.get(5) instanceof net.kyori.adventure.text.TextComponent suffix
+                    && " - 25.6s".equals(suffix.content()) && NamedTextColor.GREEN.equals(suffix.color());
+            check(lines, counts, "powerup.bossbar.theme_colours", coloursOk,
+                    "parts=" + parts);
+        } else {
+            check(lines, counts, "powerup.bossbar.theme_colours", false, "no bar view");
+        }
+        // When the shorter buff expires the longest remaining one still drives
+        // the single number and the bar's progress follows that buff's duration.
+        final io.github.zombiesaa.hud.HudManager.PowerUpBarView afterInsta =
+                io.github.zombiesaa.hud.HudManager.powerUpBarView(barSession, barT0 + 11_000L);
+        final String afterPlain = afterInsta == null ? "<null>" : plainSerializer.serialize(afterInsta.title());
+        check(lines, counts, "powerup.bossbar.longest_after_short_expiry",
+                "Double Gold, Shopping Spree - 19.0s".equals(afterPlain)
+                        && afterInsta != null && Math.abs(afterInsta.progress() - (19_000f / 30_000f)) < 0.0005f,
+                "title=" + afterPlain + " progress=" + (afterInsta == null ? "null" : afterInsta.progress()));
+        check(lines, counts, "powerup.bossbar.hidden_when_all_expired",
+                io.github.zombiesaa.hud.HudManager.powerUpBarView(barSession, barT0 + 30_001L) == null,
+                "all deadlines passed -> no bar");
+        // Instant-only power-ups never create a bar (Max Ammo / Carpenter / Bonus Gold).
+        final GameSession instantSession = new GameSession("aa_bossbar_instant",
+                new GamePlayer(java.util.UUID.randomUUID(), "InstantSelftest"));
+        instantSession.markRunning();
+        instantSession.activatePowerUp(io.github.zombiesaa.components.PowerUpType.MAX_AMMO, barT0);
+        check(lines, counts, "powerup.bossbar.instant_only_no_bar",
+                io.github.zombiesaa.hud.HudManager.powerUpBarView(instantSession, barT0 + 100L) == null,
+                "MAX_AMMO alone must not create a bar");
+        // 0.1 s precision, rounded UP so an active buff never shows 0.0s.
+        check(lines, counts, "powerup.bossbar.tenths_rounding",
+                "6.6".equals(io.github.zombiesaa.hud.HudManager.formatPowerUpSeconds(6_600L))
+                        && "6.6".equals(io.github.zombiesaa.hud.HudManager.formatPowerUpSeconds(6_543L))
+                        && "6.7".equals(io.github.zombiesaa.hud.HudManager.formatPowerUpSeconds(6_601L))
+                        && "0.1".equals(io.github.zombiesaa.hud.HudManager.formatPowerUpSeconds(1L))
+                        && "10.0".equals(io.github.zombiesaa.hud.HudManager.formatPowerUpSeconds(10_000L))
+                        && "0.0".equals(io.github.zombiesaa.hud.HudManager.formatPowerUpSeconds(0L)),
+                "6.6/6.6/6.7/0.1/10.0/0.0");
         // Regression guard for the 2026-12-19 double-registration bug: every
         // M4Runtime @EventHandler must be registered exactly ONCE, otherwise
         // power-up pickups / menu clicks / lucky-chest claims run twice (the

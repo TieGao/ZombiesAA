@@ -90,6 +90,7 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -120,8 +121,32 @@ import io.github.zombiesaa.zombie.ZombieManager;
 
 public abstract class HudManager extends GameRuntimeBase {
 
-    /** Top bossbar per active timed power-up (original puts countdowns here, not in the sidebar). */
-    private final Map<UUID, Map<PowerUpType, BossBar>> powerUpBars = new HashMap<>();
+    /**
+     * One merged countdown BossBar per player (2026-12-20 feedback: the original
+     * stacks every active timed power-up into a single top bar, e.g.
+     * {@code Double Gold, Insta Kill - 6.6s}, instead of one bar per effect).
+     */
+    private final Map<UUID, PowerUpBarState> powerUpBars = new HashMap<>();
+    /**
+     * 2-tick task refreshing the merged power-up bossbars at 0.1 s countdown
+     * precision (the 10-tick HUD task alone would only give 0.5 s). Started in
+     * {@code GameManager.startHudTask()} and cancelled with the other HUD tasks.
+     */
+    protected BukkitTask powerUpBarTask;
+
+    /**
+     * Cached merged bar for one player: the {@link BossBar} is created once and
+     * reused for the whole session, only its name/progress are updated.
+     */
+    private static final class PowerUpBarState {
+        final BossBar bar;
+        Component lastTitle;
+        float lastProgress = Float.NaN;
+
+        PowerUpBarState(final BossBar bar) {
+            this.bar = bar;
+        }
+    }
     /** Original sidebar row 1: date in MM/dd/yy (2026-12-19 client capture §一/§六). */
     private static final DateTimeFormatter SIDEBAR_DATE = DateTimeFormatter.ofPattern("MM/dd/yy");
 
@@ -181,7 +206,10 @@ public abstract class HudManager extends GameRuntimeBase {
                         + (session.isVictory() ? "\u00a7aVICTORY" : "\u00a7cGAME OVER"));
             }
             for (final GamePlayer row : players) {
-                if (row.isDowned()) {
+                if (row.isDead()) {
+                    // 30 s revive window expired: no longer revivable this round.
+                    lines.add("\u00a7f" + row.getName() + ": \u00a7cDEAD");
+                } else if (row.isDowned()) {
                     lines.add("\u00a7f" + row.getName() + ": \u00a7cREVIVE");
                 } else {
                     lines.add("\u00a7f" + row.getName() + ": \u00a7e" + formatGold(row.getGold()));
@@ -192,7 +220,7 @@ public abstract class HudManager extends GameRuntimeBase {
             lines.add("\u00a7fArea: \u00a7f" + AARegions.areaAt(
                     player.getLocation().getX(), player.getLocation().getZ()));
             hud.update(lines);
-            updatePowerUpBars(player, session, now);
+            updatePowerUpBar(player, session, now);
             updateXpBar(player, gp, now);
             // Transient actionbar feedback (reload, purchases, errors) is held
             // for actionBarUntil; once that expires clear the bar. The periodic
@@ -208,79 +236,207 @@ public abstract class HudManager extends GameRuntimeBase {
     }
 
     /**
-     * Original-style top bossbars for active timed power-ups (Insta-Kill 10 s,
-     * Double Gold 30 s, Shopping Spree 20 s): the bar name shows the remaining
-     * seconds and the progress is the remaining fraction of the full duration.
-     * Instant power-ups (Max Ammo / Carpenter / Bonus Gold) never create a bar.
+     * 2026-12-20 feedback (user screenshot {@code Double Gold, Insta Kill - 6.6s}):
+     * every active timed power-up is merged into <b>one</b> BossBar per player.
+     *
+     * <ul>
+     *   <li>Title: active names in a fixed order — ascending display name
+     *       (Double Gold, Insta Kill, Shopping Spree), which matches the
+     *       reference screenshot and keeps the order stable while the seconds
+     *       tick down — joined with {@code ", "}. Each name uses its theme
+     *       colour (Insta Kill red, Double Gold gold, Shopping Spree dark
+     *       purple); the suffix {@code " - X.Xs"} is green with 0.1 s precision
+     *       (rounded up, so an active buff never shows 0.0s).</li>
+     *   <li>Number: the <b>longest still-active</b> power-up's remaining time
+     *       (the maximum / latest expiry). Per the user's 2026-12-20
+     *       clarification — "激活道具上方的时间会优先展示最长的" — the single
+     *       shared countdown shows how long the longest-running active buff
+     *       still lasts, so it does not jump down when a shorter buff (Insta
+     *       Kill, 10 s) runs alongside Double Gold (30 s) / Shopping Spree
+     *       (20 s).</li>
+     *   <li>Bar: PINK with overlay PROGRESS (matches the screenshot). Progress =
+     *       that longest remaining / the same power-up's full duration, clamped
+     *       to 0..1, so the bar drains together with the displayed number until
+     *       the longest buff ends.</li>
+     * </ul>
+     *
+     * <p>Instant power-ups (Max Ammo / Carpenter / Bonus Gold) never create a
+     * bar. When nothing timed is active the bar is hidden and its map entry
+     * removed.</p>
      */
-    private void updatePowerUpBars(final Player player, final GameSession session, final long now) {
-        final Map<PowerUpType, BossBar> bars = powerUpBars.computeIfAbsent(
-                player.getUniqueId(), id -> new HashMap<>());
+
+    /** Merged-bar content for one player at a moment in time. */
+    public record PowerUpBarView(List<PowerUpType> active, Component title, float progress) {
+    }
+
+    /**
+     * Pure snapshot of the merged power-up bossbar for {@code session} at
+     * {@code now} — the active timed types, the merged title and the progress
+     * — or {@code null} when no timed power-up is active. No Bukkit calls, so
+     * {@code RuntimeSelfTest} can assert exactly what the HUD renders.
+     */
+    public static PowerUpBarView powerUpBarView(final GameSession session, final long now) {
+        if (session == null) {
+            return null;
+        }
+        final List<PowerUpType> active = new ArrayList<>();
+        long longestRemaining = Long.MIN_VALUE;
+        PowerUpType longest = null;
         for (final PowerUpType type : PowerUpType.values()) {
             if (!type.isTimed()) {
                 continue;
             }
             final long remaining = session.getPowerUpRemainingMillis(type, now);
-            BossBar bar = bars.get(type);
             if (remaining <= 0L) {
-                if (bar != null) {
-                    player.hideBossBar(bar);
-                    bars.remove(type);
-                }
                 continue;
             }
-            if (bar == null) {
-                bar = BossBar.bossBar(Component.empty(), 1.0f,
-                        bossBarColor(type), BossBar.Overlay.PROGRESS);
-                bars.put(type, bar);
-                player.showBossBar(bar);
+            active.add(type);
+            if (remaining > longestRemaining) {
+                longestRemaining = remaining;
+                longest = type;
             }
-            bar.name(Component.text(type.getDisplayName() + " — " + ceilSeconds(remaining) + "s",
-                    NamedTextColor.WHITE));
-            bar.progress(Math.max(0.0f, Math.min(1.0f,
-                    (float) ((double) remaining / (double) type.getDurationMillis()))));
         }
-        if (bars.isEmpty()) {
-            powerUpBars.remove(player.getUniqueId());
+        if (longest == null) {
+            return null;
         }
+        final float progress = Math.max(0.0f, Math.min(1.0f,
+                (float) ((double) longestRemaining / (double) longest.getDurationMillis())));
+        return new PowerUpBarView(List.copyOf(active), powerUpBarTitle(active, longestRemaining), progress);
     }
 
-    private static BossBar.Color bossBarColor(final PowerUpType type) {
+    /**
+     * Builds the merged title: names in fixed ascending display-name order
+     * (Double Gold, Insta Kill, Shopping Spree), each in its theme colour,
+     * followed by {@code " - X.Xs"} in green. Duplicate/null/non-timed entries
+     * are ignored.
+     */
+    public static Component powerUpBarTitle(final List<PowerUpType> active, final long displayRemainingMillis) {
+        final List<PowerUpType> ordered = new ArrayList<>();
+        if (active != null) {
+            for (final PowerUpType type : active) {
+                if (type != null && type.isTimed() && !ordered.contains(type)) {
+                    ordered.add(type);
+                }
+            }
+        }
+        ordered.sort(Comparator.comparing(PowerUpType::getDisplayName));
+        Component title = Component.empty();
+        for (int i = 0; i < ordered.size(); i++) {
+            if (i > 0) {
+                title = title.append(Component.text(", "));
+            }
+            final PowerUpType type = ordered.get(i);
+            title = title.append(Component.text(type.getDisplayName(), powerUpBarNameColor(type)));
+        }
+        return title.append(Component.text(" - " + formatPowerUpSeconds(displayRemainingMillis) + "s",
+                NamedTextColor.GREEN));
+    }
+
+    /** Theme colour of a timed power-up name inside the merged bossbar title. */
+    private static NamedTextColor powerUpBarNameColor(final PowerUpType type) {
         return switch (type) {
-            case INSTA_KILL -> BossBar.Color.RED;
-            case DOUBLE_GOLD -> BossBar.Color.YELLOW;
-            case SHOPPING_SPREE -> BossBar.Color.GREEN;
-            default -> BossBar.Color.WHITE;
+            case INSTA_KILL -> NamedTextColor.RED;
+            case DOUBLE_GOLD -> NamedTextColor.GOLD;
+            case SHOPPING_SPREE -> NamedTextColor.DARK_PURPLE;
+            default -> NamedTextColor.WHITE;
         };
     }
 
-    /** Hides every power-up bossbar (session cleanup). */
+    /**
+     * Remaining seconds for the merged title at 0.1 s precision, rounded
+     * <b>up</b> so an active buff never displays 0.0s: 6600 ms → "6.6",
+     * 6543 ms → "6.6", 6601 ms → "6.7", 10000 ms → "10.0".
+     */
+    public static String formatPowerUpSeconds(final long remainingMillis) {
+        if (remainingMillis <= 0L) {
+            return "0.0";
+        }
+        final long tenths = (remainingMillis + 99L) / 100L;
+        return (tenths / 10L) + "." + (tenths % 10L);
+    }
+
+    /**
+     * Updates one player's single merged power-up bossbar. The {@link BossBar}
+     * is created once and reused for the session; only the name (when the
+     * 0.1 s text changes) and the progress are touched, and the bar is
+     * hidden/removed as soon as no timed power-up is active.
+     */
+    private void updatePowerUpBar(final Player player, final GameSession session, final long now) {
+        final PowerUpBarView view = powerUpBarView(session, now);
+        final UUID id = player.getUniqueId();
+        final PowerUpBarState state = powerUpBars.get(id);
+        if (view == null) {
+            if (state != null) {
+                player.hideBossBar(state.bar);
+                powerUpBars.remove(id);
+            }
+            return;
+        }
+        if (state == null) {
+            final BossBar bar = BossBar.bossBar(view.title(), view.progress(),
+                    BossBar.Color.PINK, BossBar.Overlay.PROGRESS);
+            final PowerUpBarState created = new PowerUpBarState(bar);
+            created.lastTitle = view.title();
+            created.lastProgress = view.progress();
+            powerUpBars.put(id, created);
+            player.showBossBar(bar);
+            return;
+        }
+        if (!view.title().equals(state.lastTitle)) {
+            state.bar.name(view.title());
+            state.lastTitle = view.title();
+        }
+        if (Float.compare(view.progress(), state.lastProgress) != 0) {
+            state.bar.progress(view.progress());
+            state.lastProgress = view.progress();
+        }
+    }
+
+    /**
+     * Lightweight 2-tick refresh for the merged power-up bossbars so the
+     * countdown shows 0.1 s precision (the main HUD task runs every 10 ticks =
+     * 0.5 s). It never rebuilds a bar: {@link #updatePowerUpBar} reuses the
+     * cached {@link BossBar} and only updates name/progress or hides it.
+     */
+    protected void tickPowerUpBars() {
+        if (session == null || cleaningUp) {
+            return;
+        }
+        final long now = System.currentTimeMillis();
+        for (final GamePlayer gp : session.getPlayers()) {
+            final Player player = Bukkit.getPlayer(gp.getUuid());
+            if (player == null || !player.isOnline()) {
+                continue;
+            }
+            updatePowerUpBar(player, session, now);
+        }
+    }
+
+    /** Hides every power-up bossbar and cancels the 2-tick refresh task (session cleanup). */
     protected void clearPowerUpBars() {
-        for (final Map.Entry<UUID, Map<PowerUpType, BossBar>> entry : powerUpBars.entrySet()) {
+        cancelTask(powerUpBarTask);
+        powerUpBarTask = null;
+        for (final Map.Entry<UUID, PowerUpBarState> entry : powerUpBars.entrySet()) {
             final Player player = Bukkit.getPlayer(entry.getKey());
             if (player == null) {
                 continue;
             }
-            for (final BossBar bar : entry.getValue().values()) {
-                player.hideBossBar(bar);
-            }
+            player.hideBossBar(entry.getValue().bar);
         }
         powerUpBars.clear();
     }
 
-    /** Hides one player's power-up bossbars (quit during a session). */
+    /** Hides one player's power-up bossbar and drops its cached state (quit during a session). */
     protected void clearPowerUpBars(final UUID playerId) {
-        final Map<PowerUpType, BossBar> bars = powerUpBars.remove(playerId);
-        if (bars == null) {
+        final PowerUpBarState state = powerUpBars.remove(playerId);
+        if (state == null) {
             return;
         }
         final Player player = Bukkit.getPlayer(playerId);
         if (player == null) {
             return;
         }
-        for (final BossBar bar : bars.values()) {
-            player.hideBossBar(bar);
-        }
+        player.hideBossBar(state.bar);
     }
 
     /** Original scoreboard prints comma-separated gold ("5,207"). */

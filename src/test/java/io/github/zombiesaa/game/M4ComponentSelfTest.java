@@ -102,10 +102,12 @@ public final class M4ComponentSelfTest {
         testWeaponPurchase();
         testPowerUps();
         testTeamServices();
+        testDeadTeammatesAndTeamMachine();
         testMapLoaderComponents();
         testAreaRegions();
         testSessionClock();
         testLuckyChestRollTiming();
+        testLuckyChestRollExhibit();
         System.out.println("M4_SELFTEST_PASS=" + passed);
     }
 
@@ -525,23 +527,31 @@ public final class M4ComponentSelfTest {
     }
 
     private static void testAmmoRefillRules() {
+        // Flat round rate: 400 / 500 / 600 G for R1–20 / R21–40 / R41+.
         eq(400L, AmmoRefillRules.costForRound(1), "ammo refill R1 = 400 G");
         eq(400L, AmmoRefillRules.costForRound(20), "ammo refill R20 = 400 G");
         eq(500L, AmmoRefillRules.costForRound(21), "ammo refill R21 = 500 G");
         eq(500L, AmmoRefillRules.costForRound(40), "ammo refill R40 = 500 G");
         eq(600L, AmmoRefillRules.costForRound(41), "ammo refill R41 = 600 G");
+        eq(600L, AmmoRefillRules.costForRound(60), "ammo refill R60 = 600 G");
         eq(600L, AmmoRefillRules.costForRound(100), "ammo refill R100 = 600 G");
         eq(400L, AmmoRefillRules.costForRound(0), "ammo refill unstarted round falls in the first bracket");
+        eq(400L, AmmoRefillRules.costForRound(-5), "negative round falls in the first bracket");
+        eq(400L, AmmoRefillRules.EARLY_ROUND_COST, "early bracket constant is 400 G");
+        eq(500L, AmmoRefillRules.MID_ROUND_COST, "mid bracket constant is 500 G");
+        eq(600L, AmmoRefillRules.LATE_ROUND_COST, "late bracket constant is 600 G");
+        eq(400L, AmmoRefillRules.WEAPON_SHOP_REFILL_COST,
+                "weapon shop ammo refill is a flat 400 G, independent of the round");
 
+        // 2026-12-19 latest feedback: every firearm family is eligible now —
+        // Rifle / Shotgun and their Ultimate forms are no longer excluded.
         check(!AmmoRefillRules.isEligible(null), "null weapon is not eligible for the generic ammo point");
         check(AmmoRefillRules.isEligible(WeaponType.PISTOL), "Pistol is eligible for the generic ammo point");
         check(AmmoRefillRules.isEligible(WeaponType.PISTOL_ULTIMATE), "Ultimate Pistol is eligible");
-        check(!AmmoRefillRules.isEligible(WeaponType.RIFLE), "Rifle is excluded from the generic ammo point");
-        check(!AmmoRefillRules.isEligible(WeaponType.RIFLE_ULTIMATE),
-                "Ultimate Rifle is excluded (Rifle family)");
-        check(!AmmoRefillRules.isEligible(WeaponType.SHOTGUN), "Shotgun is excluded from the generic ammo point");
-        check(!AmmoRefillRules.isEligible(WeaponType.SHOTGUN_ULTIMATE),
-                "Ultimate Shotgun is excluded (Shotgun family)");
+        check(AmmoRefillRules.isEligible(WeaponType.RIFLE), "Rifle is eligible for the generic ammo point");
+        check(AmmoRefillRules.isEligible(WeaponType.RIFLE_ULTIMATE), "Ultimate Rifle is eligible");
+        check(AmmoRefillRules.isEligible(WeaponType.SHOTGUN), "Shotgun is eligible for the generic ammo point");
+        check(AmmoRefillRules.isEligible(WeaponType.SHOTGUN_ULTIMATE), "Ultimate Shotgun is eligible");
         check(AmmoRefillRules.isEligible(WeaponType.FLAMETHROWER), "Flamethrower is eligible");
         check(AmmoRefillRules.isEligible(WeaponType.FLAMETHROWER_ULTIMATE), "Ultimate Flamethrower is eligible");
         check(AmmoRefillRules.isEligible(WeaponType.GOLD_DIGGER_V), "Gold Digger V is eligible");
@@ -551,6 +561,11 @@ public final class M4ComponentSelfTest {
                 "Double Barrel Shotgun III is eligible");
         check(!AmmoRefillRules.isEligible(WeaponType.KNIFE), "Knife is melee and never needs ammo");
         check(!AmmoRefillRules.isEligible(WeaponType.PUNCHER), "Puncher is melee and never needs ammo");
+        check(!AmmoRefillRules.isEligible(WeaponType.PUNCHER_UPGRADED), "Upgraded Puncher is melee too");
+        for (final WeaponType type : WeaponType.values()) {
+            eq(type.isFirearm(), AmmoRefillRules.isEligible(type),
+                    "generic ammo eligibility is exactly 'is a firearm' for " + type.getId());
+        }
 
         final WeaponState pistol = new WeaponState(WeaponType.PISTOL);
         check(!AmmoRefillRules.needsRefill(pistol), "fresh pistol needs no refill");
@@ -576,74 +591,122 @@ public final class M4ComponentSelfTest {
                 "rifle reserve drained by one round");
         check(AmmoRefillRules.needsRefill(reserveDrained),
                 "a full magazine with a drained reserve still needs a refill");
+
+        // Individual Weapon Refill: only the held firearm is the refill target.
+        final GamePlayer holder = new GamePlayer(id(31), "Holder");
+        eq(holder.getRifle(), AmmoRefillRules.heldRefillTarget(WeaponType.RIFLE, holder),
+                "holding a Rifle targets only the Rifle state");
+        eq(holder.getShotgun(), AmmoRefillRules.heldRefillTarget(WeaponType.SHOTGUN, holder),
+                "holding a Shotgun targets only the Shotgun state");
+        eq(holder.getWeapon(WeaponType.RIFLE_ULTIMATE),
+                AmmoRefillRules.heldRefillTarget(WeaponType.RIFLE_ULTIMATE, holder),
+                "holding an upgraded form targets that exact form");
+        eq(null, AmmoRefillRules.heldRefillTarget(WeaponType.KNIFE, holder),
+                "melee in hand has no refill target");
+        eq(null, AmmoRefillRules.heldRefillTarget(WeaponType.PUNCHER_UPGRADED, holder),
+                "Puncher in hand has no refill target");
+        eq(null, AmmoRefillRules.heldRefillTarget(null, holder), "empty hand has no refill target");
+        eq(null, AmmoRefillRules.heldRefillTarget(WeaponType.RIFLE, null), "null player has no refill target");
+        // Refilling the held gun must leave every other owned gun spent.
+        holder.getPistol().tryFire(0L);
+        holder.getRifle().tryFire(0L);
+        final WeaponState heldRifle = AmmoRefillRules.heldRefillTarget(WeaponType.RIFLE, holder);
+        check(heldRifle != null && AmmoRefillRules.needsRefill(heldRifle), "held spent Rifle needs a refill");
+        heldRifle.refill();
+        check(!AmmoRefillRules.needsRefill(holder.getRifle()), "held Rifle is full after its refill");
+        check(AmmoRefillRules.needsRefill(holder.getPistol()),
+                "the other owned gun stays spent (only the held one refills)");
     }
 
     /** 2026-12-19 feedback: short machine holograms; the Ammo Refill price follows the round. */
     private static void testComponentHolograms() {
-        eq("Ammo Refill — 400 G", hologram(ComponentType.AMMO_REFILL, "", "", 0L, null, 0, 1, false),
+        eq("Ammo Refill — 400 G", hologram(ComponentType.AMMO_REFILL, "", "", 0L, null, 0, 1),
                 "ammo hologram round 1");
-        eq("Ammo Refill — 500 G", hologram(ComponentType.AMMO_REFILL, "", "", 0L, null, 0, 21, false),
+        eq("Ammo Refill — 500 G", hologram(ComponentType.AMMO_REFILL, "", "", 0L, null, 0, 21),
                 "ammo hologram follows round 21");
-        eq("Ammo Refill — 600 G", hologram(ComponentType.AMMO_REFILL, "", "", 0L, null, 0, 41, false),
+        eq("Ammo Refill — 600 G", hologram(ComponentType.AMMO_REFILL, "", "", 0L, null, 0, 41),
                 "ammo hologram round 41");
-        eq("Ammo Refill — 400 G", hologram(ComponentType.AMMO_REFILL, "", "", 0L, null, 0, 0, false),
+        eq("Ammo Refill — 400 G", hologram(ComponentType.AMMO_REFILL, "", "", 0L, null, 0, 0),
                 "unstarted round uses the first ammo bracket");
 
-        eq("Armor — 500 G", hologram(ComponentType.ARMOR_SHOP, "", "", 0L, null, 0, 1, false),
+        eq("Armor — 500 G", hologram(ComponentType.ARMOR_SHOP, "", "", 0L, null, 0, 1),
                 "armor hologram starts at Leather");
-        eq("Armor — 1000 G", hologram(ComponentType.ARMOR_SHOP, "", "", 0L, ArmorTier.LEATHER_SET, 0, 1, false),
+        eq("Armor — 1000 G", hologram(ComponentType.ARMOR_SHOP, "", "", 0L, ArmorTier.LEATHER_SET, 0, 1),
                 "armor hologram follows the nearest player tier");
-        eq("Armor — MAX", hologram(ComponentType.ARMOR_SHOP, "", "", 0L, ArmorTier.DIAMOND_CHESTPLATE, 0, 1, false),
+        eq("Armor — MAX", hologram(ComponentType.ARMOR_SHOP, "", "", 0L, ArmorTier.DIAMOND_CHESTPLATE, 0, 1),
                 "armor hologram at max tier");
 
-        eq("Speed — 500 G", hologram(ComponentType.PERK_MACHINE, "speed", "", 0L, null, 0, 1, false),
+        eq("Speed — 500 G", hologram(ComponentType.PERK_MACHINE, "speed", "", 0L, null, 0, 1),
                 "single perk machine hologram");
-        eq("Extra Health — 500 G", hologram(ComponentType.PERK_MACHINE, "extra_health", "", 0L, null, 0, 1, false),
+        eq("Extra Health — 500 G", hologram(ComponentType.PERK_MACHINE, "extra_health", "", 0L, null, 0, 1),
                 "extra health first tier hologram");
-        eq("Extra Health — 2000 G", hologram(ComponentType.PERK_MACHINE, "extra_health", "", 0L, null, 2, 1, false),
+        eq("Extra Health — 2000 G", hologram(ComponentType.PERK_MACHINE, "extra_health", "", 0L, null, 2, 1),
                 "extra health tier 3 hologram");
-        eq("Extra Health — MAX", hologram(ComponentType.PERK_MACHINE, "extra_health", "", 0L, null, 10, 1, false),
+        eq("Extra Health — MAX", hologram(ComponentType.PERK_MACHINE, "extra_health", "", 0L, null, 10, 1),
                 "extra health maxed hologram");
 
-        eq("Rifle — 500 G", hologram(ComponentType.WEAPON_SHOP, "", "rifle", 500L, null, 0, 1, false),
-                "weapon shop purchase hologram");
-        eq("Rifle — 600 G", hologram(ComponentType.WEAPON_SHOP, "", "rifle", 500L, null, 0, 41, true),
-                "owned weapon shop ammo hologram follows the round");
+        // 2026-12-19 latest feedback: weapon-shop labels are fixed — 500 G base
+        // gun + 400 G flat ammo refill — for the whole team and every round.
+        eq("Rifle — 500 G / ammo 400 G", hologram(ComponentType.WEAPON_SHOP, "", "rifle", 500L, null, 0, 1),
+                "rifle shop: fixed purchase + refill hologram");
+        eq("Rifle — 500 G / ammo 400 G", hologram(ComponentType.WEAPON_SHOP, "", "rifle", 500L, null, 0, 41),
+                "rifle shop hologram does not follow the round");
+        eq("Shotgun — 500 G / ammo 400 G", hologram(ComponentType.WEAPON_SHOP, "", "shotgun", 500L, null, 0, 21),
+                "shotgun shop: fixed purchase + refill hologram");
+        check("Shotgun — 500 G / ammo 400 G".length() <= ComponentHologramText.MAX_LENGTH,
+                "shotgun shop label fits MAX_LENGTH exactly");
 
-        eq("Ultimate — 1500 G", hologram(ComponentType.ULTIMATE_MACHINE, "", "", 0L, null, 0, 1, false),
+        eq("Ultimate — 1500 G", hologram(ComponentType.ULTIMATE_MACHINE, "", "", 0L, null, 0, 1),
                 "ultimate machine hologram");
-        eq("Lucky Chest — 1000 G", hologram(ComponentType.LUCKY_CHEST, "", "", 1000L, null, 0, 1, false),
+        eq("Lucky Chest — 1000 G", hologram(ComponentType.LUCKY_CHEST, "", "", 1000L, null, 0, 1),
                 "lucky chest hologram");
-        eq("Team Machine", hologram(ComponentType.TEAM_MACHINE, "", "", 0L, null, 0, 1, false),
+        eq("Team Machine", hologram(ComponentType.TEAM_MACHINE, "", "", 0L, null, 0, 1),
                 "team machine hologram");
-        eq("Perks — 500 G+", hologram(ComponentType.PERK_VENDING, "", "", 0L, null, 0, 1, false),
+        eq("Perks — 500 G+", hologram(ComponentType.PERK_VENDING, "", "", 0L, null, 0, 1),
                 "perk vending hologram");
-        eq("Power Switch", hologram(ComponentType.POWER_SWITCH, "", "", 0L, null, 0, 1, false),
+        eq("Power Switch", hologram(ComponentType.POWER_SWITCH, "", "", 0L, null, 0, 1),
                 "power switch hologram");
 
         // No machine may fall back to the long configured map name: every
         // hologram stays on one short line even when the configured name is long.
         for (final ComponentType type : ComponentType.values()) {
             final String text = ComponentHologramText.text(type, "Armor Shop (Park Entrance)",
-                    "extra_health", "rifle", 1000L, ArmorTier.IRON_SET, 0, 60, true);
+                    "extra_health", "rifle", 1000L, ArmorTier.IRON_SET, 0, 60);
             check(text.length() <= ComponentHologramText.MAX_LENGTH,
                     "hologram " + type.getId() + " is short (" + text.length() + "): " + text);
             check(!text.contains("(") && !text.contains(")"),
                     "hologram " + type.getId() + " has no long parenthetical: " + text);
         }
+        // Every valid weapon-shop weapon id (500 G base gun) must stay within
+        // the short-line guard and show the fixed 500 G base price. Long gun
+        // names (e.g. Flamethrower) legitimately drop the optional refill
+        // suffix to respect MAX_LENGTH; Rifle/Shotgun fit both prices above.
+        for (final WeaponType shopWeapon : WeaponType.values()) {
+            if (!WeaponShopRules.isShopWeapon(shopWeapon)) {
+                continue;
+            }
+            final String text = ComponentHologramText.text(ComponentType.WEAPON_SHOP,
+                    "Weapon Shop", "", shopWeapon.getId(), 500L, null, 0, 1);
+            check(text.length() <= ComponentHologramText.MAX_LENGTH,
+                    "weapon-shop hologram for " + shopWeapon.getId() + " is short (" + text.length() + "): " + text);
+            check(text.contains("500 G"),
+                    "weapon-shop hologram for " + shopWeapon.getId() + " shows the fixed 500 G base price: " + text);
+        }
     }
 
     private static String hologram(final ComponentType type, final String perkId, final String weaponId,
                                    final long cost, final ArmorTier tier, final int extraHealthTier,
-                                   final int round, final boolean ownsFamily) {
+                                   final int round) {
         final ComponentDefinition definition = new ComponentDefinition(
                 "hologram_" + type.getId(), type, "Armor Shop (Park Entrance)",
                 new BlockPos(0, 64, 0), perkId, weaponId, cost, 0, 0.0, List.of(), false, true, "");
-        return ComponentHologramText.text(definition, tier, extraHealthTier, round, ownsFamily);
+        return ComponentHologramText.text(definition, tier, extraHealthTier, round);
     }
 
     private static void testWeaponShopRules() {
         eq(500L, WeaponShopRules.DEFAULT_WEAPON_PRICE, "weapon shop default base gun price is 500 G");
+        eq(400L, AmmoRefillRules.WEAPON_SHOP_REFILL_COST,
+                "weapon shop ammo refill has a flat 400 G price");
         check(WeaponShopRules.isShopWeapon(WeaponType.RIFLE), "base Rifle is a valid weapon shop weapon");
         check(WeaponShopRules.isShopWeapon(WeaponType.SHOTGUN), "base Shotgun is a valid weapon shop weapon");
         check(WeaponShopRules.isShopWeapon(WeaponType.PISTOL), "base Pistol is a valid weapon shop weapon");
@@ -653,6 +716,49 @@ public final class M4ComponentSelfTest {
         check(!WeaponShopRules.isShopWeapon(WeaponType.PUNCHER), "melee Puncher is not a shop weapon");
         check(!WeaponShopRules.isShopWeapon(WeaponType.RIFLE_ULTIMATE), "upgraded Rifle is not a shop weapon id");
         check(!WeaponShopRules.isShopWeapon(WeaponType.GOLD_DIGGER_I), "upgraded Gold Digger is not a shop weapon id");
+
+        // Ownership is decided from the clicking player's own inventory only:
+        // another player's purchase must never change this player's shop.
+        final List<WeaponType> rifleOwner = List.of(WeaponType.PISTOL, WeaponType.RIFLE);
+        final List<WeaponType> shotgunOwner = List.of(WeaponType.SHOTGUN);
+        final List<WeaponType> emptyBag = List.of();
+        check(WeaponShopRules.ownsFamily(WeaponType.RIFLE, rifleOwner), "Rifle family owned from own inventory");
+        check(!WeaponShopRules.ownsFamily(WeaponType.RIFLE, shotgunOwner),
+                "another player's Shotgun does not make this player a Rifle owner");
+        check(!WeaponShopRules.ownsFamily(WeaponType.RIFLE, emptyBag), "empty inventory owns no shop family");
+        check(WeaponShopRules.ownsFamily(WeaponType.SHOTGUN, shotgunOwner), "Shotgun family owned");
+        check(WeaponShopRules.ownsFamily(WeaponType.RIFLE, List.of(WeaponType.RIFLE_ULTIMATE)),
+                "any form of the family (Ultimate Rifle) counts as owned");
+        check(WeaponShopRules.ownsFamily(WeaponType.SHOTGUN, List.of(WeaponType.SHOTGUN_ULTIMATE)),
+                "Ultimate Shotgun counts as an owned Shotgun family");
+        check(!WeaponShopRules.ownsFamily(WeaponType.RIFLE, null), "null inventory owns nothing");
+        check(!WeaponShopRules.ownsFamily(null, rifleOwner), "invalid shop base owns nothing");
+        check(!WeaponShopRules.ownsFamily(WeaponType.KNIFE, List.of(WeaponType.KNIFE)),
+                "melee shop base is invalid");
+        check(WeaponShopRules.ownsFamily(WeaponType.RIFLE, java.util.Arrays.asList(
+                        WeaponType.PISTOL, null, WeaponType.RIFLE_ULTIMATE)),
+                "null entries in the own-inventory list are ignored");
+
+        // After purchase the shop only refills the family form held in hand.
+        eq(WeaponType.RIFLE, WeaponShopRules.heldFamilyForm(WeaponType.RIFLE, WeaponType.RIFLE),
+                "holding the base Rifle refills it at the Rifle shop");
+        eq(WeaponType.RIFLE_ULTIMATE, WeaponShopRules.heldFamilyForm(WeaponType.RIFLE, WeaponType.RIFLE_ULTIMATE),
+                "holding Ultimate Rifle refills only that form at the Rifle shop");
+        eq(WeaponType.SHOTGUN, WeaponShopRules.heldFamilyForm(WeaponType.SHOTGUN, WeaponType.SHOTGUN),
+                "holding the Shotgun refills it at the Shotgun shop");
+        eq(WeaponType.SHOTGUN_ULTIMATE,
+                WeaponShopRules.heldFamilyForm(WeaponType.SHOTGUN, WeaponType.SHOTGUN_ULTIMATE),
+                "holding Ultimate Shotgun refills only that form at the Shotgun shop");
+        eq(null, WeaponShopRules.heldFamilyForm(WeaponType.RIFLE, WeaponType.SHOTGUN),
+                "holding a Shotgun at the Rifle shop is not a refill target");
+        eq(null, WeaponShopRules.heldFamilyForm(WeaponType.RIFLE, WeaponType.PISTOL),
+                "holding a Pistol at the Rifle shop is not a refill target");
+        eq(null, WeaponShopRules.heldFamilyForm(WeaponType.RIFLE, null),
+                "empty hand / untagged item is not a refill target");
+        eq(null, WeaponShopRules.heldFamilyForm(WeaponType.RIFLE, WeaponType.KNIFE),
+                "melee in hand is not a refill target");
+        eq(null, WeaponShopRules.heldFamilyForm(null, WeaponType.RIFLE), "invalid shop base has no held target");
+
     }
 
     private static void testWeaponPurchase() {
@@ -876,6 +982,96 @@ public final class M4ComponentSelfTest {
         check(!soloSession.revivePlayer(solo.getUuid()), "a GAME_OVER session refuses revive");
     }
 
+    /**
+     * 2026-12-19 §26.3-A: DEAD (30 s revive window expired) teammates are a
+     * sub-state of downed. They are not counted as alive, cannot be revived by
+     * the single-player revive or the Team Machine Full Revive, must not make
+     * the Team Machine charge anything, and only come back at the next round.
+     */
+    private static void testDeadTeammatesAndTeamMachine() {
+        final GamePlayer p = new GamePlayer(id(20), "Pam");
+        final GamePlayer q = new GamePlayer(id(21), "Quin");
+        final GamePlayer r = new GamePlayer(id(22), "Rae");
+        final GameSession s = running(p, q, r);
+        check(s.beginRound(1, 3), "dead-team session starts round 1");
+        p.addGold(10_000L);
+        final long pGold = p.getGold();
+
+        // q goes down and its 30 s revive window expires -> DEAD.
+        check(s.markPlayerDowned(q.getUuid()).justDowned(), "down q");
+        check(s.markPlayerDead(q.getUuid()), "q becomes DEAD when its revive window expires");
+        check(q.isDead() && q.isDowned(), "DEAD q stays downed (still a corpse / sidebar row)");
+        eq(GamePhase.RUNNING, s.getPhase(), "two alive teammates keep the session RUNNING");
+        check(!s.isAllDown(), "DEAD + alive teammates is not all-down");
+        eq(2L, s.aliveCount(), "DEAD q is not counted alive");
+
+        // Only DEAD downed teammates: Full Revive is NOTHING_TO_DO and free.
+        final GameSession.TeamServiceResult deadOnly =
+                s.tryUseTeamService(p.getUuid(), TeamService.FULL_REVIVE);
+        eq(GameSession.TeamServiceOutcome.NOTHING_TO_DO, deadOnly.outcome(),
+                "Full Revive with only DEAD teammates returns NOTHING_TO_DO");
+        eq(pGold, p.getGold(), "rejected Full Revive with only DEAD teammates charges nothing");
+        check(deadOnly.revivedPlayers().isEmpty(), "NOTHING_TO_DO Full Revive revives nobody");
+        check(q.isDead() && q.isDowned(), "DEAD q stays DEAD after the rejected Full Revive");
+
+        // The single-player revive path refuses DEAD as well and changes nothing.
+        check(!s.revivePlayer(q.getUuid()), "revivePlayer refuses a DEAD player");
+        check(q.isDead() && q.isDowned() && q.getGold() == 0L && q.getKills() == 0,
+                "refused revive leaves DEAD q's state untouched");
+        check(!s.markPlayerDead(q.getUuid()), "second markPlayerDead on DEAD q is a no-op");
+        check(!q.revive(), "GamePlayer.revive() returns false for DEAD q");
+
+        // A revivable teammate alongside the DEAD one: Full Revive only brings
+        // back the revivable teammate, still charges its 2000 G once, and
+        // leaves the DEAD teammate dead.
+        check(s.markPlayerDowned(r.getUuid()).justDowned(), "down r (still revivable)");
+        final long beforeFullRevive = p.getGold();
+        final GameSession.TeamServiceResult revive =
+                s.tryUseTeamService(p.getUuid(), TeamService.FULL_REVIVE);
+        eq(GameSession.TeamServiceOutcome.SUCCESS, revive.outcome(),
+                "Full Revive succeeds with one revivable teammate");
+        eq(2_000L, revive.cost(), "Full Revive costs 2000 G");
+        eq(List.of(r.getUuid()), revive.revivedPlayers(),
+                "Full Revive reports only the revivable teammate, never DEAD q");
+        check(!r.isDowned() && !r.isDead(), "r is alive after Full Revive");
+        check(q.isDead() && q.isDowned(), "DEAD q is not revived by Full Revive");
+        eq(beforeFullRevive - 2_000L, p.getGold(), "Full Revive charged the payer exactly 2000 G");
+
+        // Now only DEAD q remains downed: another Full Revive is free and rejected.
+        final long afterFullRevive = p.getGold();
+        eq(GameSession.TeamServiceOutcome.NOTHING_TO_DO,
+                s.tryUseTeamService(p.getUuid(), TeamService.FULL_REVIVE).outcome(),
+                "Full Revive with only DEAD q left returns NOTHING_TO_DO");
+        eq(afterFullRevive, p.getGold(), "the second rejected Full Revive charges nothing");
+        check(q.isDead() && q.isDowned(), "DEAD q is still DEAD after the second rejection");
+
+        // Next round start brings DEAD q back; nothing is left for Full Revive.
+        final List<UUID> roundStart = s.reviveAllAtRoundStart();
+        eq(List.of(q.getUuid()), roundStart, "reviveAllAtRoundStart returns DEAD q");
+        check(!q.isDead() && !q.isDowned(), "round-start revive clears q's DEAD + downed flags");
+        eq(3L, s.aliveCount(), "all three teammates are alive after the round-start revive");
+        check(s.reviveAllAtRoundStart().isEmpty(), "second reviveAllAtRoundStart is a no-op");
+        eq(GameSession.TeamServiceOutcome.NOTHING_TO_DO,
+                s.tryUseTeamService(p.getUuid(), TeamService.FULL_REVIVE).outcome(),
+                "Full Revive after the round-start revive has nobody to revive");
+        eq(afterFullRevive, p.getGold(), "Full Revive after the round-start revive charges nothing");
+
+        // After the round-start revive the teammate is a normal revivable player.
+        check(s.markPlayerDowned(q.getUuid()).justDowned(), "q can be downed again next round");
+        check(!q.isDead(), "re-downed q is not DEAD");
+        check(s.revivePlayer(q.getUuid()), "revivePlayer works again for re-downed q");
+        check(!q.isDowned() && !q.isDead(), "q is alive after the normal revivePlayer");
+
+        // GAME_OVER never accepts DEAD and never revives at round start.
+        final GamePlayer solo = new GamePlayer(id(24), "Sol");
+        final GameSession gone = running(solo);
+        gone.markPlayerDowned(solo.getUuid());
+        eq(GamePhase.GAME_OVER, gone.getPhase(), "solo down flips to GAME_OVER");
+        check(!gone.markPlayerDead(solo.getUuid()), "GAME_OVER refuses markPlayerDead");
+        check(!solo.isDead() && solo.isDowned(), "the solely downed player stays non-DEAD in GAME_OVER");
+        check(gone.reviveAllAtRoundStart().isEmpty(), "GAME_OVER refuses reviveAllAtRoundStart");
+    }
+
     /** 2026-12-19 feedback: the sidebar's area line follows the four AA rooms. */
     private static void testAreaRegions() {
         eq(4, AARegions.names().size(), "AA has four named rooms");
@@ -909,18 +1105,217 @@ public final class M4ComponentSelfTest {
         eq(0L, timedSession.getElapsedMillis(start - 1_000L), "elapsed time never goes negative");
     }
 
-    /** 2026-12-19 feedback: Lucky Chest roll music + 4.0 s roll / 2.0 s under Spree. */
+    /**
+     * 2026-12-19 feedback: Lucky Chest roll music per the A-level capture
+     * (游戏事件音效考证.md §3D.1 / 原始资料/幸运箱抽奖实抓_sound_sequence_2026-12-19_22-24-18-311.json):
+     * 9032 ms = 181 ticks normally, 68 ticks (3.4 s, B-level) under Shopping
+     * Spree; 20 {@code block.note_block.pling} notes at volume 2.0 on the
+     * captured four-note motif × 5 rounds and ritardando timeline. The old
+     * 4.0 s / 2.0 s roll, 10-note ascending arpeggio, fixed 8/4-tick interval
+     * and HAT ticks are gone.
+     */
     private static void testLuckyChestRollTiming() {
-        eq(80L, LuckyChestClaimRules.rollDurationTicks(false), "normal Lucky Chest roll is 4.0 s");
-        eq(40L, LuckyChestClaimRules.rollDurationTicks(true), "Shopping Spree halves the roll");
-        eq(8L, LuckyChestClaimRules.rollJingleIntervalTicks(false), "normal jingle note every 8 ticks");
-        eq(4L, LuckyChestClaimRules.rollJingleIntervalTicks(true), "spree jingle note every 4 ticks");
-        final float[] pitches = LuckyChestClaimRules.rollJinglePitches();
-        eq(10L, (long) pitches.length, "jingle has ten notes");
-        check(pitches[0] == 0.5f, "jingle starts at the low note 0.5");
-        check(pitches[6] == 2.0f, "jingle peaks at the high note 2.0");
+        // Durations: captured 9032 ms normal, B-level 3.4 s Spree.
+        eq(181L, LuckyChestClaimRules.rollDurationTicks(false),
+                "normal Lucky Chest roll is 181 ticks (A-level capture: 9032 ms)");
+        eq(68L, LuckyChestClaimRules.rollDurationTicks(true),
+                "Shopping Spree roll is 68 ticks / 3.4 s (B-level NamuWiki)");
+        eq(9032L, (long) LuckyChestClaimRules.ROLL_DURATION_MILLIS,
+                "captured normal roll lasts 9032 ms");
+        eq(3400L, (long) LuckyChestClaimRules.SPREE_ROLL_DURATION_MILLIS,
+                "Shopping Spree roll lasts 3400 ms");
+        eq(20L, (long) LuckyChestClaimRules.ROLL_NOTE_COUNT, "one roll has twenty pling notes");
+
+        // Captured volumes: open 1.0, every pling 2.0.
+        eq(1.0, (double) LuckyChestClaimRules.CHEST_OPEN_VOLUME, "chest open volume is 1.0");
+        eq(1.0, (double) LuckyChestClaimRules.CHEST_OPEN_PITCH, "chest open pitch is 1.0");
+        eq(2.0, (double) LuckyChestClaimRules.ROLL_NOTE_VOLUME, "every roll pling is volume 2.0");
+
+        // 20-note pitch sequence: captured motif 0.63492066 → 1.0 → 1.4920635 → 1.0 × 5.
+        final float[] pitches = LuckyChestClaimRules.rollJinglePitches(false);
+        eq(20L, (long) pitches.length, "jingle has twenty notes");
+        final float[] motif = {0.63492066f, 1.0f, 1.4920635f, 1.0f};
+        for (int i = 0; i < pitches.length; i++) {
+            check(pitches[i] == motif[i % motif.length],
+                    "pling #" + i + " pitch is captured motif note " + (i % motif.length)
+                            + " (got " + pitches[i] + ")");
+        }
+        check(pitches[0] == 0.63492066f, "first pling is the captured low note 0.63492066");
+        check(pitches[2] == 1.4920635f, "third pling is the captured high note 1.4920635");
+        check(pitches[4] == 0.63492066f, "second round restarts the captured motif");
+        check(pitches[18] == 1.4920635f, "fifth round high note is index 18");
+        check(pitches[19] == 1.0f, "final pling is the captured middle 1.0 note");
+        final float[] spreePitches = LuckyChestClaimRules.rollJinglePitches(true);
+        eq(20L, (long) spreePitches.length, "Spree jingle also has twenty notes");
+        check(java.util.Arrays.equals(pitches, spreePitches),
+                "Spree [remake] reuses the captured 20-note motif, compressed in time only");
         final float[] copy = LuckyChestClaimRules.rollJinglePitches();
         check(copy != pitches, "jingle pitches are a defensive copy");
+        check(java.util.Arrays.equals(pitches, copy), "defensive copy keeps the captured pitches");
+
+        // Captured millisecond timeline, verbatim from the raw JSON (§3D.1).
+        // No HAT ticks, no experience-orb sound, no button click in the capture.
+        final int[] capturedMs = {
+                278, 520, 779, 1165, 1366, 1753, 2070, 2424, 2860, 3346,
+                3807, 4217, 4777, 5322, 6004, 6422, 7076, 7739, 8411, 9032
+        };
+        for (int i = 0; i < capturedMs.length; i++) {
+            eq((long) capturedMs[i], (long) LuckyChestClaimRules.rollNoteOffsetMillis(i),
+                    "captured pling #" + i + " offset in ms");
+        }
+
+        // Normal: round(ms / 50) — 278 ms → 6 ticks, 9032 ms → 181 ticks; the
+        // gaps grow overall (ritardando from the capture).
+        final long[] normalTicks = {
+                6L, 10L, 16L, 23L, 27L, 35L, 41L, 48L, 57L, 67L,
+                76L, 84L, 96L, 106L, 120L, 128L, 142L, 155L, 168L, 181L
+        };
+        long previous = 0L;
+        for (int i = 0; i < normalTicks.length; i++) {
+            final long offset = LuckyChestClaimRules.rollNoteOffsetTicks(i, false);
+            eq(normalTicks[i], offset, "normal pling #" + i + " tick offset");
+            check(offset > previous, "normal pling #" + i + " plays strictly after the previous note");
+            check(offset <= LuckyChestClaimRules.rollDurationTicks(false),
+                    "normal pling #" + i + " is not scheduled past the reveal");
+            previous = offset;
+        }
+        eq(6L, LuckyChestClaimRules.rollNoteOffsetTicks(0, false), "278 ms → 6 ticks");
+        eq(181L, LuckyChestClaimRules.rollNoteOffsetTicks(19, false),
+                "9032 ms last pling lands on tick 181 (the reveal tick)");
+        eq(LuckyChestClaimRules.rollDurationTicks(false),
+                LuckyChestClaimRules.rollNoteOffsetTicks(19, false),
+                "normal roll length covers the last captured note");
+        check(LuckyChestClaimRules.rollNoteOffsetTicks(10, false)
+                        - LuckyChestClaimRules.rollNoteOffsetTicks(0, false)
+                        > LuckyChestClaimRules.rollNoteOffsetTicks(4, false),
+                "normal pling gaps widen overall (ritardando, not a fixed interval)");
+
+        // Shopping Spree [remake]: round(ms * 68 / 9032) squeezed onto 68 ticks.
+        final long[] spreeTicks = {
+                2L, 4L, 6L, 9L, 10L, 13L, 16L, 18L, 22L, 25L,
+                29L, 32L, 36L, 40L, 45L, 48L, 53L, 58L, 63L, 68L
+        };
+        previous = -1L;
+        for (int i = 0; i < spreeTicks.length; i++) {
+            final long offset = LuckyChestClaimRules.rollNoteOffsetTicks(i, true);
+            eq(spreeTicks[i], offset, "spree pling #" + i + " tick offset");
+            check(offset > previous, "spree pling #" + i + " plays strictly after the previous note");
+            check(offset <= LuckyChestClaimRules.rollDurationTicks(true),
+                    "spree pling #" + i + " is not scheduled past the reveal");
+            previous = offset;
+        }
+        eq(2L, LuckyChestClaimRules.rollNoteOffsetTicks(0, true), "spree 278 ms → 2 ticks");
+        eq(68L, LuckyChestClaimRules.rollNoteOffsetTicks(19, true),
+                "spree 9032 ms last pling is squeezed onto tick 68");
+        eq(LuckyChestClaimRules.rollDurationTicks(true),
+                LuckyChestClaimRules.rollNoteOffsetTicks(19, true),
+                "Spree roll length covers the last squeezed note");
+        check(LuckyChestClaimRules.rollNoteOffsetTicks(19, true)
+                        < LuckyChestClaimRules.rollNoteOffsetTicks(19, false),
+                "Spree squeezes the same last note earlier than the normal roll");
+
+        // Out-of-range note indexes are rejected (0..19 only).
+        expectThrows(IndexOutOfBoundsException.class,
+                () -> LuckyChestClaimRules.rollNoteOffsetTicks(20, false),
+                "roll note index 20 is rejected");
+        expectThrows(IndexOutOfBoundsException.class,
+                () -> LuckyChestClaimRules.rollNoteOffsetTicks(-1, true),
+                "roll note index -1 is rejected");
+        expectThrows(IndexOutOfBoundsException.class,
+                () -> LuckyChestClaimRules.rollNoteOffsetMillis(20),
+                "roll note millisecond index 20 is rejected");
+    }
+
+    /**
+     * 2026-12-20 feedback: Lucky Chest roll exhibit ("每个音阶更换一个展示武器").
+     * The current item starts at pool index 0 and advances by one on each of
+     * the 20 captured pling ticks, wrapping around the map pool in map order;
+     * the map pool can be parsed into the exhibit cycle with a single-reward
+     * fallback. (The three-line hologram itself is built from Adventure
+     * components in the Bukkit-facing service, outside this pure-JDK test.)
+     */
+    private static void testLuckyChestRollExhibit() {
+        // Before the first pling the chest already shows pool item 0.
+        eq(0, LuckyChestClaimRules.rollDisplayIndex(0, 10), "initial exhibit is pool item 0");
+        // Each pling advances one step in map order.
+        eq(1, LuckyChestClaimRules.rollDisplayIndex(1, 10), "first pling shows the next pool item");
+        eq(2, LuckyChestClaimRules.rollDisplayIndex(2, 10), "second pling shows pool item 2");
+        eq(9, LuckyChestClaimRules.rollDisplayIndex(9, 10), "ninth pling shows the last of ten pool items");
+        eq(0, LuckyChestClaimRules.rollDisplayIndex(10, 10), "tenth pling wraps back to pool item 0");
+        eq(0, LuckyChestClaimRules.rollDisplayIndex(20, 10), "twenty plings over ten items = two full cycles");
+        eq(6, LuckyChestClaimRules.rollDisplayIndex(20, 7), "twenty plings over seven items end at index 6");
+        eq(2, LuckyChestClaimRules.rollDisplayIndex(19, 17), "twenty pling notes cycle any pool size (index 2 for 17)");
+
+        // With the bundled AA pool (10 items) every one of the 20 notes changes
+        // the exhibit and all 10 items are exhibited exactly twice.
+        final int aaPoolSize = 10;
+        final int[] visits = new int[aaPoolSize];
+        int lastIndex = LuckyChestClaimRules.rollDisplayIndex(0, aaPoolSize);
+        for (int note = 1; note <= LuckyChestClaimRules.ROLL_NOTE_COUNT; note++) {
+            final int index = LuckyChestClaimRules.rollDisplayIndex(note, aaPoolSize);
+            check(index >= 0 && index < aaPoolSize, "exhibit index in range at note " + note);
+            check(index != lastIndex, "exhibit changes on pling #" + note);
+            lastIndex = index;
+            visits[index]++;
+        }
+        for (int i = 0; i < aaPoolSize; i++) {
+            eq(2L, (long) visits[i], "pool item " + i + " is exhibited twice over 20 plings");
+        }
+
+        // The exhibit steps on the same 20 pling ticks as the A-level sound
+        // timeline (normal offsets 6..181): one exhibit change per note, same
+        // circular order, and the 20th pling lands on the reveal tick.
+        int played = 0;
+        long previousOffset = -1L;
+        for (int note = 0; note < LuckyChestClaimRules.ROLL_NOTE_COUNT; note++) {
+            final long offset = LuckyChestClaimRules.rollNoteOffsetTicks(note, false);
+            check(offset > previousOffset, "pling #" + note + " strictly later than the previous pling");
+            previousOffset = offset;
+            played++;
+            eq(played % aaPoolSize, LuckyChestClaimRules.rollDisplayIndex(played, aaPoolSize),
+                    "exhibit after pling #" + (note + 1) + " follows the captured sound tick");
+        }
+        eq((long) LuckyChestClaimRules.ROLL_NOTE_COUNT, (long) played,
+                "the exhibit advances once per captured pling note (20)");
+        eq(LuckyChestClaimRules.rollDurationTicks(false), previousOffset,
+                "the 20th exhibit change happens on the reveal tick");
+        // Spree squeezes the same 20 ticks onto 68 and keeps strict order too.
+        long spreePrevious = -1L;
+        for (int note = 0; note < LuckyChestClaimRules.ROLL_NOTE_COUNT; note++) {
+            final long offset = LuckyChestClaimRules.rollNoteOffsetTicks(note, true);
+            check(offset > spreePrevious, "spree pling #" + note + " tick strictly later than the previous");
+            spreePrevious = offset;
+        }
+        eq(LuckyChestClaimRules.rollDurationTicks(true), spreePrevious,
+                "Spree's 20th exhibit change also lands on its reveal tick");
+
+        // Degenerate inputs stay on item 0 / fall back safely.
+        eq(0, LuckyChestClaimRules.rollDisplayIndex(5, 1), "single-item pool stays on its only item");
+        eq(0, LuckyChestClaimRules.rollDisplayIndex(5, 0), "empty pool yields index 0");
+        eq(0, LuckyChestClaimRules.rollDisplayIndex(5, -3), "negative pool size yields index 0");
+        eq(0, LuckyChestClaimRules.rollDisplayIndex(-1, 10), "negative note count yields index 0");
+
+        // Pool parsing keeps map order and skips malformed / ineligible tokens.
+        final List<String> tokens = List.of(
+                "skill:heal", "weapon:rifle", "bogus:token", "weapon:not_a_gun",
+                "weapon:shotgun", "skill:lightning_rod", "weapon:knife");
+        final List<LuckyReward> parsed = LuckyChestClaimRules.rollDisplayPool(tokens, null);
+        eq(4L, (long) parsed.size(), "pool parser keeps only the four valid reward tokens");
+        eq(LuckyReward.parse("skill:heal"), parsed.get(0), "pool order 0: skill:heal");
+        eq(LuckyReward.parse("weapon:rifle"), parsed.get(1), "pool order 1: weapon:rifle");
+        eq(LuckyReward.parse("weapon:shotgun"), parsed.get(2), "pool order 2: weapon:shotgun");
+        eq(LuckyReward.parse("skill:lightning_rod"), parsed.get(3), "pool order 3: skill:lightning_rod");
+
+        // An empty / unavailable pool falls back to the rolled reward itself.
+        final LuckyReward fallback = LuckyReward.parse("weapon:zapper");
+        eq(List.of(fallback), LuckyChestClaimRules.rollDisplayPool(List.of(), fallback),
+                "empty pool falls back to the rolled reward");
+        eq(List.of(fallback), LuckyChestClaimRules.rollDisplayPool(null, fallback),
+                "null pool falls back to the rolled reward");
+        eq(List.of(fallback), LuckyChestClaimRules.rollDisplayPool(List.of("nonsense"), fallback),
+                "all-invalid pool falls back to the rolled reward");
+        check(LuckyChestClaimRules.rollDisplayPool(List.of(), null).isEmpty(),
+                "no pool and no fallback yields an empty exhibit pool");
     }
 
     @SuppressWarnings("unchecked")

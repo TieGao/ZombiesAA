@@ -574,12 +574,33 @@ public abstract class GameRuntimeBase {
      * Applies damage that must bypass the Knife-only melee gate in
      * {@link #handleEntityDamageByEntity}. Runs synchronously on the server
      * thread; the marker is removed in a finally block.
+     *
+     * <p><b>Insta Kill kill gold (2026-12-19):</b> while Insta Kill is active
+     * every hit delivered here against a tracked session zombie is lethal, so
+     * it is paid the flat {@link GameSession#INSTA_KILL_KILL_GOLD} kill reward
+     * (scaled by the session gold multiplier, e.g. 100 under Double Gold)
+     * instead of per-projectile hit gold. This is the single centralized
+     * payout for all {@code damageZombieFromSession} sources: hitscan,
+     * multi-round bursts, shotgun pellets, chain lightning, flamethrower,
+     * Puncher splash, Lightning Rod, Dragon's Wrath and debug killzombies.
+     * Each dead zombie is paid exactly once because callers only invoke this
+     * for a live tracked zombie, and the reward is credited before the damage
+     * lands: the death handler may already move the session to GAME_OVER for
+     * the final round's last zombie by the time {@code damage()} returns.</p>
+     *
+     * <p>The weapon behaviors suppress their own per-hit gold while
+     * {@link #isInstaKillActiveFor} is true, so the only chat line an Insta
+     * Kill kill produces is {@code +<reward> Gold} (no critical tag).</p>
      */
     public void damageZombieFromSession(final LivingEntity target, final Player attacker, final double amount) {
         final UUID victimId = target.getUniqueId();
+        final long now = System.currentTimeMillis();
+        final boolean instaKill = isInstaKillActiveFor(target, now);
+        final long instaKillGold = instaKill && attacker != null
+                ? session.awardInstaKillKillGold(attacker.getUniqueId(), now) : 0L;
         internalDamageVictims.add(victimId);
         try {
-            target.damage(withInstaKill(target, amount), attacker);
+            target.damage(withInstaKill(target, amount, now), attacker);
             // Vanilla damage from a player source nudges the victim upward; the
             // original game only pushes zombies back along the ground.
             if (target.isValid() && target.getVelocity().getY() > 0.0) {
@@ -589,6 +610,23 @@ public abstract class GameRuntimeBase {
         } finally {
             internalDamageVictims.remove(victimId);
         }
+        final boolean dead = !target.isValid() || target.isDead() || target.getHealth() <= 0.0;
+        if (dead && instaKillGold > 0L) {
+            // Insta Kill kills never carry the critical tag, even when the shot
+            // itself was aimed upward.
+            sendGoldChat(attacker, instaKillGold, false);
+        }
+    }
+
+    /**
+     * Whether Insta Kill would turn a hit against {@code target} into a kill
+     * at {@code now}: the session is RUNNING, the target is a tracked session
+     * zombie and the Insta Kill power-up is active.
+     */
+    protected boolean isInstaKillActiveFor(final LivingEntity target, final long now) {
+        return session != null && session.getPhase() == GamePhase.RUNNING && target != null
+                && zombies.containsKey(target.getUniqueId())
+                && session.isPowerUpActive(PowerUpType.INSTA_KILL, now);
     }
 
     /**
@@ -597,11 +635,12 @@ public abstract class GameRuntimeBase {
      * M5 has not added those kinds yet; when it does, add that exemption here.
      */
     protected double withInstaKill(final LivingEntity target, final double baseDamage) {
-        if (session == null || session.getPhase() != GamePhase.RUNNING || target == null
-                || !zombies.containsKey(target.getUniqueId())) {
-            return baseDamage;
-        }
-        if (!session.isPowerUpActive(PowerUpType.INSTA_KILL, System.currentTimeMillis())) {
+        return withInstaKill(target, baseDamage, System.currentTimeMillis());
+    }
+
+    /** Time-aware {@link #withInstaKill(LivingEntity, double)} used by the hit and melee paths. */
+    protected double withInstaKill(final LivingEntity target, final double baseDamage, final long now) {
+        if (!isInstaKillActiveFor(target, now)) {
             return baseDamage;
         }
         return Math.max(baseDamage, target.getHealth() + 1_000.0);
@@ -625,6 +664,44 @@ public abstract class GameRuntimeBase {
         if (sender != null) {
             sender.sendMessage(Component.text(message, color));
         }
+    }
+
+    /**
+     * Chat gold feedback matching the original server's tellraw (2026-12-20
+     * in-game chat screenshots): {@code +<gold> Gold (<total>)} where
+     * {@code +<gold> Gold} is gold, a critical hit appends
+     * {@code " (Critical Hit)"} in gold, and {@code (<total>)} is the player's
+     * gold balance <b>after</b> this credit in gray. Real examples:
+     * {@code +8 Gold (111)}, {@code +12 Gold (Critical Hit) (148)},
+     * {@code +50 Gold (3)}. Never shown in the actionbar. A non-positive gold
+     * amount sends nothing at all, so a "+0 Gold" line can never appear -- e.g.
+     * when Insta Kill has suppressed the per-hit gold for a target that is not
+     * a tracked session zombie.
+     *
+     * <p>Every caller credits the gold ({@code awardWeaponHitGold} /
+     * {@code awardInstaKillKillGold}) before calling this, so
+     * {@code session.getPlayer(uuid).getGold()} is the post-credit total.</p>
+     */
+    protected void sendGoldChat(final Player player, final long gold, final boolean critical) {
+        if (player == null || gold <= 0L) {
+            return;
+        }
+        final GamePlayer gp = session == null ? null : session.getPlayer(player.getUniqueId());
+        final long total = gp == null ? 0L : gp.getGold();
+        player.sendMessage(goldChatMessage(gold, critical, total));
+    }
+
+    /**
+     * Builds the original gold feedback line:
+     * {@code +<gold> Gold[ (Critical Hit)] (<total>)} — the gain and the
+     * critical tag are gold, the post-credit total is gray.
+     */
+    static Component goldChatMessage(final long gold, final boolean critical, final long total) {
+        Component message = Component.text("+" + Math.max(0L, gold) + " Gold", NamedTextColor.GOLD);
+        if (critical) {
+            message = message.append(Component.text(" (Critical Hit)", NamedTextColor.GOLD));
+        }
+        return message.append(Component.text(" (" + total + ")", NamedTextColor.GRAY));
     }
 
     protected void broadcast(final String message, final NamedTextColor color) {

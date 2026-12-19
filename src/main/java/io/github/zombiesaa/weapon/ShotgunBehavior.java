@@ -86,6 +86,27 @@ public final class ShotgunBehavior implements WeaponBehavior {
                 continue;
             }
             final int assigned = basePellets + (i < extraPellets ? 1 : 0);
+            // 2026-12-19 Insta Kill: the first pellet that lands is already
+            // lethal (damageZombieFromSession boosts it to health + 1000), so
+            // only that one pellet is settled on this target -- the remaining
+            // assigned pellets are void straight away (no damage, no gold, no
+            // "+0 Gold" line). The ledger projects the kill with the boosted
+            // damage so its bookkeeping matches what actually happens, and the
+            // flat +50 reward is credited + announced once per dead zombie by
+            // damageZombieFromSession below (one message per zombie, never one
+            // per pellet).
+            if (ctx.instaKillActiveFor(zombie, now)) {
+                final double instaKillDamage = zombie.getHealth() + 1_000.0;
+                if (!ledger.recordHit(zombie.getUniqueId(), target.name(), zombie.getHealth(),
+                        instaKillDamage, 0L)) {
+                    continue; // already settled for this trigger pull
+                }
+                hitEntities.putIfAbsent(zombie.getUniqueId(), zombie);
+                // A single jittered tracer for the pellet that landed the kill.
+                ctx.drawWeaponTracer(type, muzzle,
+                        ctx.jitter(target.center(), 0.18), 1.1);
+                continue;
+            }
             for (int pellet = 0; pellet < assigned; pellet++) {
                 if (!ledger.recordHit(zombie.getUniqueId(), target.name(), zombie.getHealth(),
                         pelletDamage, pelletGold)) {

@@ -62,7 +62,11 @@ public final class FlameStreamBehavior implements WeaponBehavior {
         }
         final boolean critical = CombatRules.isCriticalShot(aim.getY());
         final double damage = critical ? CombatRules.criticalDamage(type.getDamage()) : type.getDamage();
-        final long gold = ctx.session().awardWeaponHitGold(player.getUniqueId(),
+        // 2026-12-19 Insta Kill: the jet is lethal and pays the flat +50 kill
+        // reward (credited + announced inside damageZombieFromSession) instead
+        // of the Flamethrower's per-hit / critical hit gold.
+        final boolean instaKill = ctx.instaKillActiveFor(target, now);
+        final long gold = instaKill ? 0L : ctx.session().awardWeaponHitGold(player.getUniqueId(),
                 CombatRules.hitGold(type.getHitGold(), critical, false), now);
         ctx.damageZombieFromSession(target, player, damage);
         final boolean killed = !target.isValid() || target.isDead() || target.getHealth() <= 0.0;
@@ -83,6 +87,10 @@ public final class FlameStreamBehavior implements WeaponBehavior {
         if (!killed) {
             ctx.playHitSound(player, type, critical);
         }
-        ctx.goldFeedback(player, gold, critical);
+        // Insta Kill kills already printed their own "+50 Gold" line; no
+        // "+0 Gold" and no "(Critical Hit)" tag for them.
+        if (!instaKill) {
+            ctx.goldFeedback(player, gold, critical);
+        }
     }
 }

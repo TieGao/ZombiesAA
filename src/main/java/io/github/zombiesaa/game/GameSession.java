@@ -201,6 +201,16 @@ public final class GameSession {
     public static final int LUCKY_CHEST_UNLIMITED_USES = -1;
 
     /**
+     * Base gold paid for each zombie killed while the Insta Kill power-up is
+     * active, before the session gold multiplier is applied (2026-12-19 user
+     * requirement: "瞬间击杀击杀的怪物直接给予50金币 而不是按枪的金币结算").
+     * Paid once per dead zombie via {@link #awardInstaKillKillGold(UUID, long)};
+     * Double Gold scales it to 100 G. While Insta Kill is active,
+     * {@link #awardWeaponHitGold(UUID, long, long)} pays nothing.
+     */
+    public static final long INSTA_KILL_KILL_GOLD = 50L;
+
+    /**
      * Result of {@link #tryOpenLuckyChest(String, long, int, UUID, long)}.
      *
      * @param outcome       what happened
@@ -517,6 +527,14 @@ public final class GameSession {
      * {@code baseGold < 0}. A 0% multiplier or a zero base is a valid call
      * that credits 0.</p>
      *
+     * <p><b>Insta Kill (2026-12-19):</b> while the Insta Kill power-up is
+     * active at {@code now} this returns 0 and credits nothing (even for a
+     * critical hit): every kill is settled by the flat
+     * {@link #INSTA_KILL_KILL_GOLD} reward through
+     * {@link #awardInstaKillKillGold(UUID, long)} instead of the weapon's
+     * per-projectile / per-pellet / per-hit gold. Outside Insta Kill the
+     * behavior is unchanged.</p>
+     *
      * @param playerUuid UUID of the player who landed the hit
      * @param baseGold   base hit gold before the session multiplier (>= 0)
      * @return gold actually added to the player (0 on refusal or zero award)
@@ -536,9 +554,51 @@ public final class GameSession {
         if (player == null) {
             return 0L;
         }
+        if (isPowerUpActive(PowerUpType.INSTA_KILL, now)) {
+            // Insta Kill replaces per-hit gold with the flat per-kill reward.
+            return 0L;
+        }
         final long reward = GameRules.applyPercent(baseGold, effectiveGoldMultiplierPercent(now));
         player.addGold(reward);
         return reward;
+    }
+
+    /**
+     * Credits the flat Insta Kill kill reward for one zombie killed while
+     * Insta Kill is active: {@link #INSTA_KILL_KILL_GOLD} (50 G base) scaled by
+     * the session's effective gold multiplier, i.e. 50 G normally and 100 G
+     * while Double Gold is active. This replaces the per-projectile /
+     * per-pellet / per-hit gold that {@link #awardWeaponHitGold(UUID, long, long)}
+     * suppresses during Insta Kill and is paid once per dead zombie (never once
+     * per pellet or projectile). It does not change the kill counter or the
+     * remaining-zombie count.
+     *
+     * <p>Returns 0 and changes nothing when the session is not RUNNING, Insta
+     * Kill is not active at {@code now}, the player is null/unknown, or the
+     * computed reward is 0 (0% multiplier).</p>
+     *
+     * @param playerUuid UUID of the player credited with the kill
+     * @param now        wall-clock milliseconds used for the Insta Kill and
+     *                   Double Gold deadline checks
+     * @return gold actually added to the player (0 on refusal or zero award)
+     */
+    public long awardInstaKillKillGold(final UUID playerUuid, final long now) {
+        if (phase != GamePhase.RUNNING || !isPowerUpActive(PowerUpType.INSTA_KILL, now)) {
+            return 0L;
+        }
+        final GamePlayer player = getPlayer(playerUuid);
+        if (player == null) {
+            return 0L;
+        }
+        final long reward = GameRules.applyPercent(INSTA_KILL_KILL_GOLD,
+                effectiveGoldMultiplierPercent(now));
+        player.addGold(reward);
+        return reward;
+    }
+
+    /** Convenience overload using {@link System#currentTimeMillis()} as {@code now}. */
+    public long awardInstaKillKillGold(final UUID playerUuid) {
+        return awardInstaKillKillGold(playerUuid, System.currentTimeMillis());
     }
 
     /**
@@ -841,7 +901,9 @@ public final class GameSession {
 
     /**
      * Revives one downed player while RUNNING (teammate revive or Team Machine
-     * Full Revive helper). A session already moved to GAME_OVER refuses.
+     * Full Revive helper). A session already moved to GAME_OVER refuses, and a
+     * DEAD player (revive window expired) is refused as well: DEAD players
+     * only return through {@link #reviveAllAtRoundStart()}.
      */
     public boolean revivePlayer(final UUID playerUuid) {
         if (phase != GamePhase.RUNNING) {
@@ -849,6 +911,47 @@ public final class GameSession {
         }
         final GamePlayer player = getPlayer(playerUuid);
         return player != null && player.revive();
+    }
+
+    /**
+     * Marks a downed player as DEAD while RUNNING (their 30 s revive window
+     * ran out). A DEAD player stays downed for sidebar/all-down purposes but
+     * can no longer be revived by teammates or the Team Machine. Refused for
+     * unknown/not-downed/already-dead players and outside RUNNING.
+     *
+     * @return {@code true} only on the transition downed -> dead
+     */
+    public boolean markPlayerDead(final UUID playerUuid) {
+        if (phase != GamePhase.RUNNING) {
+            return false;
+        }
+        final GamePlayer player = getPlayer(playerUuid);
+        return player != null && player.markDead();
+    }
+
+    /** Whether {@code playerUuid} is currently DEAD (revive window expired). */
+    public boolean isPlayerDead(final UUID playerUuid) {
+        final GamePlayer player = getPlayer(playerUuid);
+        return player != null && player.isDead();
+    }
+
+    /**
+     * Next-round resurrection while RUNNING: every still-downed participant
+     * (including DEAD ones) is brought back and both the downed and dead
+     * flags are cleared. Returns the UUIDs that actually changed state, in
+     * session order, so the runtime can restore their bodies/positions.
+     */
+    public List<UUID> reviveAllAtRoundStart() {
+        final List<UUID> revived = new ArrayList<>();
+        if (phase != GamePhase.RUNNING) {
+            return revived;
+        }
+        for (final GamePlayer player : players) {
+            if (player.reviveAtRoundStart()) {
+                revived.add(player.getUuid());
+            }
+        }
+        return revived;
     }
 
     // ------------------------------------------------------------------
@@ -1208,7 +1311,9 @@ public final class GameSession {
 
     private boolean hasDownedPlayer() {
         for (final GamePlayer player : players) {
-            if (player.isDowned()) {
+            // DEAD players (window expired) cannot be revived by the Team
+            // Machine; only still-revivable downed teammates count.
+            if (player.isDowned() && !player.isDead()) {
                 return true;
             }
         }

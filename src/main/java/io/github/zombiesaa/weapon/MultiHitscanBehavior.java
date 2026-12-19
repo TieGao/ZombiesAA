@@ -111,7 +111,15 @@ public final class MultiHitscanBehavior implements WeaponBehavior {
                 && !target.isDead() && target.getHealth() > 0.0) {
             final TrackedZombie tracked = ctx.zombies().get(target.getUniqueId());
             final String targetName = tracked == null ? target.getName() : tracked.kind().displayName();
-            final long gold = ctx.session().awardWeaponHitGold(player.getUniqueId(), perGold, now);
+            // 2026-12-19 Insta Kill: each projectile that kills a zombie pays the
+            // flat +50 kill reward (credits + chat line come from the
+            // centralized payout in damageZombieFromSession) rather than this
+            // round's per-projectile / critical hit gold. Follow-up rounds that
+            // trace a corpse do not reach this branch, so each dead zombie is
+            // paid exactly once per burst.
+            final boolean instaKill = ctx.instaKillActiveFor(target, now);
+            final long gold = instaKill ? 0L
+                    : ctx.session().awardWeaponHitGold(player.getUniqueId(), perGold, now);
             ctx.damageZombieFromSession(target, player, damage);
             final boolean killed = !target.isValid() || target.isDead() || target.getHealth() <= 0.0;
             if (!killed) {
@@ -129,7 +137,11 @@ public final class MultiHitscanBehavior implements WeaponBehavior {
             if (!killed) {
                 ctx.playHitSound(player, type, critical);
             }
-            ctx.goldFeedback(player, gold, critical);
+            // Insta Kill kills printed their own "+50 Gold" line already; no
+            // "+0 Gold" and no "(Critical Hit)" tag for them.
+            if (!instaKill) {
+                ctx.goldFeedback(player, gold, critical);
+            }
         } else if (trace.blockHit() != null && trace.blockHit().getHitPosition() != null
                 && trace.blockDistance() > 0.3) {
             ctx.spawnImpactParticles(type, trace.endpoint(), false);

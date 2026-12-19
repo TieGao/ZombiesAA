@@ -49,6 +49,17 @@ public interface WeaponContext {
 
     void damageZombieFromSession(LivingEntity target, Player attacker, double amount);
 
+    /**
+     * True when Insta Kill would turn a hit on {@code target} into a kill at
+     * {@code now}: the session is RUNNING, the target is a tracked session
+     * zombie and the Insta Kill power-up is active. Behaviors use this to
+     * suppress their own per-projectile / per-pellet hit gold and its chat
+     * feedback; the flat Insta Kill kill reward (+50, multiplied by Double
+     * Gold) is credited and announced once per dead zombie inside
+     * {@link #damageZombieFromSession}.
+     */
+    boolean instaKillActiveFor(LivingEntity target, long now);
+
     void applyBulletEffects(LivingEntity target, GamePlayer gp, WeaponType type, long now);
 
     /**
@@ -61,7 +72,12 @@ public interface WeaponContext {
 
     void applyBurn(LivingEntity target, long now);
 
-    /** Chat hit feedback: {@code +<gold> Gold} (+ " (Critical Hit)"). */
+    /**
+     * Chat hit feedback for regular (non-Insta-Kill) hit gold:
+     * {@code +<gold> Gold} (+ " (Critical Hit)"). Insta Kill kills never go
+     * through this helper: their {@code +<reward> Gold} line is sent by the
+     * runtime's centralized kill payout, without the critical tag.
+     */
     void goldFeedback(Player player, long gold, boolean critical);
 
     void playHitSound(Player player, WeaponType type, boolean critical);

@@ -4,7 +4,9 @@ import io.github.zombiesaa.game.GamePlayer;
 import io.github.zombiesaa.game.GameSession;
 import io.github.zombiesaa.map.ComponentDefinition;
 import io.github.zombiesaa.weapon.WeaponType;
+import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.Sound;
 import org.bukkit.entity.Player;
 
@@ -28,9 +30,9 @@ public final class UltimateMachine implements MachineHandler {
             case UPGRADED -> {
                 player.getInventory().setItem(player.getInventory().getHeldItemSlot(),
                         host.weaponItems.create(result.upgraded()));
-                M4Runtime.message(player, "Upgraded " + held.getDisplayName() + " -> " + result.upgraded().getDisplayName()
-                        + " for " + result.cost() + " G (" + result.remainingGold() + " G left).",
-                        NamedTextColor.GREEN);
+                // 2026-12-20 in-game chat screenshot:
+                // "You have upgraded your Pistol to Ultimate!"
+                player.sendMessage(upgradeMessage(held, result.upgraded()));
                 M4Runtime.playPurchaseSound(player);
                 host.game.refreshHud();
             }
@@ -45,5 +47,28 @@ public final class UltimateMachine implements MachineHandler {
             }
             default -> M4Runtime.message(player, "You cannot use the Ultimate Machine now.", NamedTextColor.RED);
         }
+    }
+
+    /**
+     * [remake] Ultimate Machine success line from the 2026-12-20 in-game chat
+     * screenshot: {@code You have upgraded your <Weapon> to Ultimate!}
+     * (e.g. {@code You have upgraded your Pistol to Ultimate!}).
+     * "You have upgraded your ", " to " and "!" are yellow; the held weapon
+     * name and the reached tier are blue-purple ({@link NamedTextColor#LIGHT_PURPLE}),
+     * the tier in bold. The target word is "Ultimate" for the Ultimate forms
+     * (the screenshot case); for the multi-tier Gold Digger / Rainbow Rifle /
+     * Puncher upgrades it is the upgraded form's own display name so
+     * intermediate steps never claim to be Ultimate. The old cost /
+     * remaining-gold sentence is replaced; the cost charged and the returned
+     * UpgradeResult are unchanged.
+     */
+    static Component upgradeMessage(final WeaponType current, final WeaponType upgraded) {
+        final String target = "Ultimate".equals(upgraded.getUpgradeTierLabel())
+                ? "Ultimate" : upgraded.getDisplayName();
+        return Component.text("You have upgraded your ", NamedTextColor.YELLOW)
+                .append(Component.text(current.getDisplayName(), NamedTextColor.LIGHT_PURPLE))
+                .append(Component.text(" to ", NamedTextColor.YELLOW))
+                .append(Component.text(target, NamedTextColor.LIGHT_PURPLE, TextDecoration.BOLD))
+                .append(Component.text("!", NamedTextColor.YELLOW));
     }
 }

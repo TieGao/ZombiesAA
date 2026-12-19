@@ -75,6 +75,7 @@ public final class ChainLightningBehavior implements WeaponBehavior {
         final Map<UUID, HitAccumulator> hits = new LinkedHashMap<>();
         long totalGold = 0L;
         int killCount = 0;
+        boolean anyInstaKill = false;
         Location previous = eye.clone();
         for (final LivingEntity target : targets) {
             if (!target.isValid() || target.isDead() || target.getHealth() <= 0.0
@@ -85,7 +86,14 @@ public final class ChainLightningBehavior implements WeaponBehavior {
             final String targetName = tracked == null ? target.getName() : tracked.kind().displayName();
             final Location center = target.getLocation().clone()
                     .add(0.0, target.getHeight() * 0.55, 0.0);
-            final long gold = ctx.session().awardWeaponHitGold(player.getUniqueId(), perGold, now);
+            // 2026-12-19 Insta Kill: every chained zombie that dies pays the flat
+            // +50 kill reward (credited + announced once per target inside
+            // damageZombieFromSession) instead of the Zapper's per-target hit
+            // gold / critical bonus.
+            final boolean instaKill = ctx.instaKillActiveFor(target, now);
+            final long gold = instaKill ? 0L
+                    : ctx.session().awardWeaponHitGold(player.getUniqueId(), perGold, now);
+            anyInstaKill |= instaKill;
             ctx.damageZombieFromSession(target, player, damage);
             final boolean killed = !target.isValid() || target.isDead() || target.getHealth() <= 0.0;
             if (!killed) {
@@ -108,7 +116,13 @@ public final class ChainLightningBehavior implements WeaponBehavior {
         }
         if (!hits.isEmpty()) {
             ctx.activeWorld().playSound(primaryLocation, Sound.ENTITY_LIGHTNING_BOLT_IMPACT, 0.55f, 1.35f);
-            ctx.goldFeedback(player, totalGold, critical);
+            // Insta Kill kills already printed their own "+50 Gold" lines; the
+            // aggregated hit-gold line is suppressed for them (no "+0 Gold", no
+            // "(Critical Hit)"). A mixed volley with a non-Insta-Kill target
+            // still reports the regular hit gold it actually paid.
+            if (!anyInstaKill || totalGold > 0L) {
+                ctx.goldFeedback(player, totalGold, critical);
+            }
         }
     }
 }

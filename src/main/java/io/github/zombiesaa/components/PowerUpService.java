@@ -1,5 +1,7 @@
 package io.github.zombiesaa.components;
 
+import com.destroystokyo.paper.profile.PlayerProfile;
+import com.destroystokyo.paper.profile.ProfileProperty;
 import io.github.zombiesaa.game.GamePhase;
 import io.github.zombiesaa.game.GamePlayer;
 import io.github.zombiesaa.game.GameSession;
@@ -8,12 +10,16 @@ import io.github.zombiesaa.map.MapDefinition;
 import io.github.zombiesaa.map.WindowDefinition;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.Particle;
 import org.bukkit.Sound;
+import org.bukkit.SoundCategory;
 import org.bukkit.World;
+import org.bukkit.block.Block;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
@@ -21,11 +27,17 @@ import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.inventory.ItemFlag;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.inventory.meta.SkullMeta;
 import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.util.BoundingBox;
+import org.bukkit.util.Vector;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -35,18 +47,51 @@ import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * Power-ups: applying the six AA team effects, the per-kill glowing drop
- * (NETHER_STAR item with a PDC tag), pickup handling, timed expiry and debug
+ * (type-specific item with a PDC tag), pickup handling, timed expiry and debug
  * hooks. Only one unclaimed drop is kept at a time; Bonus Gold is not offered
  * after it has been used or after round 15. Drops near a window are moved to
  * that window's repair strip so they stay reachable.
+ *
+ * <p>Presentation follows {@code 07_图片资料/原版默认UI/Power-up拾取标题横幅样式.md}
+ * (§1 ground label, §2.1 pickup chat banner, §2.3 pickup sound, §四 remake
+ * notes): the drop hovers about two blocks above the floor with an ALL-CAPS
+ * bold theme-coloured title, flashes white during its last 10 seconds, and
+ * pickup prints the original-style chat line instead of a custom sentence.
+ *
+ * <p>Drop models (2026-12-20 "power-up 掉落物造型还原"): Double Gold =
+ * {@code SUNFLOWER}, Max Ammo = {@code ARROW}, Bonus Gold = {@code GOLD_BLOCK},
+ * Shopping Spree = {@code ENDER_CHEST}, Carpenter / Insta Kill =
+ * {@code PLAYER_HEAD} with a locally built skull texture (no network lookup).
+ * The material mapping is {@link #dropMaterial(PowerUpType)}; the source head
+ * name/hash/base64 live on {@link PowerUpType} and are recorded in
+ * {@code verify/2026-12-19_powerup_drop_styles.md}.</p>
  */
 public final class PowerUpService {
     /** Vanilla item entity despawn age; a drop's starting age is set from the configured lifetime. */
     private static final int VANILLA_ITEM_DESPAWN_TICKS = 6_000;
+    /** [remake] §1: the drop title blinks white during the last 10 seconds before it disappears. */
+    private static final long DROP_FLASH_WINDOW_MILLIS = 10_000L;
+    /** Half-period of the white/theme blink; the HUD tick runs every 10 ticks (0.5 s). */
+    private static final long DROP_FLASH_PERIOD_MILLIS = 500L;
+    /** [remake] §1: original drops hover roughly two blocks above the floor. */
+    private static final double DROP_HOVER_HEIGHT = 2.0;
 
     private final M4Runtime host;
     private final NamespacedKey powerUpKey;
-    private final Map<UUID, PowerUpType> powerUpDrops = new HashMap<>();
+    private final Map<UUID, DropState> powerUpDrops = new HashMap<>();
+
+    /** Runtime data for one unclaimed drop: its type, expiry and current blink phase. */
+    private static final class DropState {
+        private final PowerUpType type;
+        private final long expiresAtMillis;
+        private boolean whiteFlash;
+
+        private DropState(final PowerUpType type, final long expiresAtMillis, final boolean whiteFlash) {
+            this.type = type;
+            this.expiresAtMillis = expiresAtMillis;
+            this.whiteFlash = whiteFlash;
+        }
+    }
 
     PowerUpService(final M4Runtime host) {
         this.host = host;
@@ -57,7 +102,14 @@ public final class PowerUpService {
     // Applying a power-up
     // ------------------------------------------------------------------
 
-    /** Applies a power-up to the active session and performs its runtime side effects. */
+    /**
+     * Applies a power-up to the active session and performs its runtime side effects.
+     *
+     * <p>{@code reason} is retained for callers (the debug command already reports
+     * its own feedback) but is no longer appended to the public chat banner: the
+     * original power-up message is only {@code <player> activated <name>...}
+     * (§2.1).
+     */
     public boolean applyPowerUp(final Player source, final PowerUpType type, final String reason) {
         final GameSession session = host.game.currentSession();
         if (session == null) {
@@ -70,19 +122,13 @@ public final class PowerUpService {
                 if (type == PowerUpType.CARPENTER) {
                     host.game.restoreAllBrokenWindows();
                 }
-                final String text = switch (type) {
-                    case INSTA_KILL -> "Insta Kill activated for 10s!";
-                    case MAX_AMMO -> "Max Ammo! All guns are refilled.";
-                    case DOUBLE_GOLD -> "Double Gold activated for 30s!";
-                    case SHOPPING_SPREE -> "Shopping Spree! Lucky Chest costs 100 G for 20s!";
-                    case CARPENTER -> "Carpenter! All windows repaired and +200 G to everyone.";
-                    case BONUS_GOLD -> "Bonus Gold! +500 G to everyone.";
-                };
-                M4Runtime.broadcast(session, text + (reason == null || reason.isBlank() ? "" : " [" + reason + "]"),
-                        type == PowerUpType.INSTA_KILL || type == PowerUpType.DOUBLE_GOLD
-                                ? NamedTextColor.RED : NamedTextColor.GOLD);
+                // [remake] §2.1: the original pickup banner is a chat line in the
+                // form "<player> activated <bold themed name>[ for Ns]!". The
+                // player name is aqua &b per the 2026-12-20 in-game screenshot.
+                final String playerName = source != null ? source.getName() : "Someone";
+                broadcastMessage(session, pickupAnnouncement(playerName, type));
                 if (source != null) {
-                    source.playSound(source.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 1.0f, 1.2f);
+                    playActivationSound(source, type);
                 }
                 host.game.refreshHud();
                 return true;
@@ -102,6 +148,48 @@ public final class PowerUpService {
             default -> {
                 return false;
             }
+        }
+    }
+
+    /**
+     * Per-power-up activation sounds (2026-12-20 user in-game sound cues).
+     * Played only to the picker at their own position; the SoundCategory
+     * mirrors the user's {@code /playsound ... <source> @s ~ ~ ~} cue:
+     *
+     * <ul>
+     *   <li><b>INSTA_KILL</b>: exact cue
+     *       {@code /playsound minecraft:entity.zombie_horse.death hostile @s ~ ~ ~ 1 0}
+     *       → {@link Sound#ENTITY_ZOMBIE_HORSE_DEATH}, HOSTILE, 1.0 / 0.0;</li>
+     *   <li><b>DOUBLE_GOLD</b>: user "应该是给马/驴装配装备?" → horse-armour
+     *       equip {@link Sound#ENTITY_HORSE_ARMOR}, NEUTRAL, 1.0 / 1.0
+     *       [待实机核对];</li>
+     *   <li><b>MAX_AMMO</b>: user "可能也是给马/驴装配的某种音效" → the other
+     *       equine equip sound {@link Sound#ENTITY_DONKEY_CHEST}, NEUTRAL,
+     *       1.0 / 1.0 [待实机核对];</li>
+     *   <li><b>BONUS_GOLD</b>: user "玩家升级大等级音效" →
+     *       {@link Sound#ENTITY_PLAYER_LEVELUP}, PLAYERS, 1.0 / 1.0
+     *       [实机线索] (this replaces the old shared 0.8-pitch level-up only
+     *       for Bonus Gold);</li>
+     *   <li><b>CARPENTER</b> / <b>SHOPPING_SPREE</b>: no cue from the user; keep
+     *       the previous shared pickup sound ENTITY_PLAYER_LEVELUP 1.0 / 0.8
+     *       (PLAYERS).</li>
+     * </ul>
+     */
+    private static void playActivationSound(final Player player, final PowerUpType type) {
+        final Location at = player.getLocation();
+        switch (type) {
+            case INSTA_KILL -> player.playSound(at, Sound.ENTITY_ZOMBIE_HORSE_DEATH,
+                    SoundCategory.HOSTILE, 1.0f, 0.0f);
+            case DOUBLE_GOLD -> player.playSound(at, Sound.ENTITY_HORSE_ARMOR,
+                    SoundCategory.NEUTRAL, 1.0f, 1.0f);
+            case MAX_AMMO -> player.playSound(at, Sound.ENTITY_DONKEY_CHEST,
+                    SoundCategory.NEUTRAL, 1.0f, 1.0f);
+            case BONUS_GOLD -> player.playSound(at, Sound.ENTITY_PLAYER_LEVELUP,
+                    SoundCategory.PLAYERS, 1.0f, 1.0f);
+            // Carpenter / Shopping Spree: user did not specify a cue — keep the
+            // previous shared low-pitched level-up chime.
+            case CARPENTER, SHOPPING_SPREE -> player.playSound(at, Sound.ENTITY_PLAYER_LEVELUP,
+                    SoundCategory.PLAYERS, 1.0f, 0.8f);
         }
     }
 
@@ -129,6 +217,96 @@ public final class PowerUpService {
         M4Runtime.send(sender, (applied ? "Applied " : "Could not apply ") + type.getId()
                 + " to " + target.getName() + ".", applied ? NamedTextColor.GREEN : NamedTextColor.YELLOW);
         return applied;
+    }
+
+    /**
+     * Builds the original-style pickup chat banner (§2.1):
+     *
+     * <ul>
+     *   <li>Max Ammo / Carpenter / Bonus Gold: {@code <name> activated <bold name>!}</li>
+     *   <li>Insta Kill / Shopping Spree: {@code <name> activated <bold name> for Ns!}</li>
+     *   <li>Double Gold: {@code <name> activated <bold name> for <red 30s>!}</li>
+     *   <li>Shopping Spree adds a second line:
+     *       {@code "  > The Lucky Chest is temporarily dirt cheap. Buy now!"}</li>
+     * </ul>
+     *
+     * The whole sentence is yellow {@code &e}; the player name is aqua
+     * {@code &b} (2026-12-20 in-game screenshot), the power-up name is bold and
+     * in its theme colour, and the seconds of every timed line are red
+     * {@code &c} (screenshot-confirmed for Double Gold's {@code 30s}; Insta
+     * Kill's {@code 10s} and Shopping Spree's {@code 20s} use the same red).
+     * The plain text (what client mods regex-match) is exactly
+     * {@code <player> activated <Power-up name>[ for Ns]!}.
+     */
+    static Component pickupAnnouncement(final String playerName, final PowerUpType type) {
+        final Component line = Component.text()
+                .append(Component.text(playerName, NamedTextColor.AQUA))
+                .append(Component.text(" activated ", NamedTextColor.YELLOW))
+                .append(Component.text(type.getDisplayName(), themeColor(type), TextDecoration.BOLD))
+                .append(pickupSuffix(type))
+                .build();
+        if (type != PowerUpType.SHOPPING_SPREE) {
+            return line;
+        }
+        // Raw §2.1 string:
+        // "&r  &r&e&l> &r&eThe &r&5Lucky Chest &r&eis temporarily dirt cheap. Buy now!&r"
+        return line.append(Component.newline())
+                .append(Component.text("  ", NamedTextColor.YELLOW))
+                .append(Component.text("> ", NamedTextColor.YELLOW, TextDecoration.BOLD))
+                .append(Component.text("The ", NamedTextColor.YELLOW))
+                .append(Component.text("Lucky Chest", NamedTextColor.DARK_PURPLE))
+                .append(Component.text(" is temporarily dirt cheap. Buy now!", NamedTextColor.YELLOW));
+    }
+
+    /** {@code "!"} or {@code " for Ns!"}; every timed line marks its seconds in red ({@code &c}). */
+    private static Component pickupSuffix(final PowerUpType type) {
+        if (!type.isTimed()) {
+            return Component.text("!", NamedTextColor.YELLOW);
+        }
+        return Component.text(" for ", NamedTextColor.YELLOW)
+                .append(Component.text((type.getDurationMillis() / 1000L) + "s", NamedTextColor.RED))
+                .append(Component.text("!", NamedTextColor.YELLOW));
+    }
+
+    /** Sends one component message to every online participant (same audience as M4Runtime.broadcast). */
+    private static void broadcastMessage(final GameSession session, final Component message) {
+        if (session == null) {
+            return;
+        }
+        for (final GamePlayer gp : session.getPlayers()) {
+            final Player online = Bukkit.getPlayer(gp.getUuid());
+            if (online != null && online.isOnline()) {
+                online.sendMessage(message);
+            }
+        }
+    }
+
+    /** Maps the pure-JDK legacy colour code of a power-up to its Adventure colour. */
+    private static NamedTextColor themeColor(final PowerUpType type) {
+        return switch (type.themedColorCode()) {
+            case 'c' -> NamedTextColor.RED;          // #FF5555
+            case '9' -> NamedTextColor.BLUE;         // #5555FF
+            case '6' -> NamedTextColor.GOLD;         // #FFAA00
+            case '5' -> NamedTextColor.DARK_PURPLE;  // #AA00AA
+            default -> NamedTextColor.WHITE;
+        };
+    }
+
+    /**
+     * Ground-label title: ALL-CAPS, BOLD, theme-coloured name; the blink-off
+     * phase is the same bold title in white. Bold is part of the title on both
+     * halves of the blink (2026-12-20 model restoration request).
+     */
+    private static Component dropTitle(final PowerUpType type, final boolean whiteFlash) {
+        return Component.text(type.allCapsTitle(),
+                whiteFlash ? NamedTextColor.WHITE : themeColor(type), TextDecoration.BOLD);
+    }
+
+    /** True while a drop is within its last 10 s and on the white half of the 0.5 s blink. */
+    private static boolean isWhiteFlashPhase(final long now, final long expiresAtMillis) {
+        final long remaining = expiresAtMillis - now;
+        return remaining > 0L && remaining <= DROP_FLASH_WINDOW_MILLIS
+                && ((now / DROP_FLASH_PERIOD_MILLIS) & 1L) == 0L;
     }
 
     // ------------------------------------------------------------------
@@ -164,41 +342,152 @@ public final class PowerUpService {
         spawnPowerUpDrop(deathLocation, chosen, lifetimeSeconds);
     }
 
-    /** Drops a visible tagged power-up item; exposed for admin/testing hooks. */
+    /**
+     * Drops a visible tagged power-up item; exposed for admin/testing hooks.
+     * The item entity hovers {@link #DROP_HOVER_HEIGHT} blocks above the
+     * collision surface under the drop point (gravity off, zero velocity), is
+     * type-specific (sunflower / arrow / gold block / ender chest / textured
+     * player head), is labelled with the ALL-CAPS bold theme-coloured title, and
+     * blinks white during the last 10 s of its lifetime.
+     */
     void spawnPowerUpDrop(final Location location, final PowerUpType type, final int lifetimeSeconds) {
         if (location == null || location.getWorld() == null || type == null) {
             return;
         }
         final Location dropLoc = relocateDropOutOfWindow(location);
-        final ItemStack stack = new ItemStack(Material.NETHER_STAR);
-        final ItemMeta meta = stack.getItemMeta();
-        if (meta == null) {
+        final Location hoverLoc = hoverLocation(dropLoc);
+        final int lifeSeconds = Math.max(1, lifetimeSeconds);
+        final long now = System.currentTimeMillis();
+        final long expiresAt = now + lifeSeconds * 1000L;
+        final boolean startWhite = isWhiteFlashPhase(now, expiresAt);
+        final Component title = dropTitle(type, startWhite);
+        final ItemStack stack = createDropStack(type, title);
+        if (stack == null) {
             return;
         }
-        meta.displayName(Component.text(type.getDisplayName() + " Power-up", NamedTextColor.LIGHT_PURPLE));
+        final Item dropped;
+        try {
+            dropped = hoverLoc.getWorld().dropItemNaturally(hoverLoc, stack);
+        } catch (final RuntimeException ex) {
+            host.plugin.getLogger().warning("Could not drop " + type.getId() + " power-up: " + ex);
+            return;
+        }
+        dropped.setPickupDelay(10);
+        // Keep the item floating where it was placed: no gravity, no random
+        // "dropItemNaturally" scatter velocity.
+        dropped.setGravity(false);
+        dropped.setVelocity(new Vector(0.0, 0.0, 0.0));
+        dropped.setTicksLived(Math.max(1, VANILLA_ITEM_DESPAWN_TICKS - lifeSeconds * 20));
+        dropped.customName(title);
+        dropped.setCustomNameVisible(true);
+        dropped.getPersistentDataContainer().set(powerUpKey, PersistentDataType.STRING, type.getId());
+        powerUpDrops.put(dropped.getUniqueId(), new DropState(type, expiresAt, startWhite));
+        spawnDropParticles(hoverLoc);
+        dropLoc.getWorld().playSound(dropLoc, Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.9f, 1.3f);
+    }
+
+    /**
+     * Builds the type-specific ground-drop item (2026-12-20 user request:
+     * restore the original power-up models). All meta edits (display name, lore,
+     * skull profile and the PDC pickup tag) happen on one {@link ItemMeta} that
+     * is committed once with {@code setItemMeta}, so the tag read by
+     * {@link #onPickupPowerUp} / {@link #isPowerUpStack} survives the skull
+     * profile and every material type.
+     */
+    private ItemStack createDropStack(final PowerUpType type, final Component title) {
+        final ItemStack stack = new ItemStack(dropMaterial(type));
+        final ItemMeta meta = stack.getItemMeta();
+        if (meta == null) {
+            return null;
+        }
+        // [remake] §1: original label is the plain ALL-CAPS power-up name, single
+        // line, no exclamation mark, painted bold in the power-up's theme colour.
+        meta.displayName(title);
         meta.lore(List.of(
                 Component.text(type.isTimed()
                         ? "Team effect for " + (type.getDurationMillis() / 1000L) + "s"
                         : "Instant team effect", NamedTextColor.GRAY),
                 Component.text("Pick up to activate", NamedTextColor.YELLOW)));
         meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES);
+        if (meta instanceof SkullMeta skull && type.usesHeadTexture()) {
+            applyHeadTexture(skull, type);
+        }
         meta.getPersistentDataContainer().set(powerUpKey, PersistentDataType.STRING, type.getId());
         stack.setItemMeta(meta);
-        final Item dropped;
-        try {
-            dropped = dropLoc.getWorld().dropItemNaturally(dropLoc, stack);
-        } catch (final RuntimeException ex) {
-            host.plugin.getLogger().warning("Could not drop " + type.getId() + " power-up: " + ex);
+        return stack;
+    }
+
+    /** Maps the pure-JDK drop model of a power-up to its Bukkit item material. */
+    private static Material dropMaterial(final PowerUpType type) {
+        return switch (type.dropModel()) {
+            case SUNFLOWER -> Material.SUNFLOWER;       // DOUBLE_GOLD
+            case ARROW -> Material.ARROW;               // MAX_AMMO
+            case GOLD_BLOCK -> Material.GOLD_BLOCK;     // BONUS_GOLD
+            case ENDER_CHEST -> Material.ENDER_CHEST;   // SHOPPING_SPREE
+            case PLAYER_HEAD -> Material.PLAYER_HEAD;   // CARPENTER, INSTA_KILL
+        };
+    }
+
+    /**
+     * Applies the locally-built head texture (no network lookup), following
+     * {@code zombie/ZombieHead.createItem()}: synthetic owner UUID + Paper
+     * {@link PlayerProfile} property {@code textures=<base64>} whose decoded URL
+     * points at {@code http://textures.minecraft.net/texture/<hash>}. The
+     * source head name/hash/base64 are on {@link PowerUpType} and recorded in
+     * {@code verify/2026-12-19_powerup_drop_styles.md}.
+     */
+    private static void applyHeadTexture(final SkullMeta skull, final PowerUpType type) {
+        final String base64 = type.headTextureBase64();
+        if (base64 == null) {
             return;
         }
-        dropped.setPickupDelay(10);
-        dropped.setTicksLived(Math.max(1, VANILLA_ITEM_DESPAWN_TICKS
-                - Math.max(1, lifetimeSeconds) * 20));
-        dropped.customName(Component.text(type.getDisplayName() + " Power-up", NamedTextColor.LIGHT_PURPLE));
-        dropped.setCustomNameVisible(true);
-        dropped.getPersistentDataContainer().set(powerUpKey, PersistentDataType.STRING, type.getId());
-        powerUpDrops.put(dropped.getUniqueId(), type);
-        dropLoc.getWorld().playSound(dropLoc, Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.9f, 1.3f);
+        final UUID ownerId = UUID.nameUUIDFromBytes(
+                ("zombiesaa:powerup:" + type.getId()).getBytes(StandardCharsets.UTF_8));
+        final PlayerProfile profile = Bukkit.createProfile(ownerId, "zombiesaa_powerup");
+        profile.setProperty(new ProfileProperty("textures", base64));
+        skull.setPlayerProfile(profile);
+    }
+
+    /**
+     * [remake] Returns the drop position raised about two blocks above the
+     * collision surface below {@code origin}. Using the block collision shape
+     * (not just the block Y) keeps carpets/slabs accurate, so the hovering item
+     * stays inside vanilla's ~2.3-block vertical pickup reach while standing.
+     */
+    private static Location hoverLocation(final Location origin) {
+        final World world = origin.getWorld();
+        if (world == null) {
+            return origin.clone();
+        }
+        final int blockX = (int) Math.floor(origin.getX());
+        final int blockZ = (int) Math.floor(origin.getZ());
+        final int startY = Math.min(world.getMaxHeight() - 1, (int) Math.floor(origin.getY()));
+        for (int y = startY; y >= world.getMinHeight(); y--) {
+            final Block block = world.getBlockAt(blockX, y, blockZ);
+            final Collection<BoundingBox> boxes = block.getCollisionShape().getBoundingBoxes();
+            double top = Double.NaN;
+            for (final BoundingBox box : boxes) {
+                if (Double.isNaN(top) || box.getMaxY() > top) {
+                    top = box.getMaxY();
+                }
+            }
+            if (!Double.isNaN(top)) {
+                return new Location(world, origin.getX(), top + DROP_HOVER_HEIGHT, origin.getZ());
+            }
+        }
+        return new Location(world, origin.getX(), origin.getY() + DROP_HOVER_HEIGHT, origin.getZ());
+    }
+
+    /** [remake] §1: white burst/smoke puff at the drop point (original drops emit white particles). */
+    private static void spawnDropParticles(final Location at) {
+        final World world = at.getWorld();
+        if (world == null) {
+            return;
+        }
+        world.spawnParticle(Particle.EXPLOSION, at, 1, 0.0, 0.0, 0.0, 0.0);
+        world.spawnParticle(Particle.CLOUD, at, 12, 0.35, 0.2, 0.35, 0.02);
+        world.spawnParticle(Particle.WHITE_SMOKE, at, 10, 0.4, 0.25, 0.4, 0.03);
+        world.spawnParticle(Particle.POOF, at, 6, 0.3, 0.2, 0.3, 0.02);
     }
 
     /**
@@ -327,6 +616,7 @@ public final class PowerUpService {
 
     /** Called once per HUD tick while a session exists: expires timed power-ups. */
     public void tick(final long now) {
+        updatePowerUpDropTitles(now);
         final GameSession session = host.game.currentSession();
         if (session == null) {
             return;
@@ -342,6 +632,38 @@ public final class PowerUpService {
             }
             M4Runtime.broadcast(session, "Power-up ended: " + names + ".", NamedTextColor.GRAY);
             host.game.refreshHud();
+        }
+    }
+
+    /**
+     * Called once per HUD tick (every 10 ticks = 0.5 s): blinks the hover title
+     * white/theme during the last 10 s and removes drops that reached their
+     * lifetime even where vanilla item ageing is paused.
+     */
+    private void updatePowerUpDropTitles(final long now) {
+        if (powerUpDrops.isEmpty()) {
+            return;
+        }
+        final Iterator<Map.Entry<UUID, DropState>> iterator = powerUpDrops.entrySet().iterator();
+        while (iterator.hasNext()) {
+            final Map.Entry<UUID, DropState> entry = iterator.next();
+            final DropState state = entry.getValue();
+            final org.bukkit.entity.Entity entity = Bukkit.getEntity(entry.getKey());
+            if (!(entity instanceof Item item) || !item.isValid()) {
+                iterator.remove();
+                continue;
+            }
+            if (now >= state.expiresAtMillis) {
+                item.remove();
+                iterator.remove();
+                continue;
+            }
+            final boolean whiteFlash = isWhiteFlashPhase(now, state.expiresAtMillis);
+            if (whiteFlash != state.whiteFlash) {
+                state.whiteFlash = whiteFlash;
+                item.customName(dropTitle(state.type, whiteFlash));
+                item.setCustomNameVisible(true);
+            }
         }
     }
 

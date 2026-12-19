@@ -74,6 +74,7 @@ public final class GameCoreSelfTest {
         testDoors();
         testWindows();
         testDownedAndAllDown();
+        testDeadAndRoundStartRevive();
         testGameOverFreezesGameplay();
 
         System.out.println("GAME_SELFTEST_PASS=" + passed);
@@ -1325,6 +1326,120 @@ public final class GameCoreSelfTest {
         d = s3.markPlayerDowned(r.getUuid());
         check(!d.justDowned() && !d.allDown(), "down is refused after victory");
         check(!r.isDowned(), "r stays alive after the refused down in a victory");
+    }
+
+    // ------------------------------------------------------------------
+    // DEAD (30 s revive window expired) + next-round resurrection
+    // ------------------------------------------------------------------
+
+    private static void testDeadAndRoundStartRevive() {
+        // Pure GamePlayer transitions first.
+        final GamePlayer pure = new GamePlayer(id(87), "Pia");
+        check(!pure.isDead(), "new player is not DEAD");
+        check(!pure.markDead(), "an alive player cannot be marked DEAD");
+        check(!pure.isDead() && !pure.isDowned(), "refused markDead leaves the player alive");
+        check(pure.markDowned(), "pure player goes down");
+        check(!pure.isDead() && pure.isDowned(), "a freshly downed player is not DEAD");
+        check(pure.markDead(), "downed -> DEAD is the only markDead transition");
+        check(pure.isDead() && pure.isDowned(), "DEAD keeps the downed flag");
+        check(!pure.markDead(), "repeated markDead is a no-op (false)");
+        check(!pure.revive(), "revive() returns false for a DEAD player");
+        check(pure.isDead() && pure.isDowned(), "refused revive() leaves DEAD + downed intact");
+        check(pure.reviveAtRoundStart(), "reviveAtRoundStart brings back a DEAD player");
+        check(!pure.isDowned() && !pure.isDead(), "reviveAtRoundStart clears downed and DEAD");
+        check(!pure.reviveAtRoundStart(), "repeated reviveAtRoundStart is a no-op (false)");
+        check(!pure.revive(), "revive() still refuses an alive player");
+        check(pure.markDowned(), "a round-start-revived player can be downed again");
+        check(!pure.isDead(), "re-downed player starts alive-side again, not DEAD");
+        check(pure.reviveAtRoundStart(), "reviveAtRoundStart also lifts a non-DEAD downed player");
+        check(!pure.isDowned() && !pure.isDead(), "non-DEAD downed player is alive after round start");
+
+        final GamePlayer a = new GamePlayer(id(81), "Ada");
+        final GamePlayer b = new GamePlayer(id(82), "Bob");
+        final GamePlayer c = new GamePlayer(id(83), "Cid");
+        final GameSession s = new GameSession("aa", List.of(a, b, c));
+
+        // Only RUNNING + downed can become DEAD.
+        check(!s.markPlayerDead(a.getUuid()),
+                "markPlayerDead is refused in COUNTDOWN / for an alive player");
+        check(!a.isDead() && !a.isDowned(), "refused markPlayerDead changes nothing");
+        check(!s.isPlayerDead(a.getUuid()), "isPlayerDead is false for an alive player");
+        check(s.markRunning(), "dead-state session is RUNNING");
+        check(!s.markPlayerDead(a.getUuid()), "markPlayerDead is refused for an alive player while RUNNING");
+        check(!a.isDead(), "alive player is still not DEAD after the refused call");
+        check(!s.markPlayerDead(null), "markPlayerDead(null) is a no-op");
+        check(!s.markPlayerDead(id(999)), "markPlayerDead(unknown) is a no-op");
+        check(!s.isPlayerDead(id(999)), "isPlayerDead(unknown) is false");
+        check(s.beginRound(1, 5), "dead-state session starts round 1");
+
+        check(s.markPlayerDowned(a.getUuid()).justDowned(), "down a");
+        check(!a.isDead(), "freshly downed a is not DEAD yet");
+        check(!s.isPlayerDead(a.getUuid()), "isPlayerDead false while a is still revivable");
+        check(s.markPlayerDead(a.getUuid()), "markPlayerDead: downed -> DEAD while RUNNING");
+        check(a.isDead() && a.isDowned(), "DEAD is a sub-state of downed (both flags set)");
+        check(s.isPlayerDead(a.getUuid()), "session reports a as DEAD");
+        check(!s.markPlayerDead(a.getUuid()), "repeated markPlayerDead is a no-op (false)");
+        eq(2L, s.aliveCount(), "a DEAD player is not counted alive");
+        check(!s.isAllDown(), "DEAD with two alive teammates is not all-down");
+        eq(GamePhase.RUNNING, s.getPhase(), "DEAD with two alive teammates keeps RUNNING");
+        check(!s.markPlayerDowned(a.getUuid()).justDowned(), "markPlayerDowned on a DEAD player is a no-op");
+        check(a.isDead() && a.isDowned(), "DEAD state survives a repeated down attempt");
+
+        // a DEAD player can no longer be revived by the single-player revive path.
+        check(!s.revivePlayer(a.getUuid()), "session.revivePlayer refuses a DEAD player");
+        check(a.isDead() && a.isDowned(), "refused session revive leaves a DEAD");
+
+        // Next-round resurrection brings back every still-downed / DEAD player.
+        check(s.markPlayerDowned(b.getUuid()).justDowned(), "down b as well");
+        final List<UUID> revived = s.reviveAllAtRoundStart();
+        eq(List.of(a.getUuid(), b.getUuid()), revived,
+                "reviveAllAtRoundStart returns DEAD and downed players in session order");
+        check(!a.isDowned() && !a.isDead(), "round-start revive clears a's downed + DEAD flags");
+        check(!b.isDowned() && !b.isDead(), "round-start revive clears b's downed flag");
+        eq(3L, s.aliveCount(), "all three players are alive again");
+        check(s.reviveAllAtRoundStart().isEmpty(), "repeated reviveAllAtRoundStart returns nothing");
+        eq(3L, s.aliveCount(), "repeated reviveAllAtRoundStart is idempotent");
+        check(!s.isPlayerDead(a.getUuid()), "a is no longer reported DEAD");
+        check(a.markDowned(), "a can go down again in a later round");
+        check(!a.isDead(), "re-downed a does not inherit DEAD");
+        check(s.markPlayerDead(a.getUuid()), "re-downed a can expire to DEAD again");
+
+        // Manual abort to GAME_OVER: markPlayerDead / round-start revive are refused.
+        final GamePlayer x = new GamePlayer(id(84), "Xan");
+        final GamePlayer y = new GamePlayer(id(85), "Yul");
+        final GameSession aborted = new GameSession("aa", List.of(x, y));
+        check(aborted.markRunning(), "abort-boundary session is RUNNING");
+        check(aborted.markPlayerDowned(x.getUuid()).justDowned(), "down x while RUNNING");
+        check(aborted.markGameOver(false), "manual abort moves the session to GAME_OVER");
+        check(!aborted.markPlayerDead(x.getUuid()), "GAME_OVER refuses markPlayerDead");
+        check(x.isDowned() && !x.isDead(), "x stays a revivable downed player after the refused DEAD");
+        check(aborted.reviveAllAtRoundStart().isEmpty(), "GAME_OVER refuses reviveAllAtRoundStart");
+        check(x.isDowned() && !x.isDead(), "GAME_OVER round-start revive leaves x unchanged");
+
+        // All-down GAME_OVER: the last player is never marked DEAD.
+        final GamePlayer solo = new GamePlayer(id(86), "Sol");
+        final GameSession soloSession = new GameSession("aa", List.of(solo));
+        check(soloSession.markRunning(), "solo dead-state session is RUNNING");
+        check(soloSession.beginRound(1, 1), "solo dead-state session starts round 1");
+        final GameSession.DownResult lastDown = soloSession.markPlayerDowned(solo.getUuid());
+        check(lastDown.justDowned() && lastDown.allDown(), "solo down is immediately all-down");
+        eq(GamePhase.GAME_OVER, soloSession.getPhase(), "solo down flips the session to GAME_OVER");
+        check(!soloSession.markPlayerDead(solo.getUuid()), "all-down GAME_OVER refuses markPlayerDead");
+        check(solo.isDowned() && !solo.isDead(), "the last downed player never becomes DEAD");
+        check(soloSession.isAllDown(), "all-down still counts the downed last player");
+        check(!soloSession.revivePlayer(solo.getUuid()), "GAME_OVER refuses revivePlayer as before");
+        check(soloSession.reviveAllAtRoundStart().isEmpty(), "GAME_OVER lists nobody for round-start revive");
+        check(solo.isDowned() && !solo.isDead(), "refused GAME_OVER round-start revive changes nothing");
+
+        // Victory GAME_OVER with a downed player: DEAD is refused there as well.
+        final GamePlayer v1 = new GamePlayer(id(88), "Vic");
+        final GamePlayer v2 = new GamePlayer(id(89), "Wen");
+        final GameSession won = new GameSession("aa", List.of(v1, v2));
+        check(won.markRunning(), "victory-boundary session is RUNNING");
+        check(won.markPlayerDowned(v2.getUuid()).justDowned(), "down v2 before the victory");
+        check(won.markGameOver(true), "victory moves the session to GAME_OVER");
+        check(!won.markPlayerDead(v2.getUuid()), "victory GAME_OVER refuses markPlayerDead");
+        check(v2.isDowned() && !v2.isDead(), "v2 stays a revivable downed player after the victory");
     }
 
     // ------------------------------------------------------------------

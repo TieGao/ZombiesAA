@@ -1,6 +1,7 @@
 package io.github.zombiesaa.game;
 
 import io.github.zombiesaa.components.PerkType;
+import io.github.zombiesaa.components.PowerUpType;
 import io.github.zombiesaa.weapon.HeldFireCadence;
 import io.github.zombiesaa.weapon.ShotBehavior;
 import io.github.zombiesaa.weapon.WeaponFamily;
@@ -69,6 +70,7 @@ public final class M3FeatureSelfTest {
         testPureUpgradePurchases();
         testPuncherSpecialCooldown();
         testShotgunPelletLedger();
+        testInstaKillGold();
         System.out.println("M3_SELFTEST_PASS=" + passed);
     }
 
@@ -565,5 +567,112 @@ public final class M3FeatureSelfTest {
                 "zero-health target has no landing pellet");
         eq(0L, dead.totalGold(), "zero-health target pays nothing");
         check(dead.isEmpty(), "zero-health target is not recorded");
+    }
+
+    /**
+     * 2026-12-19 Insta Kill gold (B1/B2): while Insta Kill is active every
+     * zombie kill pays a flat base 50 G (scaled by the session multiplier,
+     * e.g. 100 G under Double Gold) and the weapon's per-hit / per-pellet /
+     * critical hit gold is suppressed (returns 0 and credits nothing). Outside
+     * Insta Kill every existing hit-gold rule is unchanged.
+     */
+    private static void testInstaKillGold() {
+        // --- Non-Insta-Kill baseline: per-hit gold behaves exactly as before. ---
+        final GamePlayer p = new GamePlayer(id(201), "Rex");
+        final GameSession s = running(p);
+        s.beginRound(1, 5);
+        eq(0L, p.getGold(), "fresh player starts at 0 gold");
+        eq(10L, s.awardWeaponHitGold(p.getUuid(), WeaponType.PISTOL.getHitGold(), 1_000L),
+                "without Insta Kill a Pistol hit still pays 10 G");
+        eq(8L, s.awardWeaponHitGold(p.getUuid(), WeaponType.SHOTGUN.getHitGold(), 1_000L),
+                "without Insta Kill a Shotgun pellet still pays 8 G");
+        eq(7L, s.awardWeaponHitGold(p.getUuid(), WeaponType.RIFLE.getHitGold(), 1_000L),
+                "without Insta Kill a Rifle hit still pays 7 G");
+        eq(25L, p.getGold(), "regular hit gold credited one hit at a time");
+        eq(0L, s.awardInstaKillKillGold(p.getUuid(), 1_000L),
+                "Insta Kill kill reward refused while the power-up is inactive");
+        eq(25L, p.getGold(), "inactive kill reward credits nothing");
+
+        // --- Insta Kill active (t=2000, deadline t=12000). ---
+        eq(GameSession.PowerUpOutcome.ACTIVATED,
+                s.activatePowerUp(PowerUpType.INSTA_KILL, 2_000L).outcome(),
+                "activate Insta Kill at t=2000");
+        eq(0L, s.awardWeaponHitGold(p.getUuid(), WeaponType.PISTOL.getHitGold(), 2_000L),
+                "Insta Kill active: Pistol per-hit gold returns 0");
+        eq(0L, s.awardWeaponHitGold(p.getUuid(), WeaponType.SHOTGUN.getHitGold(), 2_000L),
+                "Insta Kill active: Shotgun per-pellet gold returns 0");
+        eq(0L, s.awardWeaponHitGold(p.getUuid(), WeaponType.RIFLE.getHitGold(), 2_000L),
+                "Insta Kill active: Rifle per-hit gold returns 0");
+        eq(0L, s.awardWeaponHitGold(p.getUuid(), CombatRules.hitGold(10L, true, false), 2_000L),
+                "Insta Kill active: a critical hit's 15 G hit gold also returns 0");
+        eq(25L, p.getGold(), "suppressed hit gold credits nothing");
+        eq(50L, s.awardInstaKillKillGold(p.getUuid(), 2_000L),
+                "Insta Kill active: one kill pays 50 G");
+        eq(75L, p.getGold(), "flat kill reward credited");
+        eq(0L, s.awardWeaponHitGold(p.getUuid(), 10L, 11_999L),
+                "Insta Kill active: per-hit gold still suppressed 1 ms before the deadline");
+        eq(50L, s.awardInstaKillKillGold(p.getUuid(), 11_999L),
+                "Insta Kill active: kill reward still 50 G 1 ms before the deadline");
+        eq(125L, p.getGold(), "second kill reward credited");
+        eq(0L, s.awardInstaKillKillGold(p.getUuid(), 12_000L),
+                "Insta Kill deadline: kill reward refused at t=12000");
+        eq(10L, s.awardWeaponHitGold(p.getUuid(), 10L, 12_000L),
+                "Insta Kill deadline: per-hit gold resumes at t=12000");
+        eq(135L, p.getGold(), "regular hit gold credited after Insta Kill expires");
+        eq(5, s.getRemainingZombies(), "hit / kill gold awards never change remaining zombies");
+        eq(0, p.getKills(), "gold awards never change the kill counter");
+
+        // --- Double Gold (t=1000, deadline t=31000) + Insta Kill (deadline t=11000). ---
+        final GamePlayer d = new GamePlayer(id(202), "Dot");
+        final GameSession ds = running(d);
+        ds.beginRound(1, 5);
+        eq(0L, ds.awardInstaKillKillGold(d.getUuid(), 1_000L),
+                "Double Gold without Insta Kill pays no Insta Kill kill reward");
+        eq(GameSession.PowerUpOutcome.ACTIVATED,
+                ds.activatePowerUp(PowerUpType.DOUBLE_GOLD, 1_000L).outcome(), "activate Double Gold");
+        eq(GameSession.PowerUpOutcome.ACTIVATED,
+                ds.activatePowerUp(PowerUpType.INSTA_KILL, 1_000L).outcome(),
+                "activate Insta Kill alongside Double Gold");
+        eq(200L, ds.getGoldMultiplierPercent(1_000L), "Double Gold gives a 200% effective multiplier");
+        eq(0L, ds.awardWeaponHitGold(d.getUuid(), 10L, 1_000L),
+                "Insta Kill + Double Gold: per-hit gold is still suppressed (returns 0)");
+        eq(100L, ds.awardInstaKillKillGold(d.getUuid(), 1_000L),
+                "Double Gold doubles the Insta Kill kill reward to 100 G");
+        eq(100L, d.getGold(), "doubled kill reward credited");
+        eq(0L, ds.awardInstaKillKillGold(d.getUuid(), 11_000L),
+                "Insta Kill expiry at t=11000 refuses the kill reward even with Double Gold still active");
+        eq(20L, ds.awardWeaponHitGold(d.getUuid(), 10L, 11_000L),
+                "after Insta Kill expires Double Gold still doubles regular hit gold to 20 G");
+        eq(120L, d.getGold(), "regular doubled hit gold credited after Insta Kill expires");
+        ds.activatePowerUp(PowerUpType.INSTA_KILL, 25_000L);
+        eq(100L, ds.awardInstaKillKillGold(d.getUuid(), 30_999L),
+                "re-activated Insta Kill: Double Gold pays 100 G per kill");
+        eq(50L, ds.awardInstaKillKillGold(d.getUuid(), 31_000L),
+                "after Double Gold expires at t=31000 the Insta Kill kill reward is 50 G again");
+
+        // --- Refusals: unknown / null player and non-RUNNING phases pay nothing. ---
+        eq(0L, s.awardInstaKillKillGold(id(999), 2_000L),
+                "unknown player receives no Insta Kill kill reward");
+        eq(0L, s.awardInstaKillKillGold(null, 2_000L),
+                "null player receives no Insta Kill kill reward");
+        eq(0L, s.awardWeaponHitGold(null, 10L, 2_000L),
+                "null player receives no hit gold under Insta Kill");
+        final GamePlayer c = new GamePlayer(id(203), "Cal");
+        final GameSession countdown = new GameSession("aa", c);
+        eq(0L, countdown.awardInstaKillKillGold(c.getUuid(), 0L),
+                "COUNTDOWN refuses the Insta Kill kill reward");
+        eq(0L, countdown.awardWeaponHitGold(c.getUuid(), 10L, 0L),
+                "COUNTDOWN refuses hit gold as before");
+
+        final GamePlayer o = new GamePlayer(id(204), "Ode");
+        final GameSession over = running(o);
+        over.beginRound(1, 2);
+        over.activatePowerUp(PowerUpType.INSTA_KILL, 1_000L); // deadline t=11000
+        check(over.markGameOver(true), "session moves to GAME_OVER");
+        eq(0L, over.awardInstaKillKillGold(o.getUuid(), 2_000L),
+                "GAME_OVER refuses the Insta Kill kill reward even before the power-up deadline");
+        eq(0L, over.awardWeaponHitGold(o.getUuid(), 10L, 2_000L),
+                "GAME_OVER refuses hit gold as before");
+        eq(0L, o.getGold(), "refused awards credit nothing");
     }
 }

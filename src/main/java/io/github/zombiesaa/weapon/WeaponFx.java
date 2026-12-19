@@ -12,10 +12,31 @@ import org.bukkit.entity.Player;
  * shared particle-line helpers stay in {@link WeaponEffects}.
  */
 public interface WeaponFx {
+    /**
+     * Critical-hit pitch multiplier for the hit/gold "ding" layers. The
+     * original plays the <b>same</b> hit sound at a higher pitch on a
+     * headshot / critical hit (2017 forum: "the pitch is higher if you get a
+     * headshot", "sound already exists, slightly higher pitch"); the exact
+     * value was never published. 1.26 is about +4 semitones — a documented
+     * {@code [remake]} value kept below the client's 2.0 pitch clamp: the old
+     * additive {@code +0.30} pushed 1.9–2.0 bases onto the clamp, so crit and
+     * normal hits sounded identical.
+     */
+    float CRIT_PITCH_RATIO = 1.26f;
+
+    /** Hit-sound pitch for a critical hit: same layer, {@link #CRIT_PITCH_RATIO} higher (capped at 2.0). */
+    static float critPitch(final float normalPitch) {
+        return Math.min(2.0f, normalPitch * CRIT_PITCH_RATIO);
+    }
+
     /** Firing sound layer(s). {@code volumeScale} lets burst follow-ups reuse the family sound. */
     void gunSound(Player player, Location eye, float volumeScale);
 
-    /** Hit/gold "ding" plus any family-specific hit layer. */
+    /**
+     * Hit/gold "ding" ({@code ENTITY_EXPERIENCE_ORB_PICKUP}) plus any
+     * family-specific hit layer. On a critical hit the same sound ids play at
+     * {@link #critPitch(float)} instead of the normal pitch.
+     */
     void hitSound(Player player, boolean critical);
 
     /** Muzzle flash particles at {@code flash}. */
