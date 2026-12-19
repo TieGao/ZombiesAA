@@ -144,9 +144,9 @@ public enum WeaponType {
     RIFLE("rifle", "Rifle", WeaponFamily.RIFLE, 0, "Base",
             6.0, 1, 7L, 32, 288, 200L, 1500L, false, false, 0.0,
             ShotBehavior.HITSCAN, 0, 0L, 0.0, false, 0.0),
-    /** Base shotgun; per-pellet firing with an 8 degree spread half-angle ([remake], was an 18 degree cone). */
+    /** Base shotgun; per-pellet firing with an 18 degree spread half-angle ([remake] AOE blast). */
     SHOTGUN("shotgun", "Shotgun", WeaponFamily.SHOTGUN, 0, "Base",
-            4.5, 10, 8L, 5, 65, 1400L, 1500L, false, false, 8.0,
+            4.5, 10, 8L, 5, 65, 1400L, 1500L, false, false, 18.0,
             ShotBehavior.SHOTGUN_PELLETS, 0, 0L, 0.0, false, 0.0),
     /** Ultimate Pistol: 6 damage x 2 projectiles ("一次两发"), 10 gold. */
     PISTOL_ULTIMATE("pistol_ultimate", "Ultimate Pistol", WeaponFamily.PISTOL, 1, "Ultimate",
@@ -156,9 +156,9 @@ public enum WeaponType {
     RIFLE_ULTIMATE("rifle_ultimate", "Ultimate Rifle", WeaponFamily.RIFLE, 1, "Ultimate",
             8.0, 1, 7L, 35, 320, 200L, 1000L, false, false, 0.0,
             ShotBehavior.HITSCAN, 0, 0L, 0.0, false, 0.0),
-    /** Ultimate Shotgun: 4.5 damage x 10 pellets, 8 gold per pellet, 5/80 ammo; 8 degree spread ([remake]). */
+    /** Ultimate Shotgun: 4.5 damage x 10 pellets, 8 gold per pellet, 5/80 ammo; 18 degree spread ([remake] AOE). */
     SHOTGUN_ULTIMATE("shotgun_ultimate", "Ultimate Shotgun", WeaponFamily.SHOTGUN, 1, "Ultimate",
-            4.5, 10, 8L, 5, 80, 1000L, 1000L, false, false, 8.0,
+            4.5, 10, 8L, 5, 80, 1000L, 1000L, false, false, 18.0,
             ShotBehavior.SHOTGUN_PELLETS, 0, 0L, 0.0, false, 0.0),
     /** Flamethrower base: single-target jet; [remake] 12 degree aim-assist fan and 8 block range. */
     FLAMETHROWER("flamethrower", "Flamethrower", WeaponFamily.FLAMETHROWER, 0, "Base",
@@ -224,22 +224,22 @@ public enum WeaponType {
     RAINBOW_RIFLE_III("rainbow_rifle_iii", "Rainbow Rifle III", WeaponFamily.RAINBOW_RIFLE, 3, "III",
             7.0, 4, 5L, 42, 336, 200L, 1000L, false, false, 2.5,
             ShotBehavior.MULTI_HITSCAN, 0, 0L, 0.0, false, 0.0),
-    /** Double Barrel Shotgun base: 7 damage x 9 pellets, 8 gold, 2/20 ammo, 3.0 s reload; [remake] 8 degree spread. */
+    /** Double Barrel Shotgun base: 7 damage x 9 pellets, 8 gold, 2/20 ammo, 3.0 s reload; [remake] 14 degree spread. */
     DOUBLE_BARREL_SHOTGUN("double_barrel_shotgun", "Double Barrel Shotgun", WeaponFamily.DOUBLE_BARREL_SHOTGUN,
-            0, "Base", 7.0, 9, 8L, 2, 20, 300L, 3000L, false, false, 8.0,
+            0, "Base", 7.0, 9, 8L, 2, 20, 300L, 3000L, false, false, 14.0,
             ShotBehavior.SHOTGUN_PELLETS, 0, 0L, 0.0, false, 0.0),
-    /** DBSG I: 7 damage x 9 pellets, 8 gold, 2/30 ammo, 2.5 s reload; [remake] 8 degree spread. */
+    /** DBSG I: 7 damage x 9 pellets, 8 gold, 2/30 ammo, 2.5 s reload; [remake] 14 degree spread. */
     DOUBLE_BARREL_SHOTGUN_I("double_barrel_shotgun_i", "Double Barrel Shotgun I",
             WeaponFamily.DOUBLE_BARREL_SHOTGUN, 1, "I", 7.0, 9, 8L, 2, 30, 300L, 2500L,
-            false, false, 8.0, ShotBehavior.SHOTGUN_PELLETS, 0, 0L, 0.0, false, 0.0),
-    /** DBSG II: 8 damage x 9 pellets, 8 gold, 2/36 ammo, 2.3 s reload; [remake] 8 degree spread. */
+            false, false, 14.0, ShotBehavior.SHOTGUN_PELLETS, 0, 0L, 0.0, false, 0.0),
+    /** DBSG II: 8 damage x 9 pellets, 8 gold, 2/36 ammo, 2.3 s reload; [remake] 14 degree spread. */
     DOUBLE_BARREL_SHOTGUN_II("double_barrel_shotgun_ii", "Double Barrel Shotgun II",
             WeaponFamily.DOUBLE_BARREL_SHOTGUN, 2, "II", 8.0, 9, 8L, 2, 36, 300L, 2300L,
-            false, false, 8.0, ShotBehavior.SHOTGUN_PELLETS, 0, 0L, 0.0, false, 0.0),
-    /** DBSG III: 8 damage x 9 pellets, 8 gold, 2/42 ammo, 2.0 s reload; [remake] 8 degree spread. */
+            false, false, 14.0, ShotBehavior.SHOTGUN_PELLETS, 0, 0L, 0.0, false, 0.0),
+    /** DBSG III: 8 damage x 9 pellets, 8 gold, 2/42 ammo, 2.0 s reload; [remake] 14 degree spread. */
     DOUBLE_BARREL_SHOTGUN_III("double_barrel_shotgun_iii", "Double Barrel Shotgun III",
             WeaponFamily.DOUBLE_BARREL_SHOTGUN, 3, "III", 8.0, 9, 8L, 2, 42, 300L, 2000L,
-            false, false, 8.0, ShotBehavior.SHOTGUN_PELLETS, 0, 0L, 0.0, false, 0.0);
+            false, false, 14.0, ShotBehavior.SHOTGUN_PELLETS, 0, 0L, 0.0, false, 0.0);
 
     /** Gold cost of one Ultimate Machine upgrade step (1500 G per the AA data). */
     public static final long UPGRADE_COST = 1500L;

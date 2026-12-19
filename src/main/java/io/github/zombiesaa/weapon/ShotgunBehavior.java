@@ -2,72 +2,100 @@ package io.github.zombiesaa.weapon;
 
 import io.github.zombiesaa.game.CombatRules;
 import io.github.zombiesaa.game.GamePlayer;
-import io.github.zombiesaa.game.GameRuntimeBase.PelletTrace;
-import io.github.zombiesaa.game.GameRuntimeBase.TrackedZombie;
+import io.github.zombiesaa.game.GameRuntimeBase.ShotgunTarget;
 import io.github.zombiesaa.game.ShotgunPelletLedger;
 import io.github.zombiesaa.game.ShotgunPelletLedger.TargetHit;
+import org.bukkit.FluidCollisionMode;
 import org.bukkit.Location;
 import org.bukkit.Particle;
 import org.bukkit.Sound;
-import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
+import org.bukkit.util.RayTraceResult;
 import org.bukkit.util.Vector;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import static io.github.zombiesaa.game.GameRuntimeBase.SHOTGUN_PELLET_HITBOX;
 import static io.github.zombiesaa.game.GameRuntimeBase.SHOTGUN_RANGE;
 
 /**
- * SHOTGUN_PELLETS: Shotgun / Ultimate Shotgun / Double Barrel Shotgun. Each
- * pellet is fired as its own ray inside the {@code getSpreadDegrees()}
- * half-angle fan up to {@code SHOTGUN_RANGE} blocks; a pellet only lands when
- * its ray actually hits a live tracked zombie, so gold is paid per connecting
- * pellet instead of for merely having a zombie somewhere in a cone.
+ * SHOTGUN_PELLETS: Shotgun / Ultimate Shotgun / Double Barrel Shotgun.
  *
- * <p>{@link ShotgunPelletLedger} tracks each target's projected HP so pellets
- * that hit a zombie already killed by this same trigger pull are void (no
- * damage, no gold). Each target's accumulated damage is applied once, after the
- * whole trigger pull settles, so a target can never be knocked back more than
- * once per shot.
+ * <p><b>AOE blast (restored 2026-12-19 20:2x after "霰弹枪 AOE 不对 貌似被大砍了"
+ * and "正面面对怪物的伤害大幅度降低了 只有从顶部打伤害才最多"):</b> every live
+ * zombie inside a frontal cone of {@code getSpreadDegrees()} half-angle
+ * (18° Shotgun / 14° DBSG, {@code [remake]}) and {@link SHOTGUN_RANGE} blocks
+ * with line of sight is part of the blast. All pellets are distributed over
+ * those targets — every target gets at least one pellet, the remainder goes to
+ * the targets nearest the aim — so a point-blank head-on blast hits with the
+ * full pellet count instead of losing pellets to the floor/ground angle.</p>
+ *
+ * <p><b>Per-pellet settlement (2026-12-19 18:0x user feedback, kept):</b>
+ * each assigned pellet pays its hit gold and deals its damage individually; a
+ * {@link ShotgunPelletLedger} tracks the target's projected HP, so pellets that
+ * would land on a zombie already killed by the same trigger pull are void (no
+ * damage, no gold — an ambushed 20 HP alien pays 5 pellets, not 10). Each
+ * target's accumulated damage is applied once after the whole trigger pull, so
+ * a target is never knocked back more than once.</p>
  */
 public final class ShotgunBehavior implements WeaponBehavior {
     @Override
     public void fire(final WeaponContext ctx, final Player player, final GamePlayer gp,
                      final WeaponType type, final Location eye, final Vector aim,
                      final Location muzzle, final long now, final int firedRounds) {
+        final List<ShotgunTarget> targets = ctx.findConeTargets(eye, aim, type.getSpreadDegrees(),
+                SHOTGUN_RANGE, true);
         final int pellets = type.getPellets();
+        final int usedTargets = Math.min(targets.size(), pellets);
         final boolean critical = CombatRules.isCriticalShot(aim.getY());
         final double pelletDamage = critical
                 ? CombatRules.criticalDamage(type.getDamage()) : type.getDamage();
         final long pelletGold = CombatRules.hitGold(type.getHitGold(), critical, false);
-        final double spread = Math.toRadians(type.getSpreadDegrees());
+        if (usedTargets <= 0) {
+            // No zombie inside the blast: draw the spread as misses for feedback.
+            final double cone = Math.toRadians(type.getSpreadDegrees());
+            boolean blockSoundPlayed = false;
+            for (int pellet = 0; pellet < pellets; pellet++) {
+                final Vector direction = ctx.coneDirection(aim, cone);
+                final RayTraceResult blockHit = ctx.activeWorld().rayTraceBlocks(eye, direction, SHOTGUN_RANGE,
+                        FluidCollisionMode.NEVER, true);
+                Location endpoint = eye.clone().add(direction.clone().multiply(SHOTGUN_RANGE));
+                if (blockHit != null && blockHit.getHitPosition() != null) {
+                    endpoint = blockHit.getHitPosition().toLocation(ctx.activeWorld());
+                    if (!blockSoundPlayed) {
+                        player.playSound(endpoint, Sound.BLOCK_STONE_HIT, 0.4f, 1.8f);
+                        blockSoundPlayed = true;
+                    }
+                }
+                ctx.drawWeaponTracer(type, muzzle, endpoint, 1.5);
+            }
+            return;
+        }
+
+        final int basePellets = pellets / usedTargets;
+        final int extraPellets = pellets % usedTargets;
         final ShotgunPelletLedger ledger = new ShotgunPelletLedger();
         final Map<UUID, LivingEntity> hitEntities = new LinkedHashMap<>();
-        boolean blockSoundPlayed = false;
-        for (int pellet = 0; pellet < pellets; pellet++) {
-            final Vector direction = ctx.coneDirection(aim, spread);
-            final PelletTrace trace = ctx.tracePellet(eye, direction, SHOTGUN_RANGE,
-                    SHOTGUN_PELLET_HITBOX);
-            final Entity entityHit = trace.entityHit() == null ? null : trace.entityHit().getHitEntity();
-            if (entityHit instanceof LivingEntity living && living.isValid()
-                    && !living.isDead() && living.getHealth() > 0.0) {
-                final TrackedZombie tracked = ctx.zombies().get(living.getUniqueId());
-                final String targetName = tracked == null
-                        ? living.getName() : tracked.kind().displayName();
-                if (ledger.recordHit(living.getUniqueId(), targetName, living.getHealth(),
-                        pelletDamage, pelletGold)) {
-                    hitEntities.putIfAbsent(living.getUniqueId(), living);
-                }
-            } else if (!blockSoundPlayed && trace.blockHit() != null
-                    && trace.blockDistance() > 0.3) {
-                player.playSound(trace.endpoint(), Sound.BLOCK_STONE_HIT, 0.4f, 1.8f);
-                blockSoundPlayed = true;
+        for (int i = 0; i < usedTargets; i++) {
+            final ShotgunTarget target = targets.get(i);
+            final LivingEntity zombie = target.entity();
+            if (!zombie.isValid() || zombie.isDead() || zombie.getHealth() <= 0.0) {
+                continue;
             }
-            ctx.drawWeaponTracer(type, muzzle, trace.endpoint(), 1.5);
+            final int assigned = basePellets + (i < extraPellets ? 1 : 0);
+            for (int pellet = 0; pellet < assigned; pellet++) {
+                if (!ledger.recordHit(zombie.getUniqueId(), target.name(), zombie.getHealth(),
+                        pelletDamage, pelletGold)) {
+                    break; // this trigger pull already killed the target: later pellets are void
+                }
+                hitEntities.putIfAbsent(zombie.getUniqueId(), zombie);
+                // Each landed pellet gets a short jittered tracer towards the target.
+                ctx.drawWeaponTracer(type, muzzle,
+                        ctx.jitter(target.center(), 0.18), 1.1);
+            }
         }
         if (ledger.isEmpty()) {
             return;

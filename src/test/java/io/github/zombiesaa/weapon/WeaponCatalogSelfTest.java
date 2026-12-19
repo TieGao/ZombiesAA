@@ -179,7 +179,7 @@ public final class WeaponCatalogSelfTest {
         eq(1500L, WeaponType.SHOTGUN.getReloadMillis(), "shotgun reload unchanged");
         check(!WeaponType.SHOTGUN.isMelee() && WeaponType.SHOTGUN.isFirearm(), "shotgun remains a firearm");
         check(!WeaponType.SHOTGUN.isInfiniteAmmo(), "shotgun remains finite");
-        eq(8.0, WeaponType.SHOTGUN.getSpreadDegrees(), "shotgun spread is 8 degrees per pellet");
+        eq(18.0, WeaponType.SHOTGUN.getSpreadDegrees(), "shotgun spread is an 18 degree AOE blast per pellet");
 
         check(WeaponType.byId("knife") == WeaponType.KNIFE, "byId(knife)");
         check(WeaponType.byId("pistol") == WeaponType.PISTOL, "byId(pistol)");
@@ -208,7 +208,7 @@ public final class WeaponCatalogSelfTest {
                 6.0, 1, 7L, 32, 288, 200L, 1500L, false, false, 0.0,
                 ShotBehavior.HITSCAN, 0, 0L, 0.0, false, 0.0);
         checkForm(WeaponType.SHOTGUN, "shotgun", "Shotgun", WeaponFamily.SHOTGUN, 0, "Base",
-                4.5, 10, 8L, 5, 65, 1400L, 1500L, false, false, 8.0,
+                4.5, 10, 8L, 5, 65, 1400L, 1500L, false, false, 18.0,
                 ShotBehavior.SHOTGUN_PELLETS, 0, 0L, 0.0, false, 0.0);
 
         // Ultimate Pistol / Rifle / Shotgun: published rows.
@@ -222,7 +222,7 @@ public final class WeaponCatalogSelfTest {
                 ShotBehavior.HITSCAN, 0, 0L, 0.0, false, 0.0);
         checkForm(WeaponType.SHOTGUN_ULTIMATE, "shotgun_ultimate", "Ultimate Shotgun",
                 WeaponFamily.SHOTGUN, 1, "Ultimate",
-                4.5, 10, 8L, 5, 80, 1000L, 1000L, false, false, 8.0,
+                4.5, 10, 8L, 5, 80, 1000L, 1000L, false, false, 18.0,
                 ShotBehavior.SHOTGUN_PELLETS, 0, 0L, 0.0, false, 0.0);
 
         // Flamethrower: published stats; single-target jet (NOT a DBSG-style cone).
@@ -312,22 +312,22 @@ public final class WeaponCatalogSelfTest {
         eq(1, WeaponType.DOUBLE_BARREL_SHOTGUN.getAmmoPerTrigger(), "DBSG keeps 1 shell per trigger for 9 pellets");
 
         // Double Barrel Shotgun: Wiki 7x9 / 8x9 (9 pellets, not NamuWiki 8x10);
-        // 8 degree pellet spread is [remake].
+        // 14 degree pellet spread (DBSG AOE blast) is [remake].
         checkForm(WeaponType.DOUBLE_BARREL_SHOTGUN, "double_barrel_shotgun", "Double Barrel Shotgun",
                 WeaponFamily.DOUBLE_BARREL_SHOTGUN, 0, "Base",
-                7.0, 9, 8L, 2, 20, 300L, 3000L, false, false, 8.0,
+                7.0, 9, 8L, 2, 20, 300L, 3000L, false, false, 14.0,
                 ShotBehavior.SHOTGUN_PELLETS, 0, 0L, 0.0, false, 0.0);
         checkForm(WeaponType.DOUBLE_BARREL_SHOTGUN_I, "double_barrel_shotgun_i", "Double Barrel Shotgun I",
                 WeaponFamily.DOUBLE_BARREL_SHOTGUN, 1, "I",
-                7.0, 9, 8L, 2, 30, 300L, 2500L, false, false, 8.0,
+                7.0, 9, 8L, 2, 30, 300L, 2500L, false, false, 14.0,
                 ShotBehavior.SHOTGUN_PELLETS, 0, 0L, 0.0, false, 0.0);
         checkForm(WeaponType.DOUBLE_BARREL_SHOTGUN_II, "double_barrel_shotgun_ii", "Double Barrel Shotgun II",
                 WeaponFamily.DOUBLE_BARREL_SHOTGUN, 2, "II",
-                8.0, 9, 8L, 2, 36, 300L, 2300L, false, false, 8.0,
+                8.0, 9, 8L, 2, 36, 300L, 2300L, false, false, 14.0,
                 ShotBehavior.SHOTGUN_PELLETS, 0, 0L, 0.0, false, 0.0);
         checkForm(WeaponType.DOUBLE_BARREL_SHOTGUN_III, "double_barrel_shotgun_iii", "Double Barrel Shotgun III",
                 WeaponFamily.DOUBLE_BARREL_SHOTGUN, 3, "III",
-                8.0, 9, 8L, 2, 42, 300L, 2000L, false, false, 8.0,
+                8.0, 9, 8L, 2, 42, 300L, 2000L, false, false, 14.0,
                 ShotBehavior.SHOTGUN_PELLETS, 0, 0L, 0.0, false, 0.0);
 
         // Behavior coverage: every ShotBehavior constant is used by at least one form.
