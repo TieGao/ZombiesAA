@@ -1,0 +1,97 @@
+package io.github.zombiesaa.weapon;
+
+import io.github.zombiesaa.game.GamePlayer;
+import io.github.zombiesaa.game.GameRuntimeBase.HitAccumulator;
+import io.github.zombiesaa.game.GameRuntimeBase.PelletTrace;
+import io.github.zombiesaa.game.GameRuntimeBase.ShotgunTarget;
+import io.github.zombiesaa.game.GameRuntimeBase.TrackedZombie;
+import io.github.zombiesaa.game.GameSession;
+import org.bukkit.Location;
+import org.bukkit.Particle;
+import org.bukkit.World;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Player;
+import org.bukkit.scheduler.BukkitTask;
+import org.bukkit.util.Vector;
+
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * The slice of the weapon runtime that a {@link WeaponBehavior} may use:
+ * shared session state, hit/feedback helpers, ray/cone queries and burst-task
+ * bookkeeping. Implemented by {@link WeaponCombat} (the feature host), so
+ * each shot-behavior class can stay stateless and focused on its delivery
+ * model (hitscan, shotgun cone, multi-round burst, chain lightning, flame jet).
+ */
+public interface WeaponContext {
+    GameSession session();
+
+    boolean isCleaningUp();
+
+    World activeWorld();
+
+    Map<UUID, TrackedZombie> zombies();
+
+    WeaponItemFactory weaponItems();
+
+    /** Registers a multi-round burst for the player; false when one is already running. */
+    boolean beginBurst(UUID playerId);
+
+    void endBurst(UUID playerId);
+
+    /** Schedules the per-tick burst task and tracks it for session cleanup. */
+    BukkitTask scheduleBurst(Runnable task);
+
+    /** Cancels a burst task and removes it from the tracked burst set. */
+    void cancelBurstTask(BukkitTask task);
+
+    void damageZombieFromSession(LivingEntity target, Player attacker, double amount);
+
+    void applyBulletEffects(LivingEntity target, GamePlayer gp, WeaponType type, long now);
+
+    /**
+     * Starts the normal automatic reload when a burst runs out of rounds in the
+     * middle of its follow-up projectiles (2026-12-19: multi-round bursts now
+     * consume one magazine round per fired projectile, so the burst task itself
+     * has to trigger the auto-reload when the magazine hits zero).
+     */
+    void autoReloadAfterEmpty(Player player, GamePlayer gp, WeaponType type);
+
+    void applyBurn(LivingEntity target, long now);
+
+    /** Chat hit feedback: {@code +<gold> Gold} (+ " (Critical Hit)"). */
+    void goldFeedback(Player player, long gold, boolean critical);
+
+    void playHitSound(Player player, WeaponType type, boolean critical);
+
+    void spawnImpactParticles(WeaponType type, Location hit, boolean entity);
+
+    void drawWeaponTracer(WeaponType type, Location from, Location to, double spacing);
+
+    void playGunSound(Player player, Location eye, WeaponType type, float volumeScale);
+
+    void spawnMuzzleEffect(Location muzzle, Vector direction, WeaponType type);
+
+    void drawParticleLine(Location from, Location to, double spacing, Particle particle);
+
+    PelletTrace tracePellet(Location eye, Vector direction);
+
+    PelletTrace tracePellet(Location eye, Vector direction, double maxRange);
+
+    /** Hitscan trace with an explicit maximum range and per-ray entity hitbox radius. */
+    PelletTrace tracePellet(Location eye, Vector direction, double maxRange, double hitbox);
+
+    List<ShotgunTarget> findConeTargets(Location eye, Vector aim, double halfAngleDegrees,
+                                        double range, boolean pointBlankRelaxed);
+
+    Location jitter(Location center, double radius);
+
+    Vector coneDirection(Vector aim, double coneAngleRadians);
+
+    /** Unused helper alias kept for behavior code that builds accumulator maps. */
+    default Map<UUID, HitAccumulator> newHitMap() {
+        return new java.util.LinkedHashMap<>();
+    }
+}

@@ -40,3 +40,9 @@ game:
   # Zombies break one intact window board when within this radius of it.
   window-break-interval-seconds: 1.5
   window-break-radius: 2.5
+  # M4 AA power-up drops: per-zombie-kill chance (0 disables drops; 0.10 is
+  # the default for the short M2/M3 rounds). At most one unclaimed drop is
+  # kept at a time; Bonus Gold is not offered after round 15 or once used.
+  power-up-drop-chance: 0.10
+  # An unclaimed power-up drop despawns after this many seconds.
+  power-up-drop-lifetime-seconds: 30

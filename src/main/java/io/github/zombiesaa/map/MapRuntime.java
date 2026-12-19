@@ -1,0 +1,850 @@
+package io.github.zombiesaa.map;
+
+import io.github.zombiesaa.game.CombatRules;
+import io.github.zombiesaa.game.GamePhase;
+import io.github.zombiesaa.game.GamePlayer;
+import io.github.zombiesaa.game.GameRules;
+import io.github.zombiesaa.game.GameSession;
+import io.github.zombiesaa.game.GameRuntimeBase.TrackedZombie;
+import io.github.zombiesaa.game.HotbarLayout;
+import io.github.zombiesaa.components.M4Runtime;
+import io.github.zombiesaa.game.PlayerSnapshot;
+
+import io.github.zombiesaa.WorldManager;
+import io.github.zombiesaa.ZombiesAAPlugin;
+import io.github.zombiesaa.components.AmmoRefillRules;
+import io.github.zombiesaa.components.ArmorTier;
+import io.github.zombiesaa.components.ComponentType;
+import io.github.zombiesaa.components.PerkType;
+import io.github.zombiesaa.components.PowerUpType;
+import io.github.zombiesaa.components.SkillItemFactory;
+import io.github.zombiesaa.components.SkillType;
+import io.github.zombiesaa.map.BlockPos;
+import io.github.zombiesaa.map.ComponentDefinition;
+import io.github.zombiesaa.map.DoorDefinition;
+import io.github.zombiesaa.map.MapDefinition;
+import io.github.zombiesaa.map.MapLoader;
+import io.github.zombiesaa.map.RoundDefinition;
+import io.github.zombiesaa.map.SpawnPointDefinition;
+import io.github.zombiesaa.map.SpawnPos;
+import io.github.zombiesaa.map.WindowDefinition;
+import io.github.zombiesaa.weapon.HeldFireCadence;
+import io.github.zombiesaa.weapon.WeaponItemFactory;
+import io.github.zombiesaa.weapon.WeaponFamily;
+import io.github.zombiesaa.weapon.WeaponState;
+import io.github.zombiesaa.weapon.WeaponType;
+import io.github.zombiesaa.weapon.ShotBehavior;
+import io.github.zombiesaa.zombie.ZombieKind;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.title.Title;
+import org.bukkit.Bukkit;
+import org.bukkit.Color;
+import org.bukkit.FluidCollisionMode;
+import org.bukkit.GameMode;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.Particle;
+import org.bukkit.Sound;
+import org.bukkit.World;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.attribute.AttributeInstance;
+import org.bukkit.block.Block;
+import org.bukkit.block.data.BlockData;
+import org.bukkit.command.CommandSender;
+import org.bukkit.entity.AbstractSkeleton;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Mob;
+import org.bukkit.entity.Player;
+import org.bukkit.entity.Projectile;
+import org.bukkit.entity.Zombie;
+import org.bukkit.event.Event;
+import org.bukkit.event.block.Action;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.entity.EntityDeathEvent;
+import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.player.PlayerItemConsumeEvent;
+import org.bukkit.event.player.PlayerItemHeldEvent;
+import org.bukkit.event.player.PlayerItemDamageEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerRespawnEvent;
+import org.bukkit.inventory.EntityEquipment;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.Damageable;
+import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
+import org.bukkit.projectiles.ProjectileSource;
+import org.bukkit.scheduler.BukkitTask;
+import org.bukkit.util.RayTraceResult;
+import org.bukkit.util.Vector;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.time.Duration;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.logging.Level;
+import io.github.zombiesaa.game.GameRuntimeBase;
+import io.github.zombiesaa.hud.HudManager;
+import io.github.zombiesaa.hud.PlayerHud;
+import io.github.zombiesaa.map.MapRuntime;
+import io.github.zombiesaa.weapon.WeaponCombat;
+import io.github.zombiesaa.zombie.ZombieManager;
+
+/**
+ * Map layer: real AA windows and doors, holograms, component displays, block
+ * change journal and rollback, and spawn-area activation gating.
+ */
+
+public abstract class MapRuntime extends HudManager {
+
+    protected MapRuntime(final ZombiesAAPlugin plugin, final WorldManager worldManager) {
+        super(plugin, worldManager);
+    }
+    /** Nearest window (by any board block) within {@code radius}, or null. */
+    protected WindowRuntime nearestWindowTo(final Location loc, final double radius) {
+        WindowRuntime best = null;
+        double bestDist = radius * radius;
+        for (final WindowRuntime runtime : windowRuntimes.values()) {
+            for (final BlockPos p : runtime.positions) {
+                final double dx = loc.getX() - p.centerX();
+                final double dy = loc.getY() - p.y();
+                final double dz = loc.getZ() - p.centerZ();
+                final double d = dx * dx + dy * dy + dz * dz;
+                if (d < bestDist) {
+                    bestDist = d;
+                    best = runtime;
+                    break;
+                }
+            }
+        }
+        return best;
+    }
+
+    /**
+     * Whether {@code loc} is on the arena-interior side of a window. The interior
+     * trigger (repair carpet) sits inside; the board centroid sits on the wall
+     * plane, so the centroid -> trigger vector points inward.
+     */
+    protected boolean isInteriorSide(final WindowRuntime runtime, final Location loc) {
+        if (runtime == null || runtime.positions.isEmpty()) {
+            return true;
+        }
+        double cx = 0.0;
+        double cz = 0.0;
+        for (final BlockPos p : runtime.positions) {
+            cx += p.centerX();
+            cz += p.centerZ();
+        }
+        cx /= runtime.positions.size();
+        cz /= runtime.positions.size();
+        final BlockPos t = runtime.definition.trigger();
+        double nx = t.centerX() - cx;
+        double nz = t.centerZ() - cz;
+        final double len = Math.hypot(nx, nz);
+        if (len < 1.0e-6) {
+            return true;
+        }
+        nx /= len;
+        nz /= len;
+        return (loc.getX() - cx) * nx + (loc.getZ() - cz) * nz > 0.0;
+    }
+
+    /**
+     * Interior standing spot at a window's repair trigger, used as the
+     * pathfinding waypoint for a zombie walking through a fully broken window.
+     * The trigger block is the light-gray carpet at floor level, so its block
+     * Y is the standing Y (never the nearest player's Y, which may be on a
+     * different level).
+     */
+    protected Location interiorWindowSpot(final WindowRuntime runtime) {
+        if (activeWorld == null || runtime == null) {
+            return null;
+        }
+        final BlockPos t = runtime.definition.trigger();
+        return new Location(activeWorld, t.centerX(), t.y(), t.centerZ());
+    }
+
+    protected boolean breakWindowBoardAt(final WindowRuntime runtime, final int index) {
+        if (runtime == null || session == null || session.getPhase() != GamePhase.RUNNING) {
+            return false;
+        }
+        if (index < 0 || index >= runtime.positions.size() || runtime.broken[index]) {
+            return false;
+        }
+        if (!session.breakWindowBoard(runtime.definition.id(), runtime.totalBoards())) {
+            return false;
+        }
+        runtime.broken[index] = true;
+        final BlockPos pos = runtime.positions.get(index);
+        final Block block = activeWorld.getBlockAt(pos.x(), pos.y(), pos.z());
+        setSessionBlock(block, Material.AIR.createBlockData());
+        playWorldSound(block.getLocation(), Sound.ENTITY_WITHER_BREAK_BLOCK, 1.0f, 1.0f);
+        return true;
+    }
+
+    // --------------------------------------------------------------- windows
+
+    protected void initWindowRuntimes() {
+        windowRuntimes.clear();
+        for (final WindowDefinition definition : activeMap.windows()) {
+            final WindowRuntime runtime = new WindowRuntime(definition);
+            for (final BlockPos pos : definition.blocks()) {
+                final Block block = activeWorld.getBlockAt(pos.x(), pos.y(), pos.z());
+                BlockData original = block.getBlockData().clone();
+                if (block.getType().isAir()) {
+                    if (definition.boardBlock().isBlank()) {
+                        plugin.getLogger().warning("Window '" + definition.id()
+                                + "' board at " + pos + " is already air and has no board-block; skipping");
+                        continue;
+                    }
+                    try {
+                        original = Bukkit.createBlockData(definition.boardBlock());
+                        plugin.getLogger().info("Window '" + definition.id() + "' board at " + pos
+                                + " is air at start; will use configured " + definition.boardBlock()
+                                + " when repaired");
+                    } catch (final IllegalArgumentException ex) {
+                        plugin.getLogger().warning("Window '" + definition.id()
+                                + "' has invalid board-block '" + definition.boardBlock() + "'; skipping " + pos);
+                        continue;
+                    }
+                }
+                runtime.positions.add(pos);
+                runtime.originalData.add(original.clone());
+            }
+            // Decorative sill (lower oak-slab row): left strictly in place, never
+            // broken, reset or counted in repairs. Only warn if it is missing
+            // from the live world so a mis-marked window is easy to spot.
+            for (final BlockPos sillPos : definition.sill()) {
+                final Block sillBlock = activeWorld.getBlockAt(sillPos.x(), sillPos.y(), sillPos.z());
+                if (sillBlock.getType().isAir()) {
+                    plugin.getLogger().warning("Window '" + definition.id() + "' sill at " + sillPos
+                            + " is air in the live world (decorative; left as-is)");
+                }
+            }
+            if (runtime.positions.isEmpty()) {
+                plugin.getLogger().warning("Window '" + definition.id()
+                        + "' has no non-air board blocks in the live world; repair disabled for this window");
+            } else {
+                windowRuntimes.put(definition.id(), runtime);
+            }
+        }
+    }
+
+    protected void handleWindowClick(final Player player, final GamePlayer gp, final WindowDefinition window) {
+        final WindowRuntime runtime = windowRuntimes.get(window.id());
+        if (runtime == null || runtime.totalBoards() == 0) {
+            feedback(player, "This window has no repairable boards.", NamedTextColor.RED);
+            return;
+        }
+        final GameSession.WindowRepairResult result = session.repairWindowBoard(
+                window.id(), runtime.totalBoards(), gp.getUuid());
+        switch (result.outcome()) {
+            case REPAIRED -> {
+                final int index = runtime.lastBroken();
+                if (index >= 0) {
+                    runtime.broken[index] = false;
+                    final BlockPos pos = runtime.positions.get(index);
+                    final Block block = activeWorld.getBlockAt(pos.x(), pos.y(), pos.z());
+                    setSessionBlock(block, runtime.originalData.get(index).clone());
+                    playWorldSound(block.getLocation(), Sound.ENTITY_ZOMBIE_ATTACK_WOODEN_DOOR, 0.85f, 1.5f);
+                    if (result.brokenBoards() == 0) {
+                        playWorldSound(block.getLocation(), Sound.BLOCK_ANVIL_LAND, 0.9f, 4.0f);
+                    }
+                }
+                feedback(player, "+" + result.reward() + " G  Window repaired"
+                        + (result.brokenBoards() == 0 ? " (fully repaired)" : " (" + result.brokenBoards() + " broken left)"),
+                        NamedTextColor.GREEN);
+                updateHud();
+            }
+            case NO_DAMAGE -> feedback(player, "This window is intact.", NamedTextColor.YELLOW);
+            case NOT_RUNNING -> feedback(player, "The game is not running.", NamedTextColor.RED);
+            default -> feedback(player, "You cannot repair that window.", NamedTextColor.RED);
+        }
+    }
+
+    // ----------------------------------------------------------------- doors
+
+    protected void handleDoorClick(final Player player, final GamePlayer gp, final DoorDefinition door) {
+        final GameSession.DoorResult result = session.tryOpenDoor(door.id(), door.cost(), gp.getUuid());
+        switch (result.outcome()) {
+            case OPENED -> {
+                for (final BlockPos pos : door.blocks()) {
+                    final Block block = activeWorld.getBlockAt(pos.x(), pos.y(), pos.z());
+                    setSessionBlock(block, Material.AIR.createBlockData());
+                }
+                final String message = door.name() + " opened for " + result.cost() + " G ("
+                        + player.getName() + " paid; " + result.remainingGold() + " G left).";
+                broadcast(message, NamedTextColor.GREEN);
+                for (final Player online : onlineParticipants()) {
+                    online.playSound(online.getLocation(), Sound.BLOCK_IRON_DOOR_OPEN, 1.0f, 0.8f);
+                }
+                removeDoorHologram(door.id());
+                updateHud();
+            }
+            case ALREADY_OPEN -> feedback(player, door.name() + " is already open.", NamedTextColor.YELLOW);
+            case INSUFFICIENT_GOLD -> {
+                feedback(player, "Need " + door.cost() + " G to open " + door.name()
+                        + " (you have " + result.remainingGold() + " G).", NamedTextColor.RED);
+                player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.8f, 1.0f);
+            }
+            case NOT_RUNNING -> feedback(player, "The game is not running.", NamedTextColor.RED);
+            default -> feedback(player, "You cannot open that door.", NamedTextColor.RED);
+        }
+    }
+
+    protected void restoreBlocks() {
+        final World world = activeWorld;
+        if (world == null) {
+            return;
+        }
+        for (int i = blockChanges.size() - 1; i >= 0; i--) {
+            final BlockChange change = blockChanges.get(i);
+            try {
+                world.getBlockAt(change.pos().x(), change.pos().y(), change.pos().z())
+                        .setBlockData(change.original().clone(), false);
+            } catch (final RuntimeException ex) {
+                plugin.getLogger().log(Level.WARNING, "Could not restore block at " + change.pos(), ex);
+            }
+        }
+    }
+
+    protected void setSessionBlock(final Block block, final BlockData data) {
+        final BlockPos pos = new BlockPos(block.getX(), block.getY(), block.getZ());
+        if (recordedChanges.add(pos)) {
+            blockChanges.add(new BlockChange(pos, block.getBlockData().clone()));
+        }
+        block.setBlockData(data, false);
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    /** Area a spawn point belongs to, resolved through its owning window. */
+    protected String spawnAreaOf(final SpawnPointDefinition point) {
+        final String wid = point.windowId();
+        if (wid != null && !wid.isBlank() && activeMap != null) {
+            for (final WindowDefinition window : activeMap.windows()) {
+                if (window.id().equals(wid)) {
+                    return window.area();
+                }
+            }
+        }
+        return "";
+    }
+
+    /**
+     * A spawn area is active when it is the always-open Park Entrance, or when
+     * the door that unlocks it has already been bought in this session. This is
+     * how zombies are kept to the main area before doors are implemented, while
+     * still supporting the future free-roam door system.
+     */
+    protected boolean isSpawnAreaActive(final String area) {
+        if (area == null || area.isBlank()) {
+            return true;
+        }
+        if (area.equalsIgnoreCase("park_entrance")) {
+            return true;
+        }
+        if (activeMap != null && session != null) {
+            for (final DoorDefinition door : activeMap.doors()) {
+                if (area.equalsIgnoreCase(door.area()) && session.isDoorOpen(door.id())) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Shift-to-repair: every 10 ticks, any participant who is sneaking and
+     * standing next to a damaged window (within 2.5 blocks of its repair
+     * carpet trigger) repairs one board. This replaces the old right-click
+     * repair so sneaking matches the original Zombies control.
+     */
+    protected void tickSneakRepairs() {
+        if (session == null || session.getPhase() != GamePhase.RUNNING || activeWorld == null || activeMap == null) {
+            return;
+        }
+        final long now = System.currentTimeMillis();
+        for (final Player player : onlineParticipants()) {
+            final UUID pid = player.getUniqueId();
+            if (!player.isSneaking()) {
+                sneakRepairNextAt.remove(pid);
+                continue;
+            }
+            final GamePlayer gp = session.getPlayer(pid);
+            if (gp == null || gp.isDowned()) {
+                sneakRepairNextAt.remove(pid);
+                continue;
+            }
+            WindowDefinition best = null;
+            double bestDist = 2.5 * 2.5;
+            for (final WindowDefinition window : activeMap.windows()) {
+                final WindowRuntime runtime = windowRuntimes.get(window.id());
+                if (runtime == null || runtime.remainingIntact() == runtime.totalBoards()) {
+                    continue;
+                }
+                final BlockPos trigger = window.trigger();
+                final double dx = player.getLocation().getX() - trigger.centerX();
+                final double dy = player.getLocation().getY() - trigger.y();
+                final double dz = player.getLocation().getZ() - trigger.centerZ();
+                final double d = dx * dx + dy * dy + dz * dz;
+                if (d <= bestDist) {
+                    bestDist = d;
+                    best = window;
+                }
+            }
+            if (best == null) {
+                sneakRepairNextAt.remove(pid);
+                continue;
+            }
+            // 2026-12-19 user feedback: a zombie close to the repairing player
+            // must interrupt the repair. `remove` returning non-null means a
+            // repair session was actually in progress, so the failure message
+            // is not spammed on every tick.
+            if (hasZombieNear(player.getLocation(), WINDOW_REPAIR_INTERRUPT_RADIUS)) {
+                if (sneakRepairNextAt.remove(pid) != null) {
+                    feedback(player, "Repair interrupted — zombies are nearby!", NamedTextColor.RED);
+                    player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.8f, 1.0f);
+                }
+                continue;
+            }
+            // Require 1s of continuous sneaking before the first repair, then
+            // one board per second while Shift stays held.
+            final long nextAt = sneakRepairNextAt.getOrDefault(pid, 0L);
+            if (nextAt == 0L) {
+                sneakRepairNextAt.put(pid, now + 1000L);
+                // User feedback: the repair sound must play as soon as the
+                // player crouches (not only after the 1 s preamble).
+                playWorldSound(player.getLocation(), Sound.ENTITY_ZOMBIE_ATTACK_WOODEN_DOOR, 0.9f, 1.5f);
+                continue;
+            }
+            if (now >= nextAt) {
+                handleWindowClick(player, gp, best);
+                sneakRepairNextAt.put(pid, now + 1000L);
+            }
+        }
+    }
+
+    /** True when any live tracked zombie is within {@code radius} of {@code loc}. */
+    private boolean hasZombieNear(final Location loc, final double radius) {
+        if (loc == null || zombies.isEmpty()) {
+            return false;
+        }
+        final double radiusSq = radius * radius;
+        for (final TrackedZombie tracked : zombies.values()) {
+            final LivingEntity entity = tracked.entity();
+            if (entity == null || !entity.isValid() || entity.isDead() || entity.getHealth() <= 0.0) {
+                continue;
+            }
+            if (entity.getLocation().distanceSquared(loc) <= radiusSq) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Door interaction: clicking the trigger OR any of the door's body blocks opens it. */
+    protected Optional<DoorDefinition> doorForInteraction(final BlockPos pos) {
+        if (pos == null || activeMap == null) {
+            return Optional.empty();
+        }
+        for (final DoorDefinition door : activeMap.doors()) {
+            if (door.trigger().equals(pos) || door.blocks().contains(pos)) {
+                return Optional.of(door);
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** Floating name/price holograms above each door (removed on cleanup/opened). */
+    protected void spawnDoorHolograms() {
+        clearDoorHolograms();
+        if (activeWorld == null || activeMap == null) {
+            return;
+        }
+        for (final DoorDefinition door : activeMap.doors()) {
+            final BlockPos t = door.trigger();
+            final Location loc = new Location(activeWorld, t.centerX(), t.y() + 2.2, t.centerZ());
+            try {
+                final org.bukkit.entity.ArmorStand stand = activeWorld.spawn(loc,
+                        org.bukkit.entity.ArmorStand.class, s -> {
+                            s.setInvisible(true);
+                            s.setMarker(true);
+                            s.setGravity(false);
+                            s.setInvulnerable(true);
+                            s.setCustomNameVisible(true);
+                            s.customName(Component.text(door.name() + "  —  " + door.cost() + " G",
+                                    NamedTextColor.AQUA));
+                        });
+                doorHolograms.put(door.id(), stand.getUniqueId());
+            } catch (final RuntimeException ex) {
+                plugin.getLogger().log(Level.WARNING, "Could not spawn door hologram for " + door.id(), ex);
+            }
+        }
+    }
+
+    protected void clearDoorHolograms() {
+        if (activeWorld != null) {
+            for (final UUID id : doorHolograms.values()) {
+                final org.bukkit.entity.Entity entity = Bukkit.getEntity(id);
+                if (entity != null) {
+                    entity.remove();
+                }
+            }
+        }
+        doorHolograms.clear();
+    }
+
+    protected void removeDoorHologram(final String doorId) {
+        final UUID id = doorHolograms.remove(doorId);
+        if (id != null) {
+            final org.bukkit.entity.Entity entity = Bukkit.getEntity(id);
+            if (entity != null) {
+                entity.remove();
+            }
+        }
+    }
+
+    /**
+     * Floating icon + name/price above every purchasable machine/shop
+     * (armor shop, perk machine, perk vending machine, ultimate, lucky chest,
+     * team machine, power switch, ammo refill point, weapon shops), mirroring
+     * the original "floating item + hologram" style. The float position is the
+     * centroid of the component's main and extra triggers, so a double-chest
+     * display (Lucky Chest) floats midway between its two halves.
+     */
+    protected void spawnComponentDisplays() {
+        clearComponentDisplays();
+        if (activeWorld == null || activeMap == null) {
+            return;
+        }
+        int index = 0;
+        for (final ComponentDefinition component : activeMap.components()) {
+            // Provisional practice-hall fixtures are hidden from the arena HUD:
+            // they cluster around the spawn and their long labels piled up on
+            // top of the real Armor Shop. Real machines keep their holograms.
+            if (!component.confirmed()) {
+                index++;
+                continue;
+            }
+            // Displays float over the average of every trigger block (main +
+            // extra-triggers), so the double Lucky Chest's label is centered
+            // between its two halves; single-trigger components are unchanged.
+            final List<BlockPos> triggers = component.allTriggers();
+            double sx = 0.0;
+            double sy = 0.0;
+            double sz = 0.0;
+            for (final BlockPos p : triggers) {
+                sx += p.centerX();
+                sy += p.y();
+                sz += p.centerZ();
+            }
+            final double count = triggers.size();
+            final Location loc = new Location(activeWorld, sx / count, sy / count, sz / count);
+            final Material icon = switch (component.type()) {
+                case ARMOR_SHOP -> Material.IRON_CHESTPLATE;
+                case PERK_MACHINE, PERK_VENDING -> Material.ENCHANTED_BOOK;
+                case ULTIMATE_MACHINE -> Material.ANVIL;
+                case LUCKY_CHEST -> Material.CHEST;
+                case TEAM_MACHINE -> Material.COMPARATOR;
+                case POWER_SWITCH -> Material.LEVER;
+                case AMMO_REFILL -> Material.ARROW;
+                case WEAPON_SHOP -> {
+                    final WeaponType shopWeapon = WeaponType.byId(component.weaponId());
+                    yield shopWeapon == null ? Material.CHEST : WeaponItemFactory.materialFor(shopWeapon);
+                }
+            };
+            final String text = componentDisplayText(component);
+            try {
+                final org.bukkit.entity.ArmorStand label = activeWorld.spawn(
+                        loc.clone().add(0.0, 2.2, 0.0), org.bukkit.entity.ArmorStand.class, s -> {
+                            s.setInvisible(true);
+                            s.setMarker(true);
+                            s.setGravity(false);
+                            s.setInvulnerable(true);
+                            s.setCustomNameVisible(false);
+                            s.customName(Component.text(text, NamedTextColor.AQUA));
+                        });
+                componentDisplays.add(label.getUniqueId());
+                componentLabels.add(new ComponentLabel(index, loc.clone(), label.getUniqueId()));
+                // 2026-12-19 19:2x 用户反馈：悬浮图标应该是"掉落的物品"实体停在
+                // 石英倒台阶上方，而不是一个顶着物品的隐形盔甲架。物品实体用
+                // 无重力/不可拾取/不老化，全息字仍由上面的 marker 盔甲架显示。
+                final org.bukkit.entity.Item drop = activeWorld.dropItem(
+                        loc.clone().add(0.0, 1.35, 0.0), new ItemStack(icon));
+                drop.setGravity(false);
+                drop.setVelocity(new org.bukkit.util.Vector(0.0, 0.0, 0.0));
+                drop.setPickupDelay(Integer.MAX_VALUE);
+                drop.setCanPlayerPickup(false);
+                drop.setCanMobPickup(false);
+                drop.setUnlimitedLifetime(true);
+                drop.setWillAge(false);
+                drop.setInvulnerable(true);
+                drop.setPersistent(true);
+                drop.setSilent(true);
+                componentDisplays.add(drop.getUniqueId());
+                if (component.type() == ComponentType.ARMOR_SHOP) {
+                    // The original armor shop shows a small armor stand wearing
+                    // the set that is currently for sale.
+                    final org.bukkit.entity.ArmorStand gear = activeWorld.spawn(
+                            loc.clone().add(0.0, 0.5, 0.0), org.bukkit.entity.ArmorStand.class, s -> {
+                                s.setInvisible(false);
+                                s.setMarker(false);
+                                s.setSmall(true);
+                                s.setGravity(false);
+                                s.setInvulnerable(true);
+                                s.setBasePlate(false);
+                                s.setArms(true);
+                                applyArmorSet(s, ArmorTier.LEATHER_SET);
+                            });
+                    componentDisplays.add(gear.getUniqueId());
+                    armorDisplays.add(new ArmorDisplay(loc.clone(), gear.getUniqueId()));
+                }
+            } catch (final RuntimeException ex) {
+                plugin.getLogger().log(Level.WARNING, "Could not spawn display for " + component.id(), ex);
+            }
+            index++;
+        }
+    }
+
+    /**
+     * Hologram text for one confirmed component: name plus its price. The
+     * round-based Ammo Refill shows its 400–600 G range and the excluded
+     * families, the perk vending machine shows its starting perk price, and
+     * every other type keeps the original "name — cost G (needs power)" form.
+     */
+    private static String componentDisplayText(final ComponentDefinition component) {
+        final String powerSuffix = component.requiresPower() ? "  (needs power)" : "";
+        return switch (component.type()) {
+            case PERK_VENDING -> component.name() + "  —  perks from "
+                    + PerkType.SPEED.getBaseCost() + " G" + powerSuffix;
+            case AMMO_REFILL -> component.name() + "  —  " + AmmoRefillRules.priceRangeLabel()
+                    + " (Rifle & Shotgun excluded)" + powerSuffix;
+            default -> component.name()
+                    + (component.cost() > 0L ? "  —  " + component.cost() + " G" : "")
+                    + powerSuffix;
+        };
+    }
+
+    protected void clearComponentDisplays() {
+        for (final UUID id : componentDisplays) {
+            final org.bukkit.entity.Entity entity = Bukkit.getEntity(id);
+            if (entity != null) {
+                entity.remove();
+            }
+        }
+        componentDisplays.clear();
+        componentLabels.clear();
+        armorDisplays.clear();
+    }
+
+    /**
+     * True when {@code entityId} belongs to one of the decorative machine/shop
+     * displays. Used to cancel armor-stand manipulation: 2026-12-19 19:2x
+     * user feedback — the armor-shop mini stand's armour must not be removable.
+     */
+    public boolean isComponentDisplayEntity(final java.util.UUID entityId) {
+        return entityId != null && componentDisplays.contains(entityId);
+    }
+
+    /** Equips the four armor pieces of {@code tier} onto a (mini) armor stand. */
+    protected static void applyArmorSet(final org.bukkit.entity.ArmorStand stand, final ArmorTier tier) {
+        if (stand == null || tier == null) {
+            return;
+        }
+        final EntityEquipment eq = stand.getEquipment();
+        if (eq == null) {
+            return;
+        }
+        final int order = tier.getOrder();
+        eq.setHelmet(new ItemStack(switch (order) {
+            case 1 -> Material.LEATHER_HELMET;
+            case 2 -> Material.GOLDEN_HELMET;
+            case 3, 4 -> Material.IRON_HELMET;
+            default -> Material.DIAMOND_HELMET;
+        }));
+        eq.setChestplate(new ItemStack(switch (order) {
+            case 1 -> Material.LEATHER_CHESTPLATE;
+            case 2 -> Material.GOLDEN_CHESTPLATE;
+            case 3, 4, 5, 6 -> Material.IRON_CHESTPLATE;
+            default -> Material.DIAMOND_CHESTPLATE;
+        }));
+        eq.setLeggings(new ItemStack(switch (order) {
+            case 1 -> Material.LEATHER_LEGGINGS;
+            case 2 -> Material.GOLDEN_LEGGINGS;
+            case 3, 4, 5 -> Material.IRON_LEGGINGS;
+            default -> Material.DIAMOND_LEGGINGS;
+        }));
+        eq.setBoots(new ItemStack(switch (order) {
+            case 1 -> Material.LEATHER_BOOTS;
+            case 2 -> Material.GOLDEN_BOOTS;
+            case 3 -> Material.IRON_BOOTS;
+            default -> Material.DIAMOND_BOOTS;
+        }));
+    }
+
+    /** Keeps each armor-shop display showing the set the nearest player would buy. */
+    protected void updateArmorDisplays() {
+        if (armorDisplays.isEmpty() || session == null) {
+            return;
+        }
+        for (final ArmorDisplay display : armorDisplays) {
+            final Entity entity = Bukkit.getEntity(display.standId());
+            if (!(entity instanceof org.bukkit.entity.ArmorStand stand)) {
+                continue;
+            }
+            Player nearest = null;
+            double bestDist = Double.MAX_VALUE;
+            for (final GamePlayer gp : session.getPlayers()) {
+                final Player p = Bukkit.getPlayer(gp.getUuid());
+                if (p == null || !p.isOnline()) {
+                    continue;
+                }
+                final double d = p.getLocation().distanceSquared(display.pos());
+                if (d < bestDist) {
+                    bestDist = d;
+                    nearest = p;
+                }
+            }
+            ArmorTier tier = ArmorTier.LEATHER_SET;
+            if (nearest != null) {
+                final GamePlayer gp = session.getPlayer(nearest.getUniqueId());
+                final ArmorTier next = ArmorTier.next(gp == null ? null : gp.getArmorTier());
+                tier = next != null ? next : ArmorTier.DIAMOND_CHESTPLATE;
+            }
+            applyArmorSet(stand, tier);
+        }
+    }
+
+    /**
+     * Shows only the single nearest real component's text to each player so the
+     * practice-hall fixtures / adjacent machines can no longer stack long
+     * hologram lines on screen at once.
+     */
+    protected void updateComponentLabelVisibility() {
+        if (componentLabels.isEmpty() || session == null) {
+            return;
+        }
+        final Set<Integer> visible = new HashSet<>();
+        for (final GamePlayer gp : session.getPlayers()) {
+            final Player p = Bukkit.getPlayer(gp.getUuid());
+            if (p == null || !p.isOnline()) {
+                continue;
+            }
+            ComponentLabel best = null;
+            double bestDist = 6.0 * 6.0;
+            for (final ComponentLabel label : componentLabels) {
+                final double d = label.pos().distanceSquared(p.getLocation());
+                if (d < bestDist) {
+                    bestDist = d;
+                    best = label;
+                }
+            }
+            if (best != null) {
+                visible.add(best.componentIndex());
+            }
+        }
+        for (final ComponentLabel label : componentLabels) {
+            final Entity entity = Bukkit.getEntity(label.standId());
+            if (entity instanceof org.bukkit.entity.ArmorStand stand) {
+                final boolean show = visible.contains(label.componentIndex());
+                if (stand.isCustomNameVisible() != show) {
+                    stand.setCustomNameVisible(show);
+                }
+            }
+        }
+    }
+
+    /**
+     * Removes leftover map-authoring clutter that belongs to the saved waiting
+     * hall rather than a match: leaderboard / prize armor stands, item frames,
+     * the two practice-dummy zombies, and the old M2 demo spruce fixtures.
+     * Runs once per game start so the arena is clean.
+     */
+    /** Deterministically re-seal every door to its archive materials (self-heal / reset). */
+    protected void restoreDoorBlocks() {
+        if (activeWorld == null || activeMap == null) {
+            return;
+        }
+        int restored = 0;
+        for (final DoorDefinition door : activeMap.doors()) {
+            final List<BlockPos> blocks = door.blocks();
+            final List<String> mats = door.blockMaterials();
+            for (int i = 0; i < blocks.size(); i++) {
+                final BlockPos p = blocks.get(i);
+                final String mat = i < mats.size() ? mats.get(i) : "";
+                if (mat == null || mat.isBlank()) {
+                    continue;
+                }
+                try {
+                    activeWorld.getChunkAt(p.x() >> 4, p.z() >> 4).load();
+                    activeWorld.getBlockAt(p.x(), p.y(), p.z())
+                            .setBlockData(Bukkit.createBlockData(mat), false);
+                    restored++;
+                } catch (final RuntimeException ex) {
+                    plugin.getLogger().log(Level.WARNING, "Could not restore door block " + p, ex);
+                }
+            }
+        }
+        plugin.getLogger().info("Door restore: sealed " + restored + " door blocks.");
+    }
+
+    protected void cleanupArenaDecor() {
+        if (activeWorld == null || activeMap == null) {
+            return;
+        }
+        final double sx = activeMap.spawn().x();
+        final double sy = activeMap.spawn().y();
+        final double sz = activeMap.spawn().z();
+        // Stray wild wolves left in the saved map attack our Skeleton (Eye
+        // Hunter) zombies, so the two infight. Sweep them every game start.
+        int wolves = 0;
+        for (final org.bukkit.entity.Entity entity : activeWorld.getEntities()) {
+            if (entity instanceof org.bukkit.entity.Wolf) {
+                entity.remove();
+                wolves++;
+            }
+        }
+        if (wolves > 0) {
+            plugin.getLogger().info("Arena decor cleanup: removed " + wolves + " stray wolf/wolves.");
+        }
+        int removed = 0;
+        for (final org.bukkit.entity.Entity entity : activeWorld.getEntities()) {
+            final Location l = entity.getLocation();
+            final double d2 = l.distanceSquared(new Location(activeWorld, sx, sy, sz));
+            if (d2 > 70.0 * 70.0) {
+                continue;
+            }
+            boolean remove = entity instanceof org.bukkit.entity.ArmorStand
+                    || entity instanceof org.bukkit.entity.ItemFrame;
+            if (!remove && entity instanceof org.bukkit.entity.Zombie) {
+                final String cn = entity.getCustomName();
+                remove = cn != null && cn.contains("Practice");
+            }
+            if (remove) {
+                entity.remove();
+                removed++;
+            }
+        }
+        plugin.getLogger().info("Arena decor cleanup: removed " + removed + " leftover entities.");
+    }
+}

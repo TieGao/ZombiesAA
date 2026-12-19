@@ -1,0 +1,369 @@
+package io.github.zombiesaa.components;
+
+import io.github.zombiesaa.ZombiesAAPlugin;
+import io.github.zombiesaa.game.GameManager;
+import io.github.zombiesaa.game.GamePhase;
+import io.github.zombiesaa.game.GamePlayer;
+import io.github.zombiesaa.game.GameSession;
+import io.github.zombiesaa.map.ComponentDefinition;
+import io.github.zombiesaa.map.MapDefinition;
+import io.github.zombiesaa.weapon.WeaponItemFactory;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.Sound;
+import org.bukkit.World;
+import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.entity.EntityPickupItemEvent;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryCloseEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
+import org.bukkit.event.player.PlayerArmorStandManipulateEvent;
+import org.bukkit.event.player.PlayerInteractEntityEvent;
+import org.bukkit.inventory.ItemFlag;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
+
+import java.util.EnumMap;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * M4 runtime adapter for the pure component state in {@link GameSession} and
+ * {@link GamePlayer}. This class is the facade/listener only: it routes a
+ * component click to the matching {@link MachineHandler} (one class per
+ * machine type in this package) and forwards Bukkit events to the
+ * {@link PowerUpService} and {@link ReviveService}.
+ *
+ * <p>All Bukkit side effects live in the component classes; prices, ownership,
+ * sequential armor rules, cooldowns and power-up timers remain in the
+ * dependency-free core. The bundled map's triggers are provisional
+ * practice-hall fixtures ({@code confirmed:false}), not official AA machine
+ * locations.</p>
+ */
+public final class M4Runtime implements Listener {
+    final GameManager game;
+    final ZombiesAAPlugin plugin;
+    final WeaponItemFactory weaponItems;
+    final SkillItemFactory skillItems;
+
+    private final Map<ComponentType, MachineHandler> handlers = new EnumMap<>(ComponentType.class);
+    final TeamMachine teamMachine;
+    final PerkVendingMachine perkVending;
+    final PowerUpService powerUps;
+    final ReviveService revives;
+    final LuckyChestClaimService luckyClaims;
+
+    public M4Runtime(final GameManager game, final ZombiesAAPlugin plugin,
+                     final WeaponItemFactory weaponItems, final SkillItemFactory skillItems) {
+        this.game = game;
+        this.plugin = plugin;
+        this.weaponItems = weaponItems;
+        this.skillItems = skillItems;
+        this.powerUps = new PowerUpService(this);
+        this.revives = new ReviveService(this);
+        this.luckyClaims = new LuckyChestClaimService(this);
+        this.teamMachine = new TeamMachine(this);
+        this.perkVending = new PerkVendingMachine(this);
+        handlers.put(ComponentType.POWER_SWITCH, new PowerSwitchMachine());
+        handlers.put(ComponentType.ARMOR_SHOP, new ArmorShopMachine());
+        handlers.put(ComponentType.PERK_MACHINE, new PerkMachine());
+        handlers.put(ComponentType.PERK_VENDING, perkVending);
+        handlers.put(ComponentType.LUCKY_CHEST, new LuckyChestMachine());
+        handlers.put(ComponentType.TEAM_MACHINE, teamMachine);
+        handlers.put(ComponentType.ULTIMATE_MACHINE, new UltimateMachine());
+        handlers.put(ComponentType.AMMO_REFILL, new AmmoRefillMachine());
+        handlers.put(ComponentType.WEAPON_SHOP, new WeaponShopMachine());
+        plugin.getServer().getPluginManager().registerEvents(this, plugin);
+        luckyClaims.sweepStaleMarkers();
+        revives.sweepStaleMarkers();
+        powerUps.sweepStaleMarkers();
+    }
+
+    // ------------------------------------------------------------------
+    // Machine / switch routing
+    // ------------------------------------------------------------------
+
+    /** Handles a right-click on a configured M4 component trigger. */
+    public void handleComponentClick(final Player player, final GamePlayer gp,
+                                     final ComponentDefinition definition) {
+        final GameSession session = game.currentSession();
+        if (session == null || session.getPhase() != GamePhase.RUNNING || gp.isDowned()
+                || definition == null) {
+            return;
+        }
+        final MachineHandler handler = handlers.get(definition.type());
+        if (handler != null) {
+            handler.handle(this, player, gp, session, definition);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Event forwarding
+    // ------------------------------------------------------------------
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onInventoryClick(final InventoryClickEvent event) {
+        teamMachine.onInventoryClick(event);
+        perkVending.onInventoryClick(event);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onInventoryDrag(final InventoryDragEvent event) {
+        teamMachine.onInventoryDrag(event);
+        perkVending.onInventoryDrag(event);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onInventoryClose(final InventoryCloseEvent event) {
+        teamMachine.onInventoryClose(event);
+        perkVending.onInventoryClose(event);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onPickupPowerUp(final EntityPickupItemEvent event) {
+        powerUps.onPickupPowerUp(event);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onArmorStandManipulate(final PlayerArmorStandManipulateEvent event) {
+        // Machine / shop display armor stands are decoration only: the armour-shop
+        // mini stand's clothes must not be removable (2026-12-19 19:2x feedback).
+        if (game.isComponentDisplayEntity(event.getRightClicked().getUniqueId())) {
+            event.setCancelled(true);
+            return;
+        }
+        luckyClaims.onArmorStandManipulate(event);
+        revives.onArmorStandManipulate(event);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onInteractEntity(final PlayerInteractEntityEvent event) {
+        luckyClaims.onInteractEntity(event);
+        revives.onInteractEntity(event);
+    }
+
+    // ------------------------------------------------------------------
+    // Public hooks used by GameManager / DebugCommands
+    // ------------------------------------------------------------------
+
+    /**
+     * Classic Hypixel "ding" for floating-item machine/shop purchases
+     * (2026-12-19 user feedback: the shops should use the classic note-block
+     * purchase sound instead of the placeholder level-up / crossbow sounds).
+     * The exact pitch is a [remake] value; volume is kept modest.
+     */
+    static void playPurchaseSound(final Player player) {
+        if (player == null) {
+            return;
+        }
+        player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 0.9f, 1.5f);
+    }
+
+    /** Applies a power-up to the active session and performs its runtime side effects. */
+    public boolean applyPowerUp(final Player source, final PowerUpType type, final String reason) {
+        return powerUps.applyPowerUp(source, type, reason);
+    }
+
+    /** Admin command hook: /zombies debug powerup <player> <id>. */
+    public boolean debugPowerUp(final CommandSender sender, final String playerName, final String powerUpId) {
+        return powerUps.debugPowerUp(sender, playerName, powerUpId);
+    }
+
+    /** Called by the zombie layer when a tracked zombie dies. */
+    public void onZombieKilled(final Location deathLocation, final double dropChance, final int lifetimeSeconds) {
+        powerUps.onZombieKilled(deathLocation, dropChance, lifetimeSeconds);
+    }
+
+    /** Drops a visible tagged power-up item; exposed for admin/testing hooks. */
+    void spawnPowerUpDrop(final Location location, final PowerUpType type, final int lifetimeSeconds) {
+        powerUps.spawnPowerUpDrop(location, type, lifetimeSeconds);
+    }
+
+    /** Places a pending power-up drop at the player, for deterministic admin testing. */
+    boolean spawnDebugPowerUpDrop(final Player player, final PowerUpType type, final int lifetimeSeconds) {
+        return powerUps.spawnDebugPowerUpDrop(player, type, lifetimeSeconds);
+    }
+
+    public int pendingPowerUpDrops() {
+        return powerUps.pendingPowerUpDrops();
+    }
+
+    /** Admin hook: /zombies debug drop <player> <powerUpId> places a pickup drop at the player. */
+    public boolean debugDrop(final CommandSender sender, final String playerName, final String powerUpId) {
+        return powerUps.debugDrop(sender, playerName, powerUpId);
+    }
+
+    /**
+     * Admin command hook: trigger a configured component as if {@code player}
+     * right-clicked it. For the Team Machine the optional {@code option} is
+     * {@code ammo_supply}, {@code full_revive} or {@code dragons_wrath}.
+     */
+    public boolean debugMachine(final CommandSender sender, final String playerName,
+                                final String componentId, final String option) {
+        final GameSession session = game.currentSession();
+        if (session == null || session.getPhase() != GamePhase.RUNNING) {
+            send(sender, "No RUNNING game to trigger a component in.", NamedTextColor.RED);
+            return false;
+        }
+        final Player target = Bukkit.getPlayerExact(playerName);
+        final GamePlayer gp = target == null ? null : session.getPlayer(target.getUniqueId());
+        if (target == null || gp == null) {
+            send(sender, "Not a player in the active game: " + playerName, NamedTextColor.RED);
+            return false;
+        }
+        final MapDefinition map = game.currentMap();
+        final ComponentDefinition definition = map == null ? null
+                : map.component(componentId).orElse(null);
+        if (definition == null) {
+            send(sender, "Unknown component id: " + componentId + ".", NamedTextColor.RED);
+            return false;
+        }
+        if (definition.type() != ComponentType.TEAM_MACHINE) {
+            handleComponentClick(target, gp, definition);
+            send(sender, "Triggered component " + definition.id() + " for " + target.getName() + ".",
+                    NamedTextColor.GREEN);
+            return true;
+        }
+        final TeamService service = TeamService.byId(option == null ? null
+                : option.trim().toLowerCase(java.util.Locale.ROOT));
+        if (service == null) {
+            send(sender, "Team Machine needs an option: ammo_supply | full_revive | dragons_wrath.",
+                    NamedTextColor.RED);
+            return false;
+        }
+        teamMachine.debugUseService(target, gp, session, definition, service);
+        send(sender, "Triggered Team Machine " + service.getId() + " for " + target.getName() + ".",
+                NamedTextColor.GREEN);
+        return true;
+    }
+
+    /** Called once per HUD tick while a session exists. */
+    public void tick(final long now) {
+        luckyClaims.tick(now);
+        powerUps.tick(now);
+    }
+
+    /** Called when the runtime marks a participant downed. */
+    public void onDown(final Player player, final GamePlayer gp) {
+        luckyClaims.onPlayerDown(player.getUniqueId());
+        revives.onDown(player, gp);
+    }
+
+    void sweepStaleMarkers() {
+        luckyClaims.sweepStaleMarkers();
+        revives.sweepStaleMarkers();
+        powerUps.sweepStaleMarkers();
+    }
+
+    /** Called on quit: cancel pending revives, remove target marker, close menu. */
+    public void onPlayerQuit(final UUID playerId) {
+        luckyClaims.onPlayerQuit(playerId);
+        teamMachine.onPlayerQuit(playerId);
+        perkVending.onPlayerQuit(playerId);
+        revives.onPlayerQuit(playerId);
+    }
+
+    /** Cancels every M4 task, marker, drop and open menu when a session ends. */
+    public void onSessionEnd() {
+        luckyClaims.onSessionEnd();
+        teamMachine.onSessionEnd();
+        perkVending.onSessionEnd();
+        powerUps.onSessionEnd();
+        revives.onSessionEnd();
+    }
+
+    // ------------------------------------------------------------------
+    // Shared helpers for the machine handlers / services
+    // ------------------------------------------------------------------
+
+    Location triggerCenter(final ComponentDefinition definition) {
+        final World world = game.activeWorld();
+        if (world == null) {
+            return null;
+        }
+        return new Location(world, definition.trigger().x() + 0.5,
+                definition.trigger().y() + 0.5, definition.trigger().z() + 0.5);
+    }
+
+    // ------------------------------------------------------------------
+    // Armor and perk visual application
+    // ------------------------------------------------------------------
+
+    void applyArmor(final Player player, final GamePlayer gp) {
+        final ArmorTier tier = gp.getArmorTier();
+        if (tier == null) {
+            return;
+        }
+        final int order = tier.getOrder();
+        player.getInventory().setHelmet(armorPiece(switch (order) {
+            case 1 -> Material.LEATHER_HELMET;
+            case 2 -> Material.GOLDEN_HELMET;
+            case 3, 4 -> Material.IRON_HELMET;
+            default -> Material.DIAMOND_HELMET;
+        }));
+        player.getInventory().setChestplate(armorPiece(switch (order) {
+            case 1 -> Material.LEATHER_CHESTPLATE;
+            case 2 -> Material.GOLDEN_CHESTPLATE;
+            case 3, 4, 5, 6 -> Material.IRON_CHESTPLATE;
+            default -> Material.DIAMOND_CHESTPLATE;
+        }));
+        player.getInventory().setLeggings(armorPiece(switch (order) {
+            case 1 -> Material.LEATHER_LEGGINGS;
+            case 2 -> Material.GOLDEN_LEGGINGS;
+            case 3, 4, 5 -> Material.IRON_LEGGINGS;
+            default -> Material.DIAMOND_LEGGINGS;
+        }));
+        player.getInventory().setBoots(armorPiece(switch (order) {
+            case 1 -> Material.LEATHER_BOOTS;
+            case 2 -> Material.GOLDEN_BOOTS;
+            case 3 -> Material.IRON_BOOTS;
+            default -> Material.DIAMOND_BOOTS;
+        }));
+    }
+
+    private static ItemStack armorPiece(final Material material) {
+        final ItemStack item = new ItemStack(material);
+        final ItemMeta meta = item.getItemMeta();
+        if (meta != null) {
+            meta.setUnbreakable(true);
+            meta.addItemFlags(ItemFlag.HIDE_UNBREAKABLE, ItemFlag.HIDE_ATTRIBUTES);
+            item.setItemMeta(meta);
+        }
+        return item;
+    }
+
+    // ------------------------------------------------------------------
+    // Small helpers
+    // ------------------------------------------------------------------
+
+    static void message(final Player player, final String text, final NamedTextColor color) {
+        if (player != null && player.isOnline()) {
+            player.sendMessage(Component.text(text, color));
+        }
+    }
+
+    static void send(final CommandSender sender, final String text, final NamedTextColor color) {
+        if (sender != null) {
+            sender.sendMessage(Component.text(text, color));
+        }
+    }
+
+    static void broadcast(final GameSession session, final String text, final NamedTextColor color) {
+        if (session == null) {
+            return;
+        }
+        for (final GamePlayer gp : session.getPlayers()) {
+            final Player online = Bukkit.getPlayer(gp.getUuid());
+            if (online != null && online.isOnline()) {
+                online.sendMessage(Component.text(text, color));
+            }
+        }
+    }
+}

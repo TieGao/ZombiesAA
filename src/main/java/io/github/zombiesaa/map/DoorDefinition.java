@@ -12,9 +12,14 @@ import java.util.List;
  * @param blocks    barrier blocks that are snapshotted and replaced with air when opened
  * @param confirmed whether the coordinates were verified against the world
  * @param evidence  where the coordinates came from
+ * @param area      the map area/room this door unlocks (e.g. {@code bumper_cars});
+ *                  blank means "no area gating" (kept for pre-free-roaming maps)
+ * @param blockMaterials optional material per body block (aligned with {@code blocks});
+ *                  used to deterministically re-seal the door at game start
  */
 public record DoorDefinition(String id, String name, long cost, BlockPos trigger,
-                             List<BlockPos> blocks, boolean confirmed, String evidence) {
+                             List<BlockPos> blocks, boolean confirmed, String evidence,
+                             String area, List<String> blockMaterials) {
     public DoorDefinition {
         if (id == null || id.isBlank()) {
             throw new IllegalArgumentException("door id must not be blank");
@@ -31,5 +36,7 @@ public record DoorDefinition(String id, String name, long cost, BlockPos trigger
         }
         blocks = List.copyOf(blocks);
         evidence = evidence == null ? "" : evidence;
+        area = area == null ? "" : area.trim();
+        blockMaterials = blockMaterials == null ? List.of() : List.copyOf(blockMaterials);
     }
 }

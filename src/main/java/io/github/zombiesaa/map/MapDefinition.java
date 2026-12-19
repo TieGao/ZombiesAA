@@ -18,6 +18,12 @@ public final class MapDefinition {
     private final List<WindowDefinition> windows;
     private final List<SpawnPointDefinition> spawnPoints;
     private final List<RoundDefinition> rounds;
+    private final List<ComponentDefinition> components;
+    private final List<String> luckyChestPool;
+    /** 3 fixed "street" spawn points for Giant-type bosses (tofix3 + user POV 17:2x). */
+    private final List<SpawnPos> giantSpawnPoints;
+    /** Fixed ring points for Ghasts (street spawn, upside down, stationary; user analysis 18:0x). */
+    private final List<SpawnPos> ghastSpawnPoints;
 
     public MapDefinition(final String id, final String displayName, final String world,
                          final SpawnPos spawn, final boolean spawnConfirmed, final String spawnNote,
@@ -25,6 +31,46 @@ public final class MapDefinition {
                          final List<WindowDefinition> windows,
                          final List<SpawnPointDefinition> spawnPoints,
                          final List<RoundDefinition> rounds) {
+        this(id, displayName, world, spawn, spawnConfirmed, spawnNote, maxPlayers, doors,
+                windows, spawnPoints, rounds, List.of(),
+                List.of("skill:heal", "skill:lightning_rod", "weapon:rifle", "weapon:shotgun"));
+    }
+
+    public MapDefinition(final String id, final String displayName, final String world,
+                         final SpawnPos spawn, final boolean spawnConfirmed, final String spawnNote,
+                         final int maxPlayers, final List<DoorDefinition> doors,
+                         final List<WindowDefinition> windows,
+                         final List<SpawnPointDefinition> spawnPoints,
+                         final List<RoundDefinition> rounds,
+                         final List<ComponentDefinition> components,
+                         final List<String> luckyChestPool) {
+        this(id, displayName, world, spawn, spawnConfirmed, spawnNote, maxPlayers, doors,
+                windows, spawnPoints, rounds, components, luckyChestPool, List.of());
+    }
+
+    public MapDefinition(final String id, final String displayName, final String world,
+                         final SpawnPos spawn, final boolean spawnConfirmed, final String spawnNote,
+                         final int maxPlayers, final List<DoorDefinition> doors,
+                         final List<WindowDefinition> windows,
+                         final List<SpawnPointDefinition> spawnPoints,
+                         final List<RoundDefinition> rounds,
+                         final List<ComponentDefinition> components,
+                         final List<String> luckyChestPool,
+                         final List<SpawnPos> giantSpawnPoints) {
+        this(id, displayName, world, spawn, spawnConfirmed, spawnNote, maxPlayers, doors, windows,
+                spawnPoints, rounds, components, luckyChestPool, giantSpawnPoints, List.of());
+    }
+
+    public MapDefinition(final String id, final String displayName, final String world,
+                         final SpawnPos spawn, final boolean spawnConfirmed, final String spawnNote,
+                         final int maxPlayers, final List<DoorDefinition> doors,
+                         final List<WindowDefinition> windows,
+                         final List<SpawnPointDefinition> spawnPoints,
+                         final List<RoundDefinition> rounds,
+                         final List<ComponentDefinition> components,
+                         final List<String> luckyChestPool,
+                         final List<SpawnPos> giantSpawnPoints,
+                         final List<SpawnPos> ghastSpawnPoints) {
         if (id == null || id.isBlank()) {
             throw new IllegalArgumentException("map id must not be blank");
         }
@@ -42,6 +88,10 @@ public final class MapDefinition {
         this.windows = List.copyOf(windows == null ? List.of() : windows);
         this.spawnPoints = List.copyOf(spawnPoints == null ? List.of() : spawnPoints);
         this.rounds = List.copyOf(rounds == null ? List.of() : rounds);
+        this.components = List.copyOf(components == null ? List.of() : components);
+        this.luckyChestPool = List.copyOf(luckyChestPool == null ? List.of() : luckyChestPool);
+        this.giantSpawnPoints = List.copyOf(giantSpawnPoints == null ? List.of() : giantSpawnPoints);
+        this.ghastSpawnPoints = List.copyOf(ghastSpawnPoints == null ? List.of() : ghastSpawnPoints);
     }
 
     public String id() {
@@ -88,6 +138,26 @@ public final class MapDefinition {
         return rounds;
     }
 
+    /** M4 machine/switch trigger definitions, in YAML order. */
+    public List<ComponentDefinition> components() {
+        return components;
+    }
+
+    /** Lucky Chest reward tokens ({@code weapon:<id>} / {@code skill:<id>}). */
+    public List<String> luckyChestPool() {
+        return luckyChestPool;
+    }
+
+    /** Fixed Giant "street" spawn points (empty = giants use the normal window spawn points). */
+    public List<SpawnPos> giantSpawnPoints() {
+        return giantSpawnPoints;
+    }
+
+    /** Fixed Ghast ring points (empty = ghasts use the normal window spawn points). */
+    public List<SpawnPos> ghastSpawnPoints() {
+        return ghastSpawnPoints;
+    }
+
     public Optional<DoorDefinition> doorAt(final BlockPos pos) {
         if (pos == null) {
             return Optional.empty();
@@ -95,6 +165,72 @@ public final class MapDefinition {
         for (final DoorDefinition door : doors) {
             if (door.trigger().equals(pos)) {
                 return Optional.of(door);
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * Finds the M4 component whose main trigger or one of its
+     * {@code extra-triggers} is exactly {@code pos}. Extra triggers route to
+     * the same component (e.g. both halves of a double chest).
+     */
+    public Optional<ComponentDefinition> componentAt(final BlockPos pos) {
+        if (pos == null) {
+            return Optional.empty();
+        }
+        for (final ComponentDefinition component : components) {
+            if (component.matchesTrigger(pos)) {
+                return Optional.of(component);
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * Area-trigger lookup for right-clicks on blocks that are not an exact
+     * trigger: returns the nearest component with {@code radius > 0} whose main
+     * trigger block center is within its configured radius of {@code pos}'s
+     * block center (center-to-center Euclidean distance). Inclusive at the
+     * boundary ({@code distance <= radius}); equal distances keep the first
+     * component in YAML order. Components with radius 0 are never returned, so
+     * exact-only machines such as the Ultimate Machine cannot be triggered
+     * from a nearby block.
+     */
+    public Optional<ComponentDefinition> componentNear(final BlockPos pos) {
+        if (pos == null) {
+            return Optional.empty();
+        }
+        ComponentDefinition best = null;
+        double bestDistSq = Double.POSITIVE_INFINITY;
+        for (final ComponentDefinition component : components) {
+            final double radius = component.radius();
+            if (radius <= 0.0) {
+                continue;
+            }
+            // Block centers are (x+0.5, y+0.5, z+0.5) for both the trigger and
+            // the clicked block, so the squared center distance equals the
+            // squared difference of the integer coordinates.
+            final double dx = component.trigger().x() - pos.x();
+            final double dy = component.trigger().y() - pos.y();
+            final double dz = component.trigger().z() - pos.z();
+            final double distSq = dx * dx + dy * dy + dz * dz;
+            if (distSq <= radius * radius && distSq < bestDistSq) {
+                bestDistSq = distSq;
+                best = component;
+            }
+        }
+        return Optional.ofNullable(best);
+    }
+
+    /** Finds a configured component by its stable id. */
+    public Optional<ComponentDefinition> component(final String componentId) {
+        if (componentId == null) {
+            return Optional.empty();
+        }
+        for (final ComponentDefinition component : components) {
+            if (component.id().equals(componentId)) {
+                return Optional.of(component);
             }
         }
         return Optional.empty();

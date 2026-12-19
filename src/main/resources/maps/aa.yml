@@ -1,129 +1,2678 @@
-# Alien Arcadium - M2 runtime map config.
-#
-# !! M2 PROVISIONAL FALLBACK !!
-# The captured archive places the player in the practice/waiting hall at
-# (10, 71, 27). The real match starting point and the real AA doors/windows
-# have NOT been confirmed from the archive (its signs/containers are empty and
-# no machine holograms are present). To make the M2 loop playable and testable
-# now, the spawn is the captured practice-hall position and the door/window
-# below are explicitly labelled "M2 demo" fixtures made from real decorative
-# spruce-plank blocks in that hall. They are NOT claimed to be official AA
-# doors/windows. See docs/AA点位表.md for evidence and confidence.
-#
-# Block existence below was checked against:
-#   - the original capture zip (out/aa_block_coords.json.gz), and
-#   - the live world via read-only RCON block predicates (29/29 OK).
+# Alien Arcadium - REAL map config (2026-12-19).
+# Windows: 11 real oak_slab panels; repair = HOLD SHIFT 1s then 1 board/s on light_gray_carpet.
+# Doors: 3 real doors captured in-game via /zm doormark, re-marked by the player at 18:2x
+#        (Ferris 59 / Bumper 36 / Roller 39 blocks incl spruce/barrier); block-materials
+#        re-seal them deterministically each game start.
+# Spawning: only active areas spawn (Park Entrance always; a room activates when its door is bought).
+# Rounds: R1-R60 from zombiesutils-core 2.7.1 wavedata (tools/moddata/wavedata_aa.json,
+#         Modrinth release for MC 26.2, fetched 2026-12-19): per-wave ticks (=absolute seconds
+#         after round start), zombie_count and spawn classes (WINDOW/SLIME/GHAST/GIANT/GOLEM/
+#         BLAZE/OLD_ONE/BOSS) are exact. Only the WINDOW class is still split into species by our
+#         documented estimate -> docs/M5前三十回合刷怪.md and docs/M5_31-60回合刷怪.md.
+#         Verify with scripts/test-m5.ps1.
+# Detail: docs/AA点位_客户端实测确认_2026-12-18.md
 id: aa
 display-name: Alien Arcadium
 world: ZombiesAA
 max-players: 4
-
 spawn:
-  x: 10.5
-  y: 71.0
-  z: 27.5
-  yaw: 90.0
+  x: 0.5
+  y: 72.0
+  z: 8.9
+  yaw: -0.3
   pitch: 0.0
-  confirmed: false
-  note: "Captured practice/waiting hall position; not a confirmed Park Entrance / match start."
-
-# M2 demo door fixture: east-side decorative spruce-plank booth (8 blocks).
-# Right-click the adjacent stone_bricks block at (11,71,24) to pay 1500 G,
-# which replaces the eight spruce blocks with air. This is provisional.
+  confirmed: true
+  note: Client-walked Park Entrance join point (mark spawn-1); floor smooth_stone y71.
+giant-spawn-points:
+- x: 0
+  y: 71
+  z: -10
+- x: 10
+  y: 71
+  z: 12
+- x: 0
+  y: 72
+  z: 12
+ghast-spawn-points:
+- x: 8
+  y: 84
+  z: 12
+- x: 6
+  y: 84
+  z: 18
+- x: 0
+  y: 84
+  z: 20
+- x: -6
+  y: 84
+  z: 18
+- x: -8
+  y: 84
+  z: 12
+- x: -6
+  y: 84
+  z: 6
+- x: 0
+  y: 84
+  z: 4
+- x: 6
+  y: 84
+  z: 6
 doors:
-  - id: m2_demo_door
-    name: M2 Demo Door (provisional)
-    cost: 1500
-    trigger: {x: 11, y: 71, z: 24}
-    blocks:
-      - [11, 71, 25]
-      - [12, 71, 25]
-      - [11, 72, 25]
-      - [12, 72, 25]
-      - [11, 71, 26]
-      - [12, 71, 26]
-      - [11, 72, 26]
-      - [12, 72, 26]
-    confirmed: false
-    evidence: "Provisional M2 fixture. Real decorative spruce_planks at x=11..12, z=25..26, y=71..72; trigger is adjacent stone_bricks (11,71,24). Block types verified in archive + live RCON. NOT an official AA door."
-
-# M2 demo window fixture: west-side decorative spruce-plank booth (4 boards on
-# its hall-facing x=-11 side; x=-12 remains as the back layer).
-# Right-click the oak_planks post at (-11,71,27), or any surviving board, to
-# repair one broken board for +10 G. Zombies spawned at the first spawn point
-# (near this booth) break boards one at a time. This is provisional.
+- id: door_ferris_wheel
+  name: Ferris Wheel
+  area: ferris_wheel
+  cost: 1500
+  trigger:
+    x: 12
+    y: 72
+    z: 22
+  blocks:
+  - - 14
+    - 71
+    - 17
+  - - 14
+    - 72
+    - 17
+  - - 14
+    - 72
+    - 18
+  - - 14
+    - 71
+    - 18
+  - - 13
+    - 71
+    - 19
+  - - 13
+    - 72
+    - 19
+  - - 13
+    - 73
+    - 19
+  - - 13
+    - 72
+    - 20
+  - - 12
+    - 71
+    - 20
+  - - 12
+    - 73
+    - 21
+  - - 12
+    - 72
+    - 21
+  - - 12
+    - 71
+    - 21
+  - - 12
+    - 71
+    - 22
+  - - 12
+    - 72
+    - 22
+  - - 12
+    - 72
+    - 23
+  - - 12
+    - 71
+    - 23
+  - - 12
+    - 73
+    - 23
+  - - 12
+    - 73
+    - 22
+  - - 12
+    - 73
+    - 24
+  - - 12
+    - 72
+    - 24
+  - - 11
+    - 71
+    - 24
+  - - 11
+    - 72
+    - 25
+  - - 11
+    - 71
+    - 25
+  - - 11
+    - 72
+    - 26
+  - - 11
+    - 71
+    - 26
+  - - 11
+    - 72
+    - 27
+  - - 11
+    - 71
+    - 27
+  - - 12
+    - 71
+    - 27
+  - - 12
+    - 72
+    - 26
+  - - 12
+    - 71
+    - 25
+  - - 12
+    - 72
+    - 25
+  - - 12
+    - 71
+    - 26
+  - - 12
+    - 71
+    - 24
+  - - 13
+    - 71
+    - 23
+  - - 13
+    - 72
+    - 22
+  - - 13
+    - 73
+    - 22
+  - - 13
+    - 71
+    - 22
+  - - 13
+    - 71
+    - 21
+  - - 13
+    - 72
+    - 21
+  - - 13
+    - 71
+    - 20
+  - - 14
+    - 71
+    - 19
+  - - 13
+    - 73
+    - 20
+  - - 12
+    - 74
+    - 23
+  - - 11
+    - 73
+    - 25
+  - - 11
+    - 73
+    - 26
+  - - 11
+    - 73
+    - 27
+  - - 13
+    - 74
+    - 20
+  - - 13
+    - 75
+    - 20
+  - - 13
+    - 74
+    - 19
+  - - 14
+    - 74
+    - 18
+  - - 14
+    - 73
+    - 18
+  - - 14
+    - 73
+    - 17
+  - - 14
+    - 74
+    - 17
+  - - 12
+    - 74
+    - 21
+  - - 12
+    - 74
+    - 22
+  - - 12
+    - 74
+    - 24
+  - - 11
+    - 74
+    - 25
+  - - 11
+    - 74
+    - 26
+  - - 11
+    - 74
+    - 27
+  block-materials:
+  - minecraft:mossy_stone_bricks
+  - minecraft:stone_brick_slab[type=bottom,waterlogged=false]
+  - minecraft:mossy_stone_bricks
+  - minecraft:mossy_stone_bricks
+  - minecraft:mossy_stone_bricks
+  - minecraft:mossy_stone_bricks
+  - minecraft:mossy_stone_bricks
+  - minecraft:gravel
+  - minecraft:gravel
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:oak_slab[type=bottom,waterlogged=false]
+  - minecraft:oak_planks
+  - minecraft:mossy_stone_bricks
+  - minecraft:mossy_stone_bricks
+  - minecraft:mossy_stone_bricks
+  - minecraft:mossy_stone_bricks
+  - minecraft:stone_brick_slab[type=bottom,waterlogged=false]
+  - minecraft:stone_brick_slab[type=bottom,waterlogged=false]
+  - minecraft:stone_bricks
+  - minecraft:stone_bricks
+  - minecraft:stone_bricks
+  - minecraft:spruce_planks
+  - minecraft:spruce_planks
+  - minecraft:spruce_planks
+  - minecraft:spruce_planks
+  - minecraft:stone_brick_slab[type=bottom,waterlogged=false]
+  - minecraft:stone_bricks
+  - minecraft:gravel
+  - minecraft:spruce_planks
+  - minecraft:spruce_planks
+  - minecraft:spruce_planks
+  - minecraft:spruce_planks
+  - minecraft:stone_bricks
+  - minecraft:gravel
+  - minecraft:stone_bricks
+  - minecraft:stone_bricks
+  - minecraft:stone_bricks
+  - minecraft:oak_planks
+  - minecraft:oak_slab[type=bottom,waterlogged=false]
+  - minecraft:cobblestone
+  - minecraft:mossy_stone_bricks
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  confirmed: true
+  evidence: Door body captured in-game via /zm doormark; re-marked 2026-12-19 18:2x (59 blocks, incl spruce/barrier).
+- id: door_bumper_cars
+  name: Bumper Cars
+  area: bumper_cars
+  cost: 1500
+  trigger:
+    x: 12
+    y: 72
+    z: 4
+  blocks:
+  - - 14
+    - 71
+    - 7
+  - - 14
+    - 72
+    - 7
+  - - 14
+    - 72
+    - 6
+  - - 14
+    - 71
+    - 6
+  - - 14
+    - 71
+    - 5
+  - - 13
+    - 72
+    - 5
+  - - 13
+    - 71
+    - 4
+  - - 13
+    - 72
+    - 6
+  - - 13
+    - 71
+    - 3
+  - - 12
+    - 71
+    - 3
+  - - 12
+    - 72
+    - 3
+  - - 12
+    - 72
+    - 4
+  - - 12
+    - 71
+    - 2
+  - - 12
+    - 71
+    - 1
+  - - 11
+    - 72
+    - 1
+  - - 11
+    - 71
+    - 1
+  - - 12
+    - 72
+    - 2
+  - - 11
+    - 72
+    - 2
+  - - 12
+    - 73
+    - 3
+  - - 12
+    - 73
+    - 4
+  - - 13
+    - 73
+    - 5
+  - - 13
+    - 73
+    - 6
+  - - 14
+    - 73
+    - 7
+  - - 11
+    - 71
+    - 2
+  - - 11
+    - 71
+    - 3
+  - - 12
+    - 71
+    - 4
+  - - 13
+    - 71
+    - 5
+  - - 13
+    - 71
+    - 6
+  - - 11
+    - 73
+    - 2
+  - - 13
+    - 74
+    - 6
+  - - 12
+    - 74
+    - 4
+  - - 12
+    - 74
+    - 3
+  - - 11
+    - 74
+    - 2
+  - - 11
+    - 74
+    - 1
+  - - 11
+    - 73
+    - 1
+  - - 14
+    - 74
+    - 7
+  block-materials:
+  - minecraft:cobblestone
+  - minecraft:stone_brick_slab[type=bottom,waterlogged=false]
+  - minecraft:gravel
+  - minecraft:cobblestone
+  - minecraft:gravel
+  - minecraft:stone_brick_slab[type=bottom,waterlogged=false]
+  - minecraft:gravel
+  - minecraft:gravel
+  - minecraft:stone_brick_slab[type=bottom,waterlogged=false]
+  - minecraft:stone_bricks
+  - minecraft:stone_bricks
+  - minecraft:mossy_stone_bricks
+  - minecraft:stone_bricks
+  - minecraft:stone_bricks
+  - minecraft:stone_brick_stairs[facing=north,half=bottom,shape=straight,waterlogged=false]
+  - minecraft:mossy_stone_bricks
+  - minecraft:stone_brick_slab[type=bottom,waterlogged=false]
+  - minecraft:mossy_stone_bricks
+  - minecraft:mossy_stone_bricks
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:stone_bricks
+  - minecraft:gravel
+  - minecraft:mossy_stone_bricks
+  - minecraft:mossy_stone_bricks
+  - minecraft:cobblestone
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  confirmed: true
+  evidence: Door body captured in-game via /zm doormark; re-marked 2026-12-19 18:2x (36 blocks, incl spruce/barrier).
+- id: door_roller_coaster
+  name: Roller Coaster
+  area: roller_coaster
+  cost: 1500
+  trigger:
+    x: -13
+    y: 72
+    z: 22
+  blocks:
+  - - -14
+    - 71
+    - 20
+  - - -14
+    - 72
+    - 20
+  - - -14
+    - 72
+    - 21
+  - - -14
+    - 73
+    - 21
+  - - -13
+    - 71
+    - 21
+  - - -13
+    - 71
+    - 22
+  - - -13
+    - 72
+    - 22
+  - - -13
+    - 73
+    - 22
+  - - -12
+    - 73
+    - 23
+  - - -12
+    - 72
+    - 23
+  - - -12
+    - 71
+    - 23
+  - - -12
+    - 71
+    - 24
+  - - -12
+    - 72
+    - 24
+  - - -12
+    - 72
+    - 25
+  - - -12
+    - 71
+    - 25
+  - - -12
+    - 71
+    - 26
+  - - -12
+    - 72
+    - 26
+  - - -11
+    - 72
+    - 27
+  - - -11
+    - 71
+    - 27
+  - - -13
+    - 71
+    - 24
+  - - -13
+    - 71
+    - 23
+  - - -13
+    - 72
+    - 23
+  - - -13
+    - 73
+    - 23
+  - - -14
+    - 72
+    - 22
+  - - -14
+    - 71
+    - 22
+  - - -14
+    - 71
+    - 21
+  - - -14
+    - 74
+    - 20
+  - - -14
+    - 73
+    - 20
+  - - -14
+    - 74
+    - 21
+  - - -13
+    - 74
+    - 22
+  - - -12
+    - 74
+    - 23
+  - - -12
+    - 74
+    - 24
+  - - -12
+    - 73
+    - 24
+  - - -11
+    - 73
+    - 25
+  - - -11
+    - 73
+    - 26
+  - - -11
+    - 73
+    - 27
+  - - -11
+    - 74
+    - 27
+  - - -11
+    - 74
+    - 26
+  - - -11
+    - 74
+    - 25
+  block-materials:
+  - minecraft:mossy_stone_bricks
+  - minecraft:mossy_stone_bricks
+  - minecraft:stone_bricks
+  - minecraft:stone_bricks
+  - minecraft:gravel
+  - minecraft:mossy_stone_bricks
+  - minecraft:cobblestone
+  - minecraft:stone_bricks
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:cobblestone
+  - minecraft:cobblestone
+  - minecraft:gravel
+  - minecraft:spruce_planks
+  - minecraft:spruce_planks
+  - minecraft:spruce_planks
+  - minecraft:spruce_planks
+  - minecraft:oak_slab[type=bottom,waterlogged=false]
+  - minecraft:oak_planks
+  - minecraft:cobblestone
+  - minecraft:infested_stone_bricks
+  - minecraft:mossy_stone_bricks
+  - minecraft:mossy_stone_bricks
+  - minecraft:gravel
+  - minecraft:gravel
+  - minecraft:stone_bricks
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  - minecraft:barrier[waterlogged=false]
+  confirmed: true
+  evidence: Door body captured in-game via /zm doormark; re-marked 2026-12-19 18:2x (39 blocks, incl spruce/barrier).
 windows:
-  - id: m2_demo_window
-    area: practice_hall
-    trigger: {x: -11, y: 71, z: 27}
-    blocks:
-      - [-11, 71, 25]
-      - [-11, 72, 25]
-      - [-11, 71, 26]
-      - [-11, 72, 26]
-    board-block: minecraft:spruce_planks
-    confirmed: false
-    evidence: "Provisional M2 fixture. Real decorative spruce_planks forming the hall-facing x=-11 face at z=25..26, y=71..72 (all within 2.5 blocks of spawn-point 0); trigger is the adjacent oak_planks post (-11,71,27). Block types verified in archive + live RCON. NOT an official AA window."
-
-# Four safe floor positions inside the same practice hall. All were checked as:
-# block at y=71 = air, block at y=72 = air, floor at y=70 = solid.
-# Order matters for the demo fixture: index 0 is 2 blocks from the demo window.
+- id: win_parkentrance_w1
+  area: park_entrance
+  trigger:
+    x: -14
+    y: 71
+    z: 7
+  blocks:
+  - - -15
+    - 74
+    - 6
+  - - -15
+    - 74
+    - 7
+  - - -15
+    - 74
+    - 8
+  sill:
+  - - -15
+    - 73
+    - 6
+  - - -15
+    - 73
+    - 7
+  - - -15
+    - 73
+    - 8
+  board-block: minecraft:oak_slab
+  confirmed: true
+  evidence: Client-marked + archive oak_slab panel (plane x=-15); repair trigger = light_gray_carpet (-14,71,7). 2026-12-19 窗槛拆分：最低 y 一行 3 块 oak_slab 移入 sill（装饰，不被僵尸破坏/不计修窗），blocks 仅保留上方 3 块可破坏/可修复窗板。
+- id: win_parkentrance_w2
+  area: park_entrance
+  trigger:
+    x: -14
+    y: 71
+    z: 17
+  blocks:
+  - - -15
+    - 74
+    - 16
+  - - -15
+    - 74
+    - 17
+  - - -15
+    - 74
+    - 18
+  sill:
+  - - -15
+    - 73
+    - 16
+  - - -15
+    - 73
+    - 17
+  - - -15
+    - 73
+    - 18
+  board-block: minecraft:oak_slab
+  confirmed: true
+  evidence: Client-marked + archive oak_slab panel (plane x=-15); repair trigger = light_gray_carpet (-14,71,17). 2026-12-19 窗槛拆分：最低 y 一行 3 块 oak_slab 移入 sill（装饰，不被僵尸破坏/不计修窗），blocks 仅保留上方 3 块可破坏/可修复窗板。
+- id: win_parkentrance_n1
+  area: park_entrance
+  trigger:
+    x: -6
+    y: 71
+    z: -3
+  blocks:
+  - - -7
+    - 73
+    - -4
+  - - -7
+    - 73
+    - -3
+  - - -7
+    - 73
+    - -2
+  sill:
+  - - -7
+    - 72
+    - -4
+  - - -7
+    - 72
+    - -3
+  - - -7
+    - 72
+    - -2
+  board-block: minecraft:oak_slab
+  confirmed: true
+  evidence: Client-marked + archive oak_slab panel (plane x=-7); repair trigger = light_gray_carpet (-6,71,-3). 2026-12-19 client asked to drop the three y=74 slabs; boards are the two rows y=72 and y=73 (6 boards, bottom oak_slab). 2026-12-19 窗槛拆分：最低 y 一行 3 块 oak_slab 移入 sill（装饰，不被僵尸破坏/不计修窗），blocks 仅保留上方 3 块可破坏/可修复窗板。
+- id: win_parkentrance_e1
+  area: park_entrance
+  trigger:
+    x: 14
+    y: 71
+    z: 10
+  blocks:
+  - - 15
+    - 74
+    - 9
+  - - 15
+    - 74
+    - 10
+  - - 15
+    - 74
+    - 11
+  sill:
+  - - 15
+    - 73
+    - 9
+  - - 15
+    - 73
+    - 10
+  - - 15
+    - 73
+    - 11
+  board-block: minecraft:oak_slab
+  confirmed: true
+  evidence: Client-marked + archive oak_slab panel (plane x=15); repair trigger = light_gray_carpet (14,71,10). 2026-12-19 窗槛拆分：最低 y 一行 3 块 oak_slab 移入 sill（装饰，不被僵尸破坏/不计修窗），blocks 仅保留上方 3 块可破坏/可修复窗板。
+- id: win_parkentrance_s1
+  area: park_entrance
+  trigger:
+    x: 0
+    y: 71
+    z: 28
+  blocks:
+  - - -1
+    - 74
+    - 29
+  - - 0
+    - 74
+    - 29
+  - - 1
+    - 74
+    - 29
+  sill:
+  - - -1
+    - 73
+    - 29
+  - - 0
+    - 73
+    - 29
+  - - 1
+    - 73
+    - 29
+  board-block: minecraft:oak_slab
+  confirmed: true
+  evidence: Client-marked + archive oak_slab panel (plane z=29); repair trigger = light_gray_carpet (0,71,28). 2026-12-19 窗槛拆分：最低 y 一行 3 块 oak_slab 移入 sill（装饰，不被僵尸破坏/不计修窗），blocks 仅保留上方 3 块可破坏/可修复窗板。
+- id: win_bumper_n1
+  area: bumper_cars
+  trigger:
+    x: 25
+    y: 72
+    z: -9
+  blocks:
+  - - 24
+    - 75
+    - -10
+  - - 25
+    - 75
+    - -10
+  - - 26
+    - 75
+    - -10
+  sill:
+  - - 24
+    - 74
+    - -10
+  - - 25
+    - 74
+    - -10
+  - - 26
+    - 74
+    - -10
+  board-block: minecraft:oak_slab
+  confirmed: true
+  evidence: Client-marked + archive oak_slab panel (plane z=-10); repair trigger = light_gray_carpet (25,72,-9). 2026-12-19 窗槛拆分：最低 y 一行 3 块 oak_slab 移入 sill（装饰，不被僵尸破坏/不计修窗），blocks 仅保留上方 3 块可破坏/可修复窗板。
+- id: win_bumper_e1
+  area: bumper_cars
+  trigger:
+    x: 28
+    y: 72
+    z: 1
+  blocks:
+  - - 29
+    - 75
+    - 0
+  - - 29
+    - 75
+    - 1
+  - - 29
+    - 75
+    - 2
+  sill:
+  - - 29
+    - 74
+    - 0
+  - - 29
+    - 74
+    - 1
+  - - 29
+    - 74
+    - 2
+  board-block: minecraft:oak_slab
+  confirmed: true
+  evidence: Client-marked + archive oak_slab panel (plane x=29); repair trigger = light_gray_carpet (28,72,1). 2026-12-19 窗槛拆分：最低 y 一行 3 块 oak_slab 移入 sill（装饰，不被僵尸破坏/不计修窗），blocks 仅保留上方 3 块可破坏/可修复窗板。
+- id: win_ferris_w1
+  area: ferris_wheel
+  trigger:
+    x: 22
+    y: 71
+    z: 27
+  blocks:
+  - - 23
+    - 74
+    - 26
+  - - 23
+    - 74
+    - 27
+  - - 23
+    - 74
+    - 28
+  sill:
+  - - 23
+    - 73
+    - 26
+  - - 23
+    - 73
+    - 27
+  - - 23
+    - 73
+    - 28
+  board-block: minecraft:oak_slab
+  confirmed: true
+  evidence: Client-marked + archive oak_slab panel (plane x=23); repair trigger = light_gray_carpet (22,71,27). 2026-12-19 窗槛拆分：最低 y 一行 3 块 oak_slab 移入 sill（装饰，不被僵尸破坏/不计修窗），blocks 仅保留上方 3 块可破坏/可修复窗板。
+- id: win_ferris_s1
+  area: ferris_wheel
+  trigger:
+    x: 14
+    y: 71
+    z: 39
+  blocks:
+  - - 13
+    - 74
+    - 40
+  - - 14
+    - 74
+    - 40
+  - - 15
+    - 74
+    - 40
+  sill:
+  - - 13
+    - 73
+    - 40
+  - - 14
+    - 73
+    - 40
+  - - 15
+    - 73
+    - 40
+  board-block: minecraft:oak_slab
+  confirmed: true
+  evidence: Client-marked + archive oak_slab panel (plane z=40); repair trigger = light_gray_carpet (14,71,39). 2026-12-19 窗槛拆分：最低 y 一行 3 块 oak_slab 移入 sill（装饰，不被僵尸破坏/不计修窗），blocks 仅保留上方 3 块可破坏/可修复窗板。
+- id: win_coaster_e1
+  area: roller_coaster
+  trigger:
+    x: -24
+    y: 71
+    z: 24
+  blocks:
+  - - -25
+    - 74
+    - 23
+  - - -25
+    - 74
+    - 24
+  - - -25
+    - 74
+    - 25
+  sill:
+  - - -25
+    - 73
+    - 23
+  - - -25
+    - 73
+    - 24
+  - - -25
+    - 73
+    - 25
+  board-block: minecraft:oak_slab
+  confirmed: true
+  evidence: Client-marked + archive oak_slab panel (plane x=-25); repair trigger = light_gray_carpet (-24,71,24). 2026-12-19 窗槛拆分：最低 y 一行 3 块 oak_slab 移入 sill（装饰，不被僵尸破坏/不计修窗），blocks 仅保留上方 3 块可破坏/可修复窗板。
+- id: win_coaster_s1
+  area: roller_coaster
+  trigger:
+    x: -16
+    y: 71
+    z: 34
+  blocks:
+  - - -17
+    - 74
+    - 35
+  - - -16
+    - 74
+    - 35
+  - - -15
+    - 74
+    - 35
+  sill:
+  - - -17
+    - 73
+    - 35
+  - - -16
+    - 73
+    - 35
+  - - -15
+    - 73
+    - 35
+  board-block: minecraft:oak_slab
+  confirmed: true
+  evidence: Client-marked + archive oak_slab panel (plane z=35); repair trigger = light_gray_carpet (-16,71,34). 2026-12-19 窗槛拆分：最低 y 一行 3 块 oak_slab 移入 sill（装饰，不被僵尸破坏/不计修窗），blocks 仅保留上方 3 块可破坏/可修复窗板。
 spawn-points:
-  - {x: -8.5, y: 71.0, z: 25.5, window: m2_demo_window, note: "standable; 2.0 blocks from demo window boards", confirmed: true}
-  - {x: -7.5, y: 71.0, z: 22.5, window: m2_demo_window, note: "standable; hall north-west", confirmed: true}
-  - {x: -1.5, y: 71.0, z: 23.5, window: m2_demo_window, note: "standable; hall centre", confirmed: true}
-  - {x: 3.5, y: 71.0, z: 22.5, window: m2_demo_window, note: "standable; hall north-east", confirmed: true}
-
-# M2 provisional waves. The archive confirms R1 includes Alien + Eye Hunter,
-# but not counts or exact waves; counts below are playability placeholders.
-# Real 105-round table belongs to M5.
+- x: -16
+  y: 72
+  z: 7
+  window: win_parkentrance_w1
+  note: coal_block floor just outside window (client-confirmed signature)
+  confirmed: true
+- x: -16
+  y: 72
+  z: 17
+  window: win_parkentrance_w2
+  note: coal_block floor just outside window (client-confirmed signature)
+  confirmed: true
+- x: -8
+  y: 72
+  z: -3
+  window: win_parkentrance_n1
+  note: coal_block floor just outside window (client-confirmed signature)
+  confirmed: true
+- x: 16
+  y: 72
+  z: 10
+  window: win_parkentrance_e1
+  note: coal_block floor just outside window (client-confirmed signature)
+  confirmed: true
+- x: 0
+  y: 72
+  z: 30
+  window: win_parkentrance_s1
+  note: coal_block floor just outside window (client-confirmed signature)
+  confirmed: true
+- x: 25
+  y: 73
+  z: -11
+  window: win_bumper_n1
+  note: coal_block floor just outside window (client-confirmed signature)
+  confirmed: true
+- x: 30
+  y: 73
+  z: 1
+  window: win_bumper_e1
+  note: coal_block floor just outside window (client-confirmed signature)
+  confirmed: true
+- x: 24
+  y: 72
+  z: 27
+  window: win_ferris_w1
+  note: coal_block floor just outside window (client-confirmed signature)
+  confirmed: true
+- x: 14
+  y: 72
+  z: 41
+  window: win_ferris_s1
+  note: coal_block floor just outside window (client-confirmed signature)
+  confirmed: true
+- x: -26
+  y: 72
+  z: 24
+  window: win_coaster_e1
+  note: coal_block floor just outside window (client-confirmed signature)
+  confirmed: true
+- x: -16
+  y: 72
+  z: 36
+  window: win_coaster_s1
+  note: coal_block floor just outside window (client-confirmed signature)
+  confirmed: true
 rounds:
-  - round: 1
-    zombies: {alien: 5, eye_hunter: 1}
-  - round: 2
-    zombies: {alien: 7, eye_hunter: 2}
-  - round: 3
-    zombies: {alien: 9, eye_hunter: 3}
-
-# ============================================================================
-# M1 map-scout addendum (2026-12-17) -- COMMENT-ONLY, does not change runtime.
-# Full evidence: docs/AA点位表.md
-# Raw exports: out/aa_block_entities.json, out/aa_entities.json,
-#              out/aa_scan_summary.json, out/aa_block_coords.json.gz
-# RCON log: verify/2026-12-17_m1_rcon_verify.txt / .json
-#           (48 PASS, 0 FAIL, 22 SKIP_UNLOADED; read-only)
-# Live-vs-zip scan: verify/2026-12-17_m1_live_vs_zip_scan.txt
-#   (all 1,373,850 non-air blocks + 1,848 block entities + 135 entities equal;
-#    only air differs because the saved live chunks contain extra empty sections)
-#
-# M1 result: the real match spawn, Park Entrance, the three paid doors, real
-# windows, weapon shops, Perk / Power Switch / Team Machine / Ultimate / Lucky
-# Chest and zombie spawn points could NOT be confirmed from the capture.
-# Reason: all 101 signs are blank except 6 decorative ones (ice-cream prices
-# "3 Scoops / £2.40" x3 at 49..51,72,63; "EMPLOYEES ONLY" x2 at -10/10,73,-26;
-# "Pull the lever and get a random plush !" at 7,74,-10); all 72 chests and
-# all 1,236 dispensers / 390 hoppers / 12 furnaces have empty Items; the only
-# armour-stand text belongs to the practice/leaderboard hall; there are no
-# command blocks, spawners, text/item/interaction display entities. So the
-# runtime block below is kept as the M2 PROVISIONAL fallback (spawn is the
-# captured practice-hall position, demo door/window are synthetic fixtures).
-#
-# M1 candidates for a future real config (all confirmed:false; NOT active):
-#   spawn candidate (Park Entrance north-gate axis, C):
-#     {x: 0.5, y: 71.0, z: -12.5, yaw: 0.0, pitch: 0.0, confirmed: false,
-#      note: "9 blocks inside the decorative north park gate at z=-16 (x -4..4);
-#             standable per zip + RCON; semantic name association is unverified C."}
-#   roller_coaster attraction (B for "roller coaster structure", C for gameplay area):
-#     track bbox x -63..-37, y 74..105, z -3..50 (278 rail + 87 powered_rail;
-#     minecart entity at -37.5,76.06,42.22; red_wool/quartz_pillar/lapis_block track);
-#     zip-only standable viewpoint: {x: -35.5, y: 71.0, z: 20.5} (grass_block floor, short_grass; not RCON-checked)
-#   central dome / "central UFO" candidate (C): dome centred near (0,12), y 105..115;
-#     flowerbed circle around (0,7). Not confirmed as the guides' "Mid".
-#   NOT a machine: chest (52,72,65) is an ice-cream kiosk prop (signs at
-#     49..51,72,63, jukebox 49,74,65, tripwire_hook 52,73,65, ladder 50,73,65).
-#   dark_oak_planks 2x5 free-standing panel at (55..56, 72..76, 47): unresolved,
-#     not claimed as a door/window.
-# No Bumper Cars, Ferris Wheel, Perk, Lucky Chest, Ultimate, Power Switch,
-# Team Machine, weapon shop, door, window or zombie-spawn candidate is given:
-# evidence is insufficient (do not fill these with guesses).
-# ============================================================================
+- round: 1
+  total: 12
+  waves:
+  - at: 10
+    zombies:
+      alien: 2
+      eye_hunter: 1
+  - at: 13
+    zombies:
+      alien: 2
+      eye_hunter: 1
+  - at: 16
+    zombies:
+      alien: 2
+      eye_hunter: 1
+  - at: 19
+    zombies:
+      alien: 2
+      eye_hunter: 1
+  note: 初始回合
+- round: 2
+  total: 13
+  waves:
+  - at: 10
+    zombies:
+      alien: 2
+      eye_hunter: 1
+      pig_zombie: 1
+  - at: 14
+    zombies:
+      alien: 2
+      eye_hunter: 1
+  - at: 18
+    zombies:
+      alien: 2
+      eye_hunter: 1
+  - at: 22
+    zombies:
+      alien: 1
+      eye_hunter: 1
+      pig_zombie: 1
+  note: 刷新秒杀 / 弹药补给（规律1）
+- round: 3
+  total: 14
+  waves:
+  - at: 10
+    zombies:
+      alien: 2
+      eye_hunter: 1
+      space_grunt: 1
+  - at: 13
+    zombies:
+      alien: 2
+      eye_hunter: 1
+  - at: 16
+    zombies:
+      alien: 2
+      eye_hunter: 2
+  - at: 19
+    zombies:
+      alien: 1
+      eye_hunter: 1
+      space_grunt: 1
+  note: 刷新秒杀 / 弹药补给（规律2）
+- round: 4
+  total: 17
+  waves:
+  - at: 10
+    zombies:
+      alien: 2
+      eye_hunter: 1
+      pig_zombie: 1
+  - at: 14
+    zombies:
+      alien: 1
+      eye_hunter: 1
+  - at: 17
+    zombies:
+      alien: 2
+      eye_hunter: 1
+      pig_zombie: 1
+  - at: 21
+    zombies:
+      alien: 1
+      eye_hunter: 1
+  - at: 25
+    zombies:
+      alien: 2
+      eye_hunter: 1
+      pig_zombie: 1
+  - at: 28
+    zombies:
+      eye_hunter: 1
+- round: 5
+  total: 16
+  waves:
+  - at: 10
+    zombies:
+      space_grunt: 2
+      worm_zombie: 2
+  - at: 14
+    zombies:
+      space_grunt: 1
+      worm_zombie: 1
+  - at: 18
+    zombies:
+      space_grunt: 1
+      worm_zombie: 2
+  - at: 22
+    zombies:
+      space_grunt: 1
+      worm_zombie: 1
+  - at: 26
+    zombies:
+      space_grunt: 1
+      worm_zombie: 2
+  - at: 30
+    zombies:
+      space_grunt: 1
+      worm_zombie: 1
+  note: 秒杀 / 弹药 / 购物狂欢（规律1）
+- round: 6
+  total: 18
+  waves:
+  - at: 10
+    zombies:
+      alien: 2
+      space_grunt: 1
+  - at: 14
+    zombies:
+      alien: 1
+      space_grunt: 1
+      space_blaster: 1
+  - at: 19
+    zombies:
+      alien: 2
+      space_grunt: 1
+  - at: 23
+    zombies:
+      alien: 1
+      space_grunt: 1
+      space_blaster: 1
+  - at: 28
+    zombies:
+      alien: 2
+      space_grunt: 1
+  - at: 32
+    zombies:
+      alien: 1
+      space_grunt: 1
+      space_blaster: 1
+  note: 秒杀 / 弹药 / 购物狂欢（规律2）
+- round: 7
+  total: 18
+  waves:
+  - at: 10
+    zombies:
+      pig_zombie: 1
+      worm_zombie: 2
+  - at: 15
+    zombies:
+      pig_zombie: 1
+      worm_zombie: 2
+  - at: 19
+    zombies:
+      pig_zombie: 1
+      worm_zombie: 2
+  - at: 23
+    zombies:
+      pig_zombie: 1
+      worm_zombie: 2
+  - at: 27
+    zombies:
+      pig_zombie: 1
+      worm_zombie: 2
+  - at: 31
+    zombies:
+      pig_zombie: 1
+      worm_zombie: 2
+  note: 购物狂欢（规律3）
+- round: 8
+  total: 21
+  waves:
+  - at: 10
+    zombies:
+      alien: 3
+      rainbow_zombie: 1
+  - at: 15
+    zombies:
+      alien: 2
+      rainbow_zombie: 1
+  - at: 20
+    zombies:
+      alien: 3
+      rainbow_zombie: 1
+  - at: 25
+    zombies:
+      alien: 2
+      rainbow_zombie: 1
+  - at: 30
+    zombies:
+      alien: 2
+      rainbow_zombie: 2
+  - at: 35
+    zombies:
+      alien: 2
+      rainbow_zombie: 1
+  note: 秒杀 / 弹药（规律1）
+- round: 9
+  total: 24
+  waves:
+  - at: 10
+    zombies:
+      alien: 2
+      space_grunt: 1
+      rainbow_zombie: 1
+  - at: 14
+    zombies:
+      alien: 2
+      space_grunt: 1
+      rainbow_zombie: 1
+  - at: 19
+    zombies:
+      alien: 2
+      space_grunt: 2
+  - at: 23
+    zombies:
+      alien: 2
+      space_grunt: 1
+      rainbow_zombie: 1
+  - at: 28
+    zombies:
+      alien: 2
+      space_grunt: 2
+  - at: 32
+    zombies:
+      alien: 2
+      space_grunt: 1
+      rainbow_zombie: 1
+  note: 秒杀 / 弹药（规律2）
+- round: 10
+  total: 23
+  waves:
+  - at: 10
+    zombies:
+      alien: 3
+      blob: 1
+  - at: 16
+    zombies:
+      alien: 3
+      blob: 1
+  - at: 22
+    zombies:
+      alien: 3
+      blob: 1
+  - at: 27
+    zombies:
+      alien: 2
+      blob: 1
+  - at: 33
+    zombies:
+      alien: 3
+      blob: 1
+  - at: 38
+    zombies:
+      alien: 3
+      blob: 1
+  note: UFO 开始降落怪物
+- round: 11
+  total: 25
+  waves:
+  - at: 10
+    zombies:
+      alien: 3
+      pig_zombie: 1
+      space_blaster: 1
+  - at: 16
+    zombies:
+      alien: 2
+      pig_zombie: 1
+      space_blaster: 1
+  - at: 21
+    zombies:
+      alien: 2
+      pig_zombie: 2
+      space_blaster: 1
+  - at: 27
+    zombies:
+      alien: 2
+      pig_zombie: 2
+  - at: 32
+    zombies:
+      alien: 2
+      pig_zombie: 1
+      space_blaster: 1
+  - at: 38
+    zombies:
+      alien: 2
+      pig_zombie: 1
+  note: 秒杀（规律1）
+- round: 12
+  total: 30
+  waves:
+  - at: 10
+    zombies:
+      alien: 3
+      worm_zombie: 2
+      sentinel: 1
+  - at: 16
+    zombies:
+      alien: 2
+      worm_zombie: 1
+      sentinel: 1
+  - at: 22
+    zombies:
+      alien: 3
+      worm_zombie: 2
+      sentinel: 1
+  - at: 28
+    zombies:
+      alien: 2
+      worm_zombie: 1
+      sentinel: 1
+  - at: 34
+    zombies:
+      alien: 3
+      worm_zombie: 2
+      sentinel: 1
+  - at: 40
+    zombies:
+      alien: 2
+      worm_zombie: 2
+  note: 秒杀（规律2）/ 弹药（规律1）
+- round: 13
+  total: 33
+  waves:
+  - at: 10
+    zombies:
+      pig_zombie: 3
+      rainbow_zombie: 2
+      clown: 1
+  - at: 16
+    zombies:
+      pig_zombie: 2
+      rainbow_zombie: 2
+      clown: 1
+  - at: 22
+    zombies:
+      pig_zombie: 3
+      rainbow_zombie: 2
+      clown: 1
+  - at: 28
+    zombies:
+      pig_zombie: 3
+      rainbow_zombie: 1
+      clown: 1
+  - at: 34
+    zombies:
+      pig_zombie: 3
+      rainbow_zombie: 2
+      clown: 1
+  - at: 40
+    zombies:
+      pig_zombie: 3
+      rainbow_zombie: 2
+  note: 弹药（规律2）
+- round: 14
+  total: 48
+  waves:
+  - at: 10
+    zombies:
+      space_grunt: 3
+      worm_zombie: 1
+      space_blaster: 4
+  - at: 16
+    zombies:
+      space_grunt: 3
+      worm_zombie: 1
+      space_blaster: 4
+  - at: 21
+    zombies:
+      space_grunt: 3
+      worm_zombie: 1
+      space_blaster: 4
+  - at: 26
+    zombies:
+      space_grunt: 2
+      worm_zombie: 2
+      space_blaster: 4
+  - at: 31
+    zombies:
+      space_grunt: 3
+      worm_zombie: 1
+      space_blaster: 4
+  - at: 36
+    zombies:
+      space_grunt: 2
+      worm_zombie: 2
+      space_blaster: 4
+  note: 秒杀（规律1）
+- round: 15
+  total: 36
+  waves:
+  - at: 10
+    zombies:
+      alien: 3
+      worm_zombie: 2
+      blob: 2
+  - at: 17
+    zombies:
+      alien: 3
+      worm_zombie: 2
+      blob: 1
+  - at: 24
+    zombies:
+      alien: 4
+      worm_zombie: 2
+      blob: 2
+  - at: 31
+    zombies:
+      alien: 2
+      worm_zombie: 1
+      blob: 1
+  - at: 38
+    zombies:
+      alien: 3
+      worm_zombie: 1
+      blob: 1
+  - at: 46
+    zombies:
+      alien: 3
+      worm_zombie: 1
+      blob: 1
+      giant: 1
+  note: 秒杀（规律2）/ 购物狂欢（规律1）
+- round: 16
+  total: 39
+  waves:
+  - at: 10
+    zombies:
+      pig_zombie: 4
+      worm_zombie: 2
+      blob: 1
+      sentinel: 1
+  - at: 16
+    zombies:
+      pig_zombie: 2
+      worm_zombie: 1
+      blob: 1
+      sentinel: 1
+  - at: 22
+    zombies:
+      pig_zombie: 3
+      worm_zombie: 3
+      blob: 1
+      sentinel: 1
+  - at: 27
+    zombies:
+      pig_zombie: 2
+      worm_zombie: 1
+      blob: 1
+      sentinel: 1
+  - at: 33
+    zombies:
+      pig_zombie: 4
+      worm_zombie: 2
+      blob: 1
+      sentinel: 1
+  - at: 38
+    zombies:
+      pig_zombie: 2
+      worm_zombie: 2
+      blob: 1
+  note: 弹药（规律1）/ 购物狂欢（规律2）
+- round: 17
+  total: 44
+  waves:
+  - at: 10
+    zombies:
+      alien: 3
+      pig_zombie: 2
+      space_grunt: 1
+      space_blaster: 2
+  - at: 14
+    zombies:
+      alien: 3
+      pig_zombie: 2
+      space_grunt: 1
+      space_blaster: 2
+  - at: 19
+    zombies:
+      alien: 3
+      pig_zombie: 2
+      space_grunt: 1
+      space_blaster: 1
+  - at: 23
+    zombies:
+      alien: 3
+      pig_zombie: 3
+      space_blaster: 1
+  - at: 28
+    zombies:
+      alien: 3
+      pig_zombie: 2
+      space_blaster: 2
+  - at: 32
+    zombies:
+      alien: 3
+      pig_zombie: 2
+      space_grunt: 1
+      space_blaster: 1
+  note: 秒杀（规律1）/ 弹药（规律2）/ 购物（规律3）
+- round: 18
+  total: 49
+  waves:
+  - at: 10
+    zombies:
+      space_grunt: 5
+      blob: 3
+      ghast: 1
+  - at: 14
+    zombies:
+      space_grunt: 4
+      blob: 3
+      ghast: 1
+  - at: 19
+    zombies:
+      space_grunt: 5
+      blob: 3
+      ghast: 1
+  - at: 23
+    zombies:
+      space_grunt: 4
+      blob: 2
+      ghast: 1
+  - at: 28
+    zombies:
+      space_grunt: 5
+      blob: 3
+      ghast: 1
+  - at: 32
+    zombies:
+      space_grunt: 4
+      blob: 2
+      ghast: 1
+  note: 重要养史莱姆刷金回合；秒杀（规律2）
+- round: 19
+  total: 58
+  waves:
+  - at: 10
+    zombies:
+      worm_zombie: 6
+      ghast: 1
+      chagluglu: 3
+  - at: 14
+    zombies:
+      worm_zombie: 6
+      ghast: 1
+      chagluglu: 3
+  - at: 18
+    zombies:
+      worm_zombie: 6
+      ghast: 1
+      chagluglu: 3
+  - at: 22
+    zombies:
+      worm_zombie: 5
+      ghast: 1
+      chagluglu: 3
+  - at: 26
+    zombies:
+      worm_zombie: 6
+      ghast: 1
+      chagluglu: 3
+  - at: 30
+    zombies:
+      worm_zombie: 6
+      ghast: 1
+      chagluglu: 2
+- round: 20
+  total: 41
+  waves:
+  - at: 10
+    zombies:
+      pig_zombie: 5
+      rainbow_zombie: 3
+      clown: 1
+  - at: 15
+    zombies:
+      pig_zombie: 1
+      rainbow_zombie: 1
+      clown: 1
+      iron_golem: 1
+  - at: 21
+    zombies:
+      pig_zombie: 4
+      rainbow_zombie: 2
+      clown: 1
+      giant: 1
+  - at: 26
+    zombies:
+      pig_zombie: 3
+      rainbow_zombie: 2
+      clown: 1
+  - at: 31
+    zombies:
+      pig_zombie: 3
+      rainbow_zombie: 3
+      clown: 1
+      giant: 1
+  - at: 36
+    zombies:
+      pig_zombie: 3
+      rainbow_zombie: 2
+      clown: 1
+  note: 秒杀（规律1）
+- round: 21
+  total: 51
+  waves:
+  - at: 10
+    zombies:
+      sentinel: 7
+      ghast: 2
+  - at: 14
+    zombies:
+      sentinel: 6
+      ghast: 2
+  - at: 19
+    zombies:
+      sentinel: 7
+      ghast: 2
+  - at: 23
+    zombies:
+      sentinel: 6
+      ghast: 2
+  - at: 28
+    zombies:
+      sentinel: 7
+      ghast: 2
+  - at: 32
+    zombies:
+      sentinel: 6
+      ghast: 2
+  note: 秒杀（规律2）/ 弹药（规律1）
+- round: 22
+  total: 38
+  waves:
+  - at: 10
+    zombies:
+      alien: 6
+  - at: 14
+    zombies:
+      alien: 6
+  - at: 19
+    zombies:
+      alien: 6
+  - at: 23
+    zombies:
+      alien: 6
+      giant_iron: 1
+  - at: 28
+    zombies:
+      alien: 6
+  - at: 34
+    zombies:
+      alien: 6
+      giant_iron: 1
+  note: 弹药（规律2）
+- round: 23
+  total: 49
+  waves:
+  - at: 10
+    zombies:
+      worm_zombie: 5
+      blob: 4
+  - at: 14
+    zombies:
+      worm_zombie: 4
+      blob: 4
+  - at: 18
+    zombies:
+      worm_zombie: 5
+      blob: 4
+  - at: 22
+    zombies:
+      worm_zombie: 4
+      blob: 3
+  - at: 26
+    zombies:
+      worm_zombie: 5
+      blob: 4
+  - at: 30
+    zombies:
+      worm_zombie: 4
+      blob: 3
+  note: 重要刷金回合；秒杀（规律1）
+- round: 24
+  total: 45
+  waves:
+  - at: 10
+    zombies:
+      sentinel: 6
+      ghast: 1
+  - at: 14
+    zombies:
+      sentinel: 6
+      ghast: 1
+      giant_iron: 1
+  - at: 19
+    zombies:
+      sentinel: 6
+      ghast: 1
+  - at: 23
+    zombies:
+      sentinel: 6
+      ghast: 1
+      giant_iron: 1
+  - at: 28
+    zombies:
+      sentinel: 6
+      ghast: 1
+  - at: 32
+    zombies:
+      sentinel: 6
+      ghast: 1
+      giant_iron: 1
+  note: 秒杀（规律2）；回合结束清除增益
+- round: 25
+  total: 1
+  waves:
+  - at: 10
+    zombies:
+      mega_blob: 1
+  note: Boss 刷金回合，无增益掉落
+- round: 26
+  total: 45
+  waves:
+  - at: 10
+    zombies:
+      magma_blob: 15
+  - at: 23
+    zombies:
+      magma_blob: 15
+  - at: 36
+    zombies:
+      magma_blob: 15
+  note: 弹药（规律1）/ 购物狂欢（规律2）
+- round: 27
+  total: 51
+  waves:
+  - at: 10
+    zombies:
+      alien: 8
+      sentinel: 6
+      chagluglu: 3
+  - at: 22
+    zombies:
+      alien: 9
+      sentinel: 6
+      chagluglu: 2
+  - at: 34
+    zombies:
+      alien: 9
+      sentinel: 5
+      chagluglu: 3
+  note: 弹药（规律2）/ 购物狂欢（规律3）
+- round: 28
+  total: 54
+  waves:
+  - at: 10
+    zombies:
+      worm_zombie: 11
+      rainbow_zombie: 6
+      ghast: 1
+  - at: 20
+    zombies:
+      worm_zombie: 12
+      rainbow_zombie: 5
+      ghast: 1
+  - at: 30
+    zombies:
+      worm_zombie: 11
+      rainbow_zombie: 6
+      ghast: 1
+- round: 29
+  total: 60
+  waves:
+  - at: 10
+    zombies:
+      space_grunt: 9
+      clown: 4
+      magma_blob: 7
+  - at: 24
+    zombies:
+      space_grunt: 9
+      clown: 4
+      magma_blob: 7
+  - at: 38
+    zombies:
+      space_grunt: 8
+      clown: 5
+      magma_blob: 7
+  note: 刷金回合
+- round: 30
+  total: 52
+  waves:
+  - at: 10
+    zombies:
+      worm_zombie: 9
+      sentinel: 5
+      ghast: 2
+      giant_diamond: 1
+  - at: 22
+    zombies:
+      worm_zombie: 10
+      sentinel: 4
+      ghast: 2
+      giant_diamond: 1
+  - at: 34
+    zombies:
+      worm_zombie: 9
+      sentinel: 5
+      ghast: 2
+      giant_diamond: 2
+  note: 巨人开始穿戴钻石套
+- round: 31
+  total: 68
+  waves:
+  - at: 10
+    zombies:
+      alien: 8
+      eye_hunter: 6
+      space_blaster: 3
+      magma_blob: 5
+  - at: 22
+    zombies:
+      alien: 9
+      eye_hunter: 6
+      space_blaster: 2
+      iron_golem: 1
+      magma_blob: 5
+  - at: 34
+    zombies:
+      alien: 9
+      eye_hunter: 5
+      space_blaster: 3
+      iron_golem: 1
+      magma_blob: 5
+  note: 弹药（规律1）
+- round: 32
+  total: 66
+  waves:
+  - at: 10
+    zombies:
+      pig_zombie: 10
+      space_grunt: 5
+      worm_zombie: 7
+      rainbow_zombie: 2
+  - at: 21
+    zombies:
+      pig_zombie: 8
+      space_grunt: 4
+      worm_zombie: 6
+      rainbow_zombie: 2
+      iron_golem: 1
+  - at: 32
+    zombies:
+      pig_zombie: 8
+      space_grunt: 4
+      worm_zombie: 6
+      rainbow_zombie: 2
+      iron_golem: 1
+  note: 弹药（规律2）
+- round: 33
+  total: 68
+  waves:
+  - at: 10
+    zombies:
+      alien: 9
+      sentinel: 5
+      ghast: 3
+      magma_blob: 5
+  - at: 22
+    zombies:
+      alien: 10
+      sentinel: 4
+      ghast: 3
+      iron_golem: 1
+      magma_blob: 5
+  - at: 34
+    zombies:
+      alien: 9
+      sentinel: 5
+      ghast: 3
+      iron_golem: 1
+      magma_blob: 5
+  note: 刷金回合
+- round: 34
+  total: 64
+  waves:
+  - at: 10
+    zombies:
+      pig_zombie: 10
+      magma_blob: 10
+  - at: 22
+    zombies:
+      pig_zombie: 10
+      iron_golem: 2
+      magma_blob: 10
+  - at: 34
+    zombies:
+      pig_zombie: 10
+      iron_golem: 2
+      magma_blob: 10
+  note: 刷金回合；准备迎接 Boss
+- round: 35
+  total: 1
+  waves:
+  - at: 10
+    zombies:
+      mega_magma: 1
+  note: Boss 刷金回合（高防御，建议打暴击）
+- round: 36
+  total: 75
+  waves:
+  - at: 10
+    zombies:
+      space_grunt: 12
+      rainbow_zombie: 8
+      clown: 4
+  - at: 22
+    zombies:
+      space_grunt: 12
+      rainbow_zombie: 8
+      clown: 4
+      giant_diamond: 1
+  - at: 34
+    zombies:
+      space_grunt: 12
+      rainbow_zombie: 8
+      clown: 4
+      giant_diamond: 2
+  note: 难度陡增点；弹药(1)/购物(2)
+- round: 37
+  total: 66
+  waves:
+  - at: 10
+    zombies:
+      sentinel: 18
+      ghast: 3
+  - at: 20
+    zombies:
+      sentinel: 18
+      ghast: 3
+      giant_diamond: 1
+  - at: 31
+    zombies:
+      sentinel: 18
+      ghast: 3
+      giant_diamond: 2
+  note: 弹药（规律2）/ 购物（规律3）
+- round: 38
+  total: 75
+  waves:
+  - at: 10
+    zombies:
+      pig_zombie: 12
+      worm_zombie: 8
+      rainbow_zombie: 4
+  - at: 22
+    zombies:
+      pig_zombie: 12
+      worm_zombie: 8
+      rainbow_zombie: 4
+      giant_diamond: 1
+  - at: 34
+    zombies:
+      pig_zombie: 12
+      worm_zombie: 8
+      rainbow_zombie: 4
+      giant_diamond: 2
+- round: 39
+  total: 69
+  waves:
+  - at: 10
+    zombies:
+      magma_blob: 22
+  - at: 22
+    zombies:
+      giant_diamond: 1
+      magma_blob: 22
+  - at: 34
+    zombies:
+      giant_diamond: 2
+      magma_blob: 22
+  note: 刷金回合
+- round: 40
+  total: 86
+  waves:
+  - at: 10
+    zombies:
+      worm_zombie: 11
+      sentinel: 8
+      ghast: 3
+      chagluglu: 4
+  - at: 22
+    zombies:
+      worm_zombie: 12
+      sentinel: 7
+      ghast: 3
+      chagluglu: 4
+      giant_diamond: 2
+  - at: 34
+    zombies:
+      worm_zombie: 10
+      sentinel: 7
+      ghast: 3
+      chagluglu: 3
+      giant_diamond: 2
+  - at: 37
+    zombies:
+      worm_zombie: 3
+      sentinel: 2
+      chagluglu: 1
+  - at: 45
+    zombies:
+      the_old_one: 1
+  note: o1 首次登场（第5波单独出现）
+- round: 41
+  total: 82
+  waves:
+  - at: 10
+    zombies:
+      worm_zombie: 13
+      ghast: 3
+      chagluglu: 7
+      iron_golem: 3
+  - at: 21
+    zombies:
+      worm_zombie: 14
+      ghast: 3
+      chagluglu: 6
+      iron_golem: 3
+      giant_diamond: 2
+  - at: 32
+    zombies:
+      worm_zombie: 13
+      ghast: 3
+      chagluglu: 7
+      iron_golem: 3
+      giant_diamond: 2
+  note: 弹药（规律1）
+- round: 42
+  total: 105
+  waves:
+  - at: 10
+    zombies:
+      pig_zombie: 12
+      worm_zombie: 9
+      space_blaster: 6
+      chagluglu: 3
+      iron_golem: 3
+      giant_diamond: 2
+  - at: 22
+    zombies:
+      pig_zombie: 12
+      worm_zombie: 9
+      space_blaster: 6
+      chagluglu: 3
+      iron_golem: 3
+      giant_diamond: 2
+  - at: 34
+    zombies:
+      pig_zombie: 12
+      worm_zombie: 9
+      space_blaster: 6
+      chagluglu: 3
+      iron_golem: 3
+      giant_diamond: 2
+  note: 高压回合；弹药（规律2）
+- round: 43
+  total: 96
+  waves:
+  - at: 10
+    zombies:
+      blob: 20
+      magma_blob: 10
+  - at: 13
+    zombies:
+      giant_diamond: 2
+  - at: 22
+    zombies:
+      blob: 20
+      magma_blob: 10
+  - at: 25
+    zombies:
+      giant_diamond: 2
+  - at: 34
+    zombies:
+      blob: 20
+      magma_blob: 10
+  - at: 37
+    zombies:
+      giant_diamond: 2
+  note: 刷金回合（目标个人 40,000 金）
+- round: 44
+  total: 75
+  waves:
+  - at: 10
+    zombies:
+      space_blaster: 18
+      iron_golem: 4
+      giant_diamond: 3
+  - at: 22
+    zombies:
+      space_blaster: 18
+      iron_golem: 4
+      giant_diamond: 3
+  - at: 34
+    zombies:
+      space_blaster: 18
+      iron_golem: 4
+      giant_diamond: 3
+  note: 每波同时刷 3 只巨人
+- round: 45
+  total: 81
+  waves:
+  - at: 10
+    zombies:
+      space_blaster: 17
+      sentinel: 12
+      clown: 6
+  - at: 22
+    zombies:
+      space_blaster: 8
+      sentinel: 5
+      clown: 2
+      iron_golem: 4
+      giant_diamond: 3
+  - at: 34
+    zombies:
+      space_blaster: 9
+      sentinel: 6
+      clown: 3
+      ghast: 4
+      the_old_one: 1
+  - at: 35
+    zombies:
+      the_old_one: 1
+  note: 首道大坎；购物狂欢（规律1）
+- round: 46
+  total: 55
+  waves:
+  - at: 10
+    zombies:
+      iron_golem: 18
+  - at: 21
+    zombies:
+      iron_golem: 18
+  - at: 32
+    zombies:
+      iron_golem: 18
+  - at: 35
+    zombies:
+      the_old_one: 1
+  note: 弹药（规律1）/ 购物（规律2）
+- round: 47
+  total: 65
+  waves:
+  - at: 10
+    zombies:
+      blob: 15
+      ghast: 2
+      iron_golem: 4
+      magma_blob: 7
+  - at: 20
+    zombies:
+      blob: 14
+      ghast: 2
+      iron_golem: 4
+      magma_blob: 8
+  - at: 30
+    zombies:
+      ghast: 2
+      iron_golem: 4
+      giant_diamond: 3
+  note: 刷金回合（目标 70,000 金）；弹药(2)/购物(3)
+- round: 48
+  total: 73
+  waves:
+  - at: 10
+    zombies:
+      iron_golem: 4
+      charged_creeper: 20
+  - at: 20
+    zombies:
+      iron_golem: 4
+      charged_creeper: 20
+  - at: 30
+    zombies:
+      iron_golem: 4
+      charged_creeper: 20
+  - at: 33
+    zombies:
+      the_old_one: 1
+  note: 高压苦力怕首次登场（严禁站中场）
+- round: 49
+  total: 108
+  waves:
+  - at: 10
+    zombies:
+      space_blaster: 14
+      rainbow_zombie: 11
+      clown: 7
+      chagluglu: 4
+  - at: 21
+    zombies:
+      space_blaster: 15
+      rainbow_zombie: 11
+      clown: 7
+      chagluglu: 3
+  - at: 32
+    zombies:
+      space_blaster: 14
+      rainbow_zombie: 10
+      clown: 8
+      chagluglu: 4
+  note: 全远程怪回合（推荐 Alt 穿墙点）
+- round: 50
+  total: 88
+  waves:
+  - at: 10
+    zombies:
+      alien: 24
+      iron_golem: 4
+  - at: 22
+    zombies:
+      alien: 24
+      iron_golem: 4
+      giant_diamond: 2
+  - at: 34
+    zombies:
+      alien: 24
+      iron_golem: 4
+  - at: 37
+    zombies:
+      giant_diamond: 2
+  note: 第二道大坎（80血高速高伤普通僵尸）
+- round: 51
+  total: 91
+  waves:
+  - at: 10
+    zombies:
+      eye_hunter: 25
+      iron_golem: 4
+  - at: 20
+    zombies:
+      eye_hunter: 25
+      iron_golem: 4
+      giant_diamond: 2
+  - at: 30
+    zombies:
+      eye_hunter: 25
+      iron_golem: 4
+  - at: 33
+    zombies:
+      giant_diamond: 2
+  note: 弹药（规律1）
+- round: 52
+  total: 82
+  waves:
+  - at: 10
+    zombies:
+      blob: 15
+      iron_golem: 4
+      magma_blob: 7
+  - at: 22
+    zombies:
+      blob: 15
+      iron_golem: 4
+      giant_diamond: 2
+      magma_blob: 7
+  - at: 34
+    zombies:
+      blob: 14
+      iron_golem: 4
+      magma_blob: 8
+  - at: 37
+    zombies:
+      giant_diamond: 2
+  note: 最后刷金回合（目标全员钻甲套）；弹药(2)
+- round: 53
+  total: 71
+  waves:
+  - at: 10
+    zombies:
+      clown: 19
+      iron_golem: 4
+  - at: 22
+    zombies:
+      clown: 18
+      iron_golem: 4
+      giant_diamond: 2
+  - at: 34
+    zombies:
+      clown: 18
+      iron_golem: 4
+  - at: 37
+    zombies:
+      giant_diamond: 2
+  note: DPS 阶段开始，可全力使用箱子武器
+- round: 54
+  total: 80
+  waves:
+  - at: 10
+    zombies:
+      iron_golem: 18
+  - at: 20
+    zombies:
+      iron_golem: 18
+      giant_diamond: 2
+      the_old_one: 1
+  - at: 32
+    zombies:
+      clown: 20
+      iron_golem: 18
+  - at: 35
+    zombies:
+      giant_diamond: 2
+  - at: 39
+    zombies:
+      the_old_one: 1
+  note: 彩虹巨人首次登场
+- round: 55
+  total: 97
+  waves:
+  - at: 10
+    zombies:
+      space_blaster: 7
+      clown: 3
+      iron_golem: 3
+      giant_diamond: 1
+      magma_blob: 5
+  - at: 16
+    zombies:
+      space_blaster: 7
+      clown: 3
+      iron_golem: 3
+      giant_diamond: 1
+      magma_blob: 5
+  - at: 22
+    zombies:
+      space_blaster: 6
+      clown: 4
+      iron_golem: 3
+      giant_diamond: 1
+      magma_blob: 5
+  - at: 28
+    zombies:
+      space_blaster: 7
+      clown: 3
+      iron_golem: 3
+      giant_diamond: 1
+      magma_blob: 5
+  - at: 34
+    zombies:
+      space_blaster: 6
+      clown: 4
+      iron_golem: 3
+      giant_diamond: 1
+      magma_blob: 5
+      the_old_one: 1
+  - at: 40
+    zombies:
+      the_old_one: 1
+  note: 第三道大坎，极度考验团队 DPS 与闪电棒
+- round: 56
+  total: 25
+  waves:
+  - at: 10
+    zombies:
+      iron_golem: 8
+      mega_blob: 1
+  - at: 14
+    zombies:
+      iron_golem: 8
+  - at: 18
+    zombies:
+      iron_golem: 8
+  note: 最后休整/补装备回合
+- round: 57
+  total: 25
+  waves:
+  - at: 10
+    zombies:
+      iron_golem: 8
+      mega_magma: 1
+  - at: 14
+    zombies:
+      iron_golem: 8
+  - at: 18
+    zombies:
+      iron_golem: 8
+  note: 最后休整/补装备回合
+- round: 58
+  total: 87
+  waves:
+  - at: 10
+    zombies:
+      iron_golem: 18
+  - at: 22
+    zombies:
+      iron_golem: 18
+      giant_diamond: 3
+      the_old_one: 2
+  - at: 34
+    zombies:
+      clown: 22
+      iron_golem: 18
+  - at: 37
+    zombies:
+      giant_diamond: 3
+  - at: 38
+    zombies:
+      the_old_one: 3
+  note: 高压回合
+- round: 59
+  total: 13
+  waves:
+  - at: 10
+    zombies:
+      the_old_one: 3
+  - at: 14
+    zombies:
+      the_old_one: 2
+  - at: 18
+    zombies:
+      the_old_one: 2
+  - at: 22
+    zombies:
+      the_old_one: 2
+  - at: 26
+    zombies:
+      the_old_one: 2
+  - at: 30
+    zombies:
+      the_old_one: 2
+  note: 纯 o1 回合（推荐使用卡台阶 Ledge 战术）
+- round: 60
+  total: 62
+  waves:
+  - at: 10
+    zombies:
+      mini_space_blaster: 20
+  - at: 20
+    zombies:
+      mini_space_blaster: 20
+  - at: 30
+    zombies:
+      the_old_one: 1
+      mini_space_blaster: 20
+  - at: 33
+    zombies:
+      the_old_one: 1
+  note: 250血高伤迷你太空射手首次登场
+components:
+- id: m4_demo_power_switch
+  type: power_switch
+  name: Power Switch (M4 demo)
+  trigger:
+    x: 10
+    y: 71
+    z: 28
+  confirmed: false
+  note: Provisional M4 fixture on decorative stone_bricks south of the practice-hall spawn; NOT an official AA Power Switch.
+- id: m4_demo_armor_shop
+  type: armor_shop
+  name: Armor Shop (M4 demo)
+  trigger:
+    x: 9
+    y: 71
+    z: 28
+  confirmed: false
+  note: Provisional M4 fixture on decorative stone_bricks; NOT an official AA Armor Shop.
+- id: m4_demo_lucky_chest
+  type: lucky_chest
+  name: Lucky Chest (M4 demo)
+  trigger:
+    x: 8
+    y: 71
+    z: 28
+  cost: 1000
+  uses: 5
+  confirmed: false
+  note: Provisional M4 fixture on decorative stone_bricks; 5 uses, 1000 G (100 G under Shopping Spree). NOT the real Roller Coaster chest.
+- id: m4_demo_team_machine
+  type: team_machine
+  name: Team Machine (M4 demo)
+  trigger:
+    x: 7
+    y: 71
+    z: 28
+  confirmed: false
+  note: Provisional M4 fixture on decorative stone_bricks; opens Ammo Supply / Full Revive / Dragon's Wrath menu. NOT an official AA Team Machine.
+- id: m3_demo_ultimate_machine
+  type: ultimate_machine
+  name: Ultimate Machine (M3 demo)
+  trigger:
+    x: 3
+    y: 71
+    z: 28
+  confirmed: false
+  note: Provisional M3 fixture on decorative stone_bricks; right-click while holding a weapon to upgrade it one tier for 1500 G. NOT an official AA Ultimate Machine.
+- id: m4_demo_perk_speed
+  type: perk_machine
+  name: Speed Perk Machine (M4 demo)
+  perk: speed
+  trigger:
+    x: 6
+    y: 71
+    z: 28
+  requires-power: true
+  confirmed: false
+  note: Provisional M4 fixture on decorative stone_bricks; requires the demo Power Switch. NOT an official AA Perk machine.
+- id: m4_demo_perk_frozen_bullets
+  type: perk_machine
+  name: Frozen Bullets Perk Machine (M4 demo)
+  perk: frozen_bullets
+  trigger:
+    x: 5
+    y: 71
+    z: 28
+  requires-power: true
+  confirmed: false
+  note: Provisional M4 fixture on decorative stone_bricks; requires the demo Power Switch. NOT an official AA Perk machine.
+- id: m4_demo_perk_quick_fire
+  type: perk_machine
+  name: Quick Fire Perk Machine (M4 demo)
+  perk: quick_fire
+  trigger:
+    x: 4
+    y: 71
+    z: 28
+  requires-power: true
+  confirmed: false
+  note: Provisional M4 fixture on decorative stone_bricks; requires the demo Power Switch. NOT an official AA Perk machine.
+- id: m4_demo_perk_quick_revive
+  type: perk_machine
+  name: Quick Revive Perk Machine (M4 demo)
+  perk: quick_revive
+  trigger:
+    x: 12
+    y: 71
+    z: 22
+  requires-power: true
+  confirmed: false
+  note: Provisional M4 fixture on decorative mossy_stone_bricks near the demo door; requires the demo Power Switch. NOT an official AA Perk machine.
+- id: m4_demo_perk_extra_health
+  type: perk_machine
+  name: Extra Health Perk Machine (M4 demo)
+  perk: extra_health
+  trigger:
+    x: 13
+    y: 71
+    z: 22
+  requires-power: true
+  confirmed: false
+  note: Provisional M4 fixture on decorative stone_bricks near the demo door; 10 tiers, requires the demo Power Switch. NOT an official AA Perk machine.
+- id: real_ultimate_ferris
+  type: ultimate_machine
+  name: Ultimate Machine (Ferris Wheel)
+  trigger:
+    x: 21
+    y: 72
+    z: 31
+  confirmed: true
+  note: stone_button@21,72,31 + anvils@19/21,71,32 + hopper@20,71,31; Ferris Wheel room. Client mark ultimate-1.
+- id: real_armor_shop_parkentrance
+  type: armor_shop
+  name: Armor Shop (Park Entrance)
+  trigger:
+    x: 6
+    y: 72
+    z: 27
+  confirmed: true
+  note: Quartz-pillar machine x5..7,y72..75,z28 at the Park Entrance; the player marked the armor upgrade point at 6,72,27 (quartz_pillar); client note-1 盔甲.
+- id: real_lucky_chest_coaster
+  type: lucky_chest
+  name: Lucky Chest (Roller Coaster)
+  trigger:
+    x: -24
+    y: 71
+    z: 32
+  extra-triggers:
+  - - -23
+    - 71
+    - 32
+  cost: 1000
+  uses: 0
+  confirmed: true
+  note: Double chest at (-24..-23,71,32) in the Roller Coaster room (client mark lucky-2; the player marked the missing right half at -23,71,32); both halves open the same chest, the hologram floats centered between them, and uses 0 = unlimited draws so the AA pool never runs dry.
+- id: real_perk_vending_bumper
+  type: perk_vending
+  name: Perk Vending Machine
+  trigger:
+    x: 14
+    y: 72
+    z: -7
+  radius: 4.0
+  requires-power: false
+  confirmed: true
+  note: oak_button at 14,72,-7 on the Bumper Cars wall (facing south); one vending machine sells all five AA perks through a 27-slot menu and opens when any block within radius 4 is right-clicked. Player mark perks.
+- id: real_ammo_refill_parkentrance
+  type: ammo_refill
+  name: Ammo Refill
+  trigger:
+    x: -6
+    y: 72
+    z: 27
+  radius: 3.5
+  confirmed: true
+  note: Park Entrance generic Ammo Refill point marked by the player; refills every owned firearm except the Rifle and Shotgun families for 400 G (R1-20), 500 G (R21-40) or 600 G (R41+). Area trigger radius 3.5; the trigger block is still pending in the world.
+- id: real_rifle_shop_parkentrance
+  type: weapon_shop
+  name: Rifle
+  weapon: rifle
+  trigger:
+    x: -14
+    y: 72
+    z: 12
+  radius: 3.5
+  cost: 500
+  confirmed: true
+  note: Park Entrance Rifle purchase/ammo point marked by the player; sells the base Rifle for 500 G, or refills owned Rifle-family ammo for the round-based price (400/500/600 G) when already owned. Area trigger radius 3.5; the trigger block is still pending in the world.
+- id: real_shotgun_shop_parkentrance
+  type: weapon_shop
+  name: Shotgun
+  weapon: shotgun
+  trigger:
+    x: 6
+    y: 72
+    z: -3
+  radius: 3.5
+  cost: 500
+  confirmed: true
+  note: Park Entrance Shotgun purchase/ammo point marked by the player; sells the base Shotgun for 500 G, or refills owned Shotgun-family ammo for the round-based price (400/500/600 G) when already owned. Area trigger radius 3.5; the trigger block is still pending in the world.
+lucky-chest-pool:
+- skill:heal
+- skill:lightning_rod
+- weapon:rifle
+- weapon:shotgun
+- weapon:flamethrower
+- weapon:gold_digger
+- weapon:puncher
+- weapon:zapper
+- weapon:rainbow_rifle
+- weapon:double_barrel_shotgun

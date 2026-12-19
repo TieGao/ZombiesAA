@@ -1,0 +1,114 @@
+package io.github.zombiesaa.weapon;
+
+import io.github.zombiesaa.game.CombatRules;
+import io.github.zombiesaa.game.GamePhase;
+import io.github.zombiesaa.game.GamePlayer;
+import io.github.zombiesaa.game.GameRuntimeBase.HitAccumulator;
+import io.github.zombiesaa.game.GameRuntimeBase.PelletTrace;
+import io.github.zombiesaa.game.GameRuntimeBase.TrackedZombie;
+import org.bukkit.Location;
+import org.bukkit.Particle;
+import org.bukkit.Sound;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Player;
+import org.bukkit.util.Vector;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * CHAIN_LIGHTNING: Zombie Zapper. The primary target must be the zombie the
+ * crosshair ray actually hits (same hitscan rule as Pistol/Rifle -- no cone
+ * auto-lock). Once a primary is hit, the nearest live zombies within
+ * {@code getChainRadius()} blocks chain from it, up to
+ * {@code getSpecialTargets()} total (4 base / 5 ultimate). Each chained target
+ * takes the full weapon damage and pays its own hit gold.
+ */
+public final class ChainLightningBehavior implements WeaponBehavior {
+    @Override
+    public void fire(final WeaponContext ctx, final Player player, final GamePlayer gp,
+                     final WeaponType type, final Location eye, final Vector aim,
+                     final Location muzzle, final long now, final int firedRounds) {
+        final PelletTrace primaryTrace = ctx.tracePellet(eye, aim);
+        LivingEntity primary = null;
+        final Entity hitEntity = primaryTrace.entityHit() == null ? null : primaryTrace.entityHit().getHitEntity();
+        if (hitEntity instanceof LivingEntity living && living.isValid()
+                && !living.isDead() && living.getHealth() > 0.0) {
+            primary = living;
+        }
+        if (primary == null || !primary.isValid() || primary.isDead() || primary.getHealth() <= 0.0) {
+            // No zombie under the crosshair: no auto-lock, no damage/gold/chain --
+            // only the aim ray's tracer is drawn.
+            ctx.drawWeaponTracer(type, muzzle, primaryTrace.endpoint(), 0.65);
+            return;
+        }
+
+        final List<LivingEntity> targets = new ArrayList<>();
+        targets.add(primary);
+        final Location primaryLocation = primary.getLocation().clone();
+        final List<Map.Entry<Double, LivingEntity>> nearby = new ArrayList<>();
+        for (final TrackedZombie tracked : ctx.zombies().values()) {
+            final LivingEntity other = tracked.entity();
+            if (other == primary || !other.isValid() || other.isDead() || other.getHealth() <= 0.0) {
+                continue;
+            }
+            final double distance = other.getLocation().distanceSquared(primary.getLocation());
+            if (distance <= type.getChainRadius() * type.getChainRadius()) {
+                nearby.add(Map.entry(distance, other));
+            }
+        }
+        nearby.sort((a, b) -> Double.compare(a.getKey(), b.getKey()));
+        for (final Map.Entry<Double, LivingEntity> entry : nearby) {
+            if (targets.size() >= Math.max(1, type.getSpecialTargets())) {
+                break;
+            }
+            targets.add(entry.getValue());
+        }
+
+        final boolean critical = CombatRules.isCriticalShot(aim.getY());
+        final double damage = critical ? CombatRules.criticalDamage(type.getDamage()) : type.getDamage();
+        final long perGold = CombatRules.hitGold(type.getHitGold(), critical, false);
+        final Map<UUID, HitAccumulator> hits = new LinkedHashMap<>();
+        long totalGold = 0L;
+        int killCount = 0;
+        Location previous = eye.clone();
+        for (final LivingEntity target : targets) {
+            if (!target.isValid() || target.isDead() || target.getHealth() <= 0.0
+                    || ctx.session() == null || ctx.session().getPhase() != GamePhase.RUNNING) {
+                continue;
+            }
+            final TrackedZombie tracked = ctx.zombies().get(target.getUniqueId());
+            final String targetName = tracked == null ? target.getName() : tracked.kind().displayName();
+            final Location center = target.getLocation().clone()
+                    .add(0.0, target.getHeight() * 0.55, 0.0);
+            final long gold = ctx.session().awardWeaponHitGold(player.getUniqueId(), perGold, now);
+            ctx.damageZombieFromSession(target, player, damage);
+            final boolean killed = !target.isValid() || target.isDead() || target.getHealth() <= 0.0;
+            if (!killed) {
+                ctx.applyBulletEffects(target, gp, type, now);
+            }
+            final HitAccumulator acc = hits.computeIfAbsent(target.getUniqueId(),
+                    ignored -> new HitAccumulator(targetName));
+            acc.damage += damage;
+            acc.gold += gold;
+            acc.projectilesHit++;
+            acc.killed |= killed;
+            acc.critical |= critical;
+            totalGold += gold;
+            if (killed) {
+                killCount++;
+            }
+            ctx.drawParticleLine(previous, center, 0.42, Particle.ENCHANTED_HIT);
+            ctx.spawnImpactParticles(type, center, true);
+            previous = center;
+        }
+        if (!hits.isEmpty()) {
+            ctx.activeWorld().playSound(primaryLocation, Sound.ENTITY_LIGHTNING_BOLT_IMPACT, 0.55f, 1.35f);
+            ctx.goldFeedback(player, totalGold, critical);
+        }
+    }
+}

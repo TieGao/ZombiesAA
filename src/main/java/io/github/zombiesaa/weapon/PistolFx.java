@@ -1,0 +1,50 @@
+package io.github.zombiesaa.weapon;
+
+import org.bukkit.Color;
+import org.bukkit.Location;
+import org.bukkit.Particle;
+import org.bukkit.Sound;
+import org.bukkit.World;
+import org.bukkit.entity.Player;
+
+/**
+ * Pistol presentation: CRIT straight trail; CPS main = iron golem hurt with a
+ * quiet high firework layer.
+ */
+public final class PistolFx implements WeaponFx {
+    @Override
+    public void gunSound(final Player player, final Location eye, final float volumeScale) {
+        final float v = Math.max(0.0f, volumeScale);
+        final float shotPitch = 1.50f + (float) (Math.random() * 0.12);
+        player.playSound(eye, Sound.ENTITY_IRON_GOLEM_HURT, 0.82f * v, shotPitch);
+        player.playSound(eye, Sound.ENTITY_FIREWORK_ROCKET_BLAST, 0.22f * v, 1.80f);
+    }
+
+    @Override
+    public void hitSound(final Player player, final boolean critical) {
+        final Location at = player.getLocation();
+        final float crit = critical ? 0.30f : 0.0f;
+        player.playSound(at, Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.26f, 1.90f + crit);
+        player.playSound(at, Sound.ITEM_CROSSBOW_HIT, 0.16f, 1.60f + crit * 0.5f);
+    }
+
+    @Override
+    public void muzzle(final WeaponEffects host, final World world, final Location flash) {
+        world.spawnParticle(Particle.CRIT, flash, 4, 0.025, 0.025, 0.025, 0.02);
+    }
+
+    @Override
+    public float reloadPitch() {
+        return 1.55f;
+    }
+
+    @Override
+    public void impact(final WeaponEffects host, final World world, final Location hit, final boolean entity) {
+        world.spawnParticle(Particle.CRIT, hit, entity ? 8 : 5, 0.15, 0.15, 0.15, 0.10);
+    }
+
+    @Override
+    public void tracer(final WeaponEffects host, final Location from, final Location to, final double spacing) {
+        host.drawParticleLine(from, to, spacing * 0.80, Particle.CRIT);
+    }
+}

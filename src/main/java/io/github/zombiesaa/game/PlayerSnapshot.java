@@ -20,7 +20,7 @@ import java.util.List;
  * caller chooses the destination (lobby spawn for a normal end, or the
  * pre-join location when the player quits).
  */
-final class PlayerSnapshot {
+public final class PlayerSnapshot {
     private final Location location;
     private final ItemStack[] contents;
     private final GameMode gameMode;
@@ -33,12 +33,14 @@ final class PlayerSnapshot {
     private final int heldItemSlot;
     private final Scoreboard scoreboard;
     private final List<PotionEffect> potionEffects;
+    /** Base max-health value before the session (Extra Health mutates it during a game). */
+    private final double maxHealthBase;
 
     private PlayerSnapshot(final Location location, final ItemStack[] contents,
                            final GameMode gameMode, final double health, final int foodLevel,
                            final float saturation, final float exp, final int level,
                            final int fireTicks, final int heldItemSlot, final Scoreboard scoreboard,
-                           final List<PotionEffect> potionEffects) {
+                           final List<PotionEffect> potionEffects, final double maxHealthBase) {
         this.location = location;
         this.contents = contents;
         this.gameMode = gameMode;
@@ -51,6 +53,7 @@ final class PlayerSnapshot {
         this.heldItemSlot = heldItemSlot;
         this.scoreboard = scoreboard;
         this.potionEffects = potionEffects;
+        this.maxHealthBase = maxHealthBase;
     }
 
     static PlayerSnapshot capture(final Player player) {
@@ -63,10 +66,13 @@ final class PlayerSnapshot {
         for (final PotionEffect effect : player.getActivePotionEffects()) {
             effects.add(effect);
         }
+        final AttributeInstance maxHealth = player.getAttribute(Attribute.MAX_HEALTH);
+        final double maxHealthBase = maxHealth == null ? 20.0 : maxHealth.getBaseValue();
         return new PlayerSnapshot(player.getLocation().clone(), copy, player.getGameMode(),
                 player.getHealth(), player.getFoodLevel(), player.getSaturation(),
                 player.getExp(), player.getLevel(), player.getFireTicks(),
-                player.getInventory().getHeldItemSlot(), player.getScoreboard(), effects);
+                player.getInventory().getHeldItemSlot(), player.getScoreboard(), effects,
+                maxHealthBase);
     }
 
     Location location() {
@@ -78,7 +84,7 @@ final class PlayerSnapshot {
      * should end up (normally the lobby spawn); if null, the pre-join location
      * is used.
      */
-    void restore(final Player player, final Location destination) {
+    public void restore(final Player player, final Location destination) {
         player.setGameMode(gameMode);
         player.getInventory().clear();
         final ItemStack[] copy = new ItemStack[contents.length];
@@ -100,6 +106,13 @@ final class PlayerSnapshot {
             player.addPotionEffect(effect);
         }
         final AttributeInstance maxHealthAttribute = player.getAttribute(Attribute.MAX_HEALTH);
+        if (maxHealthAttribute != null) {
+            maxHealthAttribute.setBaseValue(maxHealthBase);
+            final var modifiers = new ArrayList<>(maxHealthAttribute.getModifiers());
+            for (final var modifier : modifiers) {
+                maxHealthAttribute.removeModifier(modifier);
+            }
+        }
         final double maxHealth = maxHealthAttribute == null ? 20.0 : maxHealthAttribute.getValue();
         player.setHealth(Math.max(1.0, Math.min(health, maxHealth)));
         final Location target = destination == null ? location : destination;

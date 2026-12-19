@@ -1,4 +1,13 @@
-package io.github.zombiesaa.game;
+package io.github.zombiesaa.hud;
+
+import io.github.zombiesaa.game.CombatRules;
+import io.github.zombiesaa.game.GamePhase;
+import io.github.zombiesaa.game.GamePlayer;
+import io.github.zombiesaa.game.GameRules;
+import io.github.zombiesaa.game.GameSession;
+import io.github.zombiesaa.game.HotbarLayout;
+import io.github.zombiesaa.components.M4Runtime;
+import io.github.zombiesaa.game.PlayerSnapshot;
 
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -14,12 +23,12 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Per-player sidebar; each player gets their own board so ammo can differ. */
-final class PlayerHud {
+public final class PlayerHud {
     private final Scoreboard board;
     private final Objective objective;
     private final List<String> lines = new ArrayList<>();
 
-    PlayerHud(final Player player) {
+    public PlayerHud(final Player player) {
         this.board = Bukkit.getScoreboardManager().getNewScoreboard();
         this.objective = board.registerNewObjective("zombiesaa",
                 Criteria.DUMMY, Component.text("ALIEN ARCARIUM", NamedTextColor.GOLD));
@@ -28,7 +37,7 @@ final class PlayerHud {
         player.setScoreboard(board);
     }
 
-    void update(final List<String> newLines) {
+    public void update(final List<String> newLines) {
         for (final String old : lines) {
             if (!newLines.contains(old)) {
                 board.resetScores(old);
@@ -43,7 +52,7 @@ final class PlayerHud {
         lines.addAll(newLines);
     }
 
-    Scoreboard board() {
+    public Scoreboard board() {
         return board;
     }
 }

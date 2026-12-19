@@ -128,6 +128,22 @@ public final class WeaponState {
      * @return {@link FireResult#FIRED} or the reason the shot was refused
      */
     public FireResult tryFire(final long now) {
+        return tryFire(now, type.getFireIntervalMillis());
+    }
+
+    /**
+     * Attempts to fire with an explicit effective fire interval (milliseconds).
+     * This is the variant used by the runtime so perks such as Quick Fire can
+     * shorten the interval without changing the weapon's base data. The
+     * interval is clamped at 0; all other semantics are identical to
+     * {@link #tryFire(long)}.
+     *
+     * @param now                   caller-provided monotonic milliseconds
+     * @param fireIntervalMillis    effective delay before the next shot, >= 0
+     *                              (negative values are treated as 0)
+     * @return {@link FireResult#FIRED} or the reason the shot was refused
+     */
+    public FireResult tryFire(final long now, final long fireIntervalMillis) {
         if (!type.isInfiniteAmmo()) {
             settleIfDue(now);
         }
@@ -143,8 +159,26 @@ public final class WeaponState {
         if (!type.isInfiniteAmmo()) {
             ammoInMagazine--;
         }
-        nextFireAtMillis = now + type.getFireIntervalMillis();
+        nextFireAtMillis = now + Math.max(0L, fireIntervalMillis);
         return FireResult.FIRED;
+    }
+
+    /**
+     * Consumes additional rounds for a multi-round trigger pull (for example
+     * the second round of Ultimate Pistol's "一次两发" or rounds 2-4 of an
+     * upgraded Rainbow Rifle burst). Never takes more than the magazine holds
+     * and never makes ammo negative; infinite-ammo weapons consume nothing.
+     *
+     * @param requestedRounds number of extra rounds desired (negative treated as 0)
+     * @return how many extra rounds were actually consumed (0..requestedRounds)
+     */
+    public int consumeAmmo(final int requestedRounds) {
+        if (type.isInfiniteAmmo() || requestedRounds <= 0) {
+            return 0;
+        }
+        final int consumed = Math.min(requestedRounds, Math.max(ammoInMagazine, 0));
+        ammoInMagazine -= consumed;
+        return consumed;
     }
 
     /**

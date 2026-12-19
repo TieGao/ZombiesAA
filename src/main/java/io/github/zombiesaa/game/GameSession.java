@@ -1,8 +1,16 @@
 package io.github.zombiesaa.game;
 
+import io.github.zombiesaa.components.ArmorTier;
+import io.github.zombiesaa.components.PerkType;
+import io.github.zombiesaa.components.PowerUpType;
+import io.github.zombiesaa.components.TeamService;
+import io.github.zombiesaa.components.WeaponShopRules;
+import io.github.zombiesaa.weapon.WeaponType;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -109,6 +117,130 @@ public final class GameSession {
     public record DownResult(boolean justDowned, boolean allDown) {
     }
 
+    /** Shared outcome for armor and perk purchases. */
+    public enum PurchaseOutcome {
+        PURCHASED,
+        INSUFFICIENT_GOLD,
+        NOT_RUNNING,
+        UNKNOWN_PLAYER,
+        ALREADY_OWNED,
+        MAX_TIER,
+        INVALID
+    }
+
+    public record ArmorPurchaseResult(PurchaseOutcome outcome, ArmorTier tier, long cost,
+                                      long remainingGold) {
+    }
+
+    public record PerkPurchaseResult(PurchaseOutcome outcome, PerkType perk, int tier,
+                                     long cost, long remainingGold) {
+    }
+
+    /** Outcome of upgrading a held weapon at an Ultimate Machine. */
+    public enum UpgradeOutcome {
+        UPGRADED,
+        /** This form is already the final form of its family. */
+        MAX_TIER,
+        /** This form has no upgrade chain at all (Knife). */
+        NOT_UPGRADABLE,
+        INSUFFICIENT_GOLD,
+        NOT_RUNNING,
+        UNKNOWN_PLAYER,
+        INVALID
+    }
+
+    /**
+     * Result of {@link #tryUpgradeWeapon(UUID, WeaponType)}.
+     *
+     * @param outcome       what happened
+     * @param previous      the form passed by the caller (may be null on invalid input)
+     * @param upgraded      the new form on {@link UpgradeOutcome#UPGRADED}, else null
+     * @param cost          the upgrade price, echoed back (charged only on success)
+     * @param remainingGold the player's gold after the call, or 0 for an unknown player
+     */
+    public record UpgradeResult(UpgradeOutcome outcome, WeaponType previous, WeaponType upgraded,
+                                long cost, long remainingGold) {
+    }
+
+    /**
+     * Result of {@link #tryBuyWeapon(UUID, WeaponType, long)} (Park Entrance
+     * Rifle / Shotgun shops). Uses the shared {@link PurchaseOutcome} values
+     * relevant to a purchase ({@code PURCHASED}, {@code INSUFFICIENT_GOLD},
+     * {@code NOT_RUNNING}, {@code UNKNOWN_PLAYER}, {@code INVALID}).
+     *
+     * @param outcome       what happened
+     * @param weapon        the requested weapon (may be null on invalid input)
+     * @param cost          the fixed purchase price, echoed back (charged only
+     *                      on {@code PURCHASED})
+     * @param remainingGold payer's gold after the call, or 0 for unknown players
+     */
+    public record WeaponPurchaseResult(PurchaseOutcome outcome, WeaponType weapon, long cost,
+                                       long remainingGold) {
+    }
+
+    public enum PowerSwitchOutcome {
+        ACTIVATED,
+        ALREADY_ON,
+        NOT_RUNNING
+    }
+
+    public enum LuckyChestOutcome {
+        OPENED,
+        EMPTY,
+        INSUFFICIENT_GOLD,
+        NOT_RUNNING,
+        UNKNOWN_PLAYER,
+        INVALID
+    }
+
+    /**
+     * {@link LuckyChestResult#usesRemaining()} sentinel for an unlimited chest
+     * ({@code maxUses == 0}): the AA Lucky Chest can be opened any number of
+     * times and never reports {@link LuckyChestOutcome#EMPTY}.
+     */
+    public static final int LUCKY_CHEST_UNLIMITED_USES = -1;
+
+    /**
+     * Result of {@link #tryOpenLuckyChest(String, long, int, UUID, long)}.
+     *
+     * @param outcome       what happened
+     * @param cost          the price charged (or requested), echoed back
+     * @param usesRemaining uses left after the call; {@code 0} on a finite
+     *                      chest that just ran out or was already empty, and
+     *                      {@link #LUCKY_CHEST_UNLIMITED_USES} for an unlimited
+     *                      chest
+     * @param remainingGold payer's gold after the call, or 0 for unknown players
+     */
+    public record LuckyChestResult(LuckyChestOutcome outcome, long cost, int usesRemaining,
+                                   long remainingGold) {
+    }
+
+    public enum PowerUpOutcome {
+        ACTIVATED,
+        ALREADY_USED,
+        NOT_RUNNING,
+        INVALID
+    }
+
+    public record PowerUpResult(PowerUpOutcome outcome, PowerUpType type, long goldPerPlayer) {
+    }
+
+    public enum TeamServiceOutcome {
+        SUCCESS,
+        NOTHING_TO_DO,
+        INSUFFICIENT_GOLD,
+        NOT_RUNNING,
+        UNKNOWN_PLAYER,
+        INVALID
+    }
+
+    public record TeamServiceResult(TeamServiceOutcome outcome, TeamService service, long cost,
+                                    long remainingGold, List<UUID> revivedPlayers) {
+        public TeamServiceResult {
+            revivedPlayers = revivedPlayers == null ? List.of() : List.copyOf(revivedPlayers);
+        }
+    }
+
     private final UUID id;
     private final String mapId;
     private final List<GamePlayer> players;
@@ -123,6 +255,13 @@ public final class GameSession {
     private int remainingZombies;
     private long goldMultiplierPercent = GameRules.DEFAULT_GOLD_MULTIPLIER_PERCENT;
     private boolean victory;
+
+    // M4 component state (all reset with the GameSession).
+    private boolean powerOn;
+    private final Map<String, Integer> luckyChestUses = new LinkedHashMap<>();
+    private final Map<PowerUpType, Long> powerUpDeadlines = new LinkedHashMap<>();
+    private boolean bonusGoldUsed;
+    private int dragonsWrathUses;
 
     /**
      * Creates a session in {@link GamePhase#COUNTDOWN} with a fresh random
@@ -223,8 +362,28 @@ public final class GameSession {
         return victory;
     }
 
-    /** Current gold multiplier in percent; 100 = default, 200 = double gold. */
+    /**
+     * Base gold multiplier in percent (100 = default, 200 = double gold).
+     * Timed Double Gold is applied on top of this base by
+     * {@link #getGoldMultiplierPercent(long)}; use the time-aware overload
+     * when a power-up may be active.
+     */
     public long getGoldMultiplierPercent() {
+        return goldMultiplierPercent;
+    }
+
+    /**
+     * Effective multiplier for an award at {@code now}: the base multiplier,
+     * doubled while the Double Gold power-up is active. Saturates safely.
+     */
+    public long getGoldMultiplierPercent(final long now) {
+        return effectiveGoldMultiplierPercent(now);
+    }
+
+    private long effectiveGoldMultiplierPercent(final long now) {
+        if (isPowerUpActive(PowerUpType.DOUBLE_GOLD, now)) {
+            return GameRules.applyPercent(goldMultiplierPercent, 200L);
+        }
         return goldMultiplierPercent;
     }
 
@@ -286,6 +445,14 @@ public final class GameSession {
      * @return the gold actually added to the killer (0 on refusal or zero reward)
      */
     public long recordZombieKill(final UUID killerUuid, final long baseGold) {
+        return recordZombieKill(killerUuid, baseGold, System.currentTimeMillis());
+    }
+
+    /**
+     * Time-aware variant used by the runtime so Double Gold can scale the
+     * reward without mutating the configured base multiplier.
+     */
+    public long recordZombieKill(final UUID killerUuid, final long baseGold, final long now) {
         if (baseGold < 0L) {
             return 0L;
         }
@@ -297,7 +464,7 @@ public final class GameSession {
             return 0L;
         }
         remainingZombies--;
-        final long reward = GameRules.applyPercent(baseGold, goldMultiplierPercent);
+        final long reward = GameRules.applyPercent(baseGold, effectiveGoldMultiplierPercent(now));
         killer.addGold(reward);
         killer.recordKill();
         return reward;
@@ -333,6 +500,13 @@ public final class GameSession {
      * @return gold actually added to the player (0 on refusal or zero award)
      */
     public long awardWeaponHitGold(final UUID playerUuid, final long baseGold) {
+        return awardWeaponHitGold(playerUuid, baseGold, System.currentTimeMillis());
+    }
+
+    /**
+     * Time-aware variant used by the runtime so Double Gold scales hit gold.
+     */
+    public long awardWeaponHitGold(final UUID playerUuid, final long baseGold, final long now) {
         if (baseGold < 0L || phase != GamePhase.RUNNING) {
             return 0L;
         }
@@ -340,7 +514,7 @@ public final class GameSession {
         if (player == null) {
             return 0L;
         }
-        final long reward = GameRules.applyPercent(baseGold, goldMultiplierPercent);
+        final long reward = GameRules.applyPercent(baseGold, effectiveGoldMultiplierPercent(now));
         player.addGold(reward);
         return reward;
     }
@@ -357,6 +531,33 @@ public final class GameSession {
             return false;
         }
         remainingZombies--;
+        return true;
+    }
+
+    /**
+     * Adds newly summoned zombies to the remaining-zombie counter (M5: the
+     * Slime / Magma Cube death split). Only allowed while RUNNING with a
+     * positive count. The runtime calls this once per child that was actually
+     * spawned and tracked, so {@code remainingZombies} keeps meaning "zombies
+     * of this round still alive or still to come" — the round can no longer
+     * clear while a split child is alive, and killing a child decrements the
+     * counter like any other zombie (via {@link #recordZombieKill} or
+     * {@link #discardRemainingZombie}).
+     *
+     * <p>Refuses counts that would overflow the int counter. Does not award
+     * gold or record a kill.</p>
+     *
+     * @param count number of newly spawned, tracked zombies (&gt; 0)
+     * @return {@code true} if the counter was increased
+     */
+    public boolean addRemainingZombies(final int count) {
+        if (phase != GamePhase.RUNNING || count <= 0) {
+            return false;
+        }
+        if (remainingZombies > Integer.MAX_VALUE - count) {
+            return false;
+        }
+        remainingZombies += count;
         return true;
     }
 
@@ -496,6 +697,15 @@ public final class GameSession {
      */
     public WindowRepairResult repairWindowBoard(final String windowId, final int totalBoards,
                                                 final UUID playerUuid) {
+        return repairWindowBoard(windowId, totalBoards, playerUuid, System.currentTimeMillis());
+    }
+
+    /**
+     * Time-aware variant used by the runtime so Double Gold scales window
+     * repair gold.
+     */
+    public WindowRepairResult repairWindowBoard(final String windowId, final int totalBoards,
+                                                final UUID playerUuid, final long now) {
         final GamePlayer player = getPlayer(playerUuid);
         if (windowId == null || windowId.isBlank() || totalBoards < 1) {
             return new WindowRepairResult(WindowRepairOutcome.INVALID, 0L, brokenOrZero(windowId));
@@ -516,7 +726,8 @@ public final class GameSession {
         } else {
             windowBrokenBoards.put(windowId, remaining);
         }
-        final long reward = GameRules.applyPercent(GameRules.WINDOW_REPAIR_GOLD, goldMultiplierPercent);
+        final long reward = GameRules.applyPercent(GameRules.WINDOW_REPAIR_GOLD,
+                effectiveGoldMultiplierPercent(now));
         player.addGold(reward);
         return new WindowRepairResult(WindowRepairOutcome.REPAIRED, reward, remaining);
     }
@@ -604,5 +815,402 @@ public final class GameSession {
             }
         }
         return true;
+    }
+
+    /**
+     * Revives one downed player while RUNNING (teammate revive or Team Machine
+     * Full Revive helper). A session already moved to GAME_OVER refuses.
+     */
+    public boolean revivePlayer(final UUID playerUuid) {
+        if (phase != GamePhase.RUNNING) {
+            return false;
+        }
+        final GamePlayer player = getPlayer(playerUuid);
+        return player != null && player.revive();
+    }
+
+    // ------------------------------------------------------------------
+    // M4 components: power, armor, perks, Lucky Chest, Team Machine, power-ups
+    // ------------------------------------------------------------------
+
+    /**
+     * Activates the map's Power Switch. Perk machines are gated on this flag
+     * by the runtime; it is one-way for a session.
+     */
+    public PowerSwitchOutcome activatePower() {
+        if (phase != GamePhase.RUNNING) {
+            return PowerSwitchOutcome.NOT_RUNNING;
+        }
+        if (powerOn) {
+            return PowerSwitchOutcome.ALREADY_ON;
+        }
+        powerOn = true;
+        return PowerSwitchOutcome.ACTIVATED;
+    }
+
+    public boolean isPowerOn() {
+        return powerOn;
+    }
+
+    /**
+     * Buys the next armor tier in the strict AA ladder. There is no skipping
+     * and no downgrade; a maxed player receives {@link PurchaseOutcome#MAX_TIER}.
+     */
+    public ArmorPurchaseResult tryBuyNextArmor(final UUID playerUuid) {
+        final GamePlayer player = getPlayer(playerUuid);
+        if (phase != GamePhase.RUNNING) {
+            return new ArmorPurchaseResult(PurchaseOutcome.NOT_RUNNING,
+                    player == null ? null : ArmorTier.next(player.getArmorTier()), 0L,
+                    player == null ? 0L : player.getGold());
+        }
+        if (player == null) {
+            return new ArmorPurchaseResult(PurchaseOutcome.UNKNOWN_PLAYER, null, 0L, 0L);
+        }
+        final ArmorTier next = ArmorTier.next(player.getArmorTier());
+        if (next == null) {
+            return new ArmorPurchaseResult(PurchaseOutcome.MAX_TIER, null, 0L, player.getGold());
+        }
+        if (!player.spendGold(next.getCost())) {
+            return new ArmorPurchaseResult(PurchaseOutcome.INSUFFICIENT_GOLD, next,
+                    next.getCost(), player.getGold());
+        }
+        player.setArmorTier(next);
+        return new ArmorPurchaseResult(PurchaseOutcome.PURCHASED, next, next.getCost(), player.getGold());
+    }
+
+    /**
+     * Buys one perk at its AA price. Extra Health is the only tiered perk:
+     * its ten tiers must be bought in order and each adds +2 max HP in this
+     * remake (the amount per tier is not in the local source table).
+     *
+     * <p>The runtime checks the machine's power requirement before calling
+     * this method; this pure method handles validation, payment and the grant.</p>
+     */
+    public PerkPurchaseResult tryBuyPerk(final UUID playerUuid, final PerkType perk) {
+        if (perk == null) {
+            return new PerkPurchaseResult(PurchaseOutcome.INVALID, null, 0, 0L, 0L);
+        }
+        final GamePlayer player = getPlayer(playerUuid);
+        final int currentTier = player == null ? 0 : player.getExtraHealthTier();
+        if (phase != GamePhase.RUNNING) {
+            return new PerkPurchaseResult(PurchaseOutcome.NOT_RUNNING, perk, currentTier, 0L,
+                    player == null ? 0L : player.getGold());
+        }
+        if (player == null) {
+            return new PerkPurchaseResult(PurchaseOutcome.UNKNOWN_PLAYER, perk, 0, 0L, 0L);
+        }
+        if (perk == PerkType.EXTRA_HEALTH) {
+            if (currentTier >= PerkType.MAX_EXTRA_HEALTH_TIER) {
+                return new PerkPurchaseResult(PurchaseOutcome.MAX_TIER, perk, currentTier, 0L,
+                        player.getGold());
+            }
+        } else if (player.hasPerk(perk)) {
+            return new PerkPurchaseResult(PurchaseOutcome.ALREADY_OWNED, perk, 0,
+                    perk.getBaseCost(), player.getGold());
+        }
+        final long cost = perk.costForNextTier(currentTier);
+        if (!player.spendGold(cost)) {
+            return new PerkPurchaseResult(PurchaseOutcome.INSUFFICIENT_GOLD, perk, currentTier,
+                    cost, player.getGold());
+        }
+        player.grantPerk(perk);
+        final int newTier = perk == PerkType.EXTRA_HEALTH ? player.getExtraHealthTier() : 0;
+        return new PerkPurchaseResult(PurchaseOutcome.PURCHASED, perk, newTier, cost, player.getGold());
+    }
+
+    /**
+     * Upgrades one held weapon form to its next tier for
+     * {@link WeaponType#UPGRADE_COST} (1500 G per step). The runtime checks
+     * which item is actually held and replaces it; this pure method only
+     * validates the chain, charges the player and records the new owned form.
+     * Gold Digger has five steps, Rainbow Rifle and Double Barrel Shotgun have
+     * three, and the other AA families have one upgrade each.
+     *
+     * <p>On success the player's new form receives a fresh state (full
+     * magazine/reserve on first creation). The old form's state is kept for
+     * reference. Refusals never deduct gold or change owned states.</p>
+     */
+    public UpgradeResult tryUpgradeWeapon(final UUID playerUuid, final WeaponType current) {
+        final GamePlayer player = getPlayer(playerUuid);
+        if (current == null) {
+            return new UpgradeResult(UpgradeOutcome.INVALID, null, null, 0L,
+                    player == null ? 0L : player.getGold());
+        }
+        if (phase != GamePhase.RUNNING) {
+            return new UpgradeResult(UpgradeOutcome.NOT_RUNNING, current, null, 0L,
+                    player == null ? 0L : player.getGold());
+        }
+        if (player == null) {
+            return new UpgradeResult(UpgradeOutcome.UNKNOWN_PLAYER, current, null, 0L, 0L);
+        }
+        final WeaponType next = current.nextUpgrade();
+        if (next == null) {
+            final UpgradeOutcome outcome = current.getUpgradeLevel() > 0
+                    ? UpgradeOutcome.MAX_TIER : UpgradeOutcome.NOT_UPGRADABLE;
+            return new UpgradeResult(outcome, current, null, 0L, player.getGold());
+        }
+        final long cost = current.getUpgradeCost();
+        if (!player.spendGold(cost)) {
+            return new UpgradeResult(UpgradeOutcome.INSUFFICIENT_GOLD, current, null, cost,
+                    player.getGold());
+        }
+        player.upgradeWeapon(current);
+        return new UpgradeResult(UpgradeOutcome.UPGRADED, current, next, cost, player.getGold());
+    }
+
+    /**
+     * Price of one Lucky Chest use at {@code now}: the configured base price,
+     * or 100 G (or the base if cheaper) while Shopping Spree is active.
+     */
+    public long getLuckyChestCost(final long baseCost, final long now) {
+        if (baseCost < 0L) {
+            return baseCost;
+        }
+        return isPowerUpActive(PowerUpType.SHOPPING_SPREE, now)
+                ? Math.min(baseCost, 100L) : baseCost;
+    }
+
+    /**
+     * Pays for one Lucky Chest roll and consumes one of that chest's uses.
+     * {@code maxUses == 0} marks an unlimited chest (the official AA Lucky
+     * Chest): the use cap is not applied, {@link LuckyChestOutcome#EMPTY} can
+     * never happen, and {@code usesRemaining} is reported as
+     * {@link #LUCKY_CHEST_UNLIMITED_USES}; the open count is still tracked for
+     * status/tests. Finite chests ({@code maxUses > 0}) keep the original
+     * behaviour. A negative {@code maxUses} is {@link LuckyChestOutcome#INVALID}.
+     * The caller selects and grants the actual reward after this succeeds.
+     */
+    public LuckyChestResult tryOpenLuckyChest(final String chestId, final long cost,
+                                              final int maxUses, final UUID playerUuid,
+                                              final long now) {
+        final GamePlayer player = getPlayer(playerUuid);
+        final long gold = player == null ? 0L : player.getGold();
+        if (chestId == null || chestId.isBlank() || cost < 0L || maxUses < 0) {
+            return new LuckyChestResult(LuckyChestOutcome.INVALID, cost, 0,
+                    gold);
+        }
+        final boolean unlimited = maxUses == 0;
+        if (phase != GamePhase.RUNNING) {
+            return new LuckyChestResult(LuckyChestOutcome.NOT_RUNNING, cost,
+                    unlimited ? LUCKY_CHEST_UNLIMITED_USES
+                            : Math.max(0, maxUses - getLuckyChestUses(chestId)),
+                    gold);
+        }
+        if (player == null) {
+            return new LuckyChestResult(LuckyChestOutcome.UNKNOWN_PLAYER, cost, 0, 0L);
+        }
+        final int used = getLuckyChestUses(chestId);
+        if (!unlimited && used >= maxUses) {
+            return new LuckyChestResult(LuckyChestOutcome.EMPTY, cost, 0, player.getGold());
+        }
+        if (!player.spendGold(cost)) {
+            return new LuckyChestResult(LuckyChestOutcome.INSUFFICIENT_GOLD, cost,
+                    unlimited ? LUCKY_CHEST_UNLIMITED_USES : maxUses - used, player.getGold());
+        }
+        luckyChestUses.put(chestId, used + 1);
+        return new LuckyChestResult(LuckyChestOutcome.OPENED, cost,
+                unlimited ? LUCKY_CHEST_UNLIMITED_USES : maxUses - used - 1,
+                player.getGold());
+    }
+
+    public int getLuckyChestUses(final String chestId) {
+        return chestId == null ? 0 : luckyChestUses.getOrDefault(chestId, 0);
+    }
+
+    /**
+     * Buys one base weapon for a fixed price (the Park Entrance Rifle / Shotgun
+     * shops, 500 G each). The runtime owns the Bukkit side (checking whether
+     * the player already owns the family, finding a free gun slot and placing
+     * the item); this pure method validates the arguments, charges the payer
+     * and creates the weapon state on success so the first shot starts from a
+     * full magazine/reserve. Refusals never deduct gold or create state.
+     */
+    public WeaponPurchaseResult tryBuyWeapon(final UUID playerUuid, final WeaponType weapon,
+                                             final long cost) {
+        final GamePlayer player = getPlayer(playerUuid);
+        final long gold = player == null ? 0L : player.getGold();
+        if (!WeaponShopRules.isShopWeapon(weapon) || cost < 0L) {
+            return new WeaponPurchaseResult(PurchaseOutcome.INVALID, weapon, cost, gold);
+        }
+        if (phase != GamePhase.RUNNING) {
+            return new WeaponPurchaseResult(PurchaseOutcome.NOT_RUNNING, weapon, cost, gold);
+        }
+        if (player == null) {
+            return new WeaponPurchaseResult(PurchaseOutcome.UNKNOWN_PLAYER, weapon, cost, 0L);
+        }
+        if (!player.spendGold(cost)) {
+            return new WeaponPurchaseResult(PurchaseOutcome.INSUFFICIENT_GOLD, weapon, cost,
+                    player.getGold());
+        }
+        player.getWeapon(weapon);
+        return new WeaponPurchaseResult(PurchaseOutcome.PURCHASED, weapon, cost, player.getGold());
+    }
+
+    /**
+     * Applies a power-up while RUNNING. Timed types set/refresh a deadline;
+     * instant types apply their team-wide effect here. Bonus Gold can only be
+     * applied once per session. The returned {@code goldPerPlayer} is the
+     * amount added to each player by Carpenter (200) or Bonus Gold (500), else 0.
+     */
+    public PowerUpResult activatePowerUp(final PowerUpType type, final long now) {
+        if (type == null) {
+            return new PowerUpResult(PowerUpOutcome.INVALID, null, 0L);
+        }
+        if (phase != GamePhase.RUNNING) {
+            return new PowerUpResult(PowerUpOutcome.NOT_RUNNING, type, 0L);
+        }
+        if (type.isTimed()) {
+            powerUpDeadlines.put(type, safeAdd(now, type.getDurationMillis()));
+            return new PowerUpResult(PowerUpOutcome.ACTIVATED, type, 0L);
+        }
+        switch (type) {
+            case MAX_AMMO -> {
+                refillAllAmmo();
+                return new PowerUpResult(PowerUpOutcome.ACTIVATED, type, 0L);
+            }
+            case CARPENTER -> {
+                windowBrokenBoards.clear();
+                addGoldToAll(200L);
+                return new PowerUpResult(PowerUpOutcome.ACTIVATED, type, 200L);
+            }
+            case BONUS_GOLD -> {
+                if (bonusGoldUsed) {
+                    return new PowerUpResult(PowerUpOutcome.ALREADY_USED, type, 0L);
+                }
+                bonusGoldUsed = true;
+                addGoldToAll(500L);
+                return new PowerUpResult(PowerUpOutcome.ACTIVATED, type, 500L);
+            }
+            default -> {
+                return new PowerUpResult(PowerUpOutcome.INVALID, type, 0L);
+            }
+        }
+    }
+
+    /**
+     * Removes timed power-ups whose deadline has been reached and returns
+     * those that just expired, in activation order. Safe to call at any time.
+     */
+    public List<PowerUpType> expirePowerUps(final long now) {
+        final List<PowerUpType> expired = new ArrayList<>();
+        final Iterator<Map.Entry<PowerUpType, Long>> iterator = powerUpDeadlines.entrySet().iterator();
+        while (iterator.hasNext()) {
+            final Map.Entry<PowerUpType, Long> entry = iterator.next();
+            if (entry.getValue() <= now) {
+                expired.add(entry.getKey());
+                iterator.remove();
+            }
+        }
+        return expired;
+    }
+
+    public boolean isPowerUpActive(final PowerUpType type, final long now) {
+        if (type == null) {
+            return false;
+        }
+        final Long deadline = powerUpDeadlines.get(type);
+        return deadline != null && now < deadline;
+    }
+
+    public long getPowerUpRemainingMillis(final PowerUpType type, final long now) {
+        if (!isPowerUpActive(type, now)) {
+            return 0L;
+        }
+        return powerUpDeadlines.get(type) - now;
+    }
+
+    public long getPowerUpDeadlineMillis(final PowerUpType type) {
+        return type == null ? 0L : powerUpDeadlines.getOrDefault(type, 0L);
+    }
+
+    public boolean hasUsedBonusGold() {
+        return bonusGoldUsed;
+    }
+
+    /**
+     * Buys and resolves a Team Machine service. Ammo Supply refills every
+     * firearm of every player; Full Revive revives all downed players and
+     * returns their UUIDs; Dragon's Wrath charges 3000 + 1000 per previous use
+     * and increments the counter (the runtime kills zombies in range).
+     */
+    public TeamServiceResult tryUseTeamService(final UUID playerUuid, final TeamService service) {
+        final GamePlayer player = getPlayer(playerUuid);
+        if (service == null) {
+            return new TeamServiceResult(TeamServiceOutcome.INVALID, null, 0L,
+                    player == null ? 0L : player.getGold(), List.of());
+        }
+        if (phase != GamePhase.RUNNING) {
+            return new TeamServiceResult(TeamServiceOutcome.NOT_RUNNING, service, 0L,
+                    player == null ? 0L : player.getGold(), List.of());
+        }
+        if (player == null) {
+            return new TeamServiceResult(TeamServiceOutcome.UNKNOWN_PLAYER, service, 0L, 0L, List.of());
+        }
+        final long cost = service == TeamService.DRAGONS_WRATH
+                ? getDragonsWrathCost() : service.getBaseCost();
+        if (service == TeamService.FULL_REVIVE && !hasDownedPlayer()) {
+            return new TeamServiceResult(TeamServiceOutcome.NOTHING_TO_DO, service, cost,
+                    player.getGold(), List.of());
+        }
+        if (!player.spendGold(cost)) {
+            return new TeamServiceResult(TeamServiceOutcome.INSUFFICIENT_GOLD, service, cost,
+                    player.getGold(), List.of());
+        }
+        final List<UUID> revived = new ArrayList<>();
+        switch (service) {
+            case AMMO_SUPPLY -> refillAllAmmo();
+            case FULL_REVIVE -> {
+                for (final GamePlayer member : players) {
+                    if (member.revive()) {
+                        revived.add(member.getUuid());
+                    }
+                }
+            }
+            case DRAGONS_WRATH -> dragonsWrathUses++;
+        }
+        return new TeamServiceResult(TeamServiceOutcome.SUCCESS, service, cost, player.getGold(), revived);
+    }
+
+    /** Current Dragon's Wrath price: 3000, then +1000 after every use. */
+    public long getDragonsWrathCost() {
+        return TeamService.DRAGONS_WRATH.getBaseCost() + 1_000L * (long) dragonsWrathUses;
+    }
+
+    public int getDragonsWrathUses() {
+        return dragonsWrathUses;
+    }
+
+    private boolean hasDownedPlayer() {
+        for (final GamePlayer player : players) {
+            if (player.isDowned()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void refillAllAmmo() {
+        for (final GamePlayer player : players) {
+            // Refill only weapon states the player actually owns; asking for
+            // every enum value would lazily create all 27 catalog forms.
+            for (final io.github.zombiesaa.weapon.WeaponState state : player.getOwnedWeaponStates()) {
+                if (!state.isInfiniteAmmo()) {
+                    state.refill();
+                }
+            }
+        }
+    }
+
+    private void addGoldToAll(final long amount) {
+        for (final GamePlayer player : players) {
+            player.addGold(amount);
+        }
+    }
+
+    private static long safeAdd(final long now, final long duration) {
+        if (duration > 0L && now > Long.MAX_VALUE - duration) {
+            return Long.MAX_VALUE;
+        }
+        return now + duration;
     }
 }

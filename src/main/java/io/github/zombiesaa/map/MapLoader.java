@@ -1,6 +1,11 @@
 package io.github.zombiesaa.map;
 
+import io.github.zombiesaa.components.ComponentType;
+import io.github.zombiesaa.components.LuckyReward;
+import io.github.zombiesaa.components.PerkType;
+import io.github.zombiesaa.components.WeaponShopRules;
 import io.github.zombiesaa.game.GameRules;
+import io.github.zombiesaa.weapon.WeaponType;
 import io.github.zombiesaa.zombie.ZombieKind;
 import org.yaml.snakeyaml.Yaml;
 
@@ -12,10 +17,12 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Loads {@code maps/<id>.yml} into a {@link MapDefinition}. Pure data parsing,
@@ -56,13 +63,167 @@ public final class MapLoader {
         final List<DoorDefinition> doors = parseDoors(root.get("doors"));
         final List<WindowDefinition> windows = parseWindows(root.get("windows"));
         final List<SpawnPointDefinition> spawnPoints = parseSpawnPoints(root.get("spawn-points"));
-        List<RoundDefinition> rounds = parseRounds(root.get("rounds"));
+        final List<SpawnPos> giantSpawnPoints = parseSpawnPosList(root.get("giant-spawn-points"), "giant-spawn-points");
+        final List<SpawnPos> ghastSpawnPoints = parseSpawnPosList(root.get("ghast-spawn-points"), "ghast-spawn-points");
+        final Object roundsRaw = root.get("rounds");
+        List<RoundDefinition> rounds = parseRounds(roundsRaw);
         if (rounds.isEmpty()) {
+            if (roundsRaw != null) {
+                // An explicitly present but empty rounds list must not silently
+                // start a 3-round M2 placeholder game.
+                throw new IllegalArgumentException(
+                        "rounds must not be empty when present (omit the key to use the M2 fallback)");
+            }
             rounds = defaultM2Rounds();
         }
         validateRounds(rounds);
+        final List<ComponentDefinition> components = parseComponents(root.get("components"));
+        final List<String> luckyChestPool = parseLuckyChestPool(root.get("lucky-chest-pool"));
         return new MapDefinition(id, displayName, world, spawn, spawnConfirmed, spawnNote,
-                maxPlayers, doors, windows, spawnPoints, rounds);
+                maxPlayers, doors, windows, spawnPoints, rounds, components, luckyChestPool, giantSpawnPoints,
+                ghastSpawnPoints);
+    }
+
+    /** Default AA Lucky Chest pool with the M3 base weapons + both AA skills. */
+    public static List<String> defaultLuckyChestPool() {
+        return List.of("skill:heal", "skill:lightning_rod", "weapon:rifle", "weapon:shotgun",
+                "weapon:flamethrower", "weapon:gold_digger", "weapon:puncher", "weapon:zapper",
+                "weapon:rainbow_rifle", "weapon:double_barrel_shotgun");
+    }
+
+    // -------------------------------------------------------------- components
+
+    private static List<ComponentDefinition> parseComponents(final Object raw) {
+        final List<ComponentDefinition> result = new ArrayList<>();
+        if (raw == null) {
+            return result;
+        }
+        final List<?> list = asList(raw, "components");
+        final Set<String> ids = new HashSet<>();
+        final Set<BlockPos> triggers = new HashSet<>();
+        for (int i = 0; i < list.size(); i++) {
+            final String where = "components[" + i + "]";
+            final Map<String, Object> map = asMap(list.get(i), where);
+            final String id = requiredString(map, "id", where).trim();
+            final String typeText = requiredString(map, "type", where).trim().toLowerCase(Locale.ROOT);
+            final ComponentType type = ComponentType.byId(typeText);
+            if (type == null) {
+                throw new IllegalArgumentException(where + ".type is unknown: " + typeText);
+            }
+            final String name = str(map.get("name"), id);
+            final BlockPos trigger = blockPos(map.get("trigger"), where + ".trigger");
+            final List<BlockPos> extraTriggers = parseExtraTriggers(map, where);
+            final String perkId = str(map.get("perk"), "").trim().toLowerCase(Locale.ROOT);
+            if (type == ComponentType.PERK_MACHINE) {
+                if (PerkType.byId(perkId) == null) {
+                    throw new IllegalArgumentException(where + ".perk is required and must be a known perk: "
+                            + perkId);
+                }
+            } else if (!perkId.isBlank()) {
+                throw new IllegalArgumentException(where + ".perk is only valid for perk_machine");
+            }
+            final String weaponId = str(map.get("weapon"), "").trim().toLowerCase(Locale.ROOT);
+            if (type == ComponentType.WEAPON_SHOP) {
+                if (!WeaponShopRules.isShopWeapon(WeaponType.byId(weaponId))) {
+                    throw new IllegalArgumentException(where
+                            + ".weapon is required for weapon_shop and must be a base firearm id "
+                            + "(e.g. rifle, shotgun): " + weaponId);
+                }
+            } else if (!weaponId.isBlank()) {
+                throw new IllegalArgumentException(where + ".weapon is only valid for weapon_shop");
+            }
+            final double radius = number(map.get("radius"), where + ".radius", 0.0);
+            if (radius < 0.0) {
+                throw new IllegalArgumentException(where + ".radius must be >= 0");
+            }
+            final long defaultCost = switch (type) {
+                case PERK_MACHINE -> PerkType.byId(perkId).getBaseCost();
+                case LUCKY_CHEST -> 1_000L;
+                case WEAPON_SHOP -> WeaponShopRules.DEFAULT_WEAPON_PRICE;
+                default -> 0L;
+            };
+            final long cost = (long) number(map.get("cost"), where + ".cost", (double) defaultCost);
+            if (cost < 0L) {
+                throw new IllegalArgumentException(where + ".cost must be >= 0");
+            }
+            if (cost != 0L && (type == ComponentType.PERK_VENDING || type == ComponentType.AMMO_REFILL)) {
+                throw new IllegalArgumentException(where + ".cost must not be set for " + type.getId()
+                        + " (prices come from the perk table / round-based ammo rule)");
+            }
+            final int uses = (int) number(map.get("uses"), where + ".uses", 5.0);
+            if (uses < 0) {
+                throw new IllegalArgumentException(where
+                        + ".uses must be >= 0 (0 = unlimited for lucky_chest)");
+            }
+            final boolean defaultRequiresPower = type == ComponentType.PERK_MACHINE
+                    || type == ComponentType.PERK_VENDING;
+            Object powerRaw = map.containsKey("requires-power") ? map.get("requires-power")
+                    : map.get("requires_power");
+            final boolean requiresPower = bool(powerRaw, where + ".requires-power", defaultRequiresPower);
+            if (!ids.add(id)) {
+                throw new IllegalArgumentException("duplicate component id: " + id);
+            }
+            if (!triggers.add(trigger)) {
+                throw new IllegalArgumentException("duplicate component trigger " + trigger
+                        + " (component '" + id + "')");
+            }
+            for (int j = 0; j < extraTriggers.size(); j++) {
+                final BlockPos extra = extraTriggers.get(j);
+                if (!triggers.add(extra)) {
+                    throw new IllegalArgumentException("duplicate component trigger " + extra
+                            + " (component '" + id + "', extra-triggers[" + j + "])");
+                }
+            }
+            result.add(new ComponentDefinition(id, type, name, trigger, perkId, weaponId, cost, uses,
+                    radius, extraTriggers, requiresPower,
+                    bool(map.get("confirmed"), where + ".confirmed", false),
+                    str(map.get("note"), "")));
+        }
+        return result;
+    }
+
+    /**
+     * Parses the optional {@code extra-triggers:} list (also accepted as
+     * {@code extra_triggers:}). Every entry uses the same coordinate forms as
+     * {@code trigger:} ({@code [x, y, z]}, {@code {x:, y:, z:}} or
+     * {@code "x,y,z"}). An absent or empty list means no extra triggers.
+     */
+    private static List<BlockPos> parseExtraTriggers(final Map<String, Object> map, final String where) {
+        Object raw = null;
+        if (map.containsKey("extra-triggers")) {
+            raw = map.get("extra-triggers");
+        } else if (map.containsKey("extra_triggers")) {
+            raw = map.get("extra_triggers");
+        }
+        if (raw == null) {
+            return List.of();
+        }
+        final List<?> list = asList(raw, where + ".extra-triggers");
+        final List<BlockPos> result = new ArrayList<>(list.size());
+        for (int i = 0; i < list.size(); i++) {
+            result.add(blockPos(list.get(i), where + ".extra-triggers[" + i + "]"));
+        }
+        return List.copyOf(result);
+    }
+
+    private static List<String> parseLuckyChestPool(final Object raw) {
+        if (raw == null) {
+            return defaultLuckyChestPool();
+        }
+        final List<?> list = asList(raw, "lucky-chest-pool");
+        if (list.isEmpty()) {
+            throw new IllegalArgumentException("lucky-chest-pool must not be empty");
+        }
+        final List<String> result = new ArrayList<>();
+        final Set<String> seen = new HashSet<>();
+        for (int i = 0; i < list.size(); i++) {
+            final String token = String.valueOf(list.get(i));
+            final LuckyReward reward = LuckyReward.parse(token);
+            if (seen.add(reward.token())) {
+                result.add(reward.token());
+            }
+        }
+        return result;
     }
 
     /**
@@ -98,9 +259,18 @@ public final class MapLoader {
             final long cost = (long) number(costRaw, where + ".cost", (double) GameRules.DEFAULT_DOOR_COST);
             final BlockPos trigger = blockPos(map.get("trigger"), where + ".trigger");
             final List<BlockPos> blocks = blockList(map.get("blocks"), where + ".blocks");
+            final List<String> blockMaterials = new ArrayList<>();
+            final Object matsRaw = map.get("block-materials");
+            if (matsRaw instanceof List<?> matsList) {
+                for (final Object m : matsList) {
+                    blockMaterials.add(m == null ? "" : String.valueOf(m).trim());
+                }
+            }
             result.add(new DoorDefinition(id, name, cost, trigger, blocks,
                     bool(map.get("confirmed"), where + ".confirmed", false),
-                    str(map.get("evidence"), "")));
+                    str(map.get("evidence"), ""),
+                    str(map.get("area"), ""),
+                    blockMaterials));
         }
         return result;
     }
@@ -120,6 +290,24 @@ public final class MapLoader {
             final String area = str(map.get("area"), "");
             final BlockPos trigger = blockPos(map.get("trigger"), where + ".trigger");
             final List<BlockPos> blocks = blockList(map.get("blocks"), where + ".blocks");
+            // Optional decorative sill (lower oak-slab row): never a board.
+            List<BlockPos> sill = List.of();
+            final Object sillRaw = map.get("sill");
+            if (sillRaw != null) {
+                sill = blockList(sillRaw, where + ".sill");
+                final List<BlockPos> seen = new ArrayList<>(blocks);
+                for (final BlockPos pos : sill) {
+                    if (pos.equals(trigger)) {
+                        throw new IllegalArgumentException(
+                                where + ".sill must not contain the repair trigger " + pos);
+                    }
+                    if (seen.contains(pos)) {
+                        throw new IllegalArgumentException(
+                                where + ".sill duplicates a board/other sill block " + pos);
+                    }
+                    seen.add(pos);
+                }
+            }
             Object boardRaw = map.get("board-block");
             if (boardRaw == null) {
                 boardRaw = map.get("board_block");
@@ -128,7 +316,7 @@ public final class MapLoader {
                 boardRaw = map.get("material");
             }
             final String boardBlock = boardRaw == null ? "" : String.valueOf(boardRaw).trim();
-            result.add(new WindowDefinition(id, area, trigger, blocks, boardBlock,
+            result.add(new WindowDefinition(id, area, trigger, blocks, sill, boardBlock,
                     bool(map.get("confirmed"), where + ".confirmed", false),
                     str(map.get("evidence"), "")));
         }
@@ -196,6 +384,24 @@ public final class MapLoader {
                 bool(map.get("confirmed"), where + ".confirmed", false));
     }
 
+    // ------------------------------------------------------- giant spawn points
+
+    /** Parses an optional {@code <key>: [{x,y,z}, ...]} list of plain spawn positions. */
+    private static List<SpawnPos> parseSpawnPosList(final Object raw, final String key) {
+        final List<SpawnPos> result = new ArrayList<>();
+        if (raw == null) {
+            return result;
+        }
+        final List<?> list = asList(raw, key);
+        for (int i = 0; i < list.size(); i++) {
+            final String where = key + "[" + i + "]";
+            final Map<String, Object> m = asMap(list.get(i), where);
+            result.add(new SpawnPos(number(m.get("x"), where + ".x"), number(m.get("y"), where + ".y"),
+                    number(m.get("z"), where + ".z"), 0.0f, 0.0f));
+        }
+        return result;
+    }
+
     // ------------------------------------------------------------------ rounds
 
     private static List<RoundDefinition> parseRounds(final Object raw) {
@@ -207,9 +413,29 @@ public final class MapLoader {
             for (int i = 0; i < list.size(); i++) {
                 final String where = "rounds[" + i + "]";
                 final Map<String, Object> map = asMap(list.get(i), where);
-                final int number = (int) number(map.get("round"), where + ".round");
-                final Object zombiesRaw = map.containsKey("zombies") ? map.get("zombies") : map.get("mobs");
-                result.add(new RoundDefinition(number, parseZombieCounts(zombiesRaw, where + ".zombies")));
+                final int number = wholeNumber(map.get("round"), where + ".round");
+                final String note = str(map.get("note"), "");
+                if (map.containsKey("waves")) {
+                    // M5 multi-wave schema: waves: [{at: 10, zombies: {...}}, ...]
+                    final List<WaveDefinition> waves = parseWaves(map.get("waves"), where + ".waves");
+                    final RoundDefinition round = new RoundDefinition(number, waves, note);
+                    if (map.containsKey("total")) {
+                        // Optional documentation/cross-check field: the archived
+                        // table's round total must equal the sum of the waves.
+                        final int declared = wholeNumber(map.get("total"), where + ".total");
+                        if (declared != round.totalZombies()) {
+                            throw new IllegalArgumentException(where + ".total=" + declared
+                                    + " does not match the sum of its waves (" + round.totalZombies() + ")");
+                        }
+                    }
+                    result.add(round);
+                } else {
+                    // Legacy M2 schema: one wave released at round start.
+                    final Object zombiesRaw = map.containsKey("zombies") ? map.get("zombies") : map.get("mobs");
+                    final RoundDefinition round = new RoundDefinition(number,
+                            parseZombieCounts(zombiesRaw, where + ".zombies"));
+                    result.add(note.isBlank() ? round : new RoundDefinition(number, round.waves(), note));
+                }
             }
         } else if (raw instanceof Map<?, ?> rawMap) {
             for (final Map.Entry<?, ?> entry : rawMap.entrySet()) {
@@ -223,6 +449,10 @@ public final class MapLoader {
                     throw new IllegalArgumentException(where + " is not a round number");
                 }
                 final Object value = entry.getValue();
+                if (value instanceof Map<?, ?> m && m.containsKey("waves")) {
+                    throw new IllegalArgumentException(where + ": the rounds map form does not support 'waves'; "
+                            + "use the list form: rounds: [{round: <n>, waves: [{at: <s>, zombies: {...}}]}]");
+                }
                 final Map<?, ?> countsMap = value instanceof Map<?, ?> m && m.containsKey("zombies")
                         ? asMap(m.get("zombies"), where + ".zombies") : asMap(value, where);
                 result.add(new RoundDefinition(number, parseZombieCounts(countsMap, where)));
@@ -234,6 +464,45 @@ public final class MapLoader {
         return result;
     }
 
+    /**
+     * Parses the M5 {@code waves:} list of one round. Each entry is
+     * {@code {at: <seconds from round start>, zombies: {<kindId>: <count>}}}.
+     * Offsets must be non-negative and the list must be ordered by ascending
+     * offset (waves scheduled for the same second keep list order).
+     */
+    private static List<WaveDefinition> parseWaves(final Object raw, final String where) {
+        final List<?> list = asList(raw, where);
+        if (list.isEmpty()) {
+            throw new IllegalArgumentException(where + " must not be empty");
+        }
+        final List<WaveDefinition> result = new ArrayList<>(list.size());
+        int previousAt = -1;
+        for (int i = 0; i < list.size(); i++) {
+            final String waveWhere = where + "[" + i + "]";
+            final Map<String, Object> map = asMap(list.get(i), waveWhere);
+            final Object atRaw = map.containsKey("at") ? map.get("at") : map.get("delay");
+            if (atRaw == null) {
+                throw new IllegalArgumentException(waveWhere + ".at is missing");
+            }
+            final double atValue = number(atRaw, waveWhere + ".at");
+            if (Math.abs(atValue - Math.rint(atValue)) > 1e-9) {
+                throw new IllegalArgumentException(waveWhere + ".at must be whole seconds: " + atValue);
+            }
+            final int at = (int) Math.rint(atValue);
+            if (at < 0) {
+                throw new IllegalArgumentException(waveWhere + ".at must be >= 0: " + at);
+            }
+            if (at < previousAt) {
+                throw new IllegalArgumentException(where + " waves must be ordered by ascending at: "
+                        + at + " after " + previousAt + " (" + waveWhere + ")");
+            }
+            previousAt = at;
+            final Object zombiesRaw = map.containsKey("zombies") ? map.get("zombies") : map.get("mobs");
+            result.add(new WaveDefinition(at, parseZombieCounts(zombiesRaw, waveWhere + ".zombies")));
+        }
+        return result;
+    }
+
     private static Map<ZombieKind, Integer> parseZombieCounts(final Object raw, final String where) {
         final Map<String, Object> map = asMap(raw, where);
         final EnumMap<ZombieKind, Integer> result = new EnumMap<>(ZombieKind.class);
@@ -242,13 +511,27 @@ public final class MapLoader {
             if (kind == null) {
                 throw new IllegalArgumentException(where + ": unknown zombie kind '" + entry.getKey() + "'");
             }
-            final int count = (int) number(entry.getValue(), where + "." + entry.getKey());
+            if (result.containsKey(kind)) {
+                // e.g. "eye-hunter" + "eye_hunter" both normalise to EYE_HUNTER.
+                throw new IllegalArgumentException(where + ": duplicate zombie kind '" + entry.getKey()
+                        + "' (already given as " + kind.id() + ")");
+            }
+            final int count = wholeNumber(entry.getValue(), where + "." + entry.getKey());
             if (count <= 0) {
                 throw new IllegalArgumentException(where + "." + entry.getKey() + " must be > 0");
             }
             result.put(kind, count);
         }
         return result;
+    }
+
+    /** Parses a numeric value that must be a whole number (rejects fractions instead of truncating). */
+    private static int wholeNumber(final Object raw, final String where) {
+        final double value = number(raw, where);
+        if (Math.abs(value - Math.rint(value)) > 1e-9) {
+            throw new IllegalArgumentException(where + " must be a whole number: " + value);
+        }
+        return (int) Math.rint(value);
     }
 
     private static Integer tryRoundNumber(final String raw) {
@@ -267,10 +550,10 @@ public final class MapLoader {
     }
 
     /**
-     * M2 playability placeholder waves. The archive only confirms that R1
-     * contains Alien + Eye Hunter; exact counts are not recorded. Real round
-     * tables belong to M5. {@code maps/aa.yml} should normally provide
-     * {@code rounds}; this fallback keeps an older map file bootable.
+     * M2 playability placeholder waves (5/1, 7/2, 9/3 aliens/eye hunters).
+     * These are NOT the archived AA numbers; {@code maps/aa.yml} now provides
+     * the real R1–R30 table. This fallback only keeps an older map file
+     * bootable.
      */
     public static List<RoundDefinition> defaultM2Rounds() {
         final List<RoundDefinition> rounds = new ArrayList<>();

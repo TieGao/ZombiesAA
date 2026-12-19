@@ -1,0 +1,836 @@
+package io.github.zombiesaa.weapon;
+
+import io.github.zombiesaa.game.CombatRules;
+import io.github.zombiesaa.game.GamePhase;
+import io.github.zombiesaa.game.GamePlayer;
+import io.github.zombiesaa.game.GameRules;
+import io.github.zombiesaa.game.GameRuntimeBase.HitAccumulator;
+import io.github.zombiesaa.game.GameRuntimeBase.PelletTrace;
+import io.github.zombiesaa.game.GameRuntimeBase.ShotgunTarget;
+import io.github.zombiesaa.game.GameRuntimeBase.TrackedZombie;
+import io.github.zombiesaa.game.GameSession;
+import io.github.zombiesaa.game.HotbarLayout;
+import io.github.zombiesaa.components.M4Runtime;
+import io.github.zombiesaa.game.PlayerSnapshot;
+
+import io.github.zombiesaa.WorldManager;
+import io.github.zombiesaa.ZombiesAAPlugin;
+import io.github.zombiesaa.components.ArmorTier;
+import io.github.zombiesaa.components.ComponentType;
+import io.github.zombiesaa.components.PerkType;
+import io.github.zombiesaa.components.PowerUpType;
+import io.github.zombiesaa.components.SkillItemFactory;
+import io.github.zombiesaa.components.SkillType;
+import io.github.zombiesaa.map.BlockPos;
+import io.github.zombiesaa.map.ComponentDefinition;
+import io.github.zombiesaa.map.DoorDefinition;
+import io.github.zombiesaa.map.MapDefinition;
+import io.github.zombiesaa.map.MapLoader;
+import io.github.zombiesaa.map.RoundDefinition;
+import io.github.zombiesaa.map.SpawnPointDefinition;
+import io.github.zombiesaa.map.SpawnPos;
+import io.github.zombiesaa.map.WindowDefinition;
+import io.github.zombiesaa.weapon.HeldFireCadence;
+import io.github.zombiesaa.weapon.WeaponItemFactory;
+import io.github.zombiesaa.weapon.WeaponFamily;
+import io.github.zombiesaa.weapon.WeaponState;
+import io.github.zombiesaa.weapon.WeaponType;
+import io.github.zombiesaa.weapon.ShotBehavior;
+import io.github.zombiesaa.zombie.ZombieKind;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.title.Title;
+import org.bukkit.Bukkit;
+import org.bukkit.Color;
+import org.bukkit.FluidCollisionMode;
+import org.bukkit.GameMode;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.Particle;
+import org.bukkit.Sound;
+import org.bukkit.World;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.attribute.AttributeInstance;
+import org.bukkit.block.Block;
+import org.bukkit.block.data.BlockData;
+import org.bukkit.command.CommandSender;
+import org.bukkit.entity.AbstractSkeleton;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Mob;
+import org.bukkit.entity.Player;
+import org.bukkit.entity.Projectile;
+import org.bukkit.entity.Zombie;
+import org.bukkit.event.Event;
+import org.bukkit.event.block.Action;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.entity.EntityDeathEvent;
+import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.player.PlayerItemConsumeEvent;
+import org.bukkit.event.player.PlayerItemHeldEvent;
+import org.bukkit.event.player.PlayerItemDamageEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerRespawnEvent;
+import org.bukkit.inventory.EntityEquipment;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.Damageable;
+import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
+import org.bukkit.projectiles.ProjectileSource;
+import org.bukkit.scheduler.BukkitTask;
+import org.bukkit.util.RayTraceResult;
+import org.bukkit.util.Vector;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.time.Duration;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.logging.Level;
+import io.github.zombiesaa.game.GameRuntimeBase;
+import io.github.zombiesaa.hud.HudManager;
+import io.github.zombiesaa.hud.PlayerHud;
+import io.github.zombiesaa.map.MapRuntime;
+import io.github.zombiesaa.weapon.WeaponCombat;
+import io.github.zombiesaa.zombie.ZombieManager;
+
+/**
+ * Weapon layer: per-weapon cooldown firing, held right-click auto fire, reload,
+ * burst/shotgun/chain/flame behaviours, melee/Puncher, knockback and weapon
+ * item sync.
+ */
+public abstract class WeaponCombat extends WeaponSkills implements WeaponContext {
+    private final Map<ShotBehavior, WeaponBehavior> behaviors = new EnumMap<>(ShotBehavior.class);
+
+    protected WeaponCombat(final ZombiesAAPlugin plugin, final WorldManager worldManager) {
+        super(plugin, worldManager);
+        behaviors.put(ShotBehavior.HITSCAN, new HitscanBehavior());
+        behaviors.put(ShotBehavior.SHOTGUN_PELLETS, new ShotgunBehavior());
+        behaviors.put(ShotBehavior.MULTI_HITSCAN, new MultiHitscanBehavior());
+        behaviors.put(ShotBehavior.CHAIN_LIGHTNING, new ChainLightningBehavior());
+        behaviors.put(ShotBehavior.FLAME_STREAM, new FlameStreamBehavior());
+    }
+
+    /**
+     * 1-tick task: writes the current magazine ammo into each weapon item's
+     * stack count (the number rendered on the hotbar slot, matching Hypixel's
+     * "ammo from weapon quantity" display) and drives the held weapon's
+     * vanilla durability bar as the reload completion animation.
+     */
+    /** Counts 1-tick task runs; the rainbow armour palette advances every 2 ticks (100 ms). */
+    private int rainbowArmorTickCounter;
+
+    protected void tickWeaponItems() {
+        if (session == null || cleaningUp) {
+            return;
+        }
+        // 彩虹皮革盔甲 (DYE_AURORA): one palette frame every 2 ticks (100 ms).
+        if ((rainbowArmorTickCounter++ & 1) == 0) {
+            tickRainbowArmor();
+        }
+        final long now = System.currentTimeMillis();
+        for (final GamePlayer gp : session.getPlayers()) {
+            if (gp.isDowned()) {
+                continue;
+            }
+            final Player player = Bukkit.getPlayer(gp.getUuid());
+            if (player == null || !player.isOnline()) {
+                continue;
+            }
+            syncWeaponItems(player, gp, now);
+            tickHeldFire(player, gp, now);
+            updateXpBar(player, gp, now);
+        }
+    }
+
+    /**
+     * Held-right-click automatic fire. Weapons carry a silent consumable
+     * component so the vanilla client stays in the "using item" state while
+     * the right button is held; that gives us both a trustworthy hold flag
+     * ({@link Player#isHandRaised()}) and an exact release signal. The normal
+     * click handler fires immediately; this tick loop simply keeps firing at
+     * the weapon's own interval while the trigger remains held, so holding
+     * matches high-CPS clicking instead of being limited by the slower repeat
+     * rate of interaction packets.
+     *
+     * <p>It never bypasses reload, ammo, cooldown or burst state: it only
+     * calls the same {@link #handleFire} path and relies on
+     * {@link HeldFireCadence} to keep tick-quantised logical timestamps from
+     * slowing the cadence. A pending multi-round burst blocks a new trigger
+     * so no ammo can be charged without its projectiles being delivered.</p>
+     */
+    protected void tickHeldFire(final Player player, final GamePlayer gp, final long now) {
+        if (!player.isHandRaised() || player.getActiveItemHand() != EquipmentSlot.HAND) {
+            return;
+        }
+        final WeaponType type = weaponItems.weaponOf(player.getActiveItem());
+        if (type == null || !type.isFirearm()) {
+            return;
+        }
+        // The active item must still be the firearm in the main hand.
+        if (weaponItems.weaponOf(player.getInventory().getItemInMainHand()) != type) {
+            return;
+        }
+        final WeaponState state = gp.getWeapon(type);
+        if (state == null || type.isInfiniteAmmo()) {
+            return;
+        }
+        if (state.isReloading(now) || activeBursts.contains(player.getUniqueId())) {
+            return;
+        }
+        // Holding the trigger after the last round with no reserve must not
+        // spam the out-of-ammo message every tick; a reload in progress or a
+        // reload that is due is handled by handleFire / the state machine.
+        if (state.getAmmoInMagazine() <= 0 && state.getReserveAmmo() <= 0) {
+            return;
+        }
+        final long due = state.getNextFireAtMillis();
+        if (due > now) {
+            return;
+        }
+        final long interval = gp.getFireIntervalMillis(type);
+        final long fireAt = HeldFireCadence.logicalFireTime(now, due, interval);
+        handleFire(player, gp, type, fireAt);
+    }
+
+    /**
+     * Syncs the nine hotbar slots for one player. Only tagged weapon items are
+     * touched. The item count is the current magazine (infinite/melee weapons
+     * stay at 1; a 0-round magazine is clamped to 1 because Minecraft cannot
+     * render a zero-count stack -- HUD text still shows the exact 0/reserve).
+     * Damage is 0 (bar hidden) outside a reload; during a reload it runs from
+     * max-1 down to 1, making the durability bar fill from empty to full as
+     * the reload progresses. The bar is updated for EVERY hotbar weapon whose
+     * own state is reloading -- including weapons temporarily switched away
+     * from -- so the fill bar stays visible in its slot and continues to
+     * completion instead of disappearing when another item is held. The bar
+     * vanishes when that weapon's reload reaches 100% and damage returns to 0.
+     */
+    protected void syncWeaponItems(final Player player, final GamePlayer gp, final long now) {
+        for (int slot = 0; slot < 9; slot++) {
+            final ItemStack item = player.getInventory().getItem(slot);
+            if (item == null || item.getType().isAir()) {
+                continue;
+            }
+            final WeaponType type = weaponItems.weaponOf(item);
+            if (type == null) {
+                continue;
+            }
+            final WeaponState state = gp.getWeapon(type);
+            if (state == null) {
+                continue;
+            }
+            final int desiredAmount = type.isInfiniteAmmo()
+                    ? 1 : Math.max(1, Math.min(64, state.getAmmoInMagazine()));
+            int desiredDamage = 0;
+            if (state.isReloading(now) && type.getReloadMillis() > 0L) {
+                final long remaining = state.getReloadRemainingMillis(now);
+                final double progress = 1.0 - Math.min(1.0,
+                        Math.max(0.0, (double) remaining / (double) type.getReloadMillis()));
+                desiredDamage = reloadBarDamage(item, progress);
+            }
+            if (item.getAmount() == desiredAmount && currentItemDamage(item) == desiredDamage) {
+                continue;
+            }
+            final ItemStack copy = item.clone();
+            copy.setAmount(desiredAmount);
+            if (copy.getItemMeta() instanceof Damageable damageable) {
+                if (desiredDamage <= 0) {
+                    damageable.resetDamage();
+                } else {
+                    damageable.setDamage(desiredDamage);
+                }
+                copy.setItemMeta(damageable);
+            }
+            player.getInventory().setItem(slot, copy);
+        }
+    }
+
+    protected static int currentItemDamage(final ItemStack item) {
+        if (item == null || !(item.getItemMeta() instanceof Damageable damageable)) {
+            return 0;
+        }
+        return damageable.hasDamage() ? damageable.getDamage() : 0;
+    }
+
+    /**
+     * Durability damage for reload progress in [0,1]. At progress 0 the item
+     * has max-1 damage (a tiny bar), at progress 1 damage is 1 (full green
+     * bar); the next tick hides the bar by resetting damage to 0. Materials
+     * without durability (max <= 1) never get a bar.
+     */
+    public static int reloadBarDamage(final ItemStack item, final double progress) {
+        final int max = item.getType().getMaxDurability();
+        if (max <= 1) {
+            return 0;
+        }
+        final double p = Math.min(1.0, Math.max(0.0, progress));
+        final int damage = (int) Math.round((max - 1) * (1.0 - p));
+        return Math.max(1, Math.min(max - 1, damage));
+    }
+
+    // ------------------------------------------------------------- interaction
+
+    /** Called at HIGHEST priority for every PlayerInteractEvent. */
+    /**
+     * Refreshes the HUD on the next tick after a hotbar change so switching
+     * between the three guns shows the newly held gun's own ammo immediately
+     * instead of waiting for the 0.5 s periodic update. Per-gun state (ammo,
+     * cooldown, reload) is untouched by switching.
+     */
+    public void handleItemHeld(final PlayerItemHeldEvent event) {
+        if (session == null || cleaningUp || session.getPlayer(event.getPlayer().getUniqueId()) == null) {
+            return;
+        }
+        // A slot change always ends a held trigger. The client sends a release
+        // too, but clearing server-side makes sure a stale active item can
+        // never keep the automatic-fire loop firing the old weapon.
+        final Player player = event.getPlayer();
+        final WeaponType activeType = weaponItems.weaponOf(player.getActiveItem());
+        if (activeType != null && activeType.isFirearm()) {
+            player.clearActiveItem();
+        }
+        Bukkit.getScheduler().runTask(plugin, this::updateHud);
+    }
+
+    public void handleInteract(final PlayerInteractEvent event) {
+        if (session == null || cleaningUp) {
+            return;
+        }
+        final Player player = event.getPlayer();
+        final GamePlayer gp = session.getPlayer(player.getUniqueId());
+        if (gp == null || event.getHand() == EquipmentSlot.OFF_HAND) {
+            return;
+        }
+        final Action action = event.getAction();
+        final boolean rightClick = action == Action.RIGHT_CLICK_AIR || action == Action.RIGHT_CLICK_BLOCK;
+        final boolean leftClick = action == Action.LEFT_CLICK_AIR || action == Action.LEFT_CLICK_BLOCK;
+        if (!rightClick && !leftClick) {
+            return;
+        }
+        plugin.getLogger().info("[gun] interact " + player.getName() + " action=" + action
+                + " hand=" + event.getHand() + " held=" + weaponItems.weaponOf(event.getItem()));
+        if (session.getPhase() != GamePhase.RUNNING) {
+            if (rightClick) {
+                event.setCancelled(true);
+            }
+            return;
+        }
+        if (gp.isDowned()) {
+            event.setCancelled(true);
+            return;
+        }
+        final Block clicked = event.getClickedBlock();
+        if (rightClick) {
+            if (clicked != null) {
+                final BlockPos pos = new BlockPos(clicked.getX(), clicked.getY(), clicked.getZ());
+                final Optional<ComponentDefinition> component = activeMap.componentAt(pos);
+                if (component.isPresent()) {
+                    event.setCancelled(true);
+                    m4Runtime.handleComponentClick(player, gp, component.get());
+                    return;
+                }
+                // Area triggers (e.g. the Bumper Cars perk vending machine):
+                // only components configured with radius > 0 match nearby
+                // blocks; exact-only machines such as the Ultimate Machine
+                // stay button-only.
+                final Optional<ComponentDefinition> nearby = activeMap.componentNear(pos);
+                if (nearby.isPresent()) {
+                    event.setCancelled(true);
+                    m4Runtime.handleComponentClick(player, gp, nearby.get());
+                    return;
+                }
+                final Optional<DoorDefinition> door = doorForInteraction(pos);
+                if (door.isPresent()) {
+                    event.setCancelled(true);
+                    handleDoorClick(player, gp, door.get());
+                    return;
+                }
+            }
+            final SkillType skill = skillItems.skillOf(event.getItem());
+            if (skill != null) {
+                event.setCancelled(true);
+                handleSkillUse(player, gp, skill);
+                return;
+            }
+            final WeaponType held = weaponItems.weaponOf(event.getItem());
+            if (held != null && held.isFirearm()) {
+                // Keep the item-use path alive so the client can enter the
+                // silent "using item" state that drives hold-to-fire, while
+                // still denying any vanilla block interaction. For air clicks
+                // this simply lets the consumable component start. The
+                // explicit Result calls are required because setCancelled(true)
+                // would also deny item use.
+                event.setUseInteractedBlock(Event.Result.DENY);
+                event.setUseItemInHand(Event.Result.ALLOW);
+                handleFire(player, gp, held);
+                return;
+            }
+            if (held != null && held.isMelee()) {
+                event.setCancelled(true);
+            }
+            return;
+        }
+        // Left click: any firearm reloads; melee is handled in EntityDamageByEntityEvent.
+        final WeaponType held = weaponItems.weaponOf(event.getItem());
+        if (held != null && held.isFirearm()) {
+            event.setCancelled(true);
+            handleReload(player, gp, held);
+        } else if (held != null && held.isMelee() && action == Action.LEFT_CLICK_BLOCK) {
+            event.setCancelled(true);
+        }
+    }
+
+    /**
+     * Right-click trigger handler: one press = one shot attempt. The gun's
+     * own shoot cooldown (Pistol 0.5 s, Rifle 0.2 s, Shotgun 1.4 s) decides
+     * whether the press fires; excessive clicks are ignored, never turned
+     * into a reload. Reload is only an explicit left click or the automatic
+     * reload after the magazine actually reaches 0 rounds.
+     *
+     * <p><b>Hold-to-fire (2026-12-18):</b> A right click fires immediately,
+     * exactly as before. In addition, firearms carry a silent consumable data
+     * component (24 h duration, no animation/sound/particles, neutral use
+     * effects) so the vanilla client keeps the using-item state while the
+     * button stays down. {@link #tickHeldFire} then fires from
+     * {@link Player#isHandRaised()} on the 1-tick weapon task at the weapon's
+     * normal interval, up to the same cadence as high-CPS clicking. This is
+     * not the removed {@code startUsingItem} hack: the client starts the use
+     * itself through the normal interaction path.</p>
+     */
+    protected void handleFire(final Player player, final GamePlayer gp, final WeaponType type) {
+        handleFire(player, gp, type, System.currentTimeMillis());
+    }
+
+    /**
+     * Fire attempt with an explicit timestamp. Immediate clicks pass
+     * {@code System.currentTimeMillis()}; held auto-fire passes its logical
+     * cooldown timestamp so the cadence does not drift to the next server
+     * tick (see {@link HeldFireCadence}).
+     */
+    protected void handleFire(final Player player, final GamePlayer gp, final WeaponType type,
+                            final long now) {
+        if (session == null || session.getPhase() != GamePhase.RUNNING || gp.isDowned()) {
+            return;
+        }
+        final WeaponState state = gp.getWeapon(type);
+        if (state == null || !type.isFirearm()) {
+            return;
+        }
+        final long interval = gp.getFireIntervalMillis(type);
+        final WeaponState.FireResult result = state.tryFire(now, interval);
+        // Diagnostic for gun-swap / per-weapon cooldown reports: one line per
+        // trigger attempt showing which gun was asked to fire and whether its
+        // OWN cooldown accepted it.
+        plugin.getLogger().info("[gun] fire " + player.getName() + " " + type.getId()
+                + " result=" + result + " now=" + now + " nextFireAt=" + state.getNextFireAtMillis()
+                + " interval=" + interval + " mag=" + state.getAmmoInMagazine());
+        if (result == WeaponState.FireResult.FIRED) {
+            // 2026-12-19 user feedback: burst guns must lose one magazine round
+            // per projectile, at the moment each projectile fires — not the
+            // whole burst up front. `tryFire` above already consumed the first
+            // round; MultiHitscanBehavior consumes one round before each
+            // follow-up projectile (and auto-reloads when the magazine empties).
+            fireShot(player, gp, type, now, 1);
+            maybeAutoReload(player, gp, type, System.currentTimeMillis());
+        } else if (result == WeaponState.FireResult.EMPTY) {
+            if (!maybeAutoReload(player, gp, type, now)) {
+                feedback(player, type.getDisplayName() + " is out of ammo.", NamedTextColor.RED);
+            }
+        } else if (result == WeaponState.FireResult.RELOADING) {
+            feedback(player, "Reloading...", NamedTextColor.YELLOW);
+        }
+        // COOLDOWN: silently ignore the extra click. It is the gun's shoot
+        // cooldown, not a reload; the next click after the interval fires.
+    }
+
+    /**
+     * Starts an automatic reload only when the magazine is ACTUALLY empty and
+     * there is reserve ammo. This is the single gate for auto-reload: firing
+     * another round while the magazine still has rounds never calls it.
+     *
+     * @return true if the gun is reloading now or was already reloading; false
+     *         if it is empty with no reserve (cannot auto-reload)
+     */
+    protected boolean maybeAutoReload(final Player player, final GamePlayer gp, final WeaponType type, final long now) {
+        final WeaponState state = gp.getWeapon(type);
+        if (state == null) {
+            return false;
+        }
+        if (state.isReloading(now)) {
+            return true;
+        }
+        if (state.getAmmoInMagazine() > 0) {
+            return true;
+        }
+        if (state.getReserveAmmo() <= 0) {
+            return false;
+        }
+        if (!state.beginReload(now)) {
+            return false;
+        }
+        plugin.getLogger().info("[gun] auto-reload started for " + player.getName() + " " + type.getId()
+                + " (magazine reached 0/" + type.getMagazineSize() + ", reserve=" + state.getReserveAmmo() + ")");
+        feedback(player, "Reloading...", NamedTextColor.YELLOW);
+        player.playSound(player.getLocation(), Sound.ITEM_CROSSBOW_LOADING_START, 0.65f, reloadPitch(type));
+        updateHud();
+        return true;
+    }
+
+    protected void fireShot(final Player player, final GamePlayer gp, final WeaponType type,
+                          final long now, final int firedRounds) {
+        final Location eye = player.getEyeLocation();
+        final Vector aim = eye.getDirection().normalize();
+        final Location muzzle = eye.clone().add(aim.clone().multiply(0.75));
+        playGunSound(player, eye, type);
+        final WeaponBehavior behavior = behaviors.get(type.getShotBehavior());
+        if (behavior != null) {
+            behavior.fire(this, player, gp, type, eye, aim, muzzle, now, firedRounds);
+        }
+        spawnMuzzleEffect(muzzle, aim, type);
+        updateHud();
+    }
+
+    /**
+     * Applies bullet-delivered perks and weapon elemental effects to a target
+     * that survived the hit. Frozen Bullets applies Slowness (amplifier 1,
+     * ~30% in Minecraft rather than the source's 25% -- potion granularity),
+     * for the documented 4 s [remake] duration. Flamethrowers ignite via
+     * {@link #applyBurn}.
+     */
+    public void applyBulletEffects(final LivingEntity target, final GamePlayer gp,
+                                    final WeaponType type, final long now) {
+        if (!target.isValid() || target.isDead() || target.getHealth() <= 0.0) {
+            return;
+        }
+        if (type.isFlame()) {
+            applyBurn(target, now);
+            return;
+        }
+        if (gp.hasPerk(PerkType.FROZEN_BULLETS)) {
+            target.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS,
+                    (int) (CombatRules.FROZEN_BULLETS_DURATION_MILLIS / 50L), 1,
+                    false, false, true));
+        }
+    }
+
+    /**
+     * Task-driven auto reload for a multi-round burst whose follow-up
+     * projectile found an empty magazine (2026-12-19 per-projectile ammo).
+     */
+    @Override
+    public void autoReloadAfterEmpty(final Player player, final GamePlayer gp, final WeaponType type) {
+        if (player == null || gp == null || type == null) {
+            return;
+        }
+        maybeAutoReload(player, gp, type, System.currentTimeMillis());
+    }
+
+    /** Marks a zombie as allowed to keep its fire ticks for the [remake] burn duration. */
+    public void applyBurn(final LivingEntity target, final long now) {
+        if (!target.isValid() || target.isDead() || target.getHealth() <= 0.0) {
+            return;
+        }
+        final long deadline = now + CombatRules.FLAME_BURN_DURATION_MILLIS;
+        burnUntil.merge(target.getUniqueId(), deadline, Math::max);
+        target.setFireTicks((int) Math.max(target.getFireTicks(),
+                CombatRules.FLAME_BURN_DURATION_MILLIS / 50L));
+    }
+
+    /**
+     * Hit feedback as a chat message, matching the original server's tellraw:
+     * {@code +<gold> Gold} in gold, with {@code " (Critical Hit)"} appended
+     * for a critical hit. Never shown in the actionbar.
+     */
+    protected static void sendHitGold(final Player player, final long gold, final boolean critical) {
+        Component message = Component.text("+" + Math.max(0L, gold) + " Gold", NamedTextColor.GOLD);
+        if (critical) {
+            message = message.append(Component.text(" (Critical Hit)", NamedTextColor.GOLD));
+        }
+        player.sendMessage(message);
+    }
+
+    protected void handleReload(final Player player, final GamePlayer gp, final WeaponType type) {
+        if (session == null || session.getPhase() != GamePhase.RUNNING || gp.isDowned()) {
+            return;
+        }
+        final WeaponState state = gp.getWeapon(type);
+        if (state == null || !type.isFirearm()) {
+            return;
+        }
+        final long now = System.currentTimeMillis();
+        plugin.getLogger().info("[gun] manual reload requested for " + player.getName() + " " + type.getId()
+                + " (mag=" + state.getAmmoInMagazine() + "/" + type.getMagazineSize()
+                + ", reserve=" + state.getReserveAmmo() + ", reloading=" + state.isReloading(now) + ")");
+        if (state.isReloading(now)) {
+            feedback(player, "Already reloading...", NamedTextColor.YELLOW);
+            return;
+        }
+        if (state.getAmmoInMagazine() >= type.getMagazineSize()) {
+            feedback(player, type.getDisplayName() + " magazine is full.", NamedTextColor.YELLOW);
+            return;
+        }
+        if (state.getReserveAmmo() <= 0) {
+            feedback(player, "No reserve ammo.", NamedTextColor.RED);
+            return;
+        }
+        if (state.beginReload(now)) {
+            feedback(player, "Reloading...", NamedTextColor.YELLOW);
+            player.playSound(player.getLocation(), Sound.ITEM_CROSSBOW_LOADING_START,
+                    0.65f, reloadPitch(type));
+            updateHud();
+        }
+    }
+
+    /** Called at HIGHEST priority for entity melee hits. */
+    public void handleEntityDamageByEntity(final EntityDamageByEntityEvent event) {
+        if (session == null || cleaningUp) {
+            return;
+        }
+        final Entity victim = event.getEntity();
+        final Entity damager = event.getDamager();
+        // Session zombies must never hurt each other. This happened in the
+        // 12:38 live run: a Skeleton's stray arrow provoked an Alien, and the
+        // Alien killed the R1 Eye Hunter ("Eye Hunter was slain by Alien").
+        // Cancel zombie-vs-zombie melee and zombie-owned projectile hits.
+        if (zombies.containsKey(victim.getUniqueId()) && isZombieOrOwnedProjectile(damager)) {
+            event.setCancelled(true);
+            return;
+        }
+        if (!(damager instanceof Player player)) {
+            return;
+        }
+        final GamePlayer gp = session.getPlayer(player.getUniqueId());
+        if (gp == null) {
+            return;
+        }
+        final boolean victimIsZombie = zombies.containsKey(event.getEntity().getUniqueId());
+        final WeaponType held = weaponItems.weaponOf(player.getInventory().getItemInMainHand());
+        if (!victimIsZombie) {
+            return;
+        }
+        // Our hitscan pistol shot and the admin killzombies helper both call
+        // LivingEntity#damage, which fires this same event. Let exactly that
+        // internally requested hit through; only real left-click melee
+        // attacks are subject to the Knife-only gate below.
+        if (internalDamageVictims.remove(event.getEntity().getUniqueId())) {
+            return;
+        }
+        if (gp.isDowned() || session.getPhase() != GamePhase.RUNNING) {
+            event.setCancelled(true);
+            return;
+        }
+        if (held == null || !held.isMelee()) {
+            event.setCancelled(true);
+            // Left-click on a zombie with a gun is a reload attempt (no melee),
+            // so "left click at any time" also works when a zombie is under
+            // the crosshair instead of only on air/blocks.
+            if (held != null && held.isFirearm()) {
+                handleReload(player, gp, held);
+            }
+            return;
+        }
+        final long now = System.currentTimeMillis();
+        final WeaponState state = gp.getWeapon(held);
+        final WeaponState.FireResult result = state.tryFire(now, gp.getFireIntervalMillis(held));
+        if (result != WeaponState.FireResult.FIRED) {
+            event.setCancelled(true);
+            return;
+        }
+        final LivingEntity primary = (LivingEntity) event.getEntity();
+        final double damage = withInstaKill(primary, held.getDamage());
+        event.setDamage(damage);
+        final TrackedZombie tracked = zombies.get(primary.getUniqueId());
+        final String targetName = tracked == null ? primary.getName() : tracked.kind().displayName();
+        final boolean lethal = primary.getHealth() <= damage;
+        final long primaryGold = session.awardWeaponHitGold(player.getUniqueId(), held.getHitGold(), now);
+        final Map<UUID, HitAccumulator> hits = new LinkedHashMap<>();
+        final HitAccumulator primaryAcc = new HitAccumulator(targetName);
+        primaryAcc.damage = damage;
+        primaryAcc.gold = primaryGold;
+        primaryAcc.projectilesHit = 1;
+        primaryAcc.killed = lethal;
+        hits.put(primary.getUniqueId(), primaryAcc);
+        long totalGold = primaryGold;
+        int killCount = lethal ? 1 : 0;
+        int targetsHit = 1;
+
+        // The Puncher: every swing can hit several zombies, but the wider
+        // multi-target knockback has its own 5 s (base) / 3 s (upgraded)
+        // cooldown. Its normal 0.5 s swing cooldown still applies to the
+        // primary target.
+        final boolean puncher = held.getShotBehavior() == ShotBehavior.PUNCHER;
+        final boolean special = puncher
+                && gp.tryUseSpecial(held.getFamily(), now, held.getSpecialCooldownMillis());
+        if (special && held.getSpecialTargets() > 1) {
+            final List<LivingEntity> extras = new ArrayList<>();
+            for (final TrackedZombie candidate : zombies.values()) {
+                final LivingEntity other = candidate.entity();
+                if (other == primary || !other.isValid() || other.isDead() || other.getHealth() <= 0.0) {
+                    continue;
+                }
+                if (other.getLocation().distanceSquared(primary.getLocation())
+                        <= PUNCHER_SPLASH_RADIUS * PUNCHER_SPLASH_RADIUS) {
+                    extras.add(other);
+                }
+            }
+            extras.sort((a, b) -> Double.compare(
+                    a.getLocation().distanceSquared(primary.getLocation()),
+                    b.getLocation().distanceSquared(primary.getLocation())));
+            for (final LivingEntity other : extras) {
+                if (targetsHit >= held.getSpecialTargets() || session == null
+                        || session.getPhase() != GamePhase.RUNNING) {
+                    break;
+                }
+                if (!other.isValid() || other.isDead() || other.getHealth() <= 0.0) {
+                    continue;
+                }
+                final TrackedZombie otherTracked = zombies.get(other.getUniqueId());
+                final String otherName = otherTracked == null ? other.getName() : otherTracked.kind().displayName();
+                final long gold = session.awardWeaponHitGold(player.getUniqueId(), held.getHitGold(), now);
+                damageZombieFromSession(other, player, damage);
+                final boolean otherKilled = !other.isValid() || other.isDead() || other.getHealth() <= 0.0;
+                final HitAccumulator acc = hits.computeIfAbsent(other.getUniqueId(),
+                        ignored -> new HitAccumulator(otherName));
+                acc.damage += damage;
+                acc.gold += gold;
+                acc.projectilesHit++;
+                acc.killed |= otherKilled;
+                totalGold += gold;
+                if (otherKilled) {
+                    killCount++;
+                }
+                targetsHit++;
+                applyKnockback(player, other, 0.85);
+            }
+        }
+        if (special) {
+            applyKnockback(player, primary, 0.85);
+        }
+        final boolean anyNonLethal = hits.values().stream().anyMatch(acc -> !acc.killed);
+        if (anyNonLethal) {
+        playHitSound(player, held, false);
+        }
+        sendHitGold(player, totalGold, false);
+        player.playSound(player.getLocation(), Sound.ENTITY_PLAYER_ATTACK_STRONG,
+                puncher ? 0.95f : 0.8f, puncher ? 0.82f : 1.2f);
+        if (special && targetsHit > 1) {
+            player.playSound(player.getLocation(), Sound.ENTITY_GENERIC_EXPLODE, 0.35f, 1.55f);
+        }
+    }
+
+    /**
+     * Called at HIGHEST priority for item durability changes. Weapon items use
+     * their durability bar exclusively for the reload completion animation, so
+     * ordinary melee use (Puncher/Knife) and any other source must not consume
+     * or break that bar.
+     */
+    public void handlePlayerItemDamage(final PlayerItemDamageEvent event) {
+        if (session == null || cleaningUp) {
+            return;
+        }
+        if (session.getPlayer(event.getPlayer().getUniqueId()) == null) {
+            return;
+        }
+        if (weaponItems.weaponOf(event.getItem()) != null) {
+            event.setCancelled(true);
+        }
+    }
+
+    /**
+     * Safety net for the silent consumable data component used by hold-to-fire.
+     * Its 24-hour duration is never reached in normal play, but a tagged
+     * firearm must never be eaten or shrink by one if some external plugin or
+     * an extreme session somehow completes the use.
+     */
+    public void handlePlayerItemConsume(final PlayerItemConsumeEvent event) {
+        if (weaponItems.weaponOf(event.getItem()) != null) {
+            event.setCancelled(true);
+        }
+    }
+
+    // ------------------------------------------------- WeaponContext implementation
+
+    @Override
+    public GameSession session() {
+        return session;
+    }
+
+    @Override
+    public boolean isCleaningUp() {
+        return cleaningUp;
+    }
+
+    @Override
+    public World activeWorld() {
+        return activeWorld;
+    }
+
+    @Override
+    public Map<UUID, TrackedZombie> zombies() {
+        return zombies;
+    }
+
+    @Override
+    public WeaponItemFactory weaponItems() {
+        return weaponItems;
+    }
+
+    @Override
+    public boolean beginBurst(final UUID playerId) {
+        return activeBursts.add(playerId);
+    }
+
+    @Override
+    public void endBurst(final UUID playerId) {
+        activeBursts.remove(playerId);
+    }
+
+    @Override
+    public BukkitTask scheduleBurst(final Runnable task) {
+        final BukkitTask scheduled = Bukkit.getScheduler().runTaskTimer(plugin, task,
+                MULTI_SHOT_BURST_TICKS, MULTI_SHOT_BURST_TICKS);
+        burstTasks.add(scheduled);
+        return scheduled;
+    }
+
+    @Override
+    public void cancelBurstTask(final BukkitTask task) {
+        cancelTask(task);
+        burstTasks.remove(task);
+    }
+
+    @Override
+    public void goldFeedback(final Player player, final long gold, final boolean critical) {
+        sendHitGold(player, gold, critical);
+    }
+
+    @Override
+    public Location jitter(final Location center, final double radius) {
+        return jitterLocation(center, radius);
+    }
+
+    @Override
+    public Vector coneDirection(final Vector aim, final double coneAngleRadians) {
+        return randomConeDirection(aim, coneAngleRadians);
+    }
+
+}

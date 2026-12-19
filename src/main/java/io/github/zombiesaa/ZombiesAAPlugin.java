@@ -2,7 +2,14 @@ package io.github.zombiesaa;
 
 import io.github.zombiesaa.game.GameListener;
 import io.github.zombiesaa.game.GameManager;
+import io.github.zombiesaa.game.HealthRegenManager;
+import io.github.zombiesaa.command.QuickMenu;
+import io.github.zombiesaa.command.ZombiesCommand;
+import io.github.zombiesaa.command.ZombiesAdminTabCompleter;
 import io.github.zombiesaa.lobby.LobbyManager;
+import io.github.zombiesaa.mark.MarkCommand;
+import io.github.zombiesaa.mark.MarkListener;
+import io.github.zombiesaa.mark.MarkManager;
 import io.github.zombiesaa.party.PartyCommand;
 import io.github.zombiesaa.party.PartyListener;
 import io.github.zombiesaa.party.PartyManager;
@@ -14,6 +21,8 @@ public final class ZombiesAAPlugin extends JavaPlugin {
     private PartyManager partyManager;
     private GameManager gameManager;
     private LobbyManager lobbyManager;
+    private HealthRegenManager healthRegenManager;
+    private MarkManager markManager;
 
     @Override
     public void onEnable() {
@@ -29,21 +38,47 @@ public final class ZombiesAAPlugin extends JavaPlugin {
         gameManager = new GameManager(this, worldManager);
         gameManager.loadMaps();
         getServer().getPluginManager().registerEvents(new GameListener(gameManager), this);
+        // M4Runtime carries a handful of its own @EventHandler methods (lucky-chest
+        // claim via right-clicking the floating reward, Team Machine / Perk Vending
+        // menu clicks, power-up pickups, revive armor-stand interactions). It must be
+        // registered as its own listener or none of those events ever reach it.
+        getServer().getPluginManager().registerEvents(gameManager.m4Runtime(), this);
         lobbyManager = new LobbyManager(this, worldManager, gameManager);
         getServer().getPluginManager().registerEvents(lobbyManager, this);
         lobbyManager.enable();
 
+        // Hypixel-style slow in-game regen: vanilla natural/saturation healing
+        // is disabled on game worlds and replaced by a fixed 1 HP / 4 s tick.
+        healthRegenManager = new HealthRegenManager(this, worldManager, gameManager);
+        getServer().getPluginManager().registerEvents(healthRegenManager, this);
+        healthRegenManager.enable();
+
+        // Map-authoring marks (/zombiesmark, alias /zm): persisted to marks.yml.
+        markManager = new MarkManager(this);
+        getServer().getPluginManager().registerEvents(new MarkListener(markManager), this);
+
         final PluginCommand zombies = requireCommand("zombies");
-        final ZombiesCommand zombiesExecutor = new ZombiesCommand(this, worldManager, gameManager);
+        final QuickMenu quickMenu = new QuickMenu(this, gameManager);
+        getServer().getPluginManager().registerEvents(quickMenu, this);
+        final ZombiesCommand zombiesExecutor = new ZombiesCommand(this, worldManager, gameManager, quickMenu);
         zombies.setExecutor(zombiesExecutor);
-        zombies.setTabCompleter(zombiesExecutor);
+        zombies.setTabCompleter(new ZombiesAdminTabCompleter(this, zombiesExecutor));
+
+        final PluginCommand zgui = requireCommand("zgui");
+        zgui.setExecutor(quickMenu);
+        zgui.setTabCompleter(quickMenu);
 
         final PluginCommand party = requireCommand("party");
         final PartyCommand partyExecutor = new PartyCommand(worldManager, partyManager, gameManager);
         party.setExecutor(partyExecutor);
         party.setTabCompleter(partyExecutor);
 
-        getLogger().info("ZombiesAA enabled; commands: /zombies (alias /zb), /party; loaded worlds: "
+        final PluginCommand zombiesMark = requireCommand("zombiesmark");
+        final MarkCommand markExecutor = new MarkCommand(markManager);
+        zombiesMark.setExecutor(markExecutor);
+        zombiesMark.setTabCompleter(markExecutor);
+
+        getLogger().info("ZombiesAA enabled; commands: /zombies (alias /zb), /zgui (aliases /zg, /zmenu), /party, /zombiesmark (alias /zm); loaded worlds: "
                 + worldManager.loadedWorldKeys() + "; AA gameplay=" + gameManager.isGameMap("aa"));
     }
 
@@ -51,6 +86,9 @@ public final class ZombiesAAPlugin extends JavaPlugin {
     public void onDisable() {
         if (lobbyManager != null) {
             lobbyManager.disable();
+        }
+        if (healthRegenManager != null) {
+            healthRegenManager.disable();
         }
         if (gameManager != null) {
             gameManager.shutdown();

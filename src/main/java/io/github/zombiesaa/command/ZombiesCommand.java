@@ -1,5 +1,7 @@
-package io.github.zombiesaa;
+package io.github.zombiesaa.command;
 
+import io.github.zombiesaa.ZombiesAAPlugin;
+import io.github.zombiesaa.WorldManager;
 import io.github.zombiesaa.game.GameManager;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -26,12 +28,14 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
     private final ZombiesAAPlugin plugin;
     private final WorldManager worldManager;
     private final GameManager gameManager;
+    private final QuickMenu quickMenu;
 
     public ZombiesCommand(final ZombiesAAPlugin plugin, final WorldManager worldManager,
-                          final GameManager gameManager) {
+                          final GameManager gameManager, final QuickMenu quickMenu) {
         this.plugin = plugin;
         this.worldManager = worldManager;
         this.gameManager = gameManager;
+        this.quickMenu = quickMenu;
     }
 
     @Override
@@ -49,6 +53,7 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
             case "start" -> start(sender, args);
             case "stop" -> gameManager.stopGame(sender);
             case "status" -> gameManager.sendStatus(sender);
+            case "gui" -> gui(sender, args);
             case "debug" -> debug(sender, args);
             case "selftest" -> gameManager.runRuntimeSelfTest(sender);
             case "reload" -> reload(sender);
@@ -139,8 +144,16 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
 
     private static void sendUsage(final CommandSender sender) {
         sender.sendMessage(Component.text(
-                "Usage: /zombies <worlds|tp <player> <key>|spawn <key>|start <map> [player...]|stop|status|reload|selftest|debug ...>",
+                "Usage: /zombies <worlds|tp <player> <key>|spawn <key>|start <map> [player...]|stop|status|gui [player]|reload|selftest|debug ...>",
                 NamedTextColor.YELLOW));
+    }
+
+    private void gui(final CommandSender sender, final String[] args) {
+        if (args.length > 2) {
+            sender.sendMessage(Component.text("Usage: /zombies gui [player]", NamedTextColor.YELLOW));
+            return;
+        }
+        quickMenu.open(sender, args.length == 2 ? args[1] : null);
     }
 
     private void debug(final CommandSender sender, final String[] args) {
@@ -174,6 +187,17 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
                 }
                 gameManager.debugDown(sender, args[2]);
             }
+            case "round" -> {
+                if (args.length != 3) {
+                    sendDebugUsage(sender);
+                    return;
+                }
+                try {
+                    gameManager.debugSetRound(sender, Integer.parseInt(args[2]));
+                } catch (final NumberFormatException ex) {
+                    sender.sendMessage(Component.text("Round number must be an integer.", NamedTextColor.RED));
+                }
+            }
             case "breakwindow" -> {
                 if (args.length > 3) {
                     sendDebugUsage(sender);
@@ -181,13 +205,84 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
                 }
                 gameManager.debugBreakWindow(sender, args.length == 3 ? args[2] : null);
             }
+            case "weapon" -> {
+                if (args.length < 4 || args.length > 5) {
+                    sendDebugUsage(sender);
+                    return;
+                }
+                gameManager.debugGiveWeapon(sender, args[2], args[3],
+                        args.length == 5 ? args[4] : null);
+            }
+            case "upgrade" -> {
+                if (args.length != 3) {
+                    sendDebugUsage(sender);
+                    return;
+                }
+                gameManager.debugUpgradeWeapon(sender, args[2]);
+            }
+            case "skill" -> {
+                if (args.length != 4) {
+                    sendDebugUsage(sender);
+                    return;
+                }
+                gameManager.debugGiveSkill(sender, args[2], args[3]);
+            }
+            case "buyperk" -> {
+                if (args.length != 4) {
+                    sendDebugUsage(sender);
+                    return;
+                }
+                gameManager.debugBuyPerk(sender, args[2], args[3]);
+            }
+            case "grantperk" -> {
+                if (args.length != 4) {
+                    sendDebugUsage(sender);
+                    return;
+                }
+                gameManager.debugGrantPerk(sender, args[2], args[3]);
+            }
+            case "refill" -> {
+                if (args.length != 3) {
+                    sendDebugUsage(sender);
+                    return;
+                }
+                gameManager.debugRefill(sender, args[2]);
+            }
+            case "powerup" -> {
+                if (args.length != 4) {
+                    sendDebugUsage(sender);
+                    return;
+                }
+                gameManager.debugPowerUp(sender, args[2], args[3]);
+            }
+            case "machine" -> {
+                if (args.length < 4 || args.length > 5) {
+                    sendDebugUsage(sender);
+                    return;
+                }
+                gameManager.debugMachine(sender, args[2], args[3], args.length == 5 ? args[4] : null);
+            }
+            case "drop" -> {
+                if (args.length != 4) {
+                    sendDebugUsage(sender);
+                    return;
+                }
+                gameManager.debugDropPowerUp(sender, args[2], args[3]);
+            }
             default -> sendDebugUsage(sender);
         }
     }
 
     private static void sendDebugUsage(final CommandSender sender) {
         sender.sendMessage(Component.text(
-                "Usage: /zombies debug gold <player> <amount> | killzombies <player> | down <player> | breakwindow [windowId]",
+                "Usage: /zombies debug gold <player> <amount> | killzombies <player> | down <player>"
+                        + " | round <n>"
+                        + " | breakwindow [windowId] | weapon <player> <weaponId> [1-4]"
+                        + " | upgrade <player> | skill <player> <heal|lightning_rod>"
+                        + " | buyperk <player> <perkId> | grantperk <player> <perkId> | refill <player>"
+                        + " | powerup <player> <insta_kill|max_ammo|double_gold|shopping_spree|carpenter|bonus_gold>"
+                        + " | machine <player> <componentId> [ammo_supply|full_revive|dragons_wrath]"
+                        + " | drop <player> <powerUpId>",
                 NamedTextColor.YELLOW));
     }
 
@@ -195,7 +290,10 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
     public List<String> onTabComplete(final CommandSender sender, final Command command,
                                       final String alias, final String[] args) {
         if (args.length == 1) {
-            return filter(List.of("worlds", "spawn", "tp", "start", "stop", "status", "reload", "debug", "selftest"), args[0]);
+            return filter(List.of("worlds", "spawn", "tp", "start", "stop", "status", "gui", "reload", "debug", "selftest"), args[0]);
+        }
+        if (args.length == 2 && args[0].equalsIgnoreCase("gui")) {
+            return filter(Bukkit.getOnlinePlayers().stream().map(Player::getName).toList(), args[1]);
         }
         if (args.length == 2 && (args[0].equalsIgnoreCase("spawn") || args[0].equalsIgnoreCase("tp")
                 || args[0].equalsIgnoreCase("start"))) {

@@ -1,0 +1,202 @@
+package io.github.zombiesaa.zombie;
+
+/**
+ * Pure rules for the AA Slime / Magma Cube behaviours (M5).
+ *
+ * <ul>
+ *   <li><b>Mega Blob / Mega Magma — 7-stage death split.</b> From the user's
+ *   2026-12-19 18:2x live data ({@code docs/AA_MegaBlob分裂7阶段.md}), the cube
+ *   kings split along the chain
+ *   {@code NBT Size 23 → 15 → 11 → 7 → 3 → 1 → 0} (internal 24→16→12→8→4→2→1).
+ *   Stages 1–3 have plugin-specified HP 900 / 324 / 144; stages 4–7 fall back
+ *   to {@code (Size + 1)²} = 64 / 16 / 4 / 1. Each death spawns 2–4 children
+ *   of the next stage; a Size-0 child (stage 7) no longer splits.</li>
+ *   <li><b>Growth — small blobs.</b> {@code blob} / {@code magma_blob} spawn
+ *   tiny (size 1) and slowly grow 1 → 2 → 4 (one stage every
+ *   {@link #GROW_INTERVAL_MILLIS}). They do NOT split on death (the user's
+ *   correction: growing blobs are the main money path).</li>
+ * </ul>
+ *
+ * <p>The 7-stage chain children keep their normal family kind
+ * ({@code BLOB} / {@code MAGMA_BLOB}) and are flagged at runtime so they do not
+ * take the growth path (see {@code ZombieManager.splitCubeOnDeath}).</p>
+ */
+public final class CubeSplitRules {
+    // ----------------------------------------------------- 7-stage split chain
+    /** NBT Size of the stage-1 Mega king (internal size 24, ~12.24 blocks). */
+    public static final int KING_SIZE = 23;
+    /** NBT Size of the final stage; a Size-0 cube no longer splits. */
+    public static final int TERMINAL_SIZE = 0;
+    /** NBT Size at each of the 7 stages: 23 → 15 → 11 → 7 → 3 → 1 → 0. */
+    public static final int[] SPLIT_CHAIN_SIZES = {23, 15, 11, 7, 3, 1, 0};
+    /** HP at each of the 7 stages: 900 / 324 / 144 / 64 / 16 / 4 / 1. */
+    public static final double[] SPLIT_CHAIN_HEALTH = {900.0, 324.0, 144.0, 64.0, 16.0, 4.0, 1.0};
+    /** Mega Magma stage 1 extra armour cap (Hypixel adds a full 90 armour). */
+    public static final double MEGA_MAGMA_KING_ARMOR = 90.0;
+
+    /** Vanilla: {@code 2 + random.nextInt(3)} children. */
+    public static final int MIN_CHILDREN = 2;
+    public static final int MAX_CHILDREN = 4;
+    /** Bound for the random roll passed to {@link #childCount(int)} ({@code random.nextInt(3)}). */
+    public static final int CHILD_ROLL_BOUND = 3;
+
+    /** Growth stages of a small blob: spawn tiny (1), medium (2), full size (4). */
+    public static final int[] GROWTH_SIZES = {1, 2, 4};
+    /** Size a growing blob is spawned at. */
+    public static final int INITIAL_GROWTH_SIZE = 1;
+    /** Fully grown blob size. */
+    public static final int FULL_SIZE = 4;
+    /** [remake] time between two growth stages (1→2, 2→4): 5 s each (≈10 s to full size). */
+    public static final long GROW_INTERVAL_MILLIS = 5000L;
+
+    private CubeSplitRules() {
+    }
+
+    // ------------------------------------------------------------ death split
+
+    /**
+     * The two cube kings that split on death: <b>Mega Blob</b> and
+     * <b>Mega Magma</b>. Their smaller chain children are handled separately at
+     * runtime (flagged), so ordinary {@code blob} / {@code magma_blob} still do
+     * not split — they just grow.
+     */
+    public static boolean splitsOnDeath(final ZombieKind kind) {
+        return kind == ZombieKind.MEGA_BLOB || kind == ZombieKind.MEGA_MAGMA;
+    }
+
+    /**
+     * The ordinary family kind a king's children belong to: Mega Blob → Blob,
+     * Mega Magma → Magma Blob. Returns {@code null} for non-king kinds.
+     */
+    public static ZombieKind splitChildKind(final ZombieKind kingKind) {
+        if (kingKind == ZombieKind.MEGA_BLOB) {
+            return ZombieKind.BLOB;
+        }
+        if (kingKind == ZombieKind.MEGA_MAGMA) {
+            return ZombieKind.MAGMA_BLOB;
+        }
+        return null;
+    }
+
+    /** True when {@code size} is one of the 7 chain stages. */
+    public static boolean isChainSize(final int size) {
+        for (final int stage : SPLIT_CHAIN_SIZES) {
+            if (stage == size) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Next NBT Size after {@code size} in the 7-stage chain
+     * (23→15→11→7→3→1→0), or {@code -1} when {@code size} is not a chain stage
+     * or is the terminal stage (0).
+     */
+    public static int nextSplitSize(final int size) {
+        for (int i = 0; i < SPLIT_CHAIN_SIZES.length - 1; i++) {
+            if (SPLIT_CHAIN_SIZES[i] == size) {
+                return SPLIT_CHAIN_SIZES[i + 1];
+            }
+        }
+        return -1;
+    }
+
+    /** True when a cube of {@code size} still has a next split stage. */
+    public static boolean splits(final int size) {
+        return nextSplitSize(size) >= 0;
+    }
+
+    /** HP of a chain stage; falls back to {@code (Size + 1)²} for non-chain sizes. */
+    public static double splitHealth(final int size) {
+        for (int i = 0; i < SPLIT_CHAIN_SIZES.length; i++) {
+            if (SPLIT_CHAIN_SIZES[i] == size) {
+                return SPLIT_CHAIN_HEALTH[i];
+            }
+        }
+        final int internal = Math.max(1, size + 1);
+        return (double) internal * internal;
+    }
+
+    /**
+     * Mega Magma armour by stage: the stage-1 king gets the 90 full-armour cap,
+     * every smaller stage gets the documented default {@code (Size + 1) × 3}.
+     */
+    public static double megaMagmaArmor(final int size) {
+        if (size >= KING_SIZE) {
+            return MEGA_MAGMA_KING_ARMOR;
+        }
+        return (Math.max(0, size) + 1) * 3.0;
+    }
+
+    /**
+     * Legacy vanilla half-size helper (not used by the 7-stage chain; kept for
+     * callers/tests that still reason in vanilla half-size terms).
+     */
+    public static int childSize(final int parentSize) {
+        return Math.max(0, parentSize) / 2;
+    }
+
+    /**
+     * Number of children for a random roll in {@code [0, 3)}:
+     * {@code 2 + roll} → 2, 3 or 4 (vanilla {@code 2 + random.nextInt(3)}).
+     */
+    public static int childCount(final int randomRoll) {
+        if (randomRoll < 0 || randomRoll >= CHILD_ROLL_BOUND) {
+            throw new IllegalArgumentException("split roll must be in [0, " + (CHILD_ROLL_BOUND - 1) + "]: " + randomRoll);
+        }
+        return MIN_CHILDREN + randomRoll;
+    }
+
+    // ----------------------------------------------------------------- growth
+
+    /** Small blobs that spawn tiny and slowly grow in the arena: blob + magma_blob. */
+    public static boolean grows(final ZombieKind kind) {
+        return kind == ZombieKind.BLOB || kind == ZombieKind.MAGMA_BLOB;
+    }
+
+    /**
+     * Next growth stage size after {@code currentSize} ({@code 1 -> 2},
+     * {@code 2 -> 4}), or {@code -1} when already full grown / unknown.
+     */
+    public static int nextGrowthSize(final int currentSize) {
+        for (int i = 0; i < GROWTH_SIZES.length - 1; i++) {
+            if (GROWTH_SIZES[i] == currentSize) {
+                return GROWTH_SIZES[i + 1];
+            }
+        }
+        return -1;
+    }
+
+    // ----------------------------------------------------------- stats by size
+
+    /**
+     * Vanilla small-blob max health = size&sup2;: size 4→16, 2→4, 1→1. Used only
+     * by the growth path; the Mega split chain uses {@link #splitHealth(int)}.
+     */
+    public static double maxHealth(final int size) {
+        return (double) size * size;
+    }
+
+    /**
+     * Child attack damage derived from the parent's damage:
+     * {@code parentAttack * childSize / parentSize}, clamped to {@code >= 0} and
+     * never above the parent's damage.
+     */
+    public static double scaledAttackDamage(final double parentAttack, final int parentSize, final int childSize) {
+        if (parentAttack <= 0.0 || parentSize <= 0 || childSize <= 0) {
+            return 0.0;
+        }
+        final double scaled = parentAttack * childSize / parentSize;
+        return Math.max(0.0, Math.min(parentAttack, scaled));
+    }
+
+    /**
+     * Attack damage of a growing small blob at {@code size}: the kind's
+     * placeholder attack damage (full size 4) scaled by {@code size / 4}:
+     * blob 0.5 / 1.0 / 2.0 and magma_blob 0.75 / 1.5 / 3.0 for size 1 / 2 / 4.
+     */
+    public static double growthAttackDamage(final ZombieKind kind, final int size) {
+        return scaledAttackDamage(kind.attackDamage(), FULL_SIZE, size);
+    }
+}

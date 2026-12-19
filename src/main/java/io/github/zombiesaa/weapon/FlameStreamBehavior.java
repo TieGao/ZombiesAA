@@ -1,0 +1,88 @@
+package io.github.zombiesaa.weapon;
+
+import io.github.zombiesaa.game.CombatRules;
+import io.github.zombiesaa.game.GamePlayer;
+import io.github.zombiesaa.game.GameRuntimeBase.HitAccumulator;
+import io.github.zombiesaa.game.GameRuntimeBase.PelletTrace;
+import io.github.zombiesaa.game.GameRuntimeBase.ShotgunTarget;
+import io.github.zombiesaa.game.GameRuntimeBase.TrackedZombie;
+import org.bukkit.Location;
+import org.bukkit.Particle;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Player;
+import org.bukkit.util.Vector;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * FLAME_STREAM: Flamethrower short-range single-target jet. Only the nearest
+ * aimed zombie in the 8-block flame range takes 2 damage per trigger pull and
+ * is ignited for the documented [remake] burn duration; 4 gold is paid per
+ * landed jet hit. Intentionally NOT a multi-target cone: spraying a crowd with
+ * full damage made Flamethrower feel like a shotgun rather than AA's weakest
+ * gun.
+ */
+public final class FlameStreamBehavior implements WeaponBehavior {
+    @Override
+    public void fire(final WeaponContext ctx, final Player player, final GamePlayer gp,
+                     final WeaponType type, final Location eye, final Vector aim,
+                     final Location muzzle, final long now, final int firedRounds) {
+        final double range = type.getFlameRange();
+        final PelletTrace trace = ctx.tracePellet(eye, aim, range);
+        LivingEntity target = null;
+        final Entity directHit = trace.entityHit() == null ? null : trace.entityHit().getHitEntity();
+        if (directHit instanceof LivingEntity living && living.isValid()
+                && !living.isDead() && living.getHealth() > 0.0) {
+            target = living;
+        }
+        if (target == null) {
+            // Narrow aim-assist fan: still resolves at most ONE target.
+            final List<ShotgunTarget> candidates = ctx.findConeTargets(eye, aim, type.getSpreadDegrees(),
+                    range, true);
+            if (!candidates.isEmpty()) {
+                target = candidates.get(0).entity();
+            }
+        }
+        final Location endpoint;
+        if (target != null) {
+            endpoint = target.getLocation().clone().add(0.0, target.getHeight() * 0.55, 0.0);
+        } else {
+            endpoint = trace.endpoint();
+        }
+        // Pure flame particles only: the user described Flamethrower as
+        // "单纯火焰粒子", so this jet has no smoke/CRIT/crossbow layers.
+        ctx.drawWeaponTracer(type, muzzle, endpoint, 0.4);
+        ctx.activeWorld().spawnParticle(Particle.FLAME, endpoint, 6, 0.18, 0.22, 0.18, 0.02);
+        if (target == null || !target.isValid() || target.isDead() || target.getHealth() <= 0.0) {
+            return;
+        }
+        final boolean critical = CombatRules.isCriticalShot(aim.getY());
+        final double damage = critical ? CombatRules.criticalDamage(type.getDamage()) : type.getDamage();
+        final long gold = ctx.session().awardWeaponHitGold(player.getUniqueId(),
+                CombatRules.hitGold(type.getHitGold(), critical, false), now);
+        ctx.damageZombieFromSession(target, player, damage);
+        final boolean killed = !target.isValid() || target.isDead() || target.getHealth() <= 0.0;
+        if (!killed) {
+            ctx.applyBurn(target, now);
+        }
+        final TrackedZombie tracked = ctx.zombies().get(target.getUniqueId());
+        final String targetName = tracked == null ? target.getName() : tracked.kind().displayName();
+        final HitAccumulator acc = new HitAccumulator(targetName);
+        acc.damage = damage;
+        acc.gold = gold;
+        acc.projectilesHit = 1;
+        acc.killed = killed;
+        acc.critical = critical;
+        final Map<UUID, HitAccumulator> one = new LinkedHashMap<>();
+        one.put(target.getUniqueId(), acc);
+        ctx.spawnImpactParticles(type, endpoint, true);
+        if (!killed) {
+            ctx.playHitSound(player, type, critical);
+        }
+        ctx.goldFeedback(player, gold, critical);
+    }
+}

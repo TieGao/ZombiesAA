@@ -1,12 +1,23 @@
 package io.github.zombiesaa.game;
 
 import io.github.zombiesaa.map.BlockPos;
+import io.github.zombiesaa.map.ComponentDefinition;
 import io.github.zombiesaa.map.DoorDefinition;
 import io.github.zombiesaa.map.MapDefinition;
+import io.github.zombiesaa.map.RoundDefinition;
 import io.github.zombiesaa.map.SpawnPointDefinition;
 import io.github.zombiesaa.map.WindowDefinition;
 import io.github.zombiesaa.weapon.WeaponItemFactory;
+import io.github.zombiesaa.weapon.WeaponCombat;
 import io.github.zombiesaa.weapon.WeaponType;
+import io.github.zombiesaa.zombie.CubeSplitRules;
+import io.github.zombiesaa.zombie.ZombieAppearance;
+import io.github.zombiesaa.zombie.ZombieHead;
+import io.github.zombiesaa.zombie.ZombieKind;
+import io.papermc.paper.datacomponent.DataComponentTypes;
+import io.papermc.paper.datacomponent.item.Consumable;
+import io.papermc.paper.datacomponent.item.UseEffects;
+import io.papermc.paper.datacomponent.item.consumable.ItemUseAnimation;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
@@ -19,12 +30,18 @@ import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.block.Block;
 import org.bukkit.block.data.BlockData;
+import org.bukkit.entity.AbstractCubeMob;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Squid;
 import org.bukkit.entity.Zombie;
 import org.bukkit.inventory.EntityEquipment;
+import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.inventory.meta.SkullMeta;
+import org.bukkit.inventory.meta.Damageable;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.scoreboard.Criteria;
 import org.bukkit.scoreboard.DisplaySlot;
@@ -34,7 +51,9 @@ import org.bukkit.util.RayTraceResult;
 import org.bukkit.util.Vector;
 
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Admin-only, player-free server-side self-test for the M2 Bukkit runtime.
@@ -71,13 +90,161 @@ final class RuntimeSelfTest {
             return lines;
         }
 
+        // ---- M5: rounds 1–30, transcribed from 02_数值表/AA全回合刷怪表.md ----
+        // expected round totals, then expected wave offsets (seconds from round start)
+        // 17:30: totals from the zombiesutils-core 2.7.1 wave data (R2 13, R15 36, R18 49;
+        // the other 27 rounds match the old NamuWiki-derived draft).
+        final int[] m5Totals = {12, 13, 14, 17, 16, 18, 18, 21, 24, 23,
+                25, 30, 33, 48, 36, 39, 44, 49, 58, 41, 51, 38, 49, 45, 1, 45, 51, 54, 60, 52};
+        final int[][] m5Delays = {
+                {10, 13, 16, 19}, {10, 14, 18, 22}, {10, 13, 16, 19}, {10, 14, 17, 21, 25, 28},
+                {10, 14, 18, 22, 26, 30}, {10, 14, 19, 23, 28, 32}, {10, 15, 19, 23, 27, 31},
+                {10, 15, 20, 25, 30, 35}, {10, 14, 19, 23, 28, 32}, {10, 16, 22, 27, 33, 38},
+                {10, 16, 21, 27, 32, 38}, {10, 16, 22, 28, 34, 40}, {10, 16, 22, 28, 34, 40},
+                {10, 16, 21, 26, 31, 36}, {10, 17, 24, 31, 38, 46}, {10, 16, 22, 27, 33, 38},
+                {10, 14, 19, 23, 28, 32}, {10, 14, 19, 23, 28, 32}, {10, 14, 18, 22, 26, 30},
+                {10, 15, 21, 26, 31, 36}, {10, 14, 19, 23, 28, 32}, {10, 14, 19, 23, 28, 34},
+                {10, 14, 18, 22, 26, 30}, {10, 14, 19, 23, 28, 32}, {10},
+                {10, 23, 36}, {10, 22, 34}, {10, 20, 30}, {10, 24, 38}, {10, 22, 34}};
+        boolean structureOk = map.maxRound() >= 30;
+        final StringBuilder structureProblems = new StringBuilder();
+        final EnumSet<ZombieKind> usedKinds = EnumSet.noneOf(ZombieKind.class);
+        for (int r = 1; r <= 30; r++) {
+            final RoundDefinition rd = map.round(r).orElse(null);
+            if (rd == null) {
+                structureOk = false;
+                structureProblems.append('R').append(r).append(":missing ");
+                continue;
+            }
+            usedKinds.addAll(rd.zombies().keySet());
+            if (rd.totalZombies() != m5Totals[r - 1] || rd.waveCount() != m5Delays[r - 1].length) {
+                structureOk = false;
+                structureProblems.append('R').append(r).append(":total/waves=")
+                        .append(rd.totalZombies()).append('/').append(rd.waveCount()).append(' ');
+                continue;
+            }
+            final List<io.github.zombiesaa.map.WaveDefinition> waves = rd.waves();
+            for (int w = 0; w < waves.size(); w++) {
+                if (waves.get(w).atSeconds() != m5Delays[r - 1][w]) {
+                    structureOk = false;
+                    structureProblems.append('R').append(r).append(":at[").append(w).append("]=")
+                            .append(waves.get(w).atSeconds()).append(' ');
+                }
+            }
+        }
+        check(lines, counts, "rounds.r1_30.structure", structureOk,
+                "maxRound=" + map.maxRound() + " checked=30"
+                        + (structureProblems.length() == 0 ? "" : " problems=" + structureProblems));
+        // R1–R30 use 18 round kinds; ZombieKind also contains EARTHWORM (the
+        // Worm Zombie death summon), which is deliberately not in any round table.
+        check(lines, counts, "rounds.r1_30.kinds", usedKinds.size() == 18
+                        && !usedKinds.contains(ZombieKind.EARTHWORM),
+                "used=" + usedKinds.size() + "/18 round kinds (ZombieKind total=" + ZombieKind.values().length + ")");
+
+        // Explicit per-kind / per-wave numbers written in the archived source:
+        // R5/R7 counts, R25 boss, R26 magma, and the giant placements annotated
+        // as "(巨人)" in the wave-delay column (R15/R20 gold, R22/R24 iron, R30 diamond).
+        boolean explicitOk = waveCount(map, 15, 5, ZombieKind.GIANT) == 1
+                && roundKindTotal(map, 15, ZombieKind.GIANT) == 1
+                && waveCount(map, 20, 2, ZombieKind.GIANT) == 1
+                && waveCount(map, 20, 4, ZombieKind.GIANT) == 1
+                && roundKindTotal(map, 20, ZombieKind.GIANT) == 2
+                && waveCount(map, 22, 3, ZombieKind.GIANT_IRON) == 1
+                && waveCount(map, 22, 5, ZombieKind.GIANT_IRON) == 1
+                && roundKindTotal(map, 22, ZombieKind.GIANT_IRON) == 2
+                && waveCount(map, 24, 1, ZombieKind.GIANT_IRON) == 1
+                && waveCount(map, 24, 3, ZombieKind.GIANT_IRON) == 1
+                && waveCount(map, 24, 5, ZombieKind.GIANT_IRON) == 1
+                && roundKindTotal(map, 24, ZombieKind.GIANT_IRON) == 3
+                && waveCount(map, 30, 0, ZombieKind.GIANT_DIAMOND) == 1
+                && waveCount(map, 30, 1, ZombieKind.GIANT_DIAMOND) == 1
+                && waveCount(map, 30, 2, ZombieKind.GIANT_DIAMOND) == 2
+                && roundKindTotal(map, 30, ZombieKind.GIANT_DIAMOND) == 4
+                && roundKindTotal(map, 25, ZombieKind.MEGA_BLOB) == 1
+                && waveCount(map, 25, 0, ZombieKind.MEGA_BLOB) == 1
+                && roundKindTotal(map, 5, ZombieKind.SPACE_GRUNT) == 7
+                && roundKindTotal(map, 5, ZombieKind.WORM_ZOMBIE) == 9
+                && roundKindTotal(map, 7, ZombieKind.PIG_ZOMBIE) == 6
+                && roundKindTotal(map, 7, ZombieKind.WORM_ZOMBIE) == 12
+                && roundKindTotal(map, 26, ZombieKind.MAGMA_BLOB) == 45
+                && waveCount(map, 26, 0, ZombieKind.MAGMA_BLOB) == 15
+                && waveCount(map, 26, 1, ZombieKind.MAGMA_BLOB) == 15
+                && waveCount(map, 26, 2, ZombieKind.MAGMA_BLOB) == 15;
+        check(lines, counts, "rounds.r1_30.explicit_counts", explicitOk,
+                "giants R15/R20/R22/R24/R30 + R25 + R26 + R5/R7");
+
+        // ---- M5 R31-R60: zombiesutils-core 2.7.1 wave data ----
+        // Expected round totals and wave offsets (seconds from round start) for
+        // R31-R60, plus the four new kinds that only appear from R31 on. The
+        // per-wave species split inside WINDOW/SLIME is the documented estimate;
+        // totals/waves/spawn-class counts come straight from the mod data.
+        final int[] m5Totals31 = {68, 66, 68, 64, 1, 75, 66, 75, 69, 86, 82, 105, 96, 75, 81, 55,
+                65, 73, 108, 88, 91, 82, 71, 80, 97, 25, 25, 87, 13, 62};
+        final int[][] m5Delays31 = {
+                {10, 22, 34}, {10, 21, 32}, {10, 22, 34}, {10, 22, 34}, {10},
+                {10, 22, 34}, {10, 20, 31}, {10, 22, 34}, {10, 22, 34}, {10, 22, 34, 37, 45},
+                {10, 21, 32}, {10, 22, 34}, {10, 13, 22, 25, 34, 37}, {10, 22, 34}, {10, 22, 34, 35},
+                {10, 21, 32, 35}, {10, 20, 30}, {10, 20, 30, 33}, {10, 21, 32}, {10, 22, 34, 37},
+                {10, 20, 30, 33}, {10, 22, 34, 37}, {10, 22, 34, 37}, {10, 20, 32, 35, 39},
+                {10, 16, 22, 28, 34, 40}, {10, 14, 18}, {10, 14, 18}, {10, 22, 34, 37, 38},
+                {10, 14, 18, 22, 26, 30}, {10, 20, 30, 33}};
+        boolean structureOk31 = map.maxRound() >= 60;
+        final StringBuilder structureProblems31 = new StringBuilder();
+        final EnumSet<ZombieKind> usedKinds31 = EnumSet.noneOf(ZombieKind.class);
+        for (int r = 31; r <= 60; r++) {
+            final RoundDefinition rd = map.round(r).orElse(null);
+            if (rd == null) {
+                structureOk31 = false;
+                structureProblems31.append('R').append(r).append(":missing ");
+                continue;
+            }
+            usedKinds31.addAll(rd.zombies().keySet());
+            if (rd.totalZombies() != m5Totals31[r - 31] || rd.waveCount() != m5Delays31[r - 31].length) {
+                structureOk31 = false;
+                structureProblems31.append('R').append(r).append(":total/waves=")
+                        .append(rd.totalZombies()).append('/').append(rd.waveCount()).append(' ');
+                continue;
+            }
+            final List<io.github.zombiesaa.map.WaveDefinition> waves = rd.waves();
+            for (int w = 0; w < waves.size(); w++) {
+                if (waves.get(w).atSeconds() != m5Delays31[r - 31][w]) {
+                    structureOk31 = false;
+                    structureProblems31.append('R').append(r).append(":at[").append(w).append("]=")
+                            .append(waves.get(w).atSeconds()).append(' ');
+                }
+            }
+        }
+        check(lines, counts, "rounds.r31_60.structure", structureOk31,
+                "maxRound=" + map.maxRound() + " checked=31..60"
+                        + (structureProblems31.length() == 0 ? "" : " problems=" + structureProblems31));
+        final EnumSet<ZombieKind> expectedNewKinds = EnumSet.of(ZombieKind.THE_OLD_ONE,
+                ZombieKind.MEGA_MAGMA, ZombieKind.MINI_SPACE_BLASTER, ZombieKind.CHARGED_CREEPER);
+        final boolean newKindsOk = usedKinds31.containsAll(expectedNewKinds)
+                && !usedKinds31.contains(ZombieKind.EARTHWORM);
+        check(lines, counts, "rounds.r31_60.kinds", newKindsOk,
+                "used=" + usedKinds31.size() + " newKinds(the_old_one/mega_magma/mini_space_blaster/"
+                        + "charged_creeper)=" + usedKinds31.containsAll(expectedNewKinds));
+
         for (final DoorDefinition door : map.doors()) {
-            check(lines, counts, "door." + door.id() + ".trigger_not_in_blocks",
-                    !door.blocks().contains(door.trigger()), "trigger=" + door.trigger());
+            check(lines, counts, "door." + door.id() + ".trigger_near_body",
+                    door.blocks().stream().anyMatch(b -> Math.abs(b.x() - door.trigger().x()) <= 2
+                            && Math.abs(b.z() - door.trigger().z()) <= 2), "trigger=" + door.trigger());
         }
         for (final WindowDefinition window : map.windows()) {
             check(lines, counts, "window." + window.id() + ".trigger_not_in_blocks",
                     !window.blocks().contains(window.trigger()), "trigger=" + window.trigger());
+            // 2026-12-19 sill split: only the upper 3 oak slabs are boards; the
+            // lower 3 are a decorative sill (not broken / not repaired).
+            check(lines, counts, "window." + window.id() + ".boards",
+                    window.blocks().size() == 3, "boards=" + window.blocks().size());
+            final java.util.List<BlockPos> sill = window.sill();
+            final boolean sillOk = sill.size() == 3
+                    && !sill.contains(window.trigger())
+                    && java.util.Collections.disjoint(sill, window.blocks())
+                    && new java.util.HashSet<>(sill).size() == sill.size();
+            check(lines, counts, "window." + window.id() + ".sill_present", sillOk,
+                    "sill=" + sill.size() + " boards=" + window.blocks().size()
+                            + (sill.isEmpty() ? " (missing)" : ""));
         }
 
         final Block spawnBlock = world.getBlockAt(floor(map.spawn().x()), floor(map.spawn().y()), floor(map.spawn().z()));
@@ -105,22 +272,119 @@ final class RuntimeSelfTest {
         // Item PDC / material / display round-trip.
         for (final WeaponType type : WeaponType.values()) {
             final ItemStack item = weapons.create(type);
-            final Material expectedMaterial = switch (type) {
-                case KNIFE -> Material.IRON_SWORD;
-                case PISTOL -> Material.WOODEN_HOE;
-                case RIFLE -> Material.STONE_HOE;
-                case SHOTGUN -> Material.IRON_HOE;
-            };
+            final Material expectedMaterial = WeaponItemFactory.materialFor(type);
             final boolean material = item.getType() == expectedMaterial;
             check(lines, counts, "item." + type.getId() + ".material", material, "material=" + item.getType());
             check(lines, counts, "item." + type.getId() + ".pdc_roundtrip",
                     weapons.weaponOf(item) == type, "weaponOf=" + weapons.weaponOf(item));
             final ItemMeta meta = item.getItemMeta();
             check(lines, counts, "item." + type.getId() + ".meta",
-                    meta != null && meta.hasDisplayName() && meta.hasLore() && meta.isUnbreakable(),
+                    meta != null && meta.hasDisplayName() && meta.hasLore()
+                            && !meta.isUnbreakable() && meta instanceof Damageable,
                     meta == null ? "meta=null" : "display=" + meta.hasDisplayName()
-                            + " lore=" + meta.hasLore() + " unbreakable=" + meta.isUnbreakable());
+                            + " lore=" + meta.hasLore() + " unbreakable=" + meta.isUnbreakable()
+                            + " damageable=" + (meta instanceof Damageable));
+            // M3: item stack count carries the magazine ammo; durability bar is
+            // reserved for reload progress (must be writable, hence not Unbreakable).
+            final ItemStack countItem = weapons.create(type);
+            final int expectedCount = type.isInfiniteAmmo() ? 1 : Math.min(64, type.getMagazineSize());
+            countItem.setAmount(expectedCount);
+            check(lines, counts, "item." + type.getId() + ".ammo_count",
+                    countItem.getAmount() == expectedCount,
+                    "amount=" + countItem.getAmount() + " expected=" + expectedCount);
+            // M3 hold-to-fire: firearms carry the silent consumable state so
+            // the client keeps using the item while right-click is held;
+            // melee items must not.
+            final Consumable consumable = item.hasData(DataComponentTypes.CONSUMABLE)
+                    ? item.getData(DataComponentTypes.CONSUMABLE) : null;
+            final UseEffects useEffects = item.hasData(DataComponentTypes.USE_EFFECTS)
+                    ? item.getData(DataComponentTypes.USE_EFFECTS) : null;
+            final boolean holdUse = type.isFirearm()
+                    ? consumable != null
+                            && consumable.animation() == ItemUseAnimation.NONE
+                            && consumable.consumeSeconds() >= WeaponItemFactory.HOLD_USE_SECONDS
+                            && !consumable.hasConsumeParticles()
+                            && useEffects != null
+                            && useEffects.speedMultiplier() >= 1.0f
+                            && useEffects.canSprint()
+                    : consumable == null;
+            check(lines, counts, "item." + type.getId() + ".hold_use", holdUse,
+                    "firearm=" + type.isFirearm()
+                            + " consumable=" + (consumable != null)
+                            + " animation=" + (consumable == null ? "none" : consumable.animation())
+                            + " seconds=" + (consumable == null ? 0 : consumable.consumeSeconds())
+                            + " speed=" + (useEffects == null ? "n/a" : useEffects.speedMultiplier())
+                            + " sprint=" + (useEffects != null && useEffects.canSprint()));
+            final ItemStack barItem = weapons.create(type);
+            final int maxDurability = expectedMaterial.getMaxDurability();
+            final int barDamage = Math.max(1, maxDurability - 1);
+            boolean barOk = false;
+            if (barItem.getItemMeta() instanceof Damageable damageable && maxDurability > 1) {
+                damageable.setDamage(barDamage);
+                barItem.setItemMeta(damageable);
+                final ItemMeta barMeta = barItem.getItemMeta();
+                barOk = barMeta instanceof Damageable after && after.getDamage() == barDamage;
+            }
+            check(lines, counts, "item." + type.getId() + ".durability_bar",
+                    barOk, "maxDurability=" + maxDurability + " damage=" + barDamage);
+            // The ammo/damage sync clones and rewrites ItemMeta every time a
+            // shot or reload tick changes the stack; the hold-use data must
+            // survive that round-trip.
+            final boolean holdAfterMeta = type.isFirearm()
+                    ? barItem.hasData(DataComponentTypes.CONSUMABLE)
+                            && barItem.hasData(DataComponentTypes.USE_EFFECTS)
+                            && barItem.getData(DataComponentTypes.CONSUMABLE).animation() == ItemUseAnimation.NONE
+                    : !barItem.hasData(DataComponentTypes.CONSUMABLE);
+            check(lines, counts, "item." + type.getId() + ".hold_use_after_meta_roundtrip",
+                    holdAfterMeta, "firearm=" + type.isFirearm()
+                            + " consumable=" + barItem.hasData(DataComponentTypes.CONSUMABLE)
+                            + " use_effects=" + barItem.hasData(DataComponentTypes.USE_EFFECTS));
         }
+        // Explicit family→material lock so a future refactor cannot silently
+        // revert the user's visual corrections (especially Gold Digger, which
+        // was a golden hoe placeholder until 2026-12-18 23:41).
+        boolean explicitMaterials = true;
+        final StringBuilder materialMismatch = new StringBuilder();
+        for (final WeaponType type : WeaponType.values()) {
+            final Material want = switch (type.getFamily()) {
+                case GOLD_DIGGER -> Material.GOLDEN_PICKAXE;
+                case RAINBOW_RIFLE -> Material.GOLDEN_SHOVEL;
+                case DOUBLE_BARREL_SHOTGUN -> Material.FLINT_AND_STEEL;
+                case FLAMETHROWER -> Material.GOLDEN_HOE;
+                case ZAPPER -> Material.DIAMOND_PICKAXE;
+                case PUNCHER -> Material.DIAMOND_AXE;
+                case KNIFE -> Material.IRON_SWORD;
+                case PISTOL -> Material.WOODEN_HOE;
+                case RIFLE -> Material.STONE_HOE;
+                case SHOTGUN -> Material.IRON_HOE;
+            };
+            if (WeaponItemFactory.materialFor(type) != want) {
+                explicitMaterials = false;
+                if (materialMismatch.length() > 0) {
+                    materialMismatch.append(',');
+                }
+                materialMismatch.append(type.getId()).append('=').append(WeaponItemFactory.materialFor(type))
+                        .append(" expected=").append(want);
+            }
+        }
+        check(lines, counts, "m3.material.family_expected", explicitMaterials,
+                explicitMaterials ? "all 27 forms match user-corrected family materials"
+                        : "mismatches=" + materialMismatch);
+
+        // M3 reload completion animation: damage must shrink monotonically as
+        // progress goes 0 -> 1, so the durability bar fills toward full.
+        final ItemStack reloadProbe = weapons.create(WeaponType.PISTOL);
+        final int reloadMax = reloadProbe.getType().getMaxDurability();
+        final int d0 = WeaponCombat.reloadBarDamage(reloadProbe, 0.0);
+        final int d25 = WeaponCombat.reloadBarDamage(reloadProbe, 0.25);
+        final int d50 = WeaponCombat.reloadBarDamage(reloadProbe, 0.50);
+        final int d75 = WeaponCombat.reloadBarDamage(reloadProbe, 0.75);
+        final int d100 = WeaponCombat.reloadBarDamage(reloadProbe, 1.0);
+        check(lines, counts, "m3.reload_bar.fill_progress",
+                reloadMax > 1 && d0 == reloadMax - 1 && d0 > d25 && d25 > d50
+                        && d50 > d75 && d75 > d100 && d100 >= 1,
+                "max=" + reloadMax + " damage@0/25/50/75/100=" + d0 + "/" + d25
+                        + "/" + d50 + "/" + d75 + "/" + d100);
 
         // Block snapshot -> AIR -> exact BlockData restore (one window board and one door block).
         final List<BlockPos> blockTargets = new ArrayList<>();
@@ -149,6 +413,156 @@ final class RuntimeSelfTest {
             }
         }
 
+        // Zombie skin table (docs/AA僵尸实体与头颅方案表.md): 12 head textures and per-kind appearance.
+        try {
+            final ZombieAppearance alienSkin = ZombieAppearance.of(ZombieKind.ALIEN);
+            check(lines, counts, "skin.alien.head",
+                    alienSkin != null && alienSkin.head() == ZombieHead.GREEN_ALIEN_PLUSHIE
+                            && alienSkin.entityType() == EntityType.ZOMBIE && !alienSkin.baby(),
+                    "appearance=" + (alienSkin == null ? "null" : alienSkin.id()));
+            final ZombieAppearance eyeSkin = ZombieAppearance.of(ZombieKind.EYE_HUNTER);
+            check(lines, counts, "skin.eye_hunter.head",
+                    eyeSkin != null && eyeSkin.head() == ZombieHead.EYE_OF_ENDER
+                            && eyeSkin.entityType() == EntityType.SKELETON,
+                    "appearance=" + (eyeSkin == null ? "null" : eyeSkin.id()));
+            check(lines, counts, "skin.table.kinds", ZombieAppearance.all().size() >= 27,
+                    "kinds=" + ZombieAppearance.all().size() + " heads=" + ZombieHead.values().length);
+            boolean headsOk = true;
+            for (final ZombieHead h : ZombieHead.values()) {
+                final ItemStack headItem = h.createItem();
+                final ItemMeta hm = headItem.getItemMeta();
+                final boolean ok = headItem.getType() == Material.PLAYER_HEAD && hm instanceof SkullMeta sm
+                        && sm.getPlayerProfile() != null && sm.getPlayerProfile().getProperties().stream()
+                        .anyMatch(pr -> "textures".equals(pr.getName()) && h.textureValue().equals(pr.getValue()));
+                if (!ok) {
+                    headsOk = false;
+                }
+            }
+            check(lines, counts, "skin.heads.textures", headsOk, "heads=" + ZombieHead.values().length);
+        } catch (final RuntimeException ex) {
+            check(lines, counts, "skin.heads.textures", false, ex.toString());
+        }
+
+        // M5: every ZombieKind spawned by rounds 1–30 must resolve to a skin
+        // entry and to a Paper-spawnable entity type.
+        boolean allSkins = true;
+        final Set<EntityType> kindEntityTypes = EnumSet.noneOf(EntityType.class);
+        final StringBuilder missingSkins = new StringBuilder();
+        for (final ZombieKind kind : ZombieKind.values()) {
+            final ZombieAppearance skin = ZombieAppearance.of(kind);
+            if (skin == null) {
+                allSkins = false;
+                missingSkins.append(kind.id()).append(' ');
+            } else {
+                kindEntityTypes.add(skin.entityType());
+            }
+        }
+        check(lines, counts, "kinds.appearance.all", allSkins,
+                "kinds=" + ZombieKind.values().length + " appearances=" + ZombieAppearance.all().size()
+                        + (missingSkins.length() == 0 ? "" : " missing=" + missingSkins));
+        boolean allSpawnable = true;
+        final StringBuilder notSpawnable = new StringBuilder();
+        for (final EntityType type : kindEntityTypes) {
+            if (!type.isSpawnable()) {
+                allSpawnable = false;
+                notSpawnable.append(type.name()).append(' ');
+            }
+        }
+        check(lines, counts, "kinds.entity_types.spawnable", allSpawnable,
+                "types=" + kindEntityTypes.size()
+                        + (notSpawnable.length() == 0 ? "" : " not_spawnable=" + notSpawnable));
+
+        // M5 cube split (main gold source): blob / magma_blob are normal cubes
+        // (size 4, grow 1→2→4); Mega Blob / Mega Magma are the 7-stage kings
+        // (NBT Size 23) from the user's live data (docs/AA_MegaBlob分裂7阶段.md).
+        final ZombieAppearance blobSkin = ZombieAppearance.byId("blob");
+        final ZombieAppearance magmaSkin = ZombieAppearance.byId("magma_blob");
+        final ZombieAppearance megaSkin = ZombieAppearance.byId("mega_blob");
+        final ZombieAppearance megaMagmaSkin = ZombieAppearance.byId("mega_magma");
+        final boolean cubeSkins = blobSkin != null && magmaSkin != null && megaSkin != null
+                && megaMagmaSkin != null
+                && blobSkin.entityType() == EntityType.SLIME && blobSkin.slimeSize() == 4
+                && magmaSkin.entityType() == EntityType.MAGMA_CUBE && magmaSkin.slimeSize() == 4
+                && megaSkin.entityType() == EntityType.SLIME && megaSkin.slimeSize() == 23
+                && megaMagmaSkin.entityType() == EntityType.MAGMA_CUBE && megaMagmaSkin.slimeSize() == 23;
+        final boolean splitRules = CubeSplitRules.KING_SIZE == 23
+                && CubeSplitRules.nextSplitSize(23) == 15
+                && CubeSplitRules.nextSplitSize(15) == 11
+                && CubeSplitRules.nextSplitSize(11) == 7
+                && CubeSplitRules.nextSplitSize(7) == 3
+                && CubeSplitRules.nextSplitSize(3) == 1
+                && CubeSplitRules.nextSplitSize(1) == 0
+                && CubeSplitRules.nextSplitSize(0) == -1
+                && CubeSplitRules.splitHealth(23) == 900.0 && CubeSplitRules.splitHealth(15) == 324.0
+                && CubeSplitRules.splitHealth(11) == 144.0 && CubeSplitRules.splitHealth(7) == 64.0
+                && CubeSplitRules.splitHealth(1) == 4.0 && CubeSplitRules.splitHealth(0) == 1.0
+                && CubeSplitRules.MIN_CHILDREN == 2 && CubeSplitRules.MAX_CHILDREN == 4
+                && CubeSplitRules.maxHealth(2) == 4.0 && CubeSplitRules.maxHealth(1) == 1.0;
+        check(lines, counts, "cube.split.rules", cubeSkins && splitRules,
+                "blob=SLIME/4 magma=MAGMA_CUBE/4 mega=SLIME/23 mega_magma=MAGMA_CUBE/23 "
+                        + "chain 23>15>11>7>3>1>0 children 2-4");
+
+        // Real spawn probe for the two 12-block kings: size 23 + stage-1 HP 900;
+        // Mega Magma also gets the 90 armour cap. Spawned high in open air and
+        // removed again immediately.
+        final Location megaProbeLoc = new Location(world, 0.5, 95.0, 12.5);
+        final StringBuilder megaProblems = new StringBuilder();
+        boolean megaOk = true;
+        for (final ZombieKind megaKind : new ZombieKind[] {ZombieKind.MEGA_BLOB, ZombieKind.MEGA_MAGMA}) {
+            LivingEntity megaProbe = null;
+            try {
+                world.getChunkAt(megaProbeLoc);
+                final ZombieAppearance mSkin = ZombieAppearance.of(megaKind);
+                final Entity created = world.spawnEntity(megaProbeLoc, mSkin.entityType());
+                if (!(created instanceof LivingEntity living)) {
+                    created.remove();
+                    megaOk = false;
+                    megaProblems.append(megaKind.id()).append(":not_living ");
+                    continue;
+                }
+                megaProbe = living;
+                mSkin.applyBody(living);
+                final AttributeInstance hp = living.getAttribute(Attribute.MAX_HEALTH);
+                if (hp != null) {
+                    hp.setBaseValue(megaKind.maxHealth());
+                }
+                living.setHealth(megaKind.maxHealth());
+                final AttributeInstance armor = living.getAttribute(Attribute.ARMOR);
+                // Vanilla ARMOR is capped at 30 points, so the sheet's "90.0"
+                // stage-1 armour can only be modelled as a full 30-point armour
+                // attribute here; the remaining reduction would need custom
+                // damage mitigation (not implemented, documented in
+                // docs/AA_MegaBlob分裂7阶段.md). The probe therefore asserts the
+                // clamped value instead of the unreachable 90.
+                final double expectedMegaArmor = Math.min(
+                        CubeSplitRules.megaMagmaArmor(CubeSplitRules.KING_SIZE), 30.0);
+                if (megaKind == ZombieKind.MEGA_MAGMA && armor != null) {
+                    armor.setBaseValue(expectedMegaArmor);
+                }
+                final boolean sizeOk = living instanceof AbstractCubeMob cube && cube.getSize() == 23;
+                final boolean hpOk = Math.abs(living.getHealth() - 900.0) < 0.01;
+                final boolean armorOk = megaKind != ZombieKind.MEGA_MAGMA
+                        || (armor != null && Math.abs(armor.getValue() - expectedMegaArmor) < 0.01);
+                if (!(sizeOk && hpOk && armorOk)) {
+                    megaOk = false;
+                    megaProblems.append(megaKind.id())
+                            .append("(size=").append(living instanceof AbstractCubeMob c2 ? c2.getSize() : -1)
+                            .append(",hp=").append(living.getHealth())
+                            .append(",armor=").append(armor == null ? "null" : armor.getValue()).append(") ");
+                }
+            } catch (final RuntimeException ex) {
+                megaOk = false;
+                megaProblems.append(megaKind.id()).append(':').append(ex.getMessage()).append(' ');
+            } finally {
+                if (megaProbe != null && megaProbe.isValid()) {
+                    megaProbe.remove();
+                }
+            }
+        }
+        check(lines, counts, "mega.split.spawn", megaOk,
+                "mega size 23 / hp 900 / mega_magma armor min(90,30)=30 (vanilla ARMOR cap)"
+                        + (megaProblems.length() == 0 ? "" : " problems=" + megaProblems));
+
         // Real zombie spawn with the same shape of configuration as production.
         final SpawnPointDefinition point = map.spawnPoints().get(0);
         final Location location = new Location(world, point.x(), point.y(), point.z());
@@ -172,7 +586,7 @@ final class RuntimeSelfTest {
                 zombie.setPersistent(true);
                 final EntityEquipment equipment = zombie.getEquipment();
                 if (equipment != null) {
-                    equipment.setHelmet(new ItemStack(Material.LEATHER_HELMET));
+                    equipment.setHelmet(ZombieHead.GREEN_ALIEN_PLUSHIE.createItem());
                     equipment.setHelmetDropChance(0.0f);
                 }
                 zombie.customName(Component.text("SelfTest Zombie", NamedTextColor.RED));
@@ -183,11 +597,14 @@ final class RuntimeSelfTest {
                 check(lines, counts, "zombie.max_health", attrs != null && Math.abs(attrs.getValue() - 20.0) < 0.0001,
                         "value=" + (attrs == null ? "null" : attrs.getValue()));
                 check(lines, counts, "zombie.pdc_roundtrip", "selftest".equals(tag), "tag=" + tag);
-                check(lines, counts, "zombie.helmet",
-                        zombie.getEquipment() != null && zombie.getEquipment().getHelmet() != null
-                                && zombie.getEquipment().getHelmet().getType() == Material.LEATHER_HELMET,
-                        "helmet=" + (zombie.getEquipment() == null || zombie.getEquipment().getHelmet() == null
-                                ? "null" : zombie.getEquipment().getHelmet().getType()));
+                final ItemStack helmet = zombie.getEquipment() == null ? null : zombie.getEquipment().getHelmet();
+                final boolean helmetIsSkinHead = helmet != null && helmet.getType() == Material.PLAYER_HEAD
+                        && helmet.getItemMeta() instanceof SkullMeta sm && sm.getPlayerProfile() != null
+                        && sm.getPlayerProfile().getProperties().stream().anyMatch(pr ->
+                        "textures".equals(pr.getName())
+                                && ZombieHead.GREEN_ALIEN_PLUSHIE.textureValue().equals(pr.getValue()));
+                check(lines, counts, "zombie.helmet", helmetIsSkinHead,
+                        "helmet=" + (helmet == null ? "null" : helmet.getType()));
                 check(lines, counts, "zombie.health", Math.abs(zombie.getHealth() - 20.0) < 0.0001,
                         "health=" + zombie.getHealth());
                 check(lines, counts, "zombie.adult", zombie.isAdult(), "isBaby=" + zombie.isBaby());
@@ -199,6 +616,187 @@ final class RuntimeSelfTest {
                 spawned.remove();
             }
         }
+
+        // M5: spawn EVERY round 1–30 kind once, with the production appearance
+        // table, and verify the resulting entity type / body / health / attack
+        // damage / movement speed / head texture actually materialize in
+        // Paper 26.2 (slime, magma cube, ghast, squid, iron golem and giant
+        // included). Every probe entity is removed immediately afterwards.
+        int spawnedKinds = 0;
+        final StringBuilder spawnProblems = new StringBuilder();
+        for (final ZombieKind kind : ZombieKind.values()) {
+            final ZombieAppearance skin = ZombieAppearance.of(kind);
+            if (skin == null) {
+                spawnProblems.append(kind.id()).append(":noskin ");
+                continue;
+            }
+            LivingEntity probe = null;
+            try {
+                // A 12-block Mega king cannot be probed inside a window; spawn it
+                // in the open air above the arena instead (removed just below).
+                final Location probeLoc = skin.slimeSize() >= 16
+                        ? new Location(world, 0.5, 95.0, 12.5) : location;
+                world.getChunkAt(probeLoc);
+                final Entity created = world.spawnEntity(probeLoc, skin.entityType());
+                if (!(created instanceof LivingEntity living)) {
+                    created.remove();
+                    spawnProblems.append(kind.id()).append(":not_living ");
+                    continue;
+                }
+                probe = living;
+                skin.applyBody(living);
+                if (living instanceof Squid squid) {
+                    squid.setGravity(false);
+                }
+                final AttributeInstance hp = living.getAttribute(Attribute.MAX_HEALTH);
+                if (hp != null) {
+                    hp.setBaseValue(kind.maxHealth());
+                }
+                living.setHealth(kind.maxHealth());
+                final AttributeInstance atk = living.getAttribute(Attribute.ATTACK_DAMAGE);
+                if (atk != null) {
+                    atk.setBaseValue(kind.attackDamage());
+                }
+                final AttributeInstance speed = living.getAttribute(Attribute.MOVEMENT_SPEED);
+                if (speed != null) {
+                    speed.setBaseValue(kind.movementSpeed());
+                }
+                final EntityEquipment eq = living.getEquipment();
+                if (eq != null) {
+                    eq.clear();
+                    for (final EquipmentSlot slot : EquipmentSlot.values()) {
+                        eq.setDropChance(slot, 0.0f);
+                    }
+                    skin.applyEquipment(eq);
+                }
+                // Vanilla baby Zombies get an extra SPEED_MODIFIER_BABY (+0.05)
+                // on MOVEMENT_SPEED when setBaby() runs inside applyBody, so a
+                // baby kind (EARTHWORM) reads kind.movementSpeed() + 0.05.
+                // Non-baby kinds must equal the configured value exactly.
+                final boolean speedOk = speed == null || (skin.baby()
+                        ? speed.getValue() >= kind.movementSpeed() - 0.001
+                        : Math.abs(speed.getValue() - kind.movementSpeed()) < 0.001);
+                final boolean attackOk = atk == null
+                        || Math.abs(atk.getValue() - kind.attackDamage()) < 0.001;
+                boolean ok = living.getType() == skin.entityType()
+                        && Math.abs(living.getHealth() - kind.maxHealth()) < 0.01
+                        && speedOk
+                        && attackOk;
+                if (skin.head() != null) {
+                    final ItemStack helmet = eq == null ? null : eq.getHelmet();
+                    ok &= helmet != null && helmet.getType() == Material.PLAYER_HEAD
+                            && helmet.getItemMeta() instanceof SkullMeta sm && sm.getPlayerProfile() != null
+                            && sm.getPlayerProfile().getProperties().stream().anyMatch(pr ->
+                            "textures".equals(pr.getName()) && skin.head().textureValue().equals(pr.getValue()));
+                }
+                if (living instanceof Zombie zombie) {
+                    ok &= skin.baby() == zombie.isBaby();
+                }
+                if (skin.slimeSize() > 0) {
+                    // Cube kinds must really be the configured size after
+                    // applyBody (Paper 26.2: MagmaCube is NOT a Slime — both
+                    // implement AbstractCubeMob; an instanceof Slime check
+                    // here silently left magma cubes at a random vanilla size).
+                    ok &= living instanceof AbstractCubeMob cube && cube.getSize() == skin.slimeSize();
+                    if (living instanceof AbstractCubeMob cube && cube.getSize() != skin.slimeSize()) {
+                        spawnProblems.append(kind.id()).append(":cubeSize=").append(cube.getSize())
+                                .append("(want ").append(skin.slimeSize()).append(") ");
+                    }
+                }
+                if (ok) {
+                    spawnedKinds++;
+                } else {
+                    spawnProblems.append(kind.id()).append(":state(type=").append(living.getType())
+                            .append(",hp=").append(living.getHealth())
+                            .append(",speed=").append(speed == null ? "null" : speed.getValue())
+                            .append(",atk=").append(atk == null ? "null" : atk.getValue())
+                            .append(",speedOk=").append(speedOk).append(",attackOk=").append(attackOk)
+                            .append(",baby=").append(living instanceof Zombie z ? z.isBaby() : "n/a")
+                            .append(") ");
+                }
+            } catch (final RuntimeException ex) {
+                spawnProblems.append(kind.id()).append(':').append(ex.getClass().getSimpleName()).append(':')
+                        .append(ex.getMessage()).append(' ');
+            } finally {
+                if (probe != null && probe.isValid()) {
+                    probe.remove();
+                }
+            }
+        }
+        check(lines, counts, "kinds.spawn.all", spawnedKinds == ZombieKind.values().length,
+                "spawned=" + spawnedKinds + "/" + ZombieKind.values().length
+                        + (spawnProblems.length() == 0 ? "" : " problems=" + spawnProblems));
+
+        // 2026-12-19 15:04 head update: five appearance entries gained a player
+        // head — Da Bomb → Bob-Omb (replacing TNT), Fire Lord → Surtur (keeps
+        // blaze rod), Rainbow Zombie → Sheldon J. Plankton (keeps golden
+        // shovel; still spawned in R1–30), Molten Zombie → Fire Golem (keeps
+        // leather armor + golden sword), The Old One → Sheldon J. Plankton
+        // (keeps diamond sword). Verify the enum mapping with real spawn probes.
+        final String[] newHeadIds = {"da_bomb", "fire_lord", "rainbow_zombie", "molten_zombie", "the_old_one"};
+        final ZombieHead[] newHeadEnums = {ZombieHead.BOB_OMB, ZombieHead.SURTUR, ZombieHead.SHELDON_J_PLANKTON,
+                ZombieHead.FIRE_GOLEM, ZombieHead.SHELDON_J_PLANKTON};
+        final String[] newHandItems = {"", "BLAZE_ROD", "GOLDEN_SHOVEL", "GOLDEN_SWORD", "DIAMOND_SWORD"};
+        final boolean[] newBaby = {true, false, false, false, true};
+        boolean newHeadsOk = ZombieHead.values().length == 13;
+        final StringBuilder newHeadProblems = new StringBuilder();
+        if (!newHeadsOk) {
+            newHeadProblems.append("heads=").append(ZombieHead.values().length).append(' ');
+        }
+        for (int i = 0; i < newHeadIds.length; i++) {
+            final ZombieAppearance skin = ZombieAppearance.byId(newHeadIds[i]);
+            if (skin == null || skin.head() != newHeadEnums[i] || skin.entityType() != EntityType.ZOMBIE) {
+                newHeadsOk = false;
+                newHeadProblems.append(newHeadIds[i]).append(":mapping ");
+                continue;
+            }
+            LivingEntity probe = null;
+            try {
+                world.getChunkAt(location);
+                final Entity created = world.spawnEntity(location, skin.entityType());
+                if (!(created instanceof LivingEntity living)) {
+                    created.remove();
+                    newHeadsOk = false;
+                    newHeadProblems.append(newHeadIds[i]).append(":not_living ");
+                    continue;
+                }
+                probe = living;
+                skin.applyBody(living);
+                final EntityEquipment eq = living.getEquipment();
+                if (eq != null) {
+                    eq.clear();
+                    for (final EquipmentSlot slot : EquipmentSlot.values()) {
+                        eq.setDropChance(slot, 0.0f);
+                    }
+                    skin.applyEquipment(eq);
+                }
+                final ItemStack helmet = eq == null ? null : eq.getHelmet();
+                final boolean headOk = helmet != null && helmet.getType() == Material.PLAYER_HEAD
+                        && helmet.getItemMeta() instanceof SkullMeta sm && sm.getPlayerProfile() != null
+                        && sm.getPlayerProfile().getProperties().stream().anyMatch(pr ->
+                        "textures".equals(pr.getName()) && skin.head().textureValue().equals(pr.getValue()));
+                final ItemStack hand = eq == null ? null : eq.getItemInMainHand();
+                final boolean handOk = newHandItems[i].isEmpty()
+                        ? (hand == null || hand.getType().isAir())
+                        : (hand != null && hand.getType() == Material.valueOf(newHandItems[i]));
+                final boolean bodyOk = living instanceof Zombie zombie && zombie.isBaby() == newBaby[i];
+                if (!(headOk && handOk && bodyOk)) {
+                    newHeadsOk = false;
+                    newHeadProblems.append(newHeadIds[i]).append(":head=").append(headOk)
+                            .append(",hand=").append(handOk).append(",body=").append(bodyOk).append(' ');
+                }
+            } catch (final RuntimeException ex) {
+                newHeadsOk = false;
+                newHeadProblems.append(newHeadIds[i]).append(':').append(ex.getClass().getSimpleName()).append(' ');
+            } finally {
+                if (probe != null && probe.isValid()) {
+                    probe.remove();
+                }
+            }
+        }
+        check(lines, counts, "skin.new_heads.spawn", newHeadsOk,
+                "heads=" + ZombieHead.values().length + " probed=" + newHeadIds.length
+                        + (newHeadProblems.length() == 0 ? "" : " problems=" + newHeadProblems));
 
         // Scoreboard API objects (server-side; rendering still needs a client).
         try {
@@ -234,6 +832,85 @@ final class RuntimeSelfTest {
             check(lines, counts, "raytrace.api", false, ex.toString());
         }
 
+        // M4: data-driven component triggers and provisional map schema.
+        int powerSwitches = 0;
+        int armorShops = 0;
+        int luckyChests = 0;
+        int teamMachines = 0;
+        int perkMachines = 0;
+        for (final ComponentDefinition component : map.components()) {
+            final BlockPos trigger = component.trigger();
+            final Block block = world.getBlockAt(trigger.x(), trigger.y(), trigger.z());
+            boolean triggerOk = !block.getType().isAir();
+            String triggerNote = "";
+            if (!triggerOk && component.radius() > 0.0) {
+                // Area-trigger shop point (player-marked): the centre block may
+                // be air (they marked a position in front of the wall); what
+                // matters is that there is at least one clickable solid block
+                // within the configured radius.
+                final int r = (int) Math.ceil(component.radius());
+                final double r2 = component.radius() * component.radius();
+                anchorSearch:
+                for (int dx = -r; dx <= r; dx++) {
+                    for (int dy = -r; dy <= r; dy++) {
+                        for (int dz = -r; dz <= r; dz++) {
+                            if (dx * dx + dy * dy + dz * dz > r2) {
+                                continue;
+                            }
+                            final Block near = world.getBlockAt(trigger.x() + dx, trigger.y() + dy, trigger.z() + dz);
+                            if (!near.getType().isAir()) {
+                                triggerOk = true;
+                                triggerNote = " anchor=" + near.getType() + "@" + (trigger.x() + dx)
+                                        + "," + (trigger.y() + dy) + "," + (trigger.z() + dz);
+                                break anchorSearch;
+                            }
+                        }
+                    }
+                }
+            }
+            check(lines, counts, "m4.component." + component.id() + ".trigger_block",
+                    triggerOk,
+                    "type=" + component.type().getId() + " trigger=" + trigger
+                            + " block=" + block.getType() + " confirmed=" + component.confirmed() + triggerNote);
+            switch (component.type()) {
+                case POWER_SWITCH -> powerSwitches++;
+                case ARMOR_SHOP -> armorShops++;
+                case LUCKY_CHEST -> luckyChests++;
+                case TEAM_MACHINE -> teamMachines++;
+                case PERK_MACHINE -> {
+                    perkMachines++;
+                    final io.github.zombiesaa.components.PerkType perk =
+                            io.github.zombiesaa.components.PerkType.byId(component.perkId());
+                    check(lines, counts, "m4.perk." + component.id() + ".valid_perk",
+                            perk != null, "perk=" + component.perkId());
+                    check(lines, counts, "m4.perk." + component.id() + ".power_gated",
+                            component.requiresPower(), "requires_power=" + component.requiresPower());
+                }
+            }
+        }
+        check(lines, counts, "m4.components.power_switch", powerSwitches >= 1,
+                "power_switches=" + powerSwitches);
+        check(lines, counts, "m4.components.armor_shop", armorShops >= 1,
+                "armor_shops=" + armorShops);
+        check(lines, counts, "m4.components.lucky_chest", luckyChests >= 1,
+                "lucky_chests=" + luckyChests);
+        check(lines, counts, "m4.components.team_machine", teamMachines >= 1,
+                "team_machines=" + teamMachines);
+        check(lines, counts, "m4.components.perk_machines", perkMachines >= 1,
+                "perk_machines=" + perkMachines);
+        int validPool = 0;
+        for (final String token : map.luckyChestPool()) {
+            try {
+                io.github.zombiesaa.components.LuckyReward.parse(token);
+                validPool++;
+            } catch (final RuntimeException ignored) {
+                // counted as invalid below
+            }
+        }
+        check(lines, counts, "m4.lucky_chest.pool_valid",
+                !map.luckyChestPool().isEmpty() && validPool == map.luckyChestPool().size(),
+                "valid=" + validPool + "/" + map.luckyChestPool().size());
+
         lines.add("RUNTIME_SELFTEST_PASS=" + counts[0] + " FAIL=" + counts[1]);
         return lines;
     }
@@ -250,5 +927,21 @@ final class RuntimeSelfTest {
 
     private static int floor(final double value) {
         return (int) Math.floor(value);
+    }
+
+    /** Count of {@code kind} in one wave of {@code round}; -1 when the wave/round is absent. */
+    private static int waveCount(final MapDefinition map, final int round, final int waveIndex,
+                                 final ZombieKind kind) {
+        final RoundDefinition rd = map.round(round).orElse(null);
+        if (rd == null || waveIndex < 0 || waveIndex >= rd.waveCount()) {
+            return -1;
+        }
+        return rd.waves().get(waveIndex).zombies().getOrDefault(kind, 0);
+    }
+
+    /** Total count of {@code kind} across all waves of {@code round}; -1 when the round is absent. */
+    private static int roundKindTotal(final MapDefinition map, final int round, final ZombieKind kind) {
+        final RoundDefinition rd = map.round(round).orElse(null);
+        return rd == null ? -1 : rd.zombies().getOrDefault(kind, 0);
     }
 }

@@ -1,0 +1,697 @@
+package io.github.zombiesaa.game;
+
+import io.github.zombiesaa.game.CombatRules;
+import io.github.zombiesaa.game.GamePhase;
+import io.github.zombiesaa.game.GamePlayer;
+import io.github.zombiesaa.game.GameRules;
+import io.github.zombiesaa.game.GameSession;
+import io.github.zombiesaa.game.HotbarLayout;
+import io.github.zombiesaa.components.M4Runtime;
+import io.github.zombiesaa.game.PlayerSnapshot;
+
+import io.github.zombiesaa.WorldManager;
+import io.github.zombiesaa.ZombiesAAPlugin;
+import io.github.zombiesaa.components.ArmorTier;
+import io.github.zombiesaa.components.M4Runtime;
+import io.github.zombiesaa.components.ComponentType;
+import io.github.zombiesaa.components.PerkType;
+import io.github.zombiesaa.components.PowerUpType;
+import io.github.zombiesaa.components.SkillItemFactory;
+import io.github.zombiesaa.components.SkillType;
+import io.github.zombiesaa.map.BlockPos;
+import io.github.zombiesaa.map.ComponentDefinition;
+import io.github.zombiesaa.map.DoorDefinition;
+import io.github.zombiesaa.map.MapDefinition;
+import io.github.zombiesaa.map.MapLoader;
+import io.github.zombiesaa.map.RoundDefinition;
+import io.github.zombiesaa.map.SpawnPointDefinition;
+import io.github.zombiesaa.map.SpawnPos;
+import io.github.zombiesaa.map.WindowDefinition;
+import io.github.zombiesaa.weapon.HeldFireCadence;
+import io.github.zombiesaa.weapon.WeaponItemFactory;
+import io.github.zombiesaa.weapon.WeaponFamily;
+import io.github.zombiesaa.weapon.WeaponState;
+import io.github.zombiesaa.weapon.WeaponType;
+import io.github.zombiesaa.weapon.ShotBehavior;
+import io.github.zombiesaa.zombie.ZombieKind;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.title.Title;
+import org.bukkit.Bukkit;
+import org.bukkit.Color;
+import org.bukkit.FluidCollisionMode;
+import org.bukkit.GameMode;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.Particle;
+import org.bukkit.Sound;
+import org.bukkit.World;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.attribute.AttributeInstance;
+import org.bukkit.block.Block;
+import org.bukkit.block.data.BlockData;
+import org.bukkit.command.CommandSender;
+import org.bukkit.entity.AbstractSkeleton;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Mob;
+import org.bukkit.entity.Player;
+import org.bukkit.entity.Projectile;
+import org.bukkit.entity.Zombie;
+import org.bukkit.event.Event;
+import org.bukkit.event.block.Action;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.entity.EntityDeathEvent;
+import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.player.PlayerItemConsumeEvent;
+import org.bukkit.event.player.PlayerItemHeldEvent;
+import org.bukkit.event.player.PlayerItemDamageEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerRespawnEvent;
+import org.bukkit.inventory.EntityEquipment;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.Damageable;
+import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
+import org.bukkit.projectiles.ProjectileSource;
+import org.bukkit.scheduler.BukkitTask;
+import org.bukkit.util.RayTraceResult;
+import org.bukkit.util.Vector;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.time.Duration;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.logging.Level;
+import io.github.zombiesaa.game.GameRuntimeBase;
+import io.github.zombiesaa.hud.HudManager;
+import io.github.zombiesaa.hud.PlayerHud;
+import io.github.zombiesaa.map.MapRuntime;
+import io.github.zombiesaa.weapon.WeaponCombat;
+import io.github.zombiesaa.zombie.ZombieManager;
+
+/**
+ * Shared runtime state, constants and low-level helpers for the Alien Arcadium
+ * session runtime. This is the root of the feature split; the concrete feature
+ * layers live in their own packages and extend each other in this order:
+ *
+ * <pre>
+ *   GameRuntimeBase (game)  - state, constants, feedback, damage helpers
+ *     HudManager (hud)      - sidebar / XP-bar HUD
+ *       MapRuntime (map)    - windows, doors, holograms, component displays, rollback
+ *         ZombieManager (zombie) - spawning, navigation, rounds, death, cleanup
+ *           WeaponCombat (weapon) - firing, reload, skills, weapon item sync, effects
+ *             DebugCommands (game) - /zombies debug handlers
+ *               GameManager (game) - lifecycle, status, public entry points
+ * </pre>
+ *
+ * <p>State is held here once so every feature layer sees the same session,
+ * world, zombies, window runtimes and block-change journal. Pure authority for
+ * economy/rounds remains in {@link GameSession}.</p>
+ */
+
+public abstract class GameRuntimeBase {
+
+    protected GameRuntimeBase(final ZombiesAAPlugin plugin, final WorldManager worldManager) {
+        this.plugin = plugin;
+        this.worldManager = worldManager;
+        this.weaponItems = new WeaponItemFactory(plugin);
+        this.skillItems = new SkillItemFactory(plugin);
+        this.m4Runtime = new M4Runtime((GameManager) this, plugin, weaponItems, skillItems);
+        this.zombieKey = new NamespacedKey(plugin, "zombie_session");
+    }
+    protected static final long HUD_PERIOD_TICKS = 10L;
+
+    /** Hitscan limit (not an officially published per-weapon range). */
+    public static final double WEAPON_RANGE = 32.0;
+
+    public static final double WEAPON_HITBOX = 0.35;
+
+    /** Shotgun AOE blast reach (remake approximation; not an official published range). */
+    public static final double SHOTGUN_RANGE = 24.0;
+
+    /**
+     * Hitbox radius used when a single shotgun pellet's ray tests for a zombie.
+     * Each pellet is a real ray now (no cone auto-targeting), so a slightly
+     * wider-than-normal 0.4 block hitbox keeps the spread from slipping past a
+     * zombie's thin default box at range -- [remake] value, not published.
+     */
+    public static final double SHOTGUN_PELLET_HITBOX = 0.4;
+
+    /**
+     * Inside this distance the frontal cone test is relaxed: at point-blank
+     * range a zombie's torso is well below the eye ray, so its angular offset
+     * can exceed the 18-degree cone even though it is directly in front of the
+     * shotgun. Close targets still need line of sight and to be in front.
+     */
+    public static final double SHOTGUN_POINT_BLANK_RADIUS = 3.0;
+
+    public static final double SHOTGUN_POINT_BLANK_MIN_DOT = 0.25;
+
+    /** A blast target may be at most this far behind a visible block and still be in the open. */
+    public static final double SHOTGUN_LINE_OF_SIGHT_MARGIN = 0.75;
+
+    /**
+     * [remake] Shift-window repair is interrupted while any zombie is this
+     * close to the repairing player (2026-12-19 user feedback: "修窗户时 有怪物
+     * 在附近应该被打断"). The source does not publish an exact radius.
+     */
+    public static final double WINDOW_REPAIR_INTERRUPT_RADIUS = 4.0;
+
+    protected static final double WINDOW_BREAK_RADIUS_DEFAULT = 2.5;
+
+    /** Heal skill: self 8 hearts = 16 HP, nearby players 4 hearts = 8 HP (grade-E source). */
+    public static final double HEAL_SELF_HP = 16.0;
+
+    public static final double HEAL_ALLY_HP = 8.0;
+
+    /** [remake] ally search radius for Heal; the source does not publish one. */
+    public static final double HEAL_ALLY_RADIUS = 8.0;
+
+    /** Lightning Rod: 80 damage to the aimed target and nearby zombies, up to ~50 (grade-E source). */
+    public static final double LIGHTNING_ROD_DAMAGE = 80.0;
+
+    public static final int LIGHTNING_ROD_MAX_TARGETS = 50;
+
+    /** [remake] radius around the primary target for Lightning Rod; source gives no radius. */
+    public static final double LIGHTNING_ROD_CHAIN_RADIUS = 10.0;
+
+    /** [remake] forward cone used when the crosshair ray is not exactly on a zombie. */
+    public static final double LIGHTNING_ROD_AIM_CONE_DEGREES = 25.0;
+
+    /** [remake] search radius for the Puncher's splash targets around the primary victim. */
+    public static final double PUNCHER_SPLASH_RADIUS = 4.0;
+
+    /**
+     * Rainbow Rifle / Ultimate Pistol burst cadence: one projectile per server
+     * tick (50 ms), so a 2/3/4-shot burst spans 50/100/150 ms. The sources do
+     * not publish an inter-projectile delay; 50 ms is a [remake] value chosen
+     * so even the 4-round Rainbow III burst completes within its 0.20 s
+     * trigger cadence. One trigger pull pays for all of its rounds up front
+     * and starts the normal weapon cooldown; the burst only determines how
+     * those paid-for projectiles are delivered.
+     */
+    public static final long MULTI_SHOT_BURST_TICKS = 1L;
+
+    /**
+     * Rainbow Rifle trail palette. Uses colored dust with a from→to color
+     * transition rather than ENTITY_EFFECT/potion particles: the user
+     * described the original as colour-changing particles and explicitly
+     * ruled out potion-effect particles (2026-12-18 23:41). The exact
+     * original particle is unknown, so this cycling redstone-dust rendering
+     * is a documented [remake] visual choice.
+     */
+    public static final Color[] RAINBOW_DUST_COLORS = {
+            Color.fromRGB(255, 59, 48),   // red
+            Color.fromRGB(255, 149, 0),   // orange
+            Color.fromRGB(255, 214, 10),  // yellow
+            Color.fromRGB(52, 199, 89),   // green
+            Color.fromRGB(50, 173, 230),  // cyan
+            Color.fromRGB(0, 122, 255),   // blue
+            Color.fromRGB(175, 82, 222),  // purple
+            Color.fromRGB(255, 45, 146)   // magenta
+    };
+
+    /** Gold Digger trail dust: no particle evidence in the docs; gold [remake]. */
+    protected static final Color GOLD_DIGGER_DUST = Color.fromRGB(255, 199, 44);
+
+    public record TrackedZombie(LivingEntity entity, ZombieKind kind) {
+    }
+
+    /** A component hologram whose text is only shown to a nearby player. */
+    public record ComponentLabel(int componentIndex, Location pos, UUID standId) {
+    }
+
+    /** A mini armor stand at an armor shop that shows the next set for sale. */
+    public record ArmorDisplay(Location pos, UUID standId) {
+    }
+
+    public record BlockChange(BlockPos pos, BlockData original) {
+    }
+
+    /** What one pellet's ray resolved to; used for damage, particles and tracers. */
+    public record PelletTrace(RayTraceResult entityHit, RayTraceResult blockHit,
+                               double blockDistance, Location endpoint) {
+    }
+
+    /** One zombie caught inside the Shotgun's frontal AOE cone. */
+    public record ShotgunTarget(LivingEntity entity, String name, double distance,
+                                 double angleDegrees, Location center) {
+    }
+
+    /** Per-target totals for one trigger pull (the Shotgun's 10 pellets share one summary). */
+    public static final class HitAccumulator {
+        public final String name;
+        public double damage;
+        public long gold;
+        public int pelletsHit;
+        public int projectilesHit;
+        public boolean killed;
+        public boolean critical;
+
+        public HitAccumulator(final String name) {
+            this.name = name;
+        }
+    }
+
+    public static final class WindowRuntime {
+        public final WindowDefinition definition;
+        public final List<BlockPos> positions = new ArrayList<>();
+        public final List<BlockData> originalData = new ArrayList<>();
+        public final boolean[] broken;
+
+        public WindowRuntime(final WindowDefinition definition) {
+            this.definition = definition;
+            this.broken = new boolean[definition.blocks().size()];
+        }
+
+        public int totalBoards() {
+            return positions.size();
+        }
+
+        public int remainingIntact() {
+            int intact = 0;
+            for (int i = 0; i < positions.size(); i++) {
+                if (!broken[i]) {
+                    intact++;
+                }
+            }
+            return intact;
+        }
+
+        public int nearestIntact(final Location location) {
+            int best = -1;
+            double bestDistance = Double.MAX_VALUE;
+            for (int i = 0; i < positions.size(); i++) {
+                if (broken[i]) {
+                    continue;
+                }
+                final BlockPos pos = positions.get(i);
+                final double dx = location.getX() - pos.centerX();
+                final double dy = location.getY() - pos.y();
+                final double dz = location.getZ() - pos.centerZ();
+                final double distance = dx * dx + dy * dy + dz * dz;
+                if (distance < bestDistance) {
+                    bestDistance = distance;
+                    best = i;
+                }
+            }
+            return best;
+        }
+
+        public int lastBroken() {
+            for (int i = positions.size() - 1; i >= 0; i--) {
+                if (broken[i]) {
+                    return i;
+                }
+            }
+            return -1;
+        }
+    }
+
+    protected final ZombiesAAPlugin plugin;
+
+    protected final WorldManager worldManager;
+
+    protected final WeaponItemFactory weaponItems;
+
+    protected final SkillItemFactory skillItems;
+
+    protected final M4Runtime m4Runtime;
+
+    protected final NamespacedKey zombieKey;
+
+    protected final Map<String, MapDefinition> maps = new LinkedHashMap<>();
+
+    protected GameSession session;
+
+    protected MapDefinition activeMap;
+
+    protected World activeWorld;
+
+    protected Location activeSpawn;
+
+    protected final Map<UUID, PlayerSnapshot> snapshots = new LinkedHashMap<>();
+
+    protected final Map<UUID, PlayerHud> huds = new HashMap<>();
+
+    protected final Map<UUID, TrackedZombie> zombies = new LinkedHashMap<>();
+
+    protected final List<BlockChange> blockChanges = new ArrayList<>();
+
+    protected final Set<BlockPos> recordedChanges = new HashSet<>();
+
+    protected final Map<String, WindowRuntime> windowRuntimes = new LinkedHashMap<>();
+
+    protected final Map<UUID, Long> nextWindowBreak = new HashMap<>();
+
+    protected final Map<UUID, Long> sneakRepairNextAt = new HashMap<>();
+
+    protected final Map<String, UUID> doorHolograms = new HashMap<>();
+
+    protected final List<UUID> componentDisplays = new ArrayList<>();
+
+    /** Proximity-gated component text holograms (only the nearest one is shown). */
+    protected final List<ComponentLabel> componentLabels = new ArrayList<>();
+
+    /** Small armor stands at armor shops showing the next set for sale. */
+    protected final List<ArmorDisplay> armorDisplays = new ArrayList<>();
+
+    /** Zombie UUID -> next allowed player-chase repath (ms since epoch). */
+    protected final Map<UUID, Long> zombieNavNext = new HashMap<>();
+
+    /** Per-player deadline until which transient actionbar feedback must not be overwritten by the HUD tick. */
+    protected final Map<UUID, Long> actionBarUntil = new HashMap<>();
+
+    /**
+     * Zombie UUID -> deadline until which fire ticks from Flamethrower are
+     * allowed. Without this the legacy daylight-burn guard would clear the
+     * burn every tick and Flamethrower could never ignite anything.
+     */
+    protected final Map<UUID, Long> burnUntil = new HashMap<>();
+
+    /** Victims whose next EntityDamageByEntityEvent is our own hitscan/debug damage. */
+    protected final Set<UUID> internalDamageVictims = new HashSet<>();
+
+    protected BukkitTask countdownTask;
+
+    protected BukkitTask hudTask;
+
+    /** 1-tick task that keeps weapon item stack counts + reload durability bars in sync. */
+    protected BukkitTask reloadBarTask;
+
+    protected BukkitTask roundTask;
+
+    /**
+     * M5: delayed per-wave spawn tasks of the round in progress. Every wave
+     * with {@code at > 0} is scheduled as one of these; they are cancelled when
+     * the round is replaced/ends or the session is cleaned up, and stale
+     * callbacks are additionally guarded by the round number.
+     */
+    protected final List<BukkitTask> waveTasks = new ArrayList<>();
+
+    /** Waves already released in the current round (also the index of the next wave). */
+    protected int wavesSpawned;
+
+    /** Total waves of the round in progress (0 when no round has been started). */
+    protected int wavesTotal;
+
+    /** Per-wave "already released" flags of the round in progress (length == wavesTotal). */
+    protected boolean[] wavesReleased = new boolean[0];
+
+    /** Wall-clock ms when the next pending wave is due; 0 when no wave is pending. */
+    protected long nextWaveAtMillis;
+
+    /** True while the current round still has waves waiting to be released. */
+    protected boolean hasPendingWaves() {
+        return wavesSpawned < wavesTotal;
+    }
+
+    /** Cancels every pending wave-spawn task of the current round. */
+    protected void cancelWaveTasks() {
+        for (final BukkitTask task : waveTasks) {
+            cancelTask(task);
+        }
+        waveTasks.clear();
+        nextWaveAtMillis = 0L;
+    }
+
+    protected BukkitTask gameOverTask;
+
+    protected BukkitTask windowRepairTask;
+
+    /** Players whose Rainbow/Ultimate Pistol burst is still firing. */
+    protected final Set<UUID> activeBursts = new HashSet<>();
+
+    /** Delayed burst tasks, cancelled with the session. */
+    protected final Set<BukkitTask> burstTasks = new HashSet<>();
+
+    protected boolean roundTransitionPending;
+
+    protected int countdownLeft;
+
+    protected boolean cleaningUp;
+
+    protected int countdownSeconds = 3;
+
+    protected int roundGapSeconds = 3;
+
+    protected int gameOverDelaySeconds = 3;
+
+    protected long windowBreakIntervalMillis = 1500L;
+
+    protected double windowBreakRadius = WINDOW_BREAK_RADIUS_DEFAULT;
+
+    /** M4: chance per zombie kill to drop one team power-up item (0 disables drops). */
+    protected double powerUpDropChance = 0.10;
+
+    /** M4: how long an unclaimed power-up drop remains before despawning. */
+    protected int powerUpDropLifetimeSeconds = 30;
+
+    protected static String perkSummary(final GamePlayer gp) {
+        if (gp.getPerks().isEmpty()) {
+            return "none";
+        }
+        final StringBuilder builder = new StringBuilder();
+        for (final PerkType perk : gp.getPerks()) {
+            if (builder.length() > 0) {
+                builder.append(',');
+            }
+            builder.append(perk.getId());
+            if (perk == PerkType.EXTRA_HEALTH) {
+                builder.append(':').append(gp.getExtraHealthTier());
+            }
+        }
+        return builder.toString();
+    }
+
+    protected static int clampInt(final int value, final int min, final int max) {
+        return Math.max(min, Math.min(max, value));
+    }
+
+    protected static long ceilSeconds(final long millis) {
+        return Math.max(1L, (Math.max(0L, millis) + 999L) / 1000L);
+    }
+
+    protected Player nearestAlivePlayer(final Location from) {
+        Player best = null;
+        double bestDistance = Double.MAX_VALUE;
+        for (final GamePlayer gp : session.getPlayers()) {
+            if (gp.isDowned()) {
+                continue;
+            }
+            final Player player = Bukkit.getPlayer(gp.getUuid());
+            if (player == null || !player.isOnline() || player.getGameMode() == GameMode.SPECTATOR) {
+                continue;
+            }
+            if (player.getWorld() != from.getWorld()) {
+                continue;
+            }
+            final double distance = player.getLocation().distanceSquared(from);
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                best = player;
+            }
+        }
+        return best;
+    }
+
+    protected void playWorldSound(final Location location, final Sound sound, final float volume, final float pitch) {
+        for (final Player player : onlineParticipants()) {
+            player.playSound(location, sound, volume, pitch);
+        }
+    }
+
+    protected static String formatDamage(final double damage) {
+        if (Math.abs(damage - Math.rint(damage)) < 0.0001) {
+            return Long.toString(Math.round(damage));
+        }
+        return String.format(Locale.ROOT, "%.1f", damage);
+    }
+
+    /** Pushes a struck zombie away from the attacker (Puncher multi-target knockback). */
+    protected static void applyKnockback(final Player attacker, final LivingEntity target,
+                                       final double strength) {
+        if (attacker == null || target == null || !target.isValid()) {
+            return;
+        }
+        Vector direction = target.getLocation().toVector().subtract(attacker.getLocation().toVector());
+        direction.setY(0.0);
+        if (direction.lengthSquared() < 0.0001) {
+            direction = attacker.getLocation().getDirection().setY(0.0);
+        }
+        if (direction.lengthSquared() < 0.0001) {
+            return;
+        }
+        direction.normalize().multiply(strength);
+        // Flat knockback only: keep the push horizontal (no upward launch).
+        direction.setY(0.0);
+        final Vector pushed = target.getVelocity().add(direction);
+        if (pushed.getY() > 0.0) {
+            pushed.setY(0.0);
+        }
+        target.setVelocity(pushed);
+    }
+
+    /** True for a tracked zombie itself or a projectile shot by one. */
+    protected boolean isZombieOrOwnedProjectile(final Entity damager) {
+        if (damager == null) {
+            return false;
+        }
+        if (zombies.containsKey(damager.getUniqueId())) {
+            return true;
+        }
+        if (damager instanceof Projectile projectile) {
+            final ProjectileSource shooter = projectile.getShooter();
+            return shooter instanceof Entity shooterEntity
+                    && zombies.containsKey(shooterEntity.getUniqueId());
+        }
+        return false;
+    }
+
+    /**
+     * Applies damage that must bypass the Knife-only melee gate in
+     * {@link #handleEntityDamageByEntity}. Runs synchronously on the server
+     * thread; the marker is removed in a finally block.
+     */
+    public void damageZombieFromSession(final LivingEntity target, final Player attacker, final double amount) {
+        final UUID victimId = target.getUniqueId();
+        internalDamageVictims.add(victimId);
+        try {
+            target.damage(withInstaKill(target, amount), attacker);
+            // Vanilla damage from a player source nudges the victim upward; the
+            // original game only pushes zombies back along the ground.
+            if (target.isValid() && target.getVelocity().getY() > 0.0) {
+                final Vector v = target.getVelocity();
+                target.setVelocity(new Vector(v.getX(), 0.0, v.getZ()));
+            }
+        } finally {
+            internalDamageVictims.remove(victimId);
+        }
+    }
+
+    /**
+     * Insta Kill makes any session-delivered hit lethal against the M2 normal
+     * zombies. The local source exempts named special enemies and bosses, but
+     * M5 has not added those kinds yet; when it does, add that exemption here.
+     */
+    protected double withInstaKill(final LivingEntity target, final double baseDamage) {
+        if (session == null || session.getPhase() != GamePhase.RUNNING || target == null
+                || !zombies.containsKey(target.getUniqueId())) {
+            return baseDamage;
+        }
+        if (!session.isPowerUpActive(PowerUpType.INSTA_KILL, System.currentTimeMillis())) {
+            return baseDamage;
+        }
+        return Math.max(baseDamage, target.getHealth() + 1_000.0);
+    }
+
+    protected List<Player> onlineParticipants() {
+        final List<Player> result = new ArrayList<>();
+        if (session == null) {
+            return result;
+        }
+        for (final GamePlayer gp : session.getPlayers()) {
+            final Player player = Bukkit.getPlayer(gp.getUuid());
+            if (player != null && player.isOnline()) {
+                result.add(player);
+            }
+        }
+        return result;
+    }
+
+    protected void send(final CommandSender sender, final String message, final NamedTextColor color) {
+        if (sender != null) {
+            sender.sendMessage(Component.text(message, color));
+        }
+    }
+
+    protected void broadcast(final String message, final NamedTextColor color) {
+        broadcast(onlineParticipants(), message, color);
+    }
+
+    protected static void broadcast(final List<Player> players, final String message, final NamedTextColor color) {
+        for (final Player player : players) {
+            if (player != null && player.isOnline()) {
+                player.sendMessage(Component.text(message, color));
+            }
+        }
+    }
+
+    protected static void actionBar(final Player player, final String message, final NamedTextColor color) {
+        player.sendActionBar(Component.text(message, color));
+    }
+
+    /**
+     * Sends transient actionbar feedback and reserves the actionbar for a
+     * short moment so the 0.5s HUD tick (and state-update HUD calls) cannot
+     * overwrite hit/kill/reload/door messages before the player can read them.
+     */
+    protected void feedback(final Player player, final String message,
+                          final NamedTextColor color) {
+        feedback(player, message, color, 900L);
+    }
+
+    protected void feedback(final Player player, final String message,
+                          final NamedTextColor color, final long holdMillis) {
+        actionBar(player, message, color);
+        actionBarUntil.put(player.getUniqueId(),
+                System.currentTimeMillis() + Math.max(0L, holdMillis));
+    }
+
+    protected void showTitleAll(final String title, final String subtitle,
+                              final NamedTextColor titleColor, final NamedTextColor subtitleColor) {
+        final Title shown = Title.title(
+                Component.text(title, titleColor),
+                Component.text(subtitle, subtitleColor),
+                Title.Times.times(Duration.ofMillis(150), Duration.ofMillis(900), Duration.ofMillis(250)));
+        for (final Player player : onlineParticipants()) {
+            player.showTitle(shown);
+        }
+    }
+
+    protected static void cancelTask(final BukkitTask task) {
+        if (task != null) {
+            try {
+                task.cancel();
+            } catch (final RuntimeException ignored) {
+                // already cancelled
+            }
+        }
+    }
+
+    /** Cancels every pending Rainbow/Ultimate Pistol burst and clears their in-flight guards. */
+    protected void cancelBurstTasks() {
+        for (final BukkitTask task : new ArrayList<>(burstTasks)) {
+            cancelTask(task);
+        }
+        burstTasks.clear();
+        activeBursts.clear();
+    }
+
+    /** Cancels pending wave tasks and forgets the wave counters (round end / cleanup). */
+    protected void resetWaveState() {
+        cancelWaveTasks();
+        wavesSpawned = 0;
+        wavesTotal = 0;
+        wavesReleased = new boolean[0];
+    }
+}

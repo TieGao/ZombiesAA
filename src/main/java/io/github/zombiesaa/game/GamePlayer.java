@@ -1,9 +1,20 @@
 package io.github.zombiesaa.game;
 
+import io.github.zombiesaa.components.ArmorTier;
+import io.github.zombiesaa.components.PerkType;
+import io.github.zombiesaa.components.SkillType;
 import io.github.zombiesaa.weapon.WeaponState;
 import io.github.zombiesaa.weapon.WeaponType;
 
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.EnumMap;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -23,10 +34,30 @@ public final class GamePlayer {
     private final WeaponState pistol;
     private final WeaponState rifle;
     private final WeaponState shotgun;
+    /**
+     * States for every other form in the 27-form catalog. Created lazily on
+     * first use so a player does not pay for 27 state objects up front, while
+     * the original four states above stay eager for M3-0 compatibility.
+     */
+    private final Map<WeaponType, WeaponState> extraWeaponStates = new EnumMap<>(WeaponType.class);
+    /** Puncher-family special (multi-target knockback) cooldown deadlines. */
+    private final Map<io.github.zombiesaa.weapon.WeaponFamily, Long> specialReadyAtMillis =
+            new EnumMap<>(io.github.zombiesaa.weapon.WeaponFamily.class);
 
     private long gold;
     private int kills;
     private boolean downed;
+
+    /** Highest armor ladder tier owned, or null before buying Leather. */
+    private ArmorTier armorTier;
+    /** Permanent-for-this-session perks bought at AA vending machines. */
+    private final EnumSet<PerkType> perks = EnumSet.noneOf(PerkType.class);
+    /** Extra Health tiers bought (0..10). */
+    private int extraHealthTier;
+    /** Skill in hotbar slot 5 (inventory index 4), or null. */
+    private SkillType skill;
+    /** Monotonic millisecond deadline for the next skill use. */
+    private long skillReadyAtMillis;
 
     /**
      * Creates a player with 0 gold, 0 kills, not downed, and full weapon
@@ -129,6 +160,24 @@ public final class GamePlayer {
             return false;
         }
         downed = true;
+        // AA rule (local source: 武器/护甲保留，Perk 死亡丢失): going down
+        // removes all vending-machine perks and Extra Health tiers. Armor,
+        // weapon ammo/upgrades and the slot-5 skill stay (skill retention is
+        // marked "待核" in the source notes; current choice keeps it).
+        clearPerks();
+        return true;
+    }
+
+    /**
+     * Revives a downed player (Team Machine Full Revive or a teammate revive).
+     *
+     * @return {@code true} only on the transition downed -> alive
+     */
+    public boolean revive() {
+        if (!downed) {
+            return false;
+        }
+        downed = false;
         return true;
     }
 
@@ -136,11 +185,189 @@ public final class GamePlayer {
         return downed;
     }
 
+    // ------------------------------------------------------------------
+    // M4 components: armor, perks and the skill slot
+    // ------------------------------------------------------------------
+
+    /** Highest purchased armor tier, or {@code null} when no armor was bought. */
+    public ArmorTier getArmorTier() {
+        return armorTier;
+    }
+
+    /** Package-private: purchases go through {@link GameSession}. */
+    void setArmorTier(final ArmorTier tier) {
+        this.armorTier = tier;
+    }
+
+    public boolean hasPerk(final PerkType perk) {
+        return perk != null && perks.contains(perk);
+    }
+
     /**
-     * Returns the live weapon state for a weapon. Every base weapon is created
-     * at construction time and shared for the player's lifetime (ammo, reload
-     * and per-weapon cooldown changes persist across calls and across gun
-     * switches).
+     * Unmodifiable live view of owned perks. Useful for HUD/status; callers
+     * must not cast it back to the mutable set.
+     */
+    public Set<PerkType> getPerks() {
+        return Collections.unmodifiableSet(perks);
+    }
+
+    /**
+     * Grants a perk. Extra Health increments its tier up to
+     * {@link PerkType#MAX_EXTRA_HEALTH_TIER}. Package-private: purchases go
+     * through {@link GameSession}.
+     *
+     * @return {@code true} if the player's perk state changed
+     */
+    public boolean grantPerk(final PerkType perk) {
+        if (perk == null) {
+            return false;
+        }
+        if (perk == PerkType.EXTRA_HEALTH) {
+            if (extraHealthTier >= PerkType.MAX_EXTRA_HEALTH_TIER) {
+                return false;
+            }
+            extraHealthTier++;
+            perks.add(perk);
+            return true;
+        }
+        return perks.add(perk);
+    }
+
+    /**
+     * Removes a perk completely. Extra Health is tiered, so removing it clears
+     * every tier and returns the player to base max health. Package-private:
+     * gameplay removals go through {@link GameSession}/{@link GameManager}.
+     *
+     * @return {@code true} if the player's perk state changed
+     */
+    public boolean removePerk(final PerkType perk) {
+        if (perk == null) {
+            return false;
+        }
+        if (perk == PerkType.EXTRA_HEALTH) {
+            final boolean changed = perks.remove(perk) || extraHealthTier > 0;
+            extraHealthTier = 0;
+            return changed;
+        }
+        return perks.remove(perk);
+    }
+
+    /**
+     * Removes every perk and resets Extra Health to tier zero.
+     *
+     * @return {@code true} if any perk state was removed
+     */
+    public boolean clearPerks() {
+        if (perks.isEmpty() && extraHealthTier == 0) {
+            return false;
+        }
+        perks.clear();
+        extraHealthTier = 0;
+        return true;
+    }
+
+    public int getExtraHealthTier() {
+        return extraHealthTier;
+    }
+
+    /**
+     * Max health in half-hearts/HP granted by Extra Health. Each AA tier is
+     * modelled as +2 HP (one heart) here; the local sources give the tier
+     * count and prices but not the per-tier HP amount, so this is a documented
+     * remake assumption (max 20 base + 20 bonus = 40 HP at tier X).
+     */
+    public double getMaxHealth() {
+        return 20.0 + extraHealthTier * 2.0;
+    }
+
+    /** Quick Revive changes revive time 1.5s -> 0.3s. */
+    public long getReviveDurationMillis() {
+        return hasPerk(PerkType.QUICK_REVIVE) ? 300L : 1_500L;
+    }
+
+    /** Quick Fire raises fire rate by 25%: base interval / 1.25 = 80%. */
+    public long getFireIntervalMillis(final WeaponType type) {
+        if (type == null) {
+            return 0L;
+        }
+        final long base = type.getFireIntervalMillis();
+        if (!type.isFirearm() || !hasPerk(PerkType.QUICK_FIRE)) {
+            return base;
+        }
+        return Math.max(1L, (long) Math.floor(base * 100.0 / 125.0));
+    }
+
+    public SkillType getSkill() {
+        return skill;
+    }
+
+    /**
+     * Sets (or replaces) the slot-5 skill and clears its cooldown. Used when a
+     * Lucky Chest rolls a skill reward.
+     */
+    public void setSkill(final SkillType newSkill) {
+        this.skill = newSkill;
+        this.skillReadyAtMillis = 0L;
+    }
+
+    public boolean isSkillReady(final long now) {
+        return skill != null && now >= skillReadyAtMillis;
+    }
+
+    public long getSkillCooldownRemainingMillis(final long now) {
+        if (skill == null || now >= skillReadyAtMillis) {
+            return 0L;
+        }
+        return skillReadyAtMillis - now;
+    }
+
+    public void startSkillCooldown(final long now) {
+        if (skill != null) {
+            skillReadyAtMillis = now + skill.getCooldownMillis();
+        }
+    }
+
+    /**
+     * Whether a weapon family's special action (The Puncher's multi-target
+     * knockback) is ready at {@code now}. Families without a special action
+     * are always ready.
+     */
+    public boolean isSpecialReady(final io.github.zombiesaa.weapon.WeaponFamily family, final long now) {
+        if (family == null) {
+            return false;
+        }
+        return now >= specialReadyAtMillis.getOrDefault(family, 0L);
+    }
+
+    /**
+     * Attempts to consume a special action cooldown. Returns {@code true} and
+     * starts a new cooldown when the action is ready; returns {@code false}
+     * while it is still cooling down.
+     */
+    public boolean tryUseSpecial(final io.github.zombiesaa.weapon.WeaponFamily family,
+                                 final long now, final long cooldownMillis) {
+        if (family == null || cooldownMillis < 0L || !isSpecialReady(family, now)) {
+            return false;
+        }
+        specialReadyAtMillis.put(family, now + cooldownMillis);
+        return true;
+    }
+
+    /** Remaining special cooldown in milliseconds, or 0 when ready/unknown. */
+    public long getSpecialCooldownRemainingMillis(final io.github.zombiesaa.weapon.WeaponFamily family,
+                                                  final long now) {
+        if (family == null) {
+            return 0L;
+        }
+        return Math.max(0L, specialReadyAtMillis.getOrDefault(family, 0L) - now);
+    }
+
+    /**
+     * Returns the live weapon state for a weapon form. The original four base
+     * forms are created at construction time; every other form in the
+     * 27-form catalog is created lazily and then shared for the player's
+     * lifetime (ammo, reload and per-weapon cooldown changes persist across
+     * calls and across gun switches).
      *
      * @param type weapon type, may be null
      * @return the weapon state, or {@code null} if {@code type} is null
@@ -154,7 +381,41 @@ public final class GamePlayer {
             case PISTOL -> pistol;
             case RIFLE -> rifle;
             case SHOTGUN -> shotgun;
+            default -> extraWeaponStates.computeIfAbsent(type, WeaponState::new);
         };
+    }
+
+    /**
+     * All weapon states currently owned/created for this player (the original
+     * four plus lazily-created forms), in catalog order for the original four
+     * and creation order for the rest.
+     */
+    public Collection<WeaponState> getOwnedWeaponStates() {
+        final List<WeaponState> states = new ArrayList<>(4 + extraWeaponStates.size());
+        states.add(knife);
+        states.add(pistol);
+        states.add(rifle);
+        states.add(shotgun);
+        states.addAll(extraWeaponStates.values());
+        return Collections.unmodifiableList(states);
+    }
+
+    /**
+     * Advances a held weapon to its next upgrade form. The old form's state is
+     * kept untouched; the new form receives its own state (full ammo the first
+     * time it is created). Returns {@code null} when the form is not
+     * upgradable.
+     */
+    public WeaponType upgradeWeapon(final WeaponType current) {
+        if (current == null) {
+            return null;
+        }
+        final WeaponType next = current.nextUpgrade();
+        if (next == null) {
+            return null;
+        }
+        getWeapon(next);
+        return next;
     }
 
     public WeaponState getKnife() {

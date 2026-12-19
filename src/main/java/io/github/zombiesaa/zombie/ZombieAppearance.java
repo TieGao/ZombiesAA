@@ -1,0 +1,456 @@
+package io.github.zombiesaa.zombie;
+
+import org.bukkit.Color;
+import org.bukkit.Material;
+import org.bukkit.entity.AbstractCubeMob;
+import org.bukkit.entity.Creeper;
+import org.bukkit.entity.EntityType;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Wolf;
+import org.bukkit.entity.Zombie;
+import org.bukkit.inventory.EntityEquipment;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.inventory.meta.LeatherArmorMeta;
+
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * Appearance ("skin") of one Alien Arcadium zombie kind, transcribed from
+ * {@code docs/AA僵尸实体与头颅方案表.md} (2026-12-19): vanilla entity body +
+ * optional player-head texture ({@link ZombieHead}) + armor / hand items, as
+ * the original game does it (no resource pack).
+ *
+ * <p>Rounds 1-60 spawn every {@link ZombieKind} except the EARTHWORM summon
+ * (see {@code 02_数值表/AA全回合刷怪表.json} + zombiesutils 2.7.1 wave data),
+ * and every {@code ZombieKind.id()} resolves through {@link #of(ZombieKind)} to
+ * a non-null entry registered here (by direct id or alias): {@code alien},
+ * {@code eye_hunter}, {@code pig_zombie}, {@code space_grunt},
+ * {@code worm_zombie}, {@code space_blaster}, {@code rainbow_zombie},
+ * {@code blob}, {@code sentinel}, {@code clown}, {@code ghast},
+ * {@code chagluglu}, {@code iron_golem}, {@code giant}, {@code giant_iron},
+ * {@code giant_diamond}, {@code magma_blob}, {@code mega_blob}, plus the
+ * R31-R60 additions {@code the_old_one} (aliases old_one / o1),
+ * {@code mega_magma}, {@code mini_space_blaster} and {@code charged_creeper}.
+ * The remaining entries (incl. {@code rainbow_giant}, {@code blaze},
+ * {@code world_ender}, ...) are the table's wider roster for future rounds.
+ * Unknown ids fall back to a plain zombie body.</p>
+ *
+ * <p>2026-12-19 15:04 head update: all 13 named zombie-type monsters now have
+ * a player head from the table's §2 (12 head textures; The Old One and Rainbow
+ * Zombie share Sheldon J. Plankton). Da Bomb wears Bob-Omb (no TNT fallback),
+ * Molten Zombie Fire Golem, Fire Lord Surtur (still holding its blaze rod),
+ * Rainbow Zombie Plankton (still holding its golden shovel) and The Old One
+ * Plankton (still holding its diamond sword).</p>
+ */
+public final class ZombieAppearance {
+    private static final Map<String, ZombieAppearance> BY_ID = new LinkedHashMap<>();
+    private static final Map<String, String> ALIASES = new LinkedHashMap<>();
+
+    private final String id;
+    private final String displayName;
+    private final EntityType entityType;
+    private final boolean baby;
+    private final ZombieHead head;
+    private final Material helmet;
+    private final Material chestplate;
+    private final Material leggings;
+    private final Material boots;
+    private final Material mainHand;
+    private final Material offHand;
+    private final boolean charged;
+    private final boolean angry;
+    private final boolean invisible;
+    private final boolean enchantedGear;
+    /** DYE_AURORA animation flag (rainbow leather armour: recoloured every 2 ticks). */
+    private final boolean rainbowArmor;
+    /** Static leather dye RGB (-1 = untinted). Ignored when rainbowArmor is true. */
+    private final int leatherColor;
+    private final int slimeSize;
+    private final String note;
+
+    private ZombieAppearance(final Builder b) {
+        this.id = b.id;
+        this.displayName = b.displayName;
+        this.entityType = b.entityType;
+        this.baby = b.baby;
+        this.head = b.head;
+        this.helmet = b.helmet;
+        this.chestplate = b.chestplate;
+        this.leggings = b.leggings;
+        this.boots = b.boots;
+        this.mainHand = b.mainHand;
+        this.offHand = b.offHand;
+        this.charged = b.charged;
+        this.angry = b.angry;
+        this.invisible = b.invisible;
+        this.enchantedGear = b.enchantedGear;
+        this.rainbowArmor = b.rainbowArmor;
+        this.leatherColor = b.leatherColor;
+        this.slimeSize = b.slimeSize;
+        this.note = b.note;
+    }
+
+    public String id() {
+        return id;
+    }
+
+    public String displayName() {
+        return displayName;
+    }
+
+    public EntityType entityType() {
+        return entityType;
+    }
+
+    public boolean baby() {
+        return baby;
+    }
+
+    /** Slime / Magma Cube body size for the cube kinds (0 for non-cube kinds / no override). */
+    public int slimeSize() {
+        return slimeSize;
+    }
+
+    /** True when the leather armour pieces cycle the DYE_AURORA rainbow colours (every 2 ticks). */
+    public boolean rainbowArmor() {
+        return rainbowArmor;
+    }
+
+    /** Static leather dye RGB (-1 when none); ignored for rainbowArmor kinds. */
+    public int leatherColor() {
+        return leatherColor;
+    }
+
+    /** Player-head texture worn in the helmet slot, or null. */
+    public ZombieHead head() {
+        return head;
+    }
+
+    public boolean charged() {
+        return charged;
+    }
+
+    public boolean angry() {
+        return angry;
+    }
+
+    public String note() {
+        return note;
+    }
+
+    // ------------------------------------------------------------------
+    // Registry
+    // ------------------------------------------------------------------
+
+    private static ZombieAppearance register(final ZombieAppearance a, final String... aliases) {
+        BY_ID.put(a.id, a);
+        for (final String alias : aliases) {
+            ALIASES.put(alias, a.id);
+        }
+        return a;
+    }
+
+    static {
+        // --- head-skin zombies (table §2) ---
+        register(new Builder("alien", "Alien", EntityType.ZOMBIE)
+                .head(ZombieHead.GREEN_ALIEN_PLUSHIE)
+                .chestplate(Material.LEATHER_CHESTPLATE).leggings(Material.LEATHER_LEGGINGS)
+                .boots(Material.LEATHER_BOOTS).leatherColor(0x4FA33A)
+                .mainHand(Material.WOODEN_AXE)
+                .note("§2 Green Alien Plushie head + 3/4 green leather armour (tofix3); weapon by round: wood axe → R8 stone axe → R9 iron axe (ZombieRoundStats)").build(),
+                "zombie", "zombie_alien", "normal_zombie");
+        register(new Builder("eye_hunter", "Eye Hunter", EntityType.SKELETON)
+                .head(ZombieHead.EYE_OF_ENDER)
+                .chestplate(Material.LEATHER_CHESTPLATE).leggings(Material.LEATHER_LEGGINGS)
+                .boots(Material.LEATHER_BOOTS).leatherColor(0x161616)
+                .mainHand(Material.BOW)
+                .note("§2 Eye of Ender head + 3/4 pure-black leather armour + bow (tofix3)").build(),
+                "eye_hunter_zombie");
+        register(new Builder("pig_zombie", "Pig Zombie", EntityType.ZOMBIFIED_PIGLIN)
+                .head(ZombieHead.EYE)
+                .chestplate(Material.GOLDEN_CHESTPLATE).leggings(Material.GOLDEN_LEGGINGS)
+                .boots(Material.GOLDEN_BOOTS).mainHand(Material.GOLDEN_SWORD)
+                .note("§2/§tofix3 Pig Zombie = Zombified Piglin base (NOT a Zombie) + Eye head + 3/4 gold armour + golden sword").build());
+        register(new Builder("worm_zombie", "Worm Zombie", EntityType.ZOMBIE)
+                .head(ZombieHead.SANDWORM)
+                .chestplate(Material.LEATHER_CHESTPLATE).leggings(Material.LEATHER_LEGGINGS)
+                .boots(Material.LEATHER_BOOTS).leatherColor(0x8C3F58)
+                .note("§2 Sandworm head + 3/4 dark-pink leather armour (tofix3); death → Earthworm").build(),
+                "worm", "earthworm_zombie");
+        register(new Builder("earthworm", "Earthworm", EntityType.ZOMBIE)
+                .baby(true).head(ZombieHead.SANDWORM)
+                .note("§4 summoned earthworm = baby zombie with Sandworm head").build(),
+                "earthworm_summon");
+        register(new Builder("space_grunt", "Space Grunt", EntityType.ZOMBIE)
+                .head(ZombieHead.ASTRONAUT_HELMET)
+                .chestplate(Material.LEATHER_CHESTPLATE).leggings(Material.LEATHER_LEGGINGS)
+                .boots(Material.LEATHER_BOOTS).leatherColor(0xF2F2F2)
+                .mainHand(Material.STONE_SWORD)
+                .note("§2 Astronaut Helmet head + 3/4 white leather armour; sword by round: stone → R18 iron → R29 diamond (ZombieRoundStats)").build(),
+                "space_crew");
+        register(new Builder("space_blaster", "Space Blaster", EntityType.ZOMBIE)
+                .head(ZombieHead.SPACE_CORE).mainHand(Material.IRON_HORSE_ARMOR)
+                .note("§2/§4 Space Core head, holds IRON_HORSE_ARMOR as gun").build());
+        register(new Builder("mini_space_blaster", "Mini Space Blaster", EntityType.ZOMBIE)
+                .baby(true).head(ZombieHead.SPACE_CORE).mainHand(Material.IRON_HORSE_ARMOR)
+                .note("§4 baby Space Blaster: Space Core head + IRON_HORSE_ARMOR").build(),
+                "mini_space_blaster_zombie");
+        register(new Builder("clown", "Clown", EntityType.ZOMBIE)
+                .head(ZombieHead.SCARY_CLOWN)
+                .note("§2 Clown = Scary Clown head").build());
+        register(new Builder("guardian_zombie", "Guardian Zombie", EntityType.ZOMBIE)
+                .head(ZombieHead.GUARDIAN)
+                .note("§4 Guardian head (old SEA_LANTERN fallback not used); laser attack stays").build(),
+                "guardian");
+
+        // --- vanilla mobs (table §3) ---
+        register(new Builder("chagluglu", "Chagluglu", EntityType.SQUID)
+                .note("§3 squid floating at ~2m").build(), "chgluglu");
+        register(new Builder("ghast", "Ghast", EntityType.GHAST)
+                .note("§3 ghast (upside-down spawn rotation not applied)").build());
+        register(new Builder("iron_golem", "Iron Golem", EntityType.IRON_GOLEM)
+                .note("§3 vanilla iron golem").build());
+        register(new Builder("charged_creeper", "Charged Creeper", EntityType.CREEPER)
+                .charged(true)
+                .note("§3 creeper, powered/charged").build());
+        register(new Builder("zombie_wolf", "Zombie Wolf", EntityType.WOLF)
+                .angry(true)
+                .note("§3 wolf, angry").build());
+        register(new Builder("blaze", "Blaze", EntityType.BLAZE)
+                .note("§3 vanilla blaze").build());
+        register(new Builder("world_ender", "World Ender", EntityType.WITHER_SKELETON)
+                .enchantedGear(true)
+                .helmet(Material.DIAMOND_HELMET).chestplate(Material.DIAMOND_CHESTPLATE)
+                .leggings(Material.DIAMOND_LEGGINGS).boots(Material.DIAMOND_BOOTS)
+                .mainHand(Material.DIAMOND_SWORD)
+                .note("§3 wither skeleton + enchanted diamond armor + diamond sword (R101 boss)").build());
+        register(new Builder("blob", "Slime Blob", EntityType.SLIME)
+                .slimeSize(4).note("§3 slime (normal blob)").build(), "slime_blob", "slime");
+        register(new Builder("mega_blob", "Mega Blob", EntityType.SLIME)
+                .slimeSize(23).note("§3 very large slime — 7-stage split stage 1 (NBT Size 23, 12.24 blocks)").build(), "mega_slime");
+        register(new Builder("magma_blob", "Magma Blob", EntityType.MAGMA_CUBE)
+                .slimeSize(4).note("§3 magma cube").build());
+        register(new Builder("mega_magma", "Mega Magma", EntityType.MAGMA_CUBE)
+                .slimeSize(23).note("§3 very large magma cube — 7-stage split stage 1 (NBT Size 23, 90 armour)").build());
+
+        // --- vanilla zombie + helmet/hand items (table §4) ---
+        register(new Builder("da_bomb", "Da Bomb", EntityType.ZOMBIE)
+                .baby(true).head(ZombieHead.BOB_OMB)
+                .note("§2/§4 baby zombie wearing the Bob-Omb head (TNT fallback no longer used)").build(),
+                "boom", "dabomb", "da_bomb_zombie");
+        register(new Builder("fire_lord", "Fire Lord", EntityType.ZOMBIE)
+                .head(ZombieHead.SURTUR)
+                .mainHand(Material.BLAZE_ROD)
+                .note("§2/§4 Surtur head + still holding a blaze rod (burn aura not modelled here)").build());
+        register(new Builder("rainbow_zombie", "Rainbow Zombie", EntityType.ZOMBIE)
+                .head(ZombieHead.SHELDON_J_PLANKTON)
+                .chestplate(Material.LEATHER_CHESTPLATE).leggings(Material.LEATHER_LEGGINGS)
+                .boots(Material.LEATHER_BOOTS).rainbowArmor(true)
+                .mainHand(Material.GOLDEN_SHOVEL)
+                .note("§2/§4 Sheldon J. Plankton head + 3/4 rainbow leather armour (DYE_AURORA, 2 ticks/frame) + GOLDEN_SHOVEL (rainbow rifle)").build());
+        register(new Builder("giant", "Giant", EntityType.GIANT)
+                .chestplate(Material.GOLDEN_CHESTPLATE).leggings(Material.GOLDEN_LEGGINGS)
+                .boots(Material.GOLDEN_BOOTS)
+                .note("§4 giant: gold armour stage (rounds 15/20)").build(),
+                "giant_gold", "giant_zombie");
+        register(new Builder("giant_iron", "Giant (Iron)", EntityType.GIANT)
+                .chestplate(Material.IRON_CHESTPLATE).leggings(Material.IRON_LEGGINGS)
+                .boots(Material.IRON_BOOTS)
+                .note("§4 iron-armour giant stage (rounds 22/24 in the archive)").build());
+        register(new Builder("giant_diamond", "Giant (Diamond)", EntityType.GIANT)
+                .chestplate(Material.DIAMOND_CHESTPLATE).leggings(Material.DIAMOND_LEGGINGS)
+                .boots(Material.DIAMOND_BOOTS)
+                .note("§4 diamond-armour giant stage (round 30+)").build());
+        register(new Builder("rainbow_giant", "Rainbow Giant", EntityType.GIANT)
+                .chestplate(Material.LEATHER_CHESTPLATE).leggings(Material.LEATHER_LEGGINGS)
+                .boots(Material.LEATHER_BOOTS).rainbowArmor(true)
+                .mainHand(Material.GOLDEN_SWORD)
+                .note("§tofix3 Rainbow Giant: rainbow leather armour (DYE_AURORA) + golden sword (lower defence than regular giants)").build());
+        register(new Builder("molten_zombie", "Molten Zombie", EntityType.ZOMBIE)
+                .head(ZombieHead.FIRE_GOLEM)
+                .chestplate(Material.LEATHER_CHESTPLATE).leggings(Material.LEATHER_LEGGINGS)
+                .boots(Material.LEATHER_BOOTS).mainHand(Material.GOLDEN_SWORD)
+                .note("§2/§4 Fire Golem head + leather armor + golden sword (like DE magma zombies)").build());
+        register(new Builder("the_old_one", "The Old One", EntityType.ZOMBIE)
+                .baby(true).head(ZombieHead.SHELDON_J_PLANKTON).mainHand(Material.DIAMOND_SWORD)
+                .note("§2/§4 baby zombie with Sheldon J. Plankton head + diamond sword (R102-105 uses paper in M5)").build(),
+                "old_one", "o1");
+        register(new Builder("sentinel", "Sentinel", EntityType.ZOMBIE)
+                .invisible(true).head(ZombieHead.SENTINEL)
+                .note("§2/§六 invisible zombie body + Sentinel head (tofix 16:0x hash e17a5582...) — only the head is visible").build());
+    }
+
+    /** Normalises an id: lower-case, spaces/dashes to underscores. */
+    public static String normalise(final String raw) {
+        return raw == null ? null : raw.trim().toLowerCase(Locale.ROOT).replace(' ', '_').replace('-', '_');
+    }
+
+    /** Appearance by id or alias, or null when unknown. */
+    public static ZombieAppearance byId(final String raw) {
+        final String id = normalise(raw);
+        if (id == null) {
+            return null;
+        }
+        final ZombieAppearance direct = BY_ID.get(id);
+        if (direct != null) {
+            return direct;
+        }
+        final String canonical = ALIASES.get(id);
+        return canonical == null ? null : BY_ID.get(canonical);
+    }
+
+    /** Appearance for a spawnable kind (all 18 kinds are configured), or null when unconfigured. */
+    public static ZombieAppearance of(final ZombieKind kind) {
+        return kind == null ? null : byId(kind.id());
+    }
+
+    public static Map<String, ZombieAppearance> all() {
+        return Collections.unmodifiableMap(BY_ID);
+    }
+
+    // ------------------------------------------------------------------
+    // Applying the appearance to a freshly spawned entity
+    // ------------------------------------------------------------------
+
+    /**
+     * Applies body-shape traits (baby/charged/angry/invisible/slime size).
+     * Entity type itself is chosen before spawning via {@link #entityType()}.
+     */
+    public void applyBody(final LivingEntity living) {
+        if (living instanceof Zombie zombie) {
+            if (baby) {
+                zombie.setBaby();
+            } else {
+                zombie.setAdult();
+            }
+            zombie.setShouldBurnInDay(false);
+        }
+        if (living instanceof org.bukkit.entity.AbstractSkeleton skeleton) {
+            skeleton.setShouldBurnInDay(false);
+        }
+        if (living instanceof Creeper creeper && charged) {
+            creeper.setPowered(true);
+        }
+        if (living instanceof Wolf wolf && angry) {
+            wolf.setAngry(true);
+        }
+        // Paper 26.2: Slime and MagmaCube are siblings (both extend
+        // AbstractCubeMob); MagmaCube is NOT a Slime. Use the common cube type
+        // so magma_blob really gets its size 4 (and split children their
+        // half size).
+        if (living instanceof AbstractCubeMob cube && slimeSize > 0) {
+            cube.setSize(slimeSize);
+        }
+        if (invisible) {
+            living.setInvisible(true);
+        }
+    }
+
+    /**
+     * Fills the equipment slots with the table's loadout. The caller has
+     * already cleared every slot and zeroed all drop chances.
+     */
+    public void applyEquipment(final EntityEquipment equipment) {
+        if (equipment == null) {
+            return;
+        }
+        if (head != null) {
+            equipment.setHelmet(head.createItem());
+        } else if (helmet != null) {
+            equipment.setHelmet(armorItem(helmet, enchantedGear));
+        }
+        if (chestplate != null) {
+            equipment.setChestplate(armorItem(chestplate, enchantedGear));
+        }
+        if (leggings != null) {
+            equipment.setLeggings(armorItem(leggings, enchantedGear));
+        }
+        if (boots != null) {
+            equipment.setBoots(armorItem(boots, enchantedGear));
+        }
+        if (mainHand != null) {
+            equipment.setItemInMainHand(item(mainHand, enchantedGear));
+        }
+        if (offHand != null) {
+            equipment.setItemInOffHand(item(offHand, enchantedGear));
+        }
+    }
+
+    /**
+     * Armour-piece item: a leather piece gets the kind's static leather dye
+     * ({@link #leatherColor}) when set and not animated. Rainbow-armour kinds
+     * ({@link #rainbowArmor}) are left untinted here — the runtime's
+     * DYE_AURORA tick recolours them every 2 ticks.
+     */
+    private ItemStack armorItem(final Material material, final boolean glint) {
+        final ItemStack stack = item(material, glint);
+        if (!rainbowArmor && leatherColor >= 0 && stack.getItemMeta() instanceof LeatherArmorMeta meta) {
+            meta.setColor(Color.fromRGB(leatherColor));
+            stack.setItemMeta(meta);
+        }
+        return stack;
+    }
+
+    private static ItemStack item(final Material material, final boolean glint) {
+        final ItemStack stack = new ItemStack(material);
+        if (glint && stack.getItemMeta() != null) {
+            final ItemMeta meta = stack.getItemMeta();
+            meta.setEnchantmentGlintOverride(true);
+            stack.setItemMeta(meta);
+        }
+        return stack;
+    }
+
+    private static final class Builder {
+        private final String id;
+        private final String displayName;
+        private final EntityType entityType;
+        private boolean baby;
+        private ZombieHead head;
+        private Material helmet;
+        private Material chestplate;
+        private Material leggings;
+        private Material boots;
+        private Material mainHand;
+        private Material offHand;
+        private boolean charged;
+        private boolean angry;
+        private boolean invisible;
+        private boolean enchantedGear;
+        private boolean rainbowArmor;
+        private int leatherColor = -1;
+        private int slimeSize;
+        private String note = "";
+
+        private Builder(final String id, final String displayName, final EntityType entityType) {
+            this.id = id;
+            this.displayName = displayName;
+            this.entityType = entityType;
+        }
+
+        private Builder baby(final boolean v) { this.baby = v; return this; }
+        private Builder head(final ZombieHead v) { this.head = v; return this; }
+        private Builder helmet(final Material v) { this.helmet = v; return this; }
+        private Builder chestplate(final Material v) { this.chestplate = v; return this; }
+        private Builder leggings(final Material v) { this.leggings = v; return this; }
+        private Builder boots(final Material v) { this.boots = v; return this; }
+        private Builder mainHand(final Material v) { this.mainHand = v; return this; }
+        private Builder offHand(final Material v) { this.offHand = v; return this; }
+        private Builder charged(final boolean v) { this.charged = v; return this; }
+        private Builder angry(final boolean v) { this.angry = v; return this; }
+        private Builder invisible(final boolean v) { this.invisible = v; return this; }
+        private Builder enchantedGear(final boolean v) { this.enchantedGear = v; return this; }
+        private Builder rainbowArmor(final boolean v) { this.rainbowArmor = v; return this; }
+        private Builder leatherColor(final int rgb) { this.leatherColor = rgb; return this; }
+        private Builder slimeSize(final int v) { this.slimeSize = v; return this; }
+        private Builder note(final String v) { this.note = v; return this; }
+
+        private ZombieAppearance build() {
+            return new ZombieAppearance(this);
+        }
+    }
+}

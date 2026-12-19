@@ -7,13 +7,23 @@ description: Alien Arcadium remake - multi-world loader, party system and M2 min
 commands:
   zombies:
     description: Zombies multi-world, map and game admin commands
-    usage: /zombies <worlds|tp <player> <key>|spawn <key>|start <map> [player...]|stop|status|reload|debug ...|selftest>
+    usage: /zombies <worlds|tp <player> <key>|spawn <key>|start <map> [player...]|stop|status|gui [player]|reload|debug ...|selftest>
     aliases: [zb]
+    permission: zombies.admin
+  zgui:
+    description: Open the quick item/perk/weapon admin container menu
+    usage: /zgui [player]
+    aliases: [zg, zmenu]
     permission: zombies.admin
   party:
     description: Manage a Zombies party
     usage: /party <invite|accept|leave|kick|list|disband|join <map>>
     permission: zombies.play
+  zombiesmark:
+    description: Mark buildings / points / unlock points while authoring the AA map
+    usage: /zombiesmark <add|block|list|remove|tp|clear|reload> [category] [label...]
+    aliases: [zm, zmark]
+    permission: zombies.admin
 permissions:
   zombies.admin:
     description: Allows Zombies admin commands

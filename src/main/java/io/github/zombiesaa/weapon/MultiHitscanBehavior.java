@@ -1,0 +1,140 @@
+package io.github.zombiesaa.weapon;
+
+import io.github.zombiesaa.game.CombatRules;
+import io.github.zombiesaa.game.GamePhase;
+import io.github.zombiesaa.game.GamePlayer;
+import io.github.zombiesaa.game.GameRuntimeBase.HitAccumulator;
+import io.github.zombiesaa.game.GameRuntimeBase.PelletTrace;
+import io.github.zombiesaa.game.GameRuntimeBase.TrackedZombie;
+import org.bukkit.Location;
+import org.bukkit.Sound;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Player;
+import org.bukkit.scheduler.BukkitTask;
+import org.bukkit.util.Vector;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * MULTI_HITSCAN: Ultimate Pistol's 2-round burst and the Rainbow Rifle's
+ * 3-round (base) / 4-round (I-III) burst. One trigger pull starts the normal
+ * weapon cooldown; the first projectile is already paid for by {@code tryFire},
+ * and every follow-up projectile consumes exactly one magazine round at the
+ * moment it fires (2026-12-19 user feedback: burst guns must lose ammunition
+ * one round at a time, not the whole burst up front). Rounds are delivered one
+ * per server tick (50 ms apart) so each one has its own tracer, muzzle flash,
+ * sound and hit feedback. If the magazine empties mid-burst only the fired
+ * projectiles are paid for and the normal auto-reload starts. Aim is re-read
+ * for each follow-up round so the burst can track a moving crosshair;
+ * switching weapons or ending the session cancels the remaining rounds.
+ */
+public final class MultiHitscanBehavior implements WeaponBehavior {
+    @Override
+    public void fire(final WeaponContext ctx, final Player player, final GamePlayer gp,
+                     final WeaponType type, final Location eye, final Vector aim,
+                     final Location muzzle, final long now, final int firedRounds) {
+        final UUID playerId = player.getUniqueId();
+        if (!ctx.beginBurst(playerId)) {
+            return;
+        }
+        final int shots = Math.max(1, type.getPellets());
+        fireOneMultiProjectile(ctx, player, gp, type, now, 1, shots, true);
+        if (shots <= 1) {
+            ctx.endBurst(playerId);
+            return;
+        }
+        final int[] fired = {1};
+        final BukkitTask[] holder = new BukkitTask[1];
+        final BukkitTask task = ctx.scheduleBurst(() -> {
+            if (ctx.session() == null || ctx.isCleaningUp() || ctx.session().getPhase() != GamePhase.RUNNING
+                    || !player.isOnline() || gp.isDowned()
+                    || ctx.weaponItems().weaponOf(player.getInventory().getItemInMainHand()) != type) {
+                ctx.cancelBurstTask(holder[0]);
+                ctx.endBurst(playerId);
+                return;
+            }
+            // 2026-12-19: one magazine round is consumed per projectile, right
+            // before it fires. A dry magazine stops the burst and starts the
+            // normal auto-reload (only the rounds actually fired are spent).
+            final WeaponState state = gp.getWeapon(type);
+            if (state == null || state.consumeAmmo(1) != 1) {
+                ctx.cancelBurstTask(holder[0]);
+                ctx.endBurst(playerId);
+                ctx.autoReloadAfterEmpty(player, gp, type);
+                return;
+            }
+            fired[0]++;
+            fireOneMultiProjectile(ctx, player, gp, type, System.currentTimeMillis(), fired[0], shots, false);
+            if (fired[0] >= shots) {
+                ctx.cancelBurstTask(holder[0]);
+                ctx.endBurst(playerId);
+                if (state.getAmmoInMagazine() <= 0) {
+                    ctx.autoReloadAfterEmpty(player, gp, type);
+                }
+            }
+        });
+        holder[0] = task;
+    }
+
+    /**
+     * One round of a multi-projectile burst. Independent hitscan trace through
+     * the weapon's spread fan; each landed round pays its own hit gold and
+     * shows its own hit feedback. Follow-up rounds also play a short shot
+     * sound and muzzle flash.
+     */
+    private void fireOneMultiProjectile(final WeaponContext ctx, final Player player, final GamePlayer gp,
+                                        final WeaponType type, final long now, final int shotIndex,
+                                        final int shotTotal, final boolean firstShot) {
+        if (ctx.session() == null || ctx.session().getPhase() != GamePhase.RUNNING || gp.isDowned()) {
+            return;
+        }
+        final Location eye = player.getEyeLocation();
+        final Vector aim = eye.getDirection().normalize();
+        final Location muzzle = eye.clone().add(aim.clone().multiply(0.75));
+        final Vector direction = type.getSpreadDegrees() > 0.0
+                ? ctx.coneDirection(aim, Math.toRadians(type.getSpreadDegrees())) : aim;
+        final boolean critical = CombatRules.isCriticalShot(aim.getY());
+        final double damage = critical ? CombatRules.criticalDamage(type.getDamage()) : type.getDamage();
+        final long perGold = CombatRules.hitGold(type.getHitGold(), critical, false);
+        final PelletTrace trace = ctx.tracePellet(eye, direction);
+        final Entity hitEntity = trace.entityHit() == null ? null : trace.entityHit().getHitEntity();
+        if (!firstShot) {
+            // Follow-up rounds reuse the family's layered shot sound at a
+            // slightly lower volume instead of one generic crossbow ping.
+            ctx.playGunSound(player, eye, type, 0.62f);
+            ctx.spawnMuzzleEffect(muzzle, direction, type);
+        }
+        if (hitEntity instanceof LivingEntity target && target.isValid()
+                && !target.isDead() && target.getHealth() > 0.0) {
+            final TrackedZombie tracked = ctx.zombies().get(target.getUniqueId());
+            final String targetName = tracked == null ? target.getName() : tracked.kind().displayName();
+            final long gold = ctx.session().awardWeaponHitGold(player.getUniqueId(), perGold, now);
+            ctx.damageZombieFromSession(target, player, damage);
+            final boolean killed = !target.isValid() || target.isDead() || target.getHealth() <= 0.0;
+            if (!killed) {
+                ctx.applyBulletEffects(target, gp, type, now);
+            }
+            final HitAccumulator acc = new HitAccumulator(targetName);
+            acc.damage = damage;
+            acc.gold = gold;
+            acc.projectilesHit = 1;
+            acc.killed = killed;
+            acc.critical = critical;
+            final Map<UUID, HitAccumulator> one = new LinkedHashMap<>();
+            one.put(target.getUniqueId(), acc);
+            ctx.spawnImpactParticles(type, trace.endpoint(), true);
+            if (!killed) {
+                ctx.playHitSound(player, type, critical);
+            }
+            ctx.goldFeedback(player, gold, critical);
+        } else if (trace.blockHit() != null && trace.blockHit().getHitPosition() != null
+                && trace.blockDistance() > 0.3) {
+            ctx.spawnImpactParticles(type, trace.endpoint(), false);
+            player.playSound(trace.endpoint(), Sound.BLOCK_STONE_HIT, 0.4f, 1.8f);
+        }
+        ctx.drawWeaponTracer(type, muzzle, trace.endpoint(), 0.65);
+    }
+}

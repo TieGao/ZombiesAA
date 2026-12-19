@@ -1,0 +1,1914 @@
+package io.github.zombiesaa.zombie;
+
+import io.github.zombiesaa.game.CombatRules;
+import io.github.zombiesaa.game.GamePhase;
+import io.github.zombiesaa.game.GamePlayer;
+import io.github.zombiesaa.game.GameRules;
+import io.github.zombiesaa.game.GameSession;
+import io.github.zombiesaa.game.HotbarLayout;
+import io.github.zombiesaa.components.M4Runtime;
+import io.github.zombiesaa.game.PlayerSnapshot;
+
+import io.github.zombiesaa.WorldManager;
+import io.github.zombiesaa.ZombiesAAPlugin;
+import io.github.zombiesaa.components.ArmorTier;
+import io.github.zombiesaa.components.ComponentType;
+import io.github.zombiesaa.components.PerkType;
+import io.github.zombiesaa.components.PowerUpType;
+import io.github.zombiesaa.components.SkillItemFactory;
+import io.github.zombiesaa.components.SkillType;
+import io.github.zombiesaa.map.BlockPos;
+import io.github.zombiesaa.map.ComponentDefinition;
+import io.github.zombiesaa.map.DoorDefinition;
+import io.github.zombiesaa.map.MapDefinition;
+import io.github.zombiesaa.map.MapLoader;
+import io.github.zombiesaa.map.RoundDefinition;
+import io.github.zombiesaa.map.SpawnPointDefinition;
+import io.github.zombiesaa.map.SpawnPos;
+import io.github.zombiesaa.map.WindowDefinition;
+import io.github.zombiesaa.weapon.HeldFireCadence;
+import io.github.zombiesaa.weapon.WeaponItemFactory;
+import io.github.zombiesaa.weapon.WeaponFamily;
+import io.github.zombiesaa.weapon.WeaponState;
+import io.github.zombiesaa.weapon.WeaponType;
+import io.github.zombiesaa.weapon.ShotBehavior;
+import io.github.zombiesaa.zombie.ZombieKind;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.title.Title;
+import org.bukkit.Bukkit;
+import org.bukkit.Color;
+import org.bukkit.FluidCollisionMode;
+import org.bukkit.GameMode;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.Particle;
+import org.bukkit.Sound;
+import org.bukkit.World;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.attribute.AttributeInstance;
+import org.bukkit.block.Block;
+import org.bukkit.block.data.BlockData;
+import org.bukkit.command.CommandSender;
+import org.bukkit.entity.AbstractSkeleton;
+import org.bukkit.entity.Arrow;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Mob;
+import org.bukkit.entity.Player;
+import org.bukkit.entity.Projectile;
+import org.bukkit.entity.Zombie;
+import org.bukkit.event.Event;
+import org.bukkit.event.block.Action;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.entity.EntityDeathEvent;
+import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.entity.SlimeSplitEvent;
+import org.bukkit.event.player.PlayerItemConsumeEvent;
+import org.bukkit.event.player.PlayerItemHeldEvent;
+import org.bukkit.event.player.PlayerItemDamageEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerRespawnEvent;
+import org.bukkit.inventory.EntityEquipment;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.Damageable;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.inventory.meta.components.EquippableComponent;
+import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
+import org.bukkit.projectiles.ProjectileSource;
+import org.bukkit.scheduler.BukkitTask;
+import org.bukkit.util.RayTraceResult;
+import org.bukkit.util.Vector;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.time.Duration;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.logging.Level;
+import io.github.zombiesaa.game.GameRuntimeBase;
+import io.github.zombiesaa.hud.HudManager;
+import io.github.zombiesaa.hud.PlayerHud;
+import io.github.zombiesaa.map.MapRuntime;
+import io.github.zombiesaa.weapon.WeaponCombat;
+import io.github.zombiesaa.zombie.ZombieManager;
+
+/**
+ * Monster layer: round spawning, zombie equipment/loadout, window pathfinding
+ * and board breaking, death handling, downing and session cleanup.
+ */
+
+public abstract class ZombieManager extends MapRuntime {
+
+    protected ZombieManager(final ZombiesAAPlugin plugin, final WorldManager worldManager) {
+        super(plugin, worldManager);
+    }
+    // ----------------------------------------------------------------- rounds
+
+    /**
+     * Monotonic token of the round being spawned. Delayed wave tasks capture
+     * the token they were scheduled for and no-op when it no longer matches
+     * (round replaced, replayed after a debug jump, or session restarted).
+     */
+    protected int waveGeneration;
+
+    /** Spawn-point rotation index inside the current round (reset for each round). */
+    protected int roundSpawnIndex;
+
+    /**
+     * Growing small blobs (blob / magma_blob) -> epoch ms of their next growth
+     * stage (size 1→2→4, see {@link CubeSplitRules}). Removed when the zombie
+     * dies or is cleared.
+     */
+    protected final Map<UUID, Long> cubeNextGrowAt = new HashMap<>();
+
+    /**
+     * Growing small blobs -> number of consecutive growth attempts that were
+     * blocked by a lack of space (see {@link CubeSpawnSafety#MAX_GROW_RETRIES}).
+     * Keeps a blob wedged in a corner from trying to grow forever.
+     */
+    protected final Map<UUID, Integer> cubeGrowAttempts = new HashMap<>();
+
+    /**
+     * Split children of a Mega Blob / Mega Magma that are still on the 7-stage
+     * chain (sizes 15/11/7/3/1/0). They are ordinary BLOB/MAGMA_BLOB kinds but
+     * must keep splitting instead of taking the small-blob growth path.
+     */
+    protected final Set<UUID> megaChainCubes = new HashSet<>();
+
+    /** DYE_AURORA animation frame index (advances every 2 ticks, see tickRainbowArmor). */
+    protected int rainbowArmorFrame;
+
+    // -------------------------------------------------- Rainbow Zombie volley
+    // 2026-12-19 18:12-18:15 user feedback: the Rainbow Zombie should fire a
+    // short multi-arrow volley every few seconds ("隔一段时间射击多发子弹、
+    // 间隔很大"), not a continuous stream. Cadence/params live in the pure
+    // RangedVolleyRules class: 5.0 s between volleys, 3 arrows per volley, one
+    // arrow every 4 ticks, 3.0 damage, speed 1.8, 2° spread.
+
+    /** Rainbow Zombie UUID -> epoch ms of its next allowed volley. */
+    protected final Map<UUID, Long> rainbowVolleyNextAt = new HashMap<>();
+
+    /** Rainbow zombies whose current volley is still being delivered (one in flight max). */
+    protected final Set<UUID> rainbowVolleyInFlight = new HashSet<>();
+
+    /** Per-zombie volley token; a delayed shot only fires while its token is still current. */
+    protected final Map<UUID, Integer> rainbowVolleyTokens = new HashMap<>();
+
+    /** Delayed shots of in-flight volleys, cancelled on death / round end / cleanup. */
+    protected final Set<BukkitTask> rainbowVolleyTasks = new HashSet<>();
+
+    /** Monotonic token source for {@link #rainbowVolleyTokens} (also guards round changes). */
+    protected int rainbowVolleySequence;
+
+    /**
+     * Pending Giant spawn-warning sounds (6x converted pitch 2.0 + cure pitch 0.5
+     * over the 9 s before a Giant wave; see {@link GiantWarningSequence}).
+     * Cancelled whenever the round ends / the session is cleaned up.
+     */
+    protected final List<org.bukkit.scheduler.BukkitTask> giantWarningTasks = new ArrayList<>();
+
+    // ---------------------------------------------------------- M5 UFO airdrop
+    // User feedback 2026-12-19 16:0x: from round 12 onward monsters fall from the
+    // sky (UFO airdrop); they carry Slow Falling, which is cleared on landing.
+    /** First round that uses the UFO airdrop (user: "r12 以后"). */
+    protected static final int UFO_FROM_ROUND = 12;
+    /** Spawn height just below the central UFO (world blocks at y=105..114 over ~(0,12)). */
+    private static final double UFO_DROP_Y = 101.0;
+    /** Landing-column search box in the arena below the central UFO (block coords). */
+    private static final int UFO_LAND_X_MIN = -4;
+    private static final int UFO_LAND_X_MAX = 4;
+    private static final int UFO_LAND_Z_MIN = 7;
+    private static final int UFO_LAND_Z_MAX = 13;
+    private static final int UFO_LAND_FLOOR_Y = 71;
+    /** Slow Falling lasts far longer than the descent; cleared on landing in maintainZombies. */
+    private static final int UFO_SLOW_FALL_TICKS = 1200;
+
+    /**
+     * M5 wave scheduler. The round total counts every wave, and
+     * {@link GameSession#beginRound(int, int)} sets "remaining zombies" to
+     * that full total up front. Each wave of {@code round.waves()} is then
+     * released at its own offset from the round start:
+     * <ul>
+     *   <li>{@code at == 0} waves spawn immediately (legacy M2 behaviour);</li>
+     *   <li>every other wave is a delayed task ({@code at * 20} ticks).</li>
+     * </ul>
+     * Because the remaining counter already includes not-yet-released waves,
+     * the round can never clear before its last wave has spawned; kills and
+     * discard/failure paths only ever decrement it. {@link #onRoundCleared()}
+     * additionally refuses to fire while waves are still pending.
+     */
+    protected void spawnRound(final int roundNumber) {
+        if (session == null || session.getPhase() != GamePhase.RUNNING || activeMap == null) {
+            return;
+        }
+        final RoundDefinition round = activeMap.round(roundNumber).orElse(null);
+        if (round == null) {
+            if (session.markGameOver(true)) {
+                handleGameOverAfterState(true);
+            }
+            return;
+        }
+        if (!session.beginRound(round.number(), round.totalZombies())) {
+            return;
+        }
+        cancelWaveTasks();
+        cancelTask(roundTask);
+        roundTask = null;
+        waveGeneration++;
+        wavesTotal = round.waveCount();
+        wavesSpawned = 0;
+        wavesReleased = new boolean[round.waveCount()];
+        roundSpawnIndex = 0;
+        final int generation = waveGeneration;
+        final long roundStartMillis = System.currentTimeMillis();
+        // ETA of the first wave for the HUD (all current rounds start at
+        // at=10s, so without this the HUD would show "next in 1s" for 10s).
+        nextWaveAtMillis = round.waves().get(0).atSeconds() > 0
+                ? roundStartMillis + round.waves().get(0).atSeconds() * 1000L
+                : 0L;
+        for (int i = 0; i < round.waveCount(); i++) {
+            final int waveIndex = i;
+            final int atSeconds = round.waves().get(i).atSeconds();
+            if (atSeconds <= 0) {
+                spawnWave(round.number(), waveIndex, generation, roundStartMillis);
+            } else {
+                waveTasks.add(Bukkit.getScheduler().runTaskLater(plugin,
+                        () -> spawnWave(round.number(), waveIndex, generation, roundStartMillis),
+                        atSeconds * 20L));
+            }
+        }
+        // Giant spawn warning: 6x converted (pitch 2.0) then cure (pitch 0.5)
+        // ending exactly at the Giant wave (see GiantWarningSequence).
+        scheduleGiantWarnings(round);
+        broadcast("Round " + round.number() + " started: " + round.totalZombies() + " zombies in "
+                + round.waveCount() + (round.waveCount() == 1 ? " wave." : " waves."), NamedTextColor.GOLD);
+        updateHud();
+        if (session != null && session.getPhase() == GamePhase.RUNNING && session.isRoundClear()
+                && !hasPendingWaves()) {
+            onRoundCleared();
+        }
+    }
+
+    /**
+     * Schedules the 9 s Giant spawn warning for every wave of {@code round}
+     * that contains a Giant-type kind: six {@code entity.zombie_villager.converted}
+     * (pitch 2.0) at +0/20/40/80/100/120 ticks, then
+     * {@code entity.zombie_villager.cure} (pitch 0.5) at +180 ticks — the moment
+     * the Giant wave fires (user's audio analysis, 2026-12-19).
+     */
+    protected void scheduleGiantWarnings(final RoundDefinition round) {
+        cancelGiantWarnings();
+        if (round == null) {
+            return;
+        }
+        for (final io.github.zombiesaa.map.WaveDefinition wave : round.waves()) {
+            boolean hasGiant = false;
+            for (final ZombieKind kind : wave.zombies().keySet()) {
+                if (isGiantKind(kind)) {
+                    hasGiant = true;
+                    break;
+                }
+            }
+            if (!hasGiant) {
+                continue;
+            }
+            final int waveAtTicks = wave.atSeconds() * 20;
+            if (!GiantWarningSequence.fits(waveAtTicks)) {
+                continue;
+            }
+            final int startDelay = GiantWarningSequence.startDelayTicks(waveAtTicks);
+            final int generation = waveGeneration;
+            for (final int offset : GiantWarningSequence.convertedOffsets()) {
+                giantWarningTasks.add(Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                    if (generation != waveGeneration) {
+                        return;
+                    }
+                    playGiantWarningSound(Sound.ENTITY_ZOMBIE_VILLAGER_CONVERTED,
+                            GiantWarningSequence.CONVERTED_PITCH);
+                }, startDelay + offset));
+            }
+            giantWarningTasks.add(Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                if (generation != waveGeneration) {
+                    return;
+                }
+                playGiantWarningSound(Sound.ENTITY_ZOMBIE_VILLAGER_CURE,
+                        GiantWarningSequence.CURE_PITCH);
+            }, startDelay + GiantWarningSequence.CURE_OFFSET_TICKS));
+        }
+    }
+
+    /** Plays a Giant warning sound at every participant's own position (always audible). */
+    private void playGiantWarningSound(final Sound sound, final float pitch) {
+        if (session == null || session.getPhase() != GamePhase.RUNNING) {
+            return;
+        }
+        for (final GamePlayer gp : session.getPlayers()) {
+            final Player player = Bukkit.getPlayer(gp.getUuid());
+            if (player != null && player.isOnline()) {
+                player.playSound(player.getLocation(), sound, 1.0f, pitch);
+            }
+        }
+    }
+
+    /** Cancels every pending Giant warning sound of the current round. */
+    protected void cancelGiantWarnings() {
+        for (final org.bukkit.scheduler.BukkitTask task : giantWarningTasks) {
+            cancelTask(task);
+        }
+        giantWarningTasks.clear();
+    }
+
+    /**
+     * Releases one scheduled wave of the round. Runs on the main thread (the
+     * delayed task or the immediate loop in {@link #spawnRound(int)}).
+     */
+    protected void spawnWave(final int roundNumber, final int waveIndex, final int generation,
+                             final long roundStartMillis) {
+        if (session == null || session.getPhase() != GamePhase.RUNNING || activeMap == null
+                || generation != waveGeneration || session.getRound() != roundNumber) {
+            return;
+        }
+        final RoundDefinition round = activeMap.round(roundNumber).orElse(null);
+        if (round == null || waveIndex < 0 || waveIndex >= round.waveCount()
+                || waveIndex >= wavesReleased.length || wavesReleased[waveIndex]) {
+            return;
+        }
+        // Track each wave individually (instead of "index < wavesSpawned") so
+        // a later wave firing first can never cause an earlier wave to be
+        // silently dropped and its zombies to remain in `remainingZombies`
+        // forever (which would soft-lock the round).
+        wavesReleased[waveIndex] = true;
+        wavesSpawned++;
+        final io.github.zombiesaa.map.WaveDefinition wave = round.waves().get(waveIndex);
+        // M5 16:0x: from round 12 on, the first wave of every round falls from
+        // the central UFO (Slow Falling; effect cleared on landing).
+        // 17:3x refinement after the zombiesutils-core 2.7.1 wave data + tofix3:
+        // the mod wave data has NO "UFO" spawn class, and tofix3 says Sentinel
+        // "不会在窗户里生成，只会在 UFO 里生成" → the sky-drop is for SENTINEL
+        // only (from R12 on); every other kind spawns normally (giants at
+        // their 3 street points). The earlier "whole first wave airdrop" for
+        // R12+ was too broad (it would have dropped e.g. R30's diamond giant).
+        final boolean ufoAllowed = UfoDropRules.isDropRound(roundNumber);
+        for (final ZombieKind kind : ZombieKind.values()) {
+            final int count = wave.zombies().getOrDefault(kind, 0);
+            for (int i = 0; i < count; i++) {
+                if (UfoDropRules.isAirdropKind(kind) && ufoAllowed) {
+                    spawnUfoDropZombie(kind);
+                } else {
+                    spawnZombie(kind, roundSpawnIndex++);
+                }
+            }
+        }
+        // ETA of the next pending wave, measured from the moment this wave
+        // actually fired (tracks tick lag better than start + at).
+        int nextPending = -1;
+        for (int j = 0; j < wavesReleased.length; j++) {
+            if (!wavesReleased[j]) {
+                nextPending = j;
+                break;
+            }
+        }
+        nextWaveAtMillis = nextPending < 0 ? 0L
+                : System.currentTimeMillis()
+                + Math.max(0L, (round.waves().get(nextPending).atSeconds() - wave.atSeconds()) * 1000L);
+        updateHud();
+        if (!hasPendingWaves() && session != null && session.getPhase() == GamePhase.RUNNING
+                && session.isRoundClear()) {
+            onRoundCleared();
+        }
+    }
+
+    protected void spawnZombie(final ZombieKind kind, final int index) {
+        if (session == null || activeWorld == null) {
+            return;
+        }
+        final List<SpawnPointDefinition> allPoints = activeMap.spawnPoints();
+        if (allPoints.isEmpty()) {
+            session.discardRemainingZombie();
+            return;
+        }
+        // Only spawn in currently-active areas. Until the door/opening mechanism
+        // exists this is Park Entrance only; opening a door in this session makes
+        // its area active, which also prepares the future free-roam door system.
+        final List<SpawnPointDefinition> points = new ArrayList<>();
+        for (final SpawnPointDefinition sp : allPoints) {
+            if (isSpawnAreaActive(spawnAreaOf(sp))) {
+                points.add(sp);
+            }
+        }
+        if (points.isEmpty()) {
+            points.addAll(allPoints);
+        }
+        final SpawnPointDefinition point = points.get(index % points.size());
+        Location location = new Location(activeWorld, point.x(), point.y(), point.z());
+        // 17:2x user POV observation + tofix3: Giant-type bosses do NOT spawn at
+        // the windows — they spawn at one of the three fixed "street" points
+        // (Park Entrance 0,71,-10 / plaza 10,71,12 / Mid 0,72,12), randomly
+        // chosen, with x/z jitter ±1.
+        if (isGiantKind(kind) && !activeMap.giantSpawnPoints().isEmpty()) {
+            final Location giantLocation = pickGiantSpawnLocation();
+            if (giantLocation != null) {
+                location = giantLocation;
+            }
+        }
+        // Ghasts are street spawns as well: 8 fixed points on the R=8 ring around
+        // (0, 84, 12) with x/z jitter ±1 (user analysis 2026-12-19 18:0x).
+        if (kind == ZombieKind.GHAST && !activeMap.ghastSpawnPoints().isEmpty()) {
+            final Location ghastLocation = pickGhastSpawnLocation();
+            if (ghastLocation != null) {
+                location = ghastLocation;
+            }
+        }
+        // Cube mobs (blob / magma_blob / mega_blob / mega_magma) need a spawn
+        // column that fits their size — a tiny blob that will later grow, or a
+        // 12-block Mega king, must not be dropped into a wall (2026-12-19 18:21
+        // "Slime Blob suffocated in a wall").
+        if (isCubeKind(kind)) {
+            location = pickCubeSpawnLocation(kind, location, points, index);
+        }
+        // The wave/round total already counts this zombie; a failed spawn discards it.
+        if (spawnWaveZombieAt(kind, location) == null) {
+            session.discardRemainingZombie();
+        }
+    }
+
+    /**
+     * Spawns one wave zombie at an explicit {@code location} with its wave
+     * starting stats: small blobs spawn tiny (size 1, 1 HP) and slowly grow in
+     * the arena (1→2→4); everything else spawns at its appearance size / kind
+     * stats. Does NOT touch remainingZombies (caller does).
+     */
+    protected LivingEntity spawnWaveZombieAt(final ZombieKind kind, final Location location) {
+        if (CubeSplitRules.grows(kind)) {
+            final int start = CubeSplitRules.INITIAL_GROWTH_SIZE;
+            return spawnZombieAt(kind, location, start, CubeSplitRules.maxHealth(start),
+                    CubeSplitRules.growthAttackDamage(kind, start));
+        }
+        return spawnZombieAt(kind, location, -1, -1.0, -1.0);
+    }
+
+
+    /**
+     * M5 UFO airdrop: spawns one wave zombie high below the central UFO with a
+     * Slow Falling effect, so it descends from the sky. The wave total already
+     * counts it; a failed spawn discards one (same as spawnZombie). If no safe
+     * landing column exists the zombie falls back to the normal window spawn
+     * so the wave count stays intact.
+     */
+    /** Giant-family kind (all three armour tiers use the same 3 street spawn points). */
+    protected static boolean isGiantKind(final ZombieKind kind) {
+        return kind == ZombieKind.GIANT || kind == ZombieKind.GIANT_IRON || kind == ZombieKind.GIANT_DIAMOND;
+    }
+
+    /**
+     * Picks a random Ghast ring point: one of the configured
+     * {@code ghast-spawn-points} (8 points on the R=8 ring around (0,84,12)) with
+     * x/z jitter ±1, requiring a clear 4×4×4 space (ghast collision box) at
+     * feet..feet+3. Returns null when no candidate is clear (caller falls back
+     * to the window spawn).
+     */
+    private Location pickGhastSpawnLocation() {
+        final List<SpawnPos> pts = activeMap.ghastSpawnPoints();
+        if (pts == null || pts.isEmpty()) {
+            return null;
+        }
+        final ThreadLocalRandom rnd = ThreadLocalRandom.current();
+        for (int attempt = 0; attempt < 24; attempt++) {
+            final SpawnPos g = pts.get(rnd.nextInt(pts.size()));
+            final int x = (int) Math.floor(g.x()) + rnd.nextInt(3) - 1;
+            final int z = (int) Math.floor(g.z()) + rnd.nextInt(3) - 1;
+            final int y = (int) Math.floor(g.y());
+            boolean clear = true;
+            for (int dx = -1; dx <= 1 && clear; dx++) {
+                for (int dz = -1; dz <= 1 && clear; dz++) {
+                    for (int dy = 0; dy <= 3; dy++) {
+                        if (!activeWorld.getBlockAt(x + dx, y + dy, z + dz).getType().isAir()) {
+                            clear = false;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (clear) {
+                return new Location(activeWorld, x + 0.5, y, z + 0.5, 0.0f, 180.0f);
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Picks a random Giant street spawn: one of the configured
+     * {@code giant-spawn-points} (Park Entrance 0,71,-10 / plaza 10,71,12 /
+     * Mid 0,72,12) with x/z jitter ±1, requiring air at feet+head and a solid
+     * block below (y is raised up to 3 blocks if the given cell is occupied,
+     * e.g. (0,72,12) in the local world → y=73). Returns null when no valid
+     * candidate exists (caller then falls back to the window point).
+     */
+    private Location pickGiantSpawnLocation() {
+        final List<io.github.zombiesaa.map.SpawnPos> pts = activeMap.giantSpawnPoints();
+        if (pts == null || pts.isEmpty()) {
+            return null;
+        }
+        final ThreadLocalRandom rnd = ThreadLocalRandom.current();
+        for (int attempt = 0; attempt < 16; attempt++) {
+            final io.github.zombiesaa.map.SpawnPos g = pts.get(rnd.nextInt(pts.size()));
+            final int x = (int) Math.floor(g.x()) + rnd.nextInt(3) - 1;
+            final int z = (int) Math.floor(g.z()) + rnd.nextInt(3) - 1;
+            int y = (int) Math.floor(g.y());
+            for (int k = 0; k < 4; k++, y++) {
+                final Block feet = activeWorld.getBlockAt(x, y, z);
+                final Block head = activeWorld.getBlockAt(x, y + 1, z);
+                final Block below = activeWorld.getBlockAt(x, y - 1, z);
+                if (feet.getType().isAir() && head.getType().isAir()
+                        && !below.getType().isAir() && below.getType().isSolid()) {
+                    return new Location(activeWorld, x + 0.5, y, z + 0.5);
+                }
+            }
+        }
+        return null;
+    }
+
+    // ---------------------------------------------------------- cube safety
+
+    /** The four cube-mob kinds (all use the Slime/MagmaCube block-footprint checks). */
+    private static boolean isCubeKind(final ZombieKind kind) {
+        return kind == ZombieKind.BLOB || kind == ZombieKind.MAGMA_BLOB
+                || kind == ZombieKind.MEGA_BLOB || kind == ZombieKind.MEGA_MAGMA;
+    }
+
+    /** The two gigantic cube kings (12-block body; cannot fit at a window). */
+    private static boolean isLargeCube(final ZombieKind kind) {
+        return kind == ZombieKind.MEGA_BLOB || kind == ZombieKind.MEGA_MAGMA;
+    }
+
+    /** Size the cube is actually spawned at: small growing blobs start at 1, else the appearance size. */
+    private static int cubeSpawnSize(final ZombieKind kind) {
+        if (CubeSplitRules.grows(kind)) {
+            return CubeSplitRules.INITIAL_GROWTH_SIZE;
+        }
+        final ZombieAppearance skin = ZombieAppearance.of(kind);
+        return skin == null ? 0 : skin.slimeSize();
+    }
+
+    /**
+     * Finds a spawn column that fits a cube of {@code kind}'s spawn size:
+     * prefers the wave's normal window point, then other active window points,
+     * then (for the 12-block king) the open street points. Always returns a
+     * location — if nothing validates, the preferred point is used unchanged so
+     * the wave count is never silently lost.
+     */
+    private Location pickCubeSpawnLocation(final ZombieKind kind, final Location preferred,
+                                           final List<SpawnPointDefinition> points, final int index) {
+        final int size = cubeSpawnSize(kind);
+        if (size <= 0) {
+            return preferred;
+        }
+        Location safe = findCubeSpace(preferred, size);
+        if (safe != null) {
+            return safe;
+        }
+        if (points != null && !points.isEmpty()) {
+            for (int offset = 1; offset < points.size(); offset++) {
+                final SpawnPointDefinition p = points.get((index + offset) % points.size());
+                final Location candidate = new Location(activeWorld, p.x(), p.y(), p.z());
+                safe = findCubeSpace(candidate, size);
+                if (safe != null) {
+                    return safe;
+                }
+            }
+        }
+        // A 12-block Mega king cannot fit at a window; the open street points are
+        // the only place big enough (still validated for the full body height).
+        if (isLargeCube(kind) && !activeMap.giantSpawnPoints().isEmpty()) {
+            final Location street = pickGiantSpawnLocation();
+            if (street != null) {
+                safe = findCubeSpace(street, size);
+                return safe != null ? safe : street;
+            }
+        }
+        return preferred;
+    }
+
+    /**
+     * Returns a safe {@link Location} (feet position) for a cube of {@code size},
+     * starting at {@code origin} and searching up to
+     * {@link CubeSpawnSafety#MAX_RELOCATE_UP_BLOCKS} blocks upward for a column
+     * whose {@code edge × height × edge} cube footprint is passable and whose
+     * feet block has a solid floor. Returns null when no column fits.
+     */
+    private Location findCubeSpace(final Location origin, final int size) {
+        if (origin == null || activeWorld == null) {
+            return null;
+        }
+        final int edge = CubeSpawnSafety.edgeBlocks(size);
+        final int half = CubeSpawnSafety.halfWidthBlocks(size);
+        final int height = CubeSpawnSafety.heightBlocks(size);
+        final int baseX = (int) Math.floor(origin.getX());
+        final int baseY = (int) Math.floor(origin.getY());
+        final int baseZ = (int) Math.floor(origin.getZ());
+        for (int up = 0; up <= CubeSpawnSafety.MAX_RELOCATE_UP_BLOCKS; up++) {
+            final int feetY = baseY + up;
+            if (cubeColumnClear(baseX, feetY, baseZ, edge, half, height)) {
+                return new Location(activeWorld, baseX + 0.5, feetY, baseZ + 0.5,
+                        origin.getYaw(), origin.getPitch());
+            }
+        }
+        return null;
+    }
+
+    /** True when the {@code edge × height × edge} footprint is passable and the block below is solid. */
+    private boolean cubeColumnClear(final int centerX, final int feetY, final int centerZ,
+                                    final int edge, final int half, final int height) {
+        if (activeWorld == null) {
+            return false;
+        }
+        final Block below = activeWorld.getBlockAt(centerX, feetY - 1, centerZ);
+        if (below.getType().isAir() || !below.getType().isSolid()) {
+            return false;
+        }
+        final int lo = -half;
+        final int hi = edge - 1 - half;
+        final boolean[] passable = new boolean[CubeSpawnSafety.cellCount(edge, height)];
+        for (int dy = 0; dy < height; dy++) {
+            for (int dz = lo; dz <= hi; dz++) {
+                for (int dx = lo; dx <= hi; dx++) {
+                    final Block block = activeWorld.getBlockAt(centerX + dx, feetY + dy, centerZ + dz);
+                    passable[CubeSpawnSafety.index(dx - lo, dz - lo, dy, edge)] = block.isPassable();
+                }
+            }
+        }
+        return CubeSpawnSafety.hasRoom(passable, edge, height);
+    }
+
+    protected void spawnUfoDropZombie(final ZombieKind kind) {
+        if (session == null || activeWorld == null) {
+            return;
+        }
+        final int[] spot = pickUfoLandingSpot();
+        if (spot == null) {
+            spawnZombie(kind, roundSpawnIndex++);
+            return;
+        }
+        final ThreadLocalRandom random = ThreadLocalRandom.current();
+        final Location location = new Location(activeWorld,
+                spot[0] + 0.5 + (random.nextDouble() - 0.5) * 0.3,
+                UFO_DROP_Y,
+                spot[1] + 0.5 + (random.nextDouble() - 0.5) * 0.3);
+        final LivingEntity living = spawnWaveZombieAt(kind, location);
+        if (living == null) {
+            session.discardRemainingZombie();
+            return;
+        }
+        living.addPotionEffect(new PotionEffect(PotionEffectType.SLOW_FALLING, UFO_SLOW_FALL_TICKS, 0,
+                false, false, true));
+    }
+
+    /** A clear landing column (solid floor at y=71, air at y=72 and y=73) under the central UFO, or null. */
+    private int[] pickUfoLandingSpot() {
+        final List<int[]> spots = new ArrayList<>();
+        for (int x = UFO_LAND_X_MIN; x <= UFO_LAND_X_MAX; x++) {
+            for (int z = UFO_LAND_Z_MIN; z <= UFO_LAND_Z_MAX; z++) {
+                final Block floor = activeWorld.getBlockAt(x, UFO_LAND_FLOOR_Y, z);
+                final Block feet = activeWorld.getBlockAt(x, UFO_LAND_FLOOR_Y + 1, z);
+                final Block head = activeWorld.getBlockAt(x, UFO_LAND_FLOOR_Y + 2, z);
+                if (floor.getType().isSolid() && !floor.getType().isAir()
+                        && feet.getType().isAir() && head.getType().isAir()) {
+                    spots.add(new int[] {x, z});
+                }
+            }
+        }
+        if (spots.isEmpty()) {
+            return null;
+        }
+        return spots.get(ThreadLocalRandom.current().nextInt(spots.size()));
+    }
+
+    /**
+     * Spawns, configures (appearance / attributes / equipment / PDC) and tracks
+     * ONE zombie at an explicit location. Does NOT touch the remaining-zombie
+     * counter: the caller does (round totals already include the wave zombies;
+     * a split child adds one after each successful spawn).
+     *
+     * @param slimeSizeOverride &ge;0 overrides the appearance's slime/magma cube size (split children; -1 = use appearance)
+     * @param healthOverride    &gt;0 overrides {@code kind.maxHealth()} (split children: vanilla size&sup2;)
+     * @param attackOverride    &gt;0 overrides {@code kind.attackDamage()} (split children: scaled by size)
+     * @return the tracked living entity, or null when spawning failed (already cleaned up)
+     */
+    protected LivingEntity spawnZombieAt(final ZombieKind kind, final Location location,
+                                         final int slimeSizeOverride, final double healthOverride,
+                                         final double attackOverride) {
+        if (session == null || activeWorld == null || activeMap == null) {
+            return null;
+        }
+        // Appearance/skin from docs/AA僵尸实体与头颅方案表.md: entity body,
+        // player-head texture (when the table gives one), armor and hand items.
+        final ZombieAppearance appearance = ZombieAppearance.of(kind);
+        final EntityType entityType = appearance != null ? appearance.entityType()
+                : (kind == ZombieKind.ALIEN ? EntityType.ZOMBIE : EntityType.SKELETON);
+        LivingEntity spawned = null;
+        try {
+            final Entity created = activeWorld.spawnEntity(location, entityType);
+            if (!(created instanceof LivingEntity living)) {
+                if (created != null) {
+                    created.remove();
+                }
+                return null;
+            }
+            spawned = living;
+            if (appearance != null) {
+                appearance.applyBody(living);
+            } else if (living instanceof Zombie zombie) {
+                // World/capture state can produce a baby Zombie variant; M2
+                // Alien must always be an adult (fast babies break pacing/aim).
+                zombie.setAdult();
+                zombie.setShouldBurnInDay(false);
+            } else if (living instanceof AbstractSkeleton skeleton) {
+                skeleton.setShouldBurnInDay(false);
+            }
+            // Paper 26.2: Slime and MagmaCube are siblings, both extend
+            // AbstractCubeMob (MagmaCube is NOT a Slime here) — use the common
+            // cube type so magma blob children get their size too.
+            if (slimeSizeOverride >= 0 && living instanceof org.bukkit.entity.AbstractCubeMob cube) {
+                // Split children: half the parent's size (vanilla). setSize
+                // resets health / size-derived attributes, so the overrides
+                // below are applied afterwards.
+                cube.setSize(slimeSizeOverride);
+            }
+            final int finalCubeSize = slimeSizeOverride >= 0 ? slimeSizeOverride
+                    : (appearance != null ? appearance.slimeSize() : 0);
+            // tofix3 (16:59): Alien HP follows the round anchors (R8 22, R11 25,
+            // R15 30, R17 34, R50 80); other kinds use their ZombieKind value.
+            final double maxHp = healthOverride > 0.0 ? healthOverride
+                    : ZombieRoundStats.maxHealth(kind, session == null ? 1 : session.getRound());
+            final double attack = attackOverride > 0.0 ? attackOverride : kind.attackDamage();
+            final AttributeInstance maxHealth = living.getAttribute(Attribute.MAX_HEALTH);
+            if (maxHealth != null) {
+                maxHealth.setBaseValue(maxHp);
+            }
+            living.setHealth(maxHp);
+            // M5: each kind fights with its own table's provisional attack
+            // damage + movement speed. For Alien/Eye Hunter these equal the
+            // vanilla defaults they already used before. Kinds without the
+            // attribute (e.g. squid) are skipped.
+            final AttributeInstance attackDamage = living.getAttribute(Attribute.ATTACK_DAMAGE);
+            if (attackDamage != null) {
+                attackDamage.setBaseValue(attack);
+            }
+            final AttributeInstance movementSpeed = living.getAttribute(Attribute.MOVEMENT_SPEED);
+            if (movementSpeed != null) {
+                movementSpeed.setBaseValue(kind.movementSpeed());
+            }
+            // Mega Magma stage-1 king carries the documented 90 armour cap; the
+            // smaller stages get (Size+1)×3 (set when their split children spawn).
+            if (kind == ZombieKind.MEGA_MAGMA && finalCubeSize > 0) {
+                final AttributeInstance armor = living.getAttribute(Attribute.ARMOR);
+                if (armor != null) {
+                    armor.setBaseValue(CubeSplitRules.megaMagmaArmor(finalCubeSize));
+                }
+            }
+            if (living instanceof org.bukkit.entity.Ghast ghast) {
+                // Original: Ghasts hang upside down in fixed spots and never move
+                // on their own (only pushed by a Giant / another Ghast's fireball).
+                ghast.setGravity(false);
+                ghast.setAI(false);
+            }
+            if (living instanceof org.bukkit.entity.Squid squid) {
+                // Chagluglu is a squid hovering in the air in the original
+                // (docs/AA僵尸实体与头颅方案表.md §3). Water mobs dry out on
+                // land, so let it hover (no gravity) and keep its air topped
+                // up in maintainZombies().
+                squid.setGravity(false);
+            }
+            living.setRemoveWhenFarAway(false);
+            living.setCanPickupItems(false);
+            living.setPersistent(true);
+            living.setFireTicks(0);
+            final EntityEquipment equipment = living.getEquipment();
+            if (equipment != null) {
+                // Vanilla spawn equipment (random armor pieces, swords, or the
+                // new spear/trident variants) must never leak onto our mobs:
+                // clear EVERY slot and zero all drop chances, then apply only
+                // the intended loadout from the zombie skin table: Alien wears
+                // the Green Alien Plushie player head, Eye Hunter the Eye of
+                // Ender head plus its bow.
+                equipment.clear();
+                for (final EquipmentSlot slot : EquipmentSlot.values()) {
+                    equipment.setDropChance(slot, 0.0f);
+                }
+                if (appearance != null) {
+                    appearance.applyEquipment(equipment);
+                } else if (kind == ZombieKind.ALIEN) {
+                    equipment.setHelmet(new ItemStack(Material.LEATHER_HELMET));
+                } else {
+                    equipment.setItemInMainHand(new ItemStack(Material.BOW));
+                }
+            }
+            // tofix3: round-dependent melee weapon for Alien / Space Grunt
+            // (wood axe → R8 stone axe → R9 iron axe; stone sword → R18 iron → R29 diamond).
+            if (equipment != null) {
+                final String weaponName = ZombieRoundStats.mainHandForRound(kind,
+                        session == null ? 1 : session.getRound());
+                if (weaponName != null) {
+                    equipment.setItemInMainHand(new ItemStack(Material.valueOf(weaponName)));
+                }
+            }
+            // 彩虹皮革盔甲: these leather pieces are re-dyed every 2 ticks, and
+            // each slot change replays the item's vanilla
+            // equippable.equip_sound — with several Rainbow Zombies that is a
+            // constant machine-gun of equip sounds (xAlign, 2026-12-19 18:14:
+            // "没移除掉equippable.equip_sound组件"). Mute the equip sound on the
+            // spawn items as well, so even the first frames are silent.
+            if (equipment != null && appearance != null && appearance.rainbowArmor()) {
+                muteRainbowArmorEquipSounds(equipment);
+            }
+            living.customName(Component.text(kind.displayName(), NamedTextColor.RED));
+            living.setCustomNameVisible(true);
+            if (living instanceof Mob mob) {
+                mob.setAware(true);
+                final Player target = nearestAlivePlayer(location);
+                if (target != null) {
+                    mob.setTarget(target);
+                }
+            }
+            living.getPersistentDataContainer().set(zombieKey, PersistentDataType.STRING, session.getId().toString());
+            final UUID trackedId = living.getUniqueId();
+            zombies.put(trackedId, new TrackedZombie(living, kind));
+            // Rainbow Zombie: first volley only after one full interval, so a
+            // freshly spawned zombie does not instantly open fire ("隔一段时间").
+            if (kind == ZombieKind.RAINBOW_ZOMBIE) {
+                rainbowVolleyNextAt.put(trackedId,
+                        System.currentTimeMillis() + RangedVolleyRules.VOLLEY_INTERVAL_MILLIS);
+            }
+            // Growing small blobs: schedule the first growth stage. A size-4
+            // blob (e.g. a Mega Blob split child) is already full → no schedule.
+            if (CubeSplitRules.grows(kind) && living instanceof org.bukkit.entity.AbstractCubeMob cube
+                    && CubeSplitRules.nextGrowthSize(cube.getSize()) > 0) {
+                cubeNextGrowAt.put(trackedId, System.currentTimeMillis() + CubeSplitRules.GROW_INTERVAL_MILLIS);
+            }
+            return living;
+        } catch (final RuntimeException ex) {
+            plugin.getLogger().log(Level.WARNING, "Failed to spawn zombie " + kind + " at " + location, ex);
+            if (spawned != null && spawned.isValid() && !zombies.containsKey(spawned.getUniqueId())) {
+                // The entity exists but never made it into the tracked map.
+                // Remove it immediately so it cannot become an orphan zombie.
+                spawned.remove();
+            }
+            return null;
+        }
+    }
+
+    protected void onRoundCleared() {
+        if (session == null || session.getPhase() != GamePhase.RUNNING || roundTransitionPending
+                || !session.isRoundClear() || hasPendingWaves()) {
+            return;
+        }
+        roundTransitionPending = true;
+        // A cleared round cannot spawn its Giants any more; drop the tail of a
+        // warning that may still be pending (e.g. the cure of a giant wave that
+        // was killed before spawning).
+        cancelGiantWarnings();
+        cancelRainbowVolleys();
+        final int current = session.getRound();
+        if (current >= activeMap.maxRound()) {
+            if (session.markGameOver(true)) {
+                handleGameOverAfterState(true);
+            }
+            return;
+        }
+        final int gap = roundGapSeconds;
+        showTitleAll("ROUND " + current + " CLEAR", "Next round in " + gap + "s", NamedTextColor.GREEN, NamedTextColor.GRAY);
+        broadcast("Round " + current + " cleared. Next round in " + gap + "s.", NamedTextColor.GREEN);
+        if (gap <= 0) {
+            roundTask = Bukkit.getScheduler().runTask(plugin, this::startNextRound);
+        } else {
+            roundTask = Bukkit.getScheduler().runTaskLater(plugin, this::startNextRound, gap * 20L);
+        }
+        updateHud();
+    }
+
+    protected void startNextRound() {
+        roundTask = null;
+        if (session == null || session.getPhase() != GamePhase.RUNNING) {
+            return;
+        }
+        roundTransitionPending = false;
+        final int next = session.getRound() + 1;
+        final RoundDefinition round = activeMap.round(next).orElse(null);
+        if (round == null) {
+            if (session.markGameOver(true)) {
+                handleGameOverAfterState(true);
+            }
+            return;
+        }
+        spawnRound(next);
+    }
+
+    /**
+     * Debug/acceptance helper: abandon the current round and start
+     * {@code roundNumber} immediately through the normal
+     * {@link #spawnRound(int)} path (which resets the remaining-zombie counter
+     * and schedules every wave). Existing zombies and pending wave tasks are
+     * cleared; no gold or kill is credited.
+     */
+    protected boolean jumpToRound(final int roundNumber) {
+        if (session == null || session.getPhase() != GamePhase.RUNNING || activeMap == null) {
+            return false;
+        }
+        final RoundDefinition target = activeMap.round(roundNumber).orElse(null);
+        if (target == null) {
+            return false;
+        }
+        cancelWaveTasks();
+        cancelTask(roundTask);
+        roundTask = null;
+        waveGeneration++;
+        roundTransitionPending = false;
+        clearZombies();
+        spawnRound(target.number());
+        return session != null && session.getPhase() == GamePhase.RUNNING
+                && session.getRound() == target.number();
+    }
+
+    // -------------------------------------------------------------- game over
+
+    protected void handleGameOverAfterState(final boolean victory) {
+        if (session == null || session.getPhase() != GamePhase.GAME_OVER || gameOverTask != null) {
+            return;
+        }
+        cancelTask(countdownTask);
+        countdownTask = null;
+        cancelTask(roundTask);
+        roundTask = null;
+        waveGeneration++;
+        resetWaveState();
+        roundTransitionPending = false;
+        clearZombies();
+        if (victory) {
+            final int rounds = activeMap == null ? 0 : activeMap.maxRound();
+            showTitleAll("VICTORY", "All " + rounds + " rounds cleared", NamedTextColor.GOLD, NamedTextColor.YELLOW);
+            broadcast("VICTORY: all " + rounds + " rounds cleared! Returning to the lobby.", NamedTextColor.GOLD);
+        } else {
+            showTitleAll("GAME OVER", "All players are down", NamedTextColor.RED, NamedTextColor.GRAY);
+            broadcast("GAME OVER: all players are down. Returning to the lobby.", NamedTextColor.RED);
+        }
+        updateHud();
+        final int delay = Math.max(0, gameOverDelaySeconds);
+        if (delay <= 0) {
+            cleanupSession("game over");
+        } else {
+            gameOverTask = Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                gameOverTask = null;
+                cleanupSession("game over");
+            }, delay * 20L);
+        }
+    }
+
+    // --------------------------------------------------------------- zombies
+
+    protected void maintainZombies(final long now) {
+        if (zombies.isEmpty()) {
+            return;
+        }
+        boolean removed = false;
+        final Iterator<Map.Entry<UUID, TrackedZombie>> iterator = zombies.entrySet().iterator();
+        while (iterator.hasNext()) {
+            final Map.Entry<UUID, TrackedZombie> entry = iterator.next();
+            final UUID id = entry.getKey();
+            final LivingEntity entity = entry.getValue().entity();
+            // 2026-12-19 18:31: one blob fell out of the map (y=-27) and soft-
+            // locked the round at ZOMBIES_LEFT=1. Any tracked zombie below the
+            // arena safe floor is recycled through the normal death accounting
+            // (discardRemainingZombie, no kill credit / drops) instead of living
+            // forever off-map.
+            final boolean fallen = entity.isValid() && !entity.isDead()
+                    && CubeSpawnSafety.isFallen(entity.getLocation().getY(),
+                            CubeSpawnSafety.DEFAULT_SAFE_MIN_Y);
+            if (!entity.isValid() || entity.isDead() || fallen) {
+                if (fallen && entity.isValid()) {
+                    entity.remove();
+                }
+                iterator.remove();
+                nextWindowBreak.remove(id);
+                burnUntil.remove(id);
+                zombieNavNext.remove(id);
+                cubeNextGrowAt.remove(id);
+                cubeGrowAttempts.remove(id);
+                megaChainCubes.remove(id);
+                clearRainbowVolleyState(id);
+                if (session.getPhase() == GamePhase.RUNNING && session.discardRemainingZombie()) {
+                    removed = true;
+                }
+                continue;
+            }
+            final long burnDeadline = burnUntil.getOrDefault(id, 0L);
+            if (burnDeadline > 0L) {
+                if (now >= burnDeadline) {
+                    burnUntil.remove(id);
+                    if (entity.getFireTicks() > 0) {
+                        entity.setFireTicks(0);
+                    }
+                }
+            } else if (entity.getFireTicks() > 0) {
+                // Legacy guard: only unconditionally clear fire when it was
+                // not applied by our Flamethrower (daylight/burning hazards).
+                entity.setFireTicks(0);
+            }
+            if (entity instanceof org.bukkit.entity.Squid squid
+                    && (squid.getRemainingAir() < squid.getMaximumAir() || squid.hasGravity())) {
+                // Chagluglu hovers on land (a squid floating at ~2m in the
+                // original): keep its air full so a water mob cannot dry out
+                // and die on its own, and keep gravity off so it stays afloat.
+                squid.setRemainingAir(squid.getMaximumAir());
+                squid.setGravity(false);
+            }
+            // M5: small blobs grow slowly (size 1→2→4). Handled before the
+            // window-break cooldown so a blob waiting on a board still grows.
+            final Long cubeGrowAt = cubeNextGrowAt.get(id);
+            if (cubeGrowAt != null && now >= cubeGrowAt) {
+                growCube(entry.getValue(), entity, now);
+            }
+            // M5 UFO airdrop: the monsters "carry Slow Falling" only while
+            // descending — clear the buff the moment they land (the effect is
+            // still active during the landing tick, so there is no fall damage).
+            if (entity.hasPotionEffect(PotionEffectType.SLOW_FALLING) && entity.isOnGround()) {
+                entity.removePotionEffect(PotionEffectType.SLOW_FALLING);
+            }
+            // Rainbow Zombie ranged volley (independent of the window-break
+            // cooldown below, so it keeps firing while it waits on a board).
+            maintainRainbowVolley(entry.getValue(), entity, now);
+            if (now < nextWindowBreak.getOrDefault(id, 0L)) {
+                continue;
+            }
+            WindowRuntime nearest = null;
+            double bestDistance = windowBreakRadius * windowBreakRadius;
+            for (final WindowRuntime runtime : windowRuntimes.values()) {
+                if (runtime.remainingIntact() == 0) {
+                    continue;
+                }
+                final int index = runtime.nearestIntact(entity.getLocation());
+                if (index < 0) {
+                    continue;
+                }
+                final BlockPos pos = runtime.positions.get(index);
+                final double dx = entity.getLocation().getX() - pos.centerX();
+                final double dy = entity.getLocation().getY() - pos.y();
+                final double dz = entity.getLocation().getZ() - pos.centerZ();
+                final double distance = dx * dx + dy * dy + dz * dz;
+                if (distance <= bestDistance) {
+                    bestDistance = distance;
+                    nearest = runtime;
+                }
+            }
+            if (nearest != null) {
+                final int index = nearest.nearestIntact(entity.getLocation());
+                if (index >= 0 && breakWindowBoardAt(nearest, index)) {
+                    nextWindowBreak.put(id, now + windowBreakIntervalMillis);
+                    removed = true;
+                }
+            } else if (entity instanceof org.bukkit.entity.Mob mob) {
+                // Not touching an intact board right now. Decide by which side of
+                // the nearest window the monster is on:
+                //  * outside  -> walk to the nearest intact board to break it; once
+                //               the window is fully broken, walk through the opening
+                //               to the interior trigger (pathfinding only -- never
+                //               teleport the monster into the doorway);
+                //  * inside   -> hunt the nearest player.
+                final WindowRuntime nearWin = nearestWindowTo(entity.getLocation(), 16.0);
+                if (nearWin != null && !isInteriorSide(nearWin, entity.getLocation())) {
+                    if (now >= zombieNavNext.getOrDefault(id, 0L)) {
+                        if (nearWin.remainingIntact() == 0) {
+                            final Location inside = interiorWindowSpot(nearWin);
+                            if (inside != null) {
+                                mob.getPathfinder().moveTo(inside, 1.0);
+                                zombieNavNext.put(id, now + 500L);
+                            }
+                        } else {
+                            final int idx = nearWin.nearestIntact(entity.getLocation());
+                            if (idx >= 0) {
+                                final BlockPos bp = nearWin.positions.get(idx);
+                                mob.getPathfinder().moveTo(
+                                        new Location(activeWorld, bp.centerX(), bp.y(), bp.centerZ()), 1.0);
+                                zombieNavNext.put(id, now + 500L);
+                            }
+                        }
+                    }
+                } else {
+                    retargetToPlayer(mob, entity.getLocation());
+                    final Player chase = nearestAlivePlayer(entity.getLocation());
+                    if (chase != null && now >= zombieNavNext.getOrDefault(id, 0L)) {
+                        mob.getPathfinder().moveTo(chase.getLocation(), 1.0);
+                        zombieNavNext.put(id, now + 500L);
+                    }
+                }
+            }
+        }
+        if (removed && session != null && session.getPhase() == GamePhase.RUNNING && session.isRoundClear()) {
+            onRoundCleared();
+        }
+    }
+
+    /** Keeps a monster's target on a live player instead of another mob. */
+    protected void retargetToPlayer(final Mob mob, final Location loc) {
+        if (mob == null) {
+            return;
+        }
+        final Entity current = mob.getTarget();
+        if (!(current instanceof Player player) || !player.isOnline() || player.isDead()) {
+            final Player next = nearestAlivePlayer(loc);
+            if (next != null) {
+                mob.setTarget(next);
+            }
+        }
+    }
+
+    protected void clearZombies() {
+        cancelGiantWarnings();
+        cancelRainbowVolleys();
+        final List<TrackedZombie> snapshot = new ArrayList<>(zombies.values());
+        zombies.clear();
+        nextWindowBreak.clear();
+        burnUntil.clear();
+        internalDamageVictims.clear();
+        zombieNavNext.clear();
+        cubeNextGrowAt.clear();
+        cubeGrowAttempts.clear();
+        megaChainCubes.clear();
+        for (final TrackedZombie tracked : snapshot) {
+            if (tracked.entity().isValid()) {
+                tracked.entity().remove();
+            }
+        }
+        // Safety net for a zombie that was spawned but failed before it was
+        // registered in `zombies` (or survived a chunk boundary): sweep loaded
+        // entities carrying this session's PDC tag.
+        if (activeWorld != null && session != null) {
+            final String sessionId = session.getId().toString();
+            for (final Entity entity : activeWorld.getEntities()) {
+                if (entity instanceof LivingEntity living
+                        && sessionId.equals(living.getPersistentDataContainer()
+                        .get(zombieKey, PersistentDataType.STRING))) {
+                    living.remove();
+                }
+            }
+        }
+    }
+
+    protected void downPlayer(final Player player) {
+        if (session == null || cleaningUp) {
+            return;
+        }
+        final GamePlayer gp = session.getPlayer(player.getUniqueId());
+        if (gp == null || gp.isDowned()) {
+            return;
+        }
+        final GameSession.DownResult result = session.markPlayerDowned(player.getUniqueId());
+        if (!result.justDowned()) {
+            return;
+        }
+        player.setHealth(1.0);
+        player.setFireTicks(0);
+        player.setGameMode(GameMode.SPECTATOR);
+        m4Runtime.onDown(player, gp);
+        player.showTitle(Title.title(
+                Component.text("DOWN", NamedTextColor.RED),
+                Component.text("Waiting for your team...", NamedTextColor.GRAY),
+                Title.Times.times(Duration.ofMillis(200), Duration.ofSeconds(1), Duration.ofMillis(300))));
+        broadcast(gp.getName() + " is down!", NamedTextColor.RED);
+        if (result.allDown()) {
+            handleGameOverAfterState(false);
+        } else {
+            updateHud();
+        }
+    }
+
+    // ----------------------------------------------------------- zombie death
+
+    /** Called at MONITOR priority for living entity deaths. */
+    public void handleEntityDeath(final EntityDeathEvent event) {
+        if (session == null || cleaningUp) {
+            return;
+        }
+        final UUID entityId = event.getEntity().getUniqueId();
+        final TrackedZombie tracked = zombies.remove(entityId);
+        if (tracked == null) {
+            return;
+        }
+        nextWindowBreak.remove(entityId);
+        burnUntil.remove(entityId);
+        cubeNextGrowAt.remove(entityId);
+        cubeGrowAttempts.remove(entityId);
+        clearRainbowVolleyState(entityId);
+        event.getDrops().clear();
+        event.setDroppedExp(0);
+        if (session.getPhase() != GamePhase.RUNNING) {
+            return;
+        }
+        final Player killer = event.getEntity().getKiller();
+        if (killer != null && session.getPlayer(killer.getUniqueId()) != null) {
+            // Original AA pays gold for damage dealt (one hit-gold award per
+            // projectile/pellet in fireShot, or per knife hit). The kill itself
+            // only records the kill and decrements the remaining counter here;
+            // it must not pay the old M2 +10 G kill bonus on top.
+            session.recordZombieKill(killer.getUniqueId(), 0L);
+            killer.playSound(killer.getLocation(), Sound.ENTITY_PLAYER_ATTACK_CRIT, 0.55f, 1.7f);
+        } else {
+            session.discardRemainingZombie();
+        }
+        m4Runtime.onZombieKilled(event.getEntity().getLocation().clone(),
+                powerUpDropChance, powerUpDropLifetimeSeconds);
+        // M5: Slime / Magma Cube death split. Runs BEFORE the round-clear check
+        // so the split children are counted in remainingZombies in the same
+        // tick the parent dies (no "round cleared while children are about to
+        // spawn" window).
+        splitCubeOnDeath(tracked.kind(), event.getEntity());
+        // M5 (16:0x): Worm Zombie → one Earthworm (baby zombie, Sandworm head).
+        spawnWormVariant(tracked.kind(), event.getEntity());
+        if (session.getPhase() == GamePhase.RUNNING && session.isRoundClear()) {
+            onRoundCleared();
+        } else {
+            updateHud();
+        }
+    }
+
+    /**
+     * 彩虹皮革盔甲 (DYE_AURORA, user attachment 16:59): advance one palette frame
+     * (100 ms = 2 ticks) and re-dye the leather armour pieces of every tracked
+     * rainbow zombie / rainbow giant. Head (player head) and hand items are
+     * untouched; only LeatherArmor pieces get a new colour.
+     */
+    protected void tickRainbowArmor() {
+        if (session == null || zombies.isEmpty()) {
+            return;
+        }
+        final org.bukkit.Color dye = org.bukkit.Color.fromRGB(RainbowArmorPalette.colorAt(rainbowArmorFrame++));
+        for (final TrackedZombie tracked : zombies.values()) {
+            final ZombieAppearance skin = ZombieAppearance.of(tracked.kind());
+            if (skin == null || !skin.rainbowArmor()) {
+                continue;
+            }
+            final LivingEntity living = tracked.entity();
+            if (living == null || !living.isValid()) {
+                continue;
+            }
+            final EntityEquipment eq = living.getEquipment();
+            if (eq == null) {
+                continue;
+            }
+            final ItemStack h = dyedLeather(eq.getHelmet(), dye);
+            // silent=true: no equip sound on the every-2-tick slot update (the
+            // item also has its equippable.equip_sound muted — belt & braces).
+            if (h != null) eq.setHelmet(h, true);
+            final ItemStack c = dyedLeather(eq.getChestplate(), dye);
+            if (c != null) eq.setChestplate(c, true);
+            final ItemStack l = dyedLeather(eq.getLeggings(), dye);
+            if (l != null) eq.setLeggings(l, true);
+            final ItemStack b = dyedLeather(eq.getBoots(), dye);
+            if (b != null) eq.setBoots(b, true);
+        }
+    }
+
+    /** Sets the leather-armour dye colour on a copy-safe item; returns null when the item is not a leather piece. */
+    private static ItemStack dyedLeather(final ItemStack item, final org.bukkit.Color dye) {
+        if (item == null || item.getType().isAir()) {
+            return null;
+        }
+        final org.bukkit.inventory.meta.ItemMeta meta = item.getItemMeta();
+        if (!(meta instanceof org.bukkit.inventory.meta.LeatherArmorMeta leather)) {
+            return null;
+        }
+        leather.setColor(dye);
+        // Strip the vanilla equippable.equip_sound so the every-2-tick re-dye
+        // does not replay an armour-equip sound on each slot change.
+        muteEquipSound(leather);
+        item.setItemMeta(leather);
+        return item;
+    }
+
+    // -------------------------------------------------- rainbow volley helpers
+
+    /**
+     * One tick of the Rainbow Zombie volley state machine: when the zombie's
+     * 5 s cooldown has elapsed, one volley is started at the nearest living
+     * participant within 12 blocks with a clear line of sight. No-op for every
+     * other kind, and never re-enters while a volley is still in flight.
+     */
+    protected void maintainRainbowVolley(final TrackedZombie tracked, final LivingEntity entity,
+                                         final long now) {
+        if (tracked == null || entity == null || tracked.kind() != ZombieKind.RAINBOW_ZOMBIE) {
+            return;
+        }
+        if (session == null || session.getPhase() != GamePhase.RUNNING) {
+            return;
+        }
+        final UUID id = entity.getUniqueId();
+        if (rainbowVolleyInFlight.contains(id)) {
+            return; // one volley in flight per zombie (token guard against duplicates)
+        }
+        if (!RangedVolleyRules.ready(rainbowVolleyNextAt.getOrDefault(id, 0L), now)) {
+            return;
+        }
+        // Move the deadline forward even if there is no target this tick, so a
+        // zombie without line of sight waits a full interval instead of
+        // re-checking (and potentially firing late) every 10 ticks.
+        rainbowVolleyNextAt.put(id, RangedVolleyRules.nextVolleyAt(now));
+        final Player target = nearestVolleyTarget(entity);
+        if (target == null) {
+            return;
+        }
+        startRainbowVolley(entity, target, id);
+    }
+
+    /**
+     * Nearest living participant within {@link RangedVolleyRules#MAX_TARGET_DISTANCE}
+     * blocks of {@code shooter} that it has a clear line of sight to, or null.
+     */
+    private Player nearestVolleyTarget(final LivingEntity shooter) {
+        if (session == null || shooter == null) {
+            return null;
+        }
+        final Location from = shooter.getLocation();
+        Player best = null;
+        double bestDistanceSq = Double.MAX_VALUE;
+        for (final GamePlayer gp : session.getPlayers()) {
+            if (gp.isDowned()) {
+                continue;
+            }
+            final Player player = Bukkit.getPlayer(gp.getUuid());
+            if (player == null || !player.isOnline() || player.isDead()
+                    || player.getGameMode() == GameMode.SPECTATOR) {
+                continue;
+            }
+            if (player.getWorld() != from.getWorld()) {
+                continue;
+            }
+            final double distanceSq = player.getLocation().distanceSquared(from);
+            if (!RangedVolleyRules.inRange(distanceSq) || distanceSq >= bestDistanceSq) {
+                continue;
+            }
+            if (!shooter.hasLineOfSight(player)) {
+                continue;
+            }
+            bestDistanceSq = distanceSq;
+            best = player;
+        }
+        return best;
+    }
+
+    /**
+     * Starts one volley against {@code target}: {@link RangedVolleyRules#volleySize()}
+     * arrows, each scheduled {@link RangedVolleyRules#shotIntervalTicks()} ticks
+     * after the previous one. A per-zombie token invalidates every pending shot
+     * when the zombie dies / the round changes / the session is cleaned up.
+     */
+    private void startRainbowVolley(final LivingEntity shooter, final Player target, final UUID id) {
+        rainbowVolleyInFlight.add(id);
+        final int token = ++rainbowVolleySequence;
+        rainbowVolleyTokens.put(id, token);
+        final int generation = waveGeneration;
+        // [remake] light visual/audio cue for the volley start.
+        final Location eye = shooter.getEyeLocation();
+        shooter.getWorld().spawnParticle(Particle.DUST, eye, 10, 0.25, 0.25, 0.25,
+                new Particle.DustOptions(
+                        Color.fromRGB(RainbowArmorPalette.colorAt(rainbowArmorFrame)), 1.0f));
+        playWorldSound(eye, Sound.ENTITY_ARROW_SHOOT, 0.6f, 1.35f);
+        for (int i = 0; i < RangedVolleyRules.volleySize(); i++) {
+            final int shotIndex = i;
+            final BukkitTask[] holder = new BukkitTask[1];
+            holder[0] = Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                rainbowVolleyTasks.remove(holder[0]);
+                if (generation != waveGeneration) {
+                    finishRainbowVolley(id, token);
+                    return;
+                }
+                final TrackedZombie tracked = zombies.get(id);
+                if (tracked == null || !tracked.entity().isValid() || tracked.entity().isDead()) {
+                    finishRainbowVolley(id, token);
+                    return;
+                }
+                final Integer current = rainbowVolleyTokens.get(id);
+                if (current == null || current.intValue() != token) {
+                    return;
+                }
+                if (!target.isOnline() || target.isDead()
+                        || target.getGameMode() == GameMode.SPECTATOR
+                        || tracked.entity().getWorld() != target.getWorld()) {
+                    finishRainbowVolley(id, token);
+                    return;
+                }
+                fireRainbowArrow(tracked.entity(), target, shotIndex);
+                if (shotIndex >= RangedVolleyRules.volleySize() - 1) {
+                    finishRainbowVolley(id, token);
+                }
+            }, RangedVolleyRules.shotDelayTicks(i));
+            rainbowVolleyTasks.add(holder[0]);
+        }
+    }
+
+    /**
+     * Launches one volley arrow from the zombie's eyes at {@code target}, with
+     * the {@link RangedVolleyRules} damage / speed / spread. The arrow's shooter
+     * is the zombie so {@code isZombieOrOwnedProjectile} cancels any friendly
+     * hit on another zombie (no infighting) while player hits resolve normally.
+     */
+    private void fireRainbowArrow(final LivingEntity shooter, final Player target, final int shotIndex) {
+        final Location eye = shooter.getEyeLocation();
+        final Vector aim = target.getEyeLocation().toVector().subtract(eye.toVector());
+        if (aim.lengthSquared() < 1.0E-6) {
+            return;
+        }
+        final Vector direction = spreadDirection(aim.normalize(), RangedVolleyRules.SPREAD_DEGREES);
+        final Arrow arrow = shooter.getWorld().spawnArrow(eye, direction,
+                (float) RangedVolleyRules.ARROW_SPEED, 0.0f);
+        arrow.setShooter(shooter);
+        arrow.setDamage(RangedVolleyRules.SHOT_DAMAGE);
+        arrow.setCritical(false);
+        arrow.setPickupStatus(org.bukkit.entity.AbstractArrow.PickupStatus.DISALLOWED);
+        // [remake] rainbow dust trail so the volley reads as a rainbow shot.
+        arrow.getWorld().spawnParticle(Particle.DUST, arrow.getLocation(), 4, 0.1, 0.1, 0.1,
+                new Particle.DustOptions(Color.fromRGB(
+                        RainbowArmorPalette.colorAt(rainbowArmorFrame + shotIndex * 20)), 0.9f));
+    }
+
+    /** Rotates {@code direction} by a random offset inside a cone of {@code angleDegrees}. */
+    private static Vector spreadDirection(final Vector direction, final double angleDegrees) {
+        if (angleDegrees <= 0.0) {
+            return direction;
+        }
+        final ThreadLocalRandom random = ThreadLocalRandom.current();
+        final double radius = Math.tan(Math.toRadians(angleDegrees)) * Math.sqrt(random.nextDouble());
+        final double phi = random.nextDouble() * Math.PI * 2.0;
+        final Vector forward = direction.clone().normalize();
+        final Vector reference = Math.abs(forward.getY()) < 0.99
+                ? new Vector(0.0, 1.0, 0.0) : new Vector(1.0, 0.0, 0.0);
+        final Vector right = forward.clone().crossProduct(reference).normalize();
+        final Vector up = right.clone().crossProduct(forward).normalize();
+        return forward.add(right.multiply(radius * Math.cos(phi)))
+                .add(up.multiply(radius * Math.sin(phi))).normalize();
+    }
+
+    /** Clears the in-flight token of a volley when its last shot (or an abort) is reached. */
+    private void finishRainbowVolley(final UUID id, final int token) {
+        final Integer current = rainbowVolleyTokens.get(id);
+        if (current != null && current.intValue() == token) {
+            rainbowVolleyTokens.remove(id);
+            rainbowVolleyInFlight.remove(id);
+        }
+    }
+
+    /** Drops all volley bookkeeping for a zombie that died / was removed. */
+    private void clearRainbowVolleyState(final UUID id) {
+        rainbowVolleyNextAt.remove(id);
+        rainbowVolleyInFlight.remove(id);
+        rainbowVolleyTokens.remove(id);
+    }
+
+    /** Cancels every pending volley shot and forgets all volley state (round end / cleanup / stop). */
+    protected void cancelRainbowVolleys() {
+        for (final BukkitTask task : rainbowVolleyTasks) {
+            cancelTask(task);
+        }
+        rainbowVolleyTasks.clear();
+        rainbowVolleyInFlight.clear();
+        rainbowVolleyTokens.clear();
+        rainbowVolleyNextAt.clear();
+    }
+
+    /** Mutes the equip sound of the four armour slots of a rainbow-armoured zombie. */
+    private static void muteRainbowArmorEquipSounds(final EntityEquipment equipment) {
+        muteEquipSound(equipment, EquipmentSlot.HEAD);
+        muteEquipSound(equipment, EquipmentSlot.CHEST);
+        muteEquipSound(equipment, EquipmentSlot.LEGS);
+        muteEquipSound(equipment, EquipmentSlot.FEET);
+    }
+
+    /** Replaces one equipment slot's item with the same item minus its equip sound. */
+    private static void muteEquipSound(final EntityEquipment equipment, final EquipmentSlot slot) {
+        final ItemStack item = equipment.getItem(slot);
+        if (item == null || item.getType().isAir()) {
+            return;
+        }
+        final ItemMeta meta = item.getItemMeta();
+        if (meta == null || !meta.hasEquippable()) {
+            return;
+        }
+        muteEquipSound(meta);
+        item.setItemMeta(meta);
+        equipment.setItem(slot, item);
+    }
+
+    /**
+     * Silences an item's {@code equippable.equip_sound} by pointing it at the
+     * vanilla {@code minecraft:intentionally_empty} sound event. This keeps the
+     * item a normal, valid armour piece (slot / model / allowed entities stay
+     * untouched) while a slot change no longer plays the equip sound.
+     */
+    private static void muteEquipSound(final ItemMeta meta) {
+        if (meta == null || !meta.hasEquippable()) {
+            return;
+        }
+        final EquippableComponent equippable = meta.getEquippable();
+        if (equippable.getEquipSound() == Sound.INTENTIONALLY_EMPTY) {
+            return;
+        }
+        equippable.setEquipSound(Sound.INTENTIONALLY_EMPTY);
+        meta.setEquippable(equippable);
+    }
+
+    /**
+     * Mega Blob / Mega Magma 7-stage death split (user live data 2026-12-19
+     * 18:2x, {@code docs/AA_MegaBlob分裂7阶段.md}): NBT Size
+     * 23 → 15 → 11 → 7 → 3 → 1 → 0, HP 900 / 324 / 144 / 64 / 16 / 4 / 1,
+     * 2–4 children per death, Size 0 is terminal (no further split).
+     *
+     * <p>Children are spawned as the family kind ({@code BLOB} for Mega Blob,
+     * {@code MAGMA_BLOB} for Mega Magma) and flagged in {@link #megaChainCubes}
+     * so they continue the chain instead of taking the small-blob growth path.
+     * Every child is PDC-tagged by {@link #spawnZombieAt}, tracked, added to
+     * {@code remainingZombies} in the same tick (so the round cannot clear
+     * early) and removed by {@link #clearZombies()} on cleanup. Mega Magma
+     * stages also get the documented {@code (Size+1)×3} armour.</p>
+     *
+     * <p>Small {@code blob}/{@code magma_blob} and this chain are decoupled: a
+     * king's children are flagged and never grow; an ordinary blob grows
+     * 1→2→4 and never splits. Paper's own delayed split
+     * ({@code SlimeSplitEvent}) is still cancelled for every tagged cube.</p>
+     */
+    protected void splitCubeOnDeath(final ZombieKind kind, final LivingEntity dead) {
+        if (dead == null) {
+            return;
+        }
+        final UUID deadId = dead.getUniqueId();
+        final boolean chainChild = megaChainCubes.remove(deadId);
+        if (session == null || session.getPhase() != GamePhase.RUNNING) {
+            return;
+        }
+        if (!chainChild && !CubeSplitRules.splitsOnDeath(kind)) {
+            return; // only the kings + their flagged chain children split
+        }
+        if (!(dead instanceof org.bukkit.entity.AbstractCubeMob cube)) {
+            return; // covers both Slime and MagmaCube (siblings in Paper 26.2)
+        }
+        final int parentSize = cube.getSize();
+        final int childSize = CubeSplitRules.nextSplitSize(parentSize);
+        if (childSize < 0) {
+            return; // terminal stage (Size 0), or a size that is not on the chain
+        }
+        final boolean magmaFamily = kind == ZombieKind.MEGA_MAGMA || kind == ZombieKind.MAGMA_BLOB;
+        final ZombieKind childKind = magmaFamily ? ZombieKind.MAGMA_BLOB : ZombieKind.BLOB;
+        final ThreadLocalRandom random = ThreadLocalRandom.current();
+        final int count = CubeSplitRules.childCount(random.nextInt(CubeSplitRules.CHILD_ROLL_BOUND));
+        final Location base = dead.getLocation().clone();
+        final double childHealth = CubeSplitRules.splitHealth(childSize);
+        final AttributeInstance parentAttackAttr = dead.getAttribute(Attribute.ATTACK_DAMAGE);
+        final double parentAttack = parentAttackAttr != null ? parentAttackAttr.getValue() : kind.attackDamage();
+        // attackOverride must be > 0 to be applied, so a terminal size-0 child
+        // gets a negligible 0.01 instead of falling back to the full kind value.
+        final double childAttack = Math.max(0.01,
+                CubeSplitRules.scaledAttackDamage(parentAttack, parentSize, childSize));
+        int spawned = 0;
+        for (int i = 0; i < count; i++) {
+            final double angle = Math.PI * 2.0 * i / count + random.nextDouble() * 0.6;
+            final double radius = 0.3 + random.nextDouble() * 0.6;
+            final Location childLocation = base.clone().add(Math.cos(angle) * radius, 0.0, Math.sin(angle) * radius);
+            // Best-effort: raise a big child to a column that fits its new body
+            // instead of birthing it inside a wall.
+            final Location safeChild = findCubeSpace(childLocation, childSize);
+            final LivingEntity child = spawnZombieAt(childKind,
+                    safeChild != null ? safeChild : childLocation, childSize, childHealth, childAttack);
+            if (child == null) {
+                continue;
+            }
+            // Flag the chain child and make sure it never takes the growth path.
+            megaChainCubes.add(child.getUniqueId());
+            cubeNextGrowAt.remove(child.getUniqueId());
+            cubeGrowAttempts.remove(child.getUniqueId());
+            if (magmaFamily) {
+                final AttributeInstance armor = child.getAttribute(Attribute.ARMOR);
+                if (armor != null) {
+                    armor.setBaseValue(CubeSplitRules.megaMagmaArmor(childSize));
+                }
+            }
+            // Count the child FIRST: spawnZombieAt already put it in `zombies`,
+            // so an uncounted tracked child would be a leak. If the counter
+            // refuses, undo the spawn.
+            if (!session.addRemainingZombies(1)) {
+                zombies.remove(child.getUniqueId());
+                megaChainCubes.remove(child.getUniqueId());
+                if (child.isValid()) {
+                    child.remove();
+                }
+                continue;
+            }
+            // Vanilla-like pop: small outward/upward velocity for the children.
+            child.setVelocity(new Vector(Math.cos(angle) * 0.18, 0.22, Math.sin(angle) * 0.18));
+            spawned++;
+        }
+        if (spawned > 0) {
+            playWorldSound(base, magmaFamily
+                            ? Sound.ENTITY_MAGMA_CUBE_SQUISH_SMALL : Sound.ENTITY_SLIME_SQUISH_SMALL,
+                    0.55f, 0.9f + random.nextFloat() * 0.25f);
+        }
+    }
+
+    /**
+     * M5 (16:0x correction): a small blob (Slime) / magma_blob grows slowly in
+     * the arena instead of splitting on death: size 1 (1 HP) → 2 (4 HP) → 4
+     * (16 HP), one stage every {@link CubeSplitRules#GROW_INTERVAL_MILLIS}.
+     * Each stage raises MAX_HEALTH to size², heals to the new max and scales
+     * ATTACK_DAMAGE by size (blob 0.5→1.0→2.0, magma 0.75→1.5→3.0). Called
+     * from maintainZombies when the scheduled time has come.
+     */
+    protected void growCube(final TrackedZombie tracked, final LivingEntity entity, final long now) {
+        final UUID id = entity.getUniqueId();
+        if (!(entity instanceof org.bukkit.entity.AbstractCubeMob cube)) {
+            cubeNextGrowAt.remove(id);
+            return;
+        }
+        final int next = CubeSplitRules.nextGrowthSize(cube.getSize());
+        if (next <= 0) {
+            cubeNextGrowAt.remove(id);
+            return;
+        }
+        final ZombieKind kind = tracked.kind();
+        // 2026-12-19 18:2x fix: never grow into a wall. Check the NEXT size's
+        // block footprint (passable cells + a solid floor); if it does not fit,
+        // delay the growth (bounded retries) instead of suffocating. A cube
+        // stuck in a corner first tries to relocate upward to an open column.
+        final Location safe = findCubeSpace(entity.getLocation(), next);
+        if (safe == null) {
+            final int attempts = cubeGrowAttempts.merge(id, 1, Integer::sum);
+            if (CubeSpawnSafety.withinGrowRetryBudget(attempts)) {
+                cubeNextGrowAt.put(id, now + CubeSpawnSafety.GROW_RETRY_MILLIS);
+            } else {
+                // Give up growing this one (keep its current size) — it can still
+                // be killed normally; avoids an endless grow-retry loop.
+                cubeNextGrowAt.remove(id);
+                cubeGrowAttempts.remove(id);
+            }
+            return;
+        }
+        cubeGrowAttempts.remove(id);
+        final Location current = entity.getLocation();
+        if (current.getBlockX() != safe.getBlockX() || current.getBlockY() != safe.getBlockY()
+                || current.getBlockZ() != safe.getBlockZ()) {
+            entity.teleport(safe);
+        }
+        // setSize resets vanilla size-derived stats; apply our overrides after it.
+        cube.setSize(next);
+        final double maxHp = CubeSplitRules.maxHealth(next);
+        final AttributeInstance maxHealth = entity.getAttribute(Attribute.MAX_HEALTH);
+        if (maxHealth != null) {
+            maxHealth.setBaseValue(maxHp);
+        }
+        entity.setHealth(maxHp);
+        final AttributeInstance attack = entity.getAttribute(Attribute.ATTACK_DAMAGE);
+        if (attack != null) {
+            attack.setBaseValue(CubeSplitRules.growthAttackDamage(kind, next));
+        }
+        if (CubeSplitRules.nextGrowthSize(next) > 0) {
+            cubeNextGrowAt.put(id, now + CubeSplitRules.GROW_INTERVAL_MILLIS);
+        } else {
+            cubeNextGrowAt.remove(id);
+        }
+        playWorldSound(entity.getLocation(), kind == ZombieKind.MAGMA_BLOB
+                        ? Sound.ENTITY_MAGMA_CUBE_SQUISH : Sound.ENTITY_SLIME_SQUISH,
+                0.4f, 0.75f + next * 0.12f);
+    }
+
+    /**
+     * M5 (16:0x): Worm Zombie death → one Earthworm, the small baby-zombie
+     * variant with the Sandworm head (appearance id {@code earthworm}).
+     * Spawned synchronously at the death location (also when it dies inside a
+     * window), tracked with the session PDC and counted in remainingZombies
+     * like a split child, so the round cannot clear before it is killed.
+     * Earthworms are ordinary tracked zombies and do not spawn anything
+     * themselves.
+     */
+    protected void spawnWormVariant(final ZombieKind kind, final LivingEntity dead) {
+        if (session == null || session.getPhase() != GamePhase.RUNNING || dead == null) {
+            return;
+        }
+        if (kind != ZombieKind.WORM_ZOMBIE) {
+            return;
+        }
+        final Location base = dead.getLocation().clone();
+        final LivingEntity worm = spawnZombieAt(ZombieKind.EARTHWORM, base, -1, -1.0, -1.0);
+        if (worm == null) {
+            return;
+        }
+        if (!session.addRemainingZombies(1)) {
+            zombies.remove(worm.getUniqueId());
+            if (worm.isValid()) {
+                worm.remove();
+            }
+            return;
+        }
+        final ThreadLocalRandom random = ThreadLocalRandom.current();
+        worm.setVelocity(new Vector((random.nextDouble() - 0.5) * 0.15, 0.12,
+                (random.nextDouble() - 0.5) * 0.15));
+    }
+
+    /**
+     * Paper's own late split ({@code SlimeSplitEvent}, fired ~20 ticks after
+     * death from {@code tickDeath} → {@code remove}) must NOT run for our
+     * tagged cube mobs: {@link #splitCubeOnDeath(ZombieKind, LivingEntity)}
+     * has already spawned this round's tracked children synchronously.
+     * Letting vanilla run too would split the same death twice and its
+     * children would carry no PDC (untracked by our weapons and cleanup).
+     * Checked on the PDC rather than on the {@code zombies} map (the parent is
+     * already untracked at split time); this also covers a death that is
+     * completed after the session was cleaned up. Non-tagged slimes (if any)
+     * are untouched.
+     */
+    public void handleSlimeSplit(final SlimeSplitEvent event) {
+        final LivingEntity entity = event.getEntity();
+        if (entity == null) {
+            return;
+        }
+        if (entity.getPersistentDataContainer().has(zombieKey, PersistentDataType.STRING)) {
+            event.setCancelled(true);
+        }
+    }
+
+    // --------------------------------------------------------------- cleanup
+
+    protected void abortSetup() {
+        cleaningUp = true;
+        try {
+            m4Runtime.onSessionEnd();
+            cancelTask(hudTask);
+            hudTask = null;
+            cancelTask(reloadBarTask);
+            reloadBarTask = null;
+            cancelBurstTasks();
+            cancelTask(countdownTask);
+            countdownTask = null;
+            cancelTask(roundTask);
+            roundTask = null;
+            cancelWaveTasks();
+            waveGeneration++;
+            cancelTask(windowRepairTask);
+            windowRepairTask = null;
+            clearDoorHolograms();
+            sneakRepairNextAt.clear();
+            clearComponentDisplays();
+            clearZombies();
+            restoreBlocks();
+            final Set<UUID> restored = new HashSet<>();
+            for (final UUID id : new ArrayList<>(snapshots.keySet())) {
+                final PlayerSnapshot snapshot = snapshots.remove(id);
+                final Player online = Bukkit.getPlayer(id);
+                if (snapshot != null && online != null) {
+                    try {
+                        snapshot.restore(online, null);
+                    } catch (final RuntimeException ex) {
+                        plugin.getLogger().log(Level.WARNING, "Rollback restore failed for " + online.getName(), ex);
+                    }
+                    restored.add(id);
+                }
+                huds.remove(id);
+            }
+            for (final Map.Entry<UUID, PlayerHud> entry : huds.entrySet()) {
+                final Player online = Bukkit.getPlayer(entry.getKey());
+                if (online != null && !restored.contains(entry.getKey())) {
+                    online.setScoreboard(Bukkit.getScoreboardManager().getMainScoreboard());
+                    online.sendActionBar(Component.empty());
+                    online.resetTitle();
+                    online.setExp(0.0f);
+                    online.setLevel(0);
+                }
+            }
+        } finally {
+            huds.clear();
+            windowRuntimes.clear();
+            nextWindowBreak.clear();
+            burnUntil.clear();
+            internalDamageVictims.clear();
+            actionBarUntil.clear();
+            recordedChanges.clear();
+            blockChanges.clear();
+            session = null;
+            activeMap = null;
+            activeWorld = null;
+            activeSpawn = null;
+            roundTransitionPending = false;
+            countdownLeft = 0;
+            resetWaveState();
+            waveGeneration++;
+            cleaningUp = false;
+        }
+    }
+
+    protected void cleanupSession(final String reason) {
+        if (session == null || cleaningUp) {
+            return;
+        }
+        cleaningUp = true;
+        final List<Player> online = onlineParticipants();
+        try {
+            m4Runtime.onSessionEnd();
+            cancelTask(countdownTask);
+            countdownTask = null;
+            cancelTask(hudTask);
+            hudTask = null;
+            cancelTask(reloadBarTask);
+            reloadBarTask = null;
+            cancelBurstTasks();
+            cancelTask(roundTask);
+            roundTask = null;
+            cancelWaveTasks();
+            waveGeneration++;
+            cancelTask(gameOverTask);
+            gameOverTask = null;
+            cancelTask(windowRepairTask);
+            windowRepairTask = null;
+            clearDoorHolograms();
+            sneakRepairNextAt.clear();
+            clearComponentDisplays();
+            clearZombies();
+            restoreBlocks();
+
+            Location lobby = worldManager.getSpawn("lobby");
+            if (lobby == null && !Bukkit.getWorlds().isEmpty()) {
+                lobby = Bukkit.getWorlds().get(0).getSpawnLocation();
+            }
+            final Set<UUID> restored = new HashSet<>();
+            for (final UUID id : new ArrayList<>(snapshots.keySet())) {
+                final PlayerSnapshot snapshot = snapshots.remove(id);
+                final Player player = Bukkit.getPlayer(id);
+                if (player == null) {
+                    continue;
+                }
+                try {
+                    snapshot.restore(player, lobby);
+                } catch (final RuntimeException ex) {
+                    plugin.getLogger().log(Level.WARNING, "Restore failed for " + player.getName(), ex);
+                    player.getInventory().clear();
+                    player.setGameMode(GameMode.ADVENTURE);
+                    player.setScoreboard(Bukkit.getScoreboardManager().getMainScoreboard());
+                    if (lobby != null) {
+                        player.teleport(lobby);
+                    }
+                }
+                restored.add(id);
+            }
+            // Snapshot.restore() already puts back each restored player's original
+            // scoreboard. Only players that reconnected after quitting (their snapshot
+            // was restored and removed at quit time) can still have a runtime HUD
+            // without a snapshot; reset exactly those to the main board.
+            for (final Map.Entry<UUID, PlayerHud> entry : huds.entrySet()) {
+                final Player player = Bukkit.getPlayer(entry.getKey());
+                if (player != null && !restored.contains(entry.getKey())) {
+                    player.setScoreboard(Bukkit.getScoreboardManager().getMainScoreboard());
+                    player.sendActionBar(Component.empty());
+                    player.resetTitle();
+                }
+            }
+            huds.clear();
+            for (final Player player : online) {
+                if (player.isOnline()) {
+                    player.sendMessage(Component.text("Returned to the lobby. ("
+                            + (reason == null ? "session ended" : reason) + ")", NamedTextColor.GRAY));
+                }
+            }
+            plugin.getLogger().info("M2 session cleaned up (" + reason + ")");
+        } finally {
+            windowRuntimes.clear();
+            nextWindowBreak.clear();
+            burnUntil.clear();
+            internalDamageVictims.clear();
+            actionBarUntil.clear();
+            recordedChanges.clear();
+            blockChanges.clear();
+            session = null;
+            activeMap = null;
+            activeWorld = null;
+            activeSpawn = null;
+            roundTransitionPending = false;
+            countdownLeft = 0;
+            resetWaveState();
+            waveGeneration++;
+            cleaningUp = false;
+        }
+    }
+}

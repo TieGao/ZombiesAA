@@ -112,7 +112,10 @@ public final class GameCoreSelfTest {
     // ------------------------------------------------------------------
 
     private static void testWeaponTypes() {
-        eq(4L, WeaponType.values().length, "Knife + three base guns");
+        eq(27L, WeaponType.values().length, "27 AA weapon forms across 10 families");
+        eq(10L, io.github.zombiesaa.weapon.WeaponFamily.values().length, "10 AA weapon families");
+        eq(27, WeaponType.entries().size(), "WeaponType.entries has all 27 forms");
+        eq(10, WeaponType.baseTypes().size(), "WeaponType.baseTypes has the 10 base forms");
         eq(WeaponType.KNIFE, WeaponType.values()[0], "KNIFE is the first constant");
         eq(WeaponType.PISTOL, WeaponType.values()[1], "PISTOL is the second constant");
         eq(WeaponType.RIFLE, WeaponType.values()[2], "RIFLE is the third constant");

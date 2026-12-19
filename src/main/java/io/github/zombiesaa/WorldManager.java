@@ -22,6 +22,14 @@ import java.util.Map;
  * the TowerWars remake loads its extra arenas.
  */
 public final class WorldManager {
+    /**
+     * Fixed time of day for every configured world (18000 ticks = midnight).
+     * The user confirmed in game on 2026-12-19 ("现在游戏里的时间就是我想要的了")
+     * that midnight is the intended look for the Alien Arcadium scene, so the
+     * time is frozen instead of drifting with the server clock.
+     */
+    public static final long FIXED_WORLD_TIME_TICKS = 18_000L;
+
     private final ZombiesAAPlugin plugin;
     private final Map<String, World> worlds = new LinkedHashMap<>();
     private final Map<String, Location> spawns = new LinkedHashMap<>();
@@ -69,6 +77,13 @@ public final class WorldManager {
             worlds.put(key, world);
             mainFlags.put(key, main);
             applyGameRules(world, key, main);
+            // Freeze every world at the user-approved fixed time (2026-12-19):
+            // AA is meant to play at midnight; previously only the non-main
+            // worlds had the daylight cycle disabled, so the captured time
+            // drifted and the scene could end up at an arbitrary hour.
+            world.setTime(FIXED_WORLD_TIME_TICKS);
+            world.setStorm(false);
+            world.setThundering(false);
 
             Location spawn = readSpawn(section, world);
             if (spawn == null) {
@@ -124,10 +139,16 @@ public final class WorldManager {
         world.setGameRule(GameRule.MOB_GRIEFING, false);
         world.setGameRule(GameRule.DO_FIRE_TICK, false);
         world.setGameRule(GameRule.KEEP_INVENTORY, true);
+        // Freeze the time of day for every world (including the lobby): the
+        // fixed midnight look was explicitly approved by the user.
+        world.setGameRule(GameRule.DO_DAYLIGHT_CYCLE, false);
+        world.setGameRule(GameRule.DO_WEATHER_CYCLE, false);
         if (!main) {
-            world.setGameRule(GameRule.DO_WEATHER_CYCLE, false);
-            world.setGameRule(GameRule.DO_DAYLIGHT_CYCLE, false);
             world.setGameRule(GameRule.ANNOUNCE_ADVANCEMENTS, false);
+            // All in-game healing is provided by HealthRegenManager at a fixed
+            // slow rate; vanilla natural healing (especially the fast heal
+            // from full-hunger saturation) must not bypass that balance.
+            world.setGameRule(org.bukkit.GameRules.NATURAL_HEALTH_REGENERATION, false);
         }
     }
 
