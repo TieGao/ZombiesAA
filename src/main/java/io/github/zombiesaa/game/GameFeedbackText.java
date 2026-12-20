@@ -7,8 +7,9 @@ import io.github.zombiesaa.zombie.ZombieKind;
 /**
  * Pure (JDK-only) text data for the player-facing feedback lines fixed from
  * the 2026-12-20 in-game screenshots: Lightning Rod strike chat + cast gold,
- * the empty-ammo chat hint and the purchase-machine lines (Ultimate Machine
- * success target and the generic insufficient-gold text).
+ * the empty-ammo chat hint and the purchase-machine lines (weapon / ammo
+ * refill / armor purchase success, the Ultimate Machine success target and
+ * the generic insufficient-gold text).
  *
  * <p>No Bukkit or Adventure types live here, so the dependency-free
  * self-tests can load this class without the Paper API on the classpath. The
@@ -113,35 +114,50 @@ public final class GameFeedbackText {
         return goldLine(gold, critical, null);
     }
 
+    // ------------------------------------------------------- purchase machine lines
+
+    /** Plain text of a weapon-shop purchase success line: {@code You purchased <Weapon>!}. */
+    public static String weaponPurchaseLine(final String weaponName) {
+        return "You purchased " + weaponName + "!";
+    }
+
+    /** Plain text of an ammo-refill success line: {@code You refilled your <Weapon>!}. */
+    public static String ammoRefillLine(final String weaponName) {
+        return "You refilled your " + weaponName + "!";
+    }
+
+    /** Plain text of an armor-shop purchase success line: {@code You purchased <Armor>!}. */
+    public static String armorPurchaseLine(final String armorName) {
+        return "You purchased " + armorName + "!";
+    }
+
     // --------------------------------------------------------- Ultimate Machine
 
     /**
      * Target-tier text of the Ultimate Machine success line for the upgraded
      * weapon.
      *
-     * <p>2026-12-20 11:0x fix: the Double Barrel Shotgun line used to append
-     * its numeric tier label, producing {@code Ultimate I} / {@code Ultimate II}
-     * / {@code Ultimate III} (and, via the machine's {@code " to "} span, a
-     * stray {@code "Ultimate I !"}). The DBSG family has no separate
-     * "Ultimate"-named form to advertise — its I/II/III forms are a remake
-     * catalog convention (see {@link WeaponType}'s data provenance) — so every
-     * DBSG upgrade now reads plain {@code Ultimate}, exactly like the
-     * single-form families (Pistol/Rifle/Shotgun/Flamethrower/Zapper) whose
-     * tier label is already {@code Ultimate}. Genuine multi-tier chains keep
-     * the reached form's own name so an intermediate step never claims to be
-     * Ultimate: Gold Digger {@code I..V}, Rainbow Rifle {@code I..III}, and
-     * {@code Upgraded Puncher}.
+     * <p>2026-12-20 final rule (C6): the Double Barrel Shotgun is a genuine
+     * multi-tier chain, so its I/II/III forms read {@code Ultimate I} /
+     * {@code Ultimate II} / {@code Ultimate III}. The single-form families
+     * (Pistol/Rifle/Shotgun/Flamethrower/Zapper), whose own tier label is
+     * already {@code Ultimate}, read plain {@code Ultimate}. Genuine
+     * multi-tier chains keep the reached form's own display name so an
+     * intermediate step never claims to be Ultimate: Gold Digger {@code I..V},
+     * Rainbow Rifle {@code I..III}, and {@code Upgraded Puncher}.
      */
     public static String ultimateUpgradeTarget(final WeaponType upgraded) {
         if (upgraded == null) {
             return "Ultimate";
         }
-        // Single-form Ultimate families (tier label "Ultimate") and the Double
-        // Barrel Shotgun (whose I/II/III forms are remake-only names) both read
-        // plain "Ultimate". Never append a roman numeral here.
-        if ("Ultimate".equals(upgraded.getUpgradeTierLabel())
-                || upgraded.getFamily() == WeaponFamily.DOUBLE_BARREL_SHOTGUN) {
+        // Single-form Ultimate families advertise their own tier label.
+        if ("Ultimate".equals(upgraded.getUpgradeTierLabel())) {
             return "Ultimate";
+        }
+        // DBSG is multi-tier: "Ultimate I" / "Ultimate II" / "Ultimate III".
+        if (upgraded.getFamily() == WeaponFamily.DOUBLE_BARREL_SHOTGUN) {
+            final String tier = upgraded.getUpgradeTierLabel();
+            return tier == null || tier.isBlank() || "Base".equals(tier) ? "Ultimate" : "Ultimate " + tier;
         }
         return upgraded.getDisplayName();
     }

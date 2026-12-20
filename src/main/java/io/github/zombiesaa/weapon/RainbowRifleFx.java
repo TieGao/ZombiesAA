@@ -9,33 +9,29 @@ import org.bukkit.entity.Player;
 
 /**
  * Rainbow Rifle presentation: colour-transition DUST (never ENTITY_EFFECT /
- * potion particles); high firework/crossbow + tiny orb accent [remake].
+ * potion particles); one A-level firework-rocket blast per burst round
+ * (2026-12-20 capture: vol 1.0, pitch 2.4920635, all three rounds the same
+ * pitch). The captured {@code fireworks.largeblast} ID is the old unmapped
+ * bug ID; the remake uses {@code ENTITY_FIREWORK_ROCKET_BLAST}.
  */
 public final class RainbowRifleFx implements WeaponFx {
+    /** 2026-12-20 A-level capture pitch, 157/63; shared by every burst round. */
+    private static final float SHOT_PITCH = 2.4920635f;
+
     @Override
     public void gunSound(final Player player, final Location eye, final float volumeScale) {
-        final float v = Math.max(0.0f, volumeScale);
-        final float shotPitch = 1.82f + (float) (Math.random() * 0.10);
-        player.playSound(eye, Sound.ENTITY_FIREWORK_ROCKET_BLAST, 0.46f * v, shotPitch);
-        player.playSound(eye, Sound.ITEM_CROSSBOW_SHOOT, 0.70f * v, shotPitch);
-        player.playSound(eye, Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.14f * v, 1.85f);
+        player.playSound(eye, Sound.ENTITY_FIREWORK_ROCKET_BLAST,
+                Math.max(0.0f, volumeScale), SHOT_PITCH);
     }
 
     /**
-     * Burst-aware variant (2026-12-20 10:53): the Rainbow Rifle's 3-4 round
-     * burst pitches each round down by {@code pitchScale} so the individual
-     * shots are distinguishable.
+     * Burst variant: the A-level capture has all three rounds at the same
+     * pitch, so {@code pitchScale} is intentionally ignored.
      */
     @Override
     public void gunSound(final Player player, final Location eye, final float volumeScale,
                          final float pitchScale) {
-        final float v = Math.max(0.0f, volumeScale);
-        final float scale = Math.max(0.5f, pitchScale);
-        final float shotPitch = Math.min(2.0f, (1.82f + (float) (Math.random() * 0.10)) * scale);
-        player.playSound(eye, Sound.ENTITY_FIREWORK_ROCKET_BLAST, 0.46f * v, shotPitch);
-        player.playSound(eye, Sound.ITEM_CROSSBOW_SHOOT, 0.70f * v, shotPitch);
-        player.playSound(eye, Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.14f * v,
-                Math.min(2.0f, 1.85f * scale));
+        gunSound(player, eye, volumeScale);
     }
 
     @Override
@@ -55,7 +51,7 @@ public final class RainbowRifleFx implements WeaponFx {
 
     @Override
     public float reloadPitch() {
-        return 1.70f;
+        return WeaponFx.RELOAD_PITCH;
     }
 
     @Override

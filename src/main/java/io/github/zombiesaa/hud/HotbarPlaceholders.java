@@ -16,7 +16,8 @@ import java.util.List;
  *   <li>first empty gun slot: {@code light_gray_dye} named {@code Gun #2},
  *       lore {@code "Purchase guns at Shops or at the Lucky Chest!"};</li>
  *   <li>perk display slots: {@code gray_dye} named {@code Perk #1..#3}, lore
- *       about buying perks at powered Perk Machines.</li>
+ *       {@code "Buy Perks at the Vending Machine"} (Sell Machine capture,
+ *       slots 69-71).</li>
  * </ul>
  * 2026-12-19 feedback ("玩家物品栏布局 至今未还原原版"): these placeholders are
  * now rendered in the empty gun/perk slots. A bought gun replaces the gun
@@ -25,10 +26,8 @@ import java.util.List;
 public final class HotbarPlaceholders {
     /** Original gun-slot placeholder lore. */
     public static final String GUN_LORE = "Purchase guns at Shops or at the Lucky Chest!";
-    /** Original perk-slot placeholder lore (two lines, as captured). */
-    public static final List<String> PERK_LORE = List.of(
-            "Buy Perks at Perk Machines. Perk Machines require the Power to be on.",
-            "Find and activate the Power Switch in Power Station in order to buy Perks!");
+    /** Original perk-slot placeholder lore (original Sell Machine capture, slots 69-71). */
+    public static final List<String> PERK_LORE = List.of("Buy Perks at the Vending Machine");
     /** Original skill-slot placeholder lore (AA: skills come from the Lucky Chest). */
     public static final List<String> SKILL_LORE = List.of(
             "Find Skills in the Lucky Chest!");

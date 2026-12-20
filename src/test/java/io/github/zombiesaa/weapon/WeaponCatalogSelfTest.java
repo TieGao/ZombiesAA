@@ -549,7 +549,10 @@ public final class WeaponCatalogSelfTest {
     // Existing WeaponState consumes the new catalog without changes
     // ------------------------------------------------------------------
 
-    /** 2026-12-19 feedback: every weapon tooltip carries an in-game description. */
+    /**
+     * 2026-12-20 A-level capture: every gun's tooltip description is verbatim
+     * from the client capture; Knife/Puncher keep their previous text.
+     */
     private static void testDescriptions() {
         for (final WeaponType type : WeaponType.values()) {
             final List<String> lines = WeaponDescriptions.forType(type);
@@ -563,24 +566,36 @@ public final class WeaponCatalogSelfTest {
                 WeaponDescriptions.forType(WeaponType.PISTOL), "base Pistol 26.2 short description");
         eq(List.of("This is your starter gun. Fires 2 bullets at once."),
                 WeaponDescriptions.forType(WeaponType.PISTOL_ULTIMATE), "Ultimate Pistol description");
-        eq(List.of("Shoots at a faster rate than the Pistol."),
-                WeaponDescriptions.forType(WeaponType.RIFLE), "Rifle 2017 description");
+        eq(List.of("Shoots with a high rate of fire."),
+                WeaponDescriptions.forType(WeaponType.RIFLE), "Rifle 2026-12-20 capture description");
         eq(List.of("Shoots a barrage of bullets. Good for close range combat."),
-                WeaponDescriptions.forType(WeaponType.SHOTGUN), "Shotgun 2017 description");
+                WeaponDescriptions.forType(WeaponType.SHOTGUN), "Shotgun 2026-12-20 capture description");
         eq(WeaponDescriptions.forType(WeaponType.SHOTGUN),
                 WeaponDescriptions.forType(WeaponType.SHOTGUN_ULTIMATE), "upgraded tier keeps family description");
         eq(List.of("Sprays fire on enemies. Less effective on fire zombies."),
-                WeaponDescriptions.forType(WeaponType.FLAMETHROWER), "Flamethrower 2017 description");
-        check(WeaponDescriptions.forType(WeaponType.GOLD_DIGGER).get(0).contains("pursues gold"),
-                "Gold Digger description mentions gold");
+                WeaponDescriptions.forType(WeaponType.FLAMETHROWER), "Flamethrower 2026-12-20 capture description");
+        eq(List.of("This gun craves Gold. Can be upgraded many times!"),
+                WeaponDescriptions.forType(WeaponType.GOLD_DIGGER), "Gold Digger 2026-12-20 capture description");
+        // Knife / Puncher had no 2026-12-20 capture, so their lore is unchanged.
         check(WeaponDescriptions.forType(WeaponType.PUNCHER_UPGRADED).get(0).contains("knocks them back"),
                 "Puncher description mentions knockback");
-        check(WeaponDescriptions.forType(WeaponType.ZAPPER_ULTIMATE).get(0).contains("electrified"),
-                "Zapper description mentions chain electrification");
-        check(WeaponDescriptions.forType(WeaponType.RAINBOW_RIFLE_III).get(0).contains("colors"),
-                "Rainbow Rifle description mentions colors");
-        check(WeaponDescriptions.forType(WeaponType.DOUBLE_BARREL_SHOTGUN_III).get(0).contains("twice"),
-                "Double Barrel description mentions the double shot");
+        eq(List.of("When you shoot an enemy, nearby enemies are electrified."),
+                WeaponDescriptions.forType(WeaponType.ZAPPER), "Zombie Zapper 2026-12-20 capture description");
+        eq(List.of("Shoots a burst of color."),
+                WeaponDescriptions.forType(WeaponType.RAINBOW_RIFLE), "Rainbow Rifle 2026-12-20 capture description");
+        eq(List.of("Shoots two blasts in quick succession, dealing heavy damage close range."),
+                WeaponDescriptions.forType(WeaponType.DOUBLE_BARREL_SHOTGUN),
+                "Double Barrel Shotgun 2026-12-20 capture description");
+
+        // 2026-12-20 Rainbow tooltip adds a sixth "Bullets Per Burst" line after
+        // Reload: base 3, upgraded forms their real 4-pellet burst.
+        eq(List.of("▪ Damage: 5.0 HP", "▪ Ammo: 240", "▪ Clip Ammo: 30",
+                        "▪ Fire Rate: 0.25s", "▪ Reload: 1.5s", "▪ Bullets Per Burst: 3"),
+                WeaponDescriptions.statLines(WeaponType.RAINBOW_RIFLE),
+                "Rainbow Rifle base stat block has Bullets Per Burst: 3");
+        check(WeaponDescriptions.statLines(WeaponType.RAINBOW_RIFLE_III)
+                        .contains("▪ Bullets Per Burst: 4"),
+                "upgraded Rainbow stat block reports its real 4 pellets");
     }
 
     private static void testStateSmoke() {

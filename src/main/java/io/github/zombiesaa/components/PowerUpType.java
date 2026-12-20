@@ -16,11 +16,12 @@ import java.util.Locale;
  * colour codes here (not Adventure colours) so the enum stays pure JDK and the
  * M4 logic self-tests can load it without the Paper API on the classpath.
  *
- * <p>Ground-drop models (2026-12-20 "power-up 掉落物造型还原"): Double Gold =
+ * <p>Hover-display item models (2026-12-20 "power-up 掉落物造型还原"): Double Gold =
  * sunflower, Max Ammo = arrow, Bonus Gold = gold block, Shopping Spree = ender
  * chest, Carpenter / Insta Kill = textured player heads. Only the pure-JDK
  * model kind and head metadata (name/hash/base64) live here; PowerUpService
- * maps them to Bukkit {@code Material} / {@code SkullMeta}.</p>
+ * maps them to the Bukkit {@code ItemStack} shown by the power-up's
+ * {@code ItemDisplay} (and to {@code SkullMeta} for the heads).</p>
  *
  * <p><b>2026-12-20 02:40 head-texture correction:</b> the user's WorldTools
  * captures ({@code out/_user_zips/car_heads_entities.json} and
@@ -123,7 +124,7 @@ public enum PowerUpType {
         return displayName.toUpperCase(Locale.ROOT);
     }
 
-    /** Item model to drop on the ground (2026-12-20 model restoration). */
+    /** Item model shown by the hovering {@code ItemDisplay} (2026-12-20 model restoration). */
     public DropModel dropModel() {
         return dropModel;
     }

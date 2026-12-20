@@ -29,9 +29,9 @@ import java.util.UUID;
  * Perk Vending Machine (AA Bumper Cars, {@code perk_vending}): one machine
  * sells all five AA vending-machine perks through a 27-slot inventory menu
  * instead of one perk per machine. The five perk slots are Speed (500 G),
- * Frozen Bullets (500 G), Quick Fire (1000 G), Fast Revive (500 G, id
+ * Frozen Bullets (1000 G), Quick Fire (1000 G), Fast Revive (500 G, id
  * {@code quick_revive}) and Extra Health (next tier of its ten-tier ladder,
- * 500 G up to 100000 G).
+ * 500 G up to 100000 G); prices are read from {@link PerkType}.
  *
  * <p>Purchases go through the same pure {@link GameSession#tryBuyPerk} path as
  * the single-perk {@link PerkMachine}, including the power gate (when the
@@ -148,7 +148,9 @@ public final class PerkVendingMachine implements MachineHandler {
                 ? "Requires the Power Switch." : "No power required.";
         return menuItem(Material.BOOK, "Perk Vending Machine", List.of(
                 Component.text("All five AA Bumper Cars perks in one machine.", NamedTextColor.GRAY),
-                Component.text("Speed 500 · Frozen Bullets 500 · Quick Fire 1000", NamedTextColor.GRAY),
+                Component.text("Speed " + PerkType.SPEED.getBaseCost()
+                        + " · Frozen Bullets " + PerkType.FROZEN_BULLETS.getBaseCost()
+                        + " · Quick Fire " + PerkType.QUICK_FIRE.getBaseCost(), NamedTextColor.GRAY),
                 Component.text(PerkType.QUICK_REVIVE.getDisplayName()
                         + " 500 · Extra Health tiers 500–100000", NamedTextColor.GRAY),
                 Component.text(powerLine, NamedTextColor.GRAY)));

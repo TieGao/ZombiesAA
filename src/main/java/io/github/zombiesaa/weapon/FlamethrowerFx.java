@@ -8,16 +8,15 @@ import org.bukkit.World;
 import org.bukkit.entity.Player;
 
 /**
- * Flamethrower presentation: fire ambient + blaze shot; pure FLAME particles
- * only ("单纯火焰粒子") with no hit ping and no DAMAGE_INDICATOR.
+ * Flamethrower presentation: one A-level fire ambient shot (2026-12-20
+ * capture: vol 5.0, pitch 2.0); pure FLAME particles only ("单纯火焰粒子")
+ * with no hit ping and no DAMAGE_INDICATOR.
  */
 public final class FlamethrowerFx implements WeaponFx {
     @Override
     public void gunSound(final Player player, final Location eye, final float volumeScale) {
-        final float v = Math.max(0.0f, volumeScale);
-        final float flicker = 1.18f + (float) (Math.random() * 0.14);
-        player.playSound(eye, Sound.BLOCK_FIRE_AMBIENT, 0.72f * v, flicker);
-        player.playSound(eye, Sound.ENTITY_BLAZE_SHOOT, 0.30f * v, 1.52f + (float) (Math.random() * 0.08));
+        player.playSound(eye, Sound.BLOCK_FIRE_AMBIENT,
+                5.0f * Math.max(0.0f, volumeScale), 2.0f);
     }
 
     @Override
@@ -32,7 +31,7 @@ public final class FlamethrowerFx implements WeaponFx {
 
     @Override
     public float reloadPitch() {
-        return 0.95f;
+        return WeaponFx.RELOAD_PITCH;
     }
 
     @Override

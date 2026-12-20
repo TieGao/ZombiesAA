@@ -9,18 +9,16 @@ import org.bukkit.entity.Player;
 
 /**
  * Gold Digger presentation: golden DUST trail/muzzle/impact (a documented
- * [remake] placeholder -- no source particle evidence) with a low boom +
- * crossbow shot sound.
+ * [remake] placeholder -- no source particle evidence) with one A-level stone
+ * break shot (2026-12-20 capture: vol 1.0, pitch 2.0).
  */
 public final class GoldDiggerFx implements WeaponFx {
     private static final Color GOLD_DIGGER_DUST = Color.fromRGB(255, 199, 44);
 
     @Override
     public void gunSound(final Player player, final Location eye, final float volumeScale) {
-        final float v = Math.max(0.0f, volumeScale);
-        final float shotPitch = 1.10f + (float) (Math.random() * 0.10);
-        player.playSound(eye, Sound.ENTITY_FIREWORK_ROCKET_BLAST, 0.48f * v, shotPitch);
-        player.playSound(eye, Sound.ITEM_CROSSBOW_SHOOT, 0.68f * v, 1.30f);
+        player.playSound(eye, Sound.BLOCK_STONE_BREAK,
+                Math.max(0.0f, volumeScale), 2.0f);
     }
 
     @Override
@@ -40,7 +38,7 @@ public final class GoldDiggerFx implements WeaponFx {
 
     @Override
     public float reloadPitch() {
-        return 1.45f;
+        return WeaponFx.RELOAD_PITCH;
     }
 
     @Override

@@ -8,15 +8,17 @@ import org.bukkit.World;
 import org.bukkit.entity.Player;
 
 /**
- * Shotgun presentation: TNT explosion sound; heavy black smoke muzzle/impact/trail.
+ * Shotgun presentation: one A-level TNT explosion shot (2026-12-20 capture:
+ * vol 1.0, pitch 2.4920635); heavy black smoke muzzle/impact/trail.
  */
 public final class ShotgunFx implements WeaponFx {
+    /** 2026-12-20 A-level capture pitch, 157/63. */
+    private static final float SHOT_PITCH = 2.4920635f;
+
     @Override
     public void gunSound(final Player player, final Location eye, final float volumeScale) {
-        final float v = Math.max(0.0f, volumeScale);
-        final float shotPitch = 1.12f + (float) (Math.random() * 0.10);
-        player.playSound(eye, Sound.ENTITY_GENERIC_EXPLODE, 0.88f * v, shotPitch);
-        player.playSound(eye, Sound.ITEM_CROSSBOW_SHOOT, 0.24f * v, 1.22f);
+        player.playSound(eye, Sound.ENTITY_GENERIC_EXPLODE,
+                Math.max(0.0f, volumeScale), SHOT_PITCH);
     }
 
     @Override
@@ -37,7 +39,7 @@ public final class ShotgunFx implements WeaponFx {
 
     @Override
     public float reloadPitch() {
-        return 1.15f;
+        return WeaponFx.RELOAD_PITCH;
     }
 
     @Override

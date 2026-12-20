@@ -649,10 +649,10 @@ public final class GameManager extends DebugCommands {
         }
         roundTransitionPending = false;
         // 2026-12-20: the PINK waiting-lobby intro bossbar belongs to COUNTDOWN
-        // only; hide it immediately. The ROUND 1 title below replaces the intro
-        // title, and the next HUD update restores the normal match sidebar.
+        // only; hide it immediately. The red "ROUND 1" title is now shown by
+        // ZombieManager.spawnRound for every round (including round 1), so the
+        // old duplicate "Alien + Eye Hunter are incoming" subtitle is gone.
         clearIntroBars();
-        showTitleAll("ROUND 1", "Alien + Eye Hunter are incoming", NamedTextColor.RED, NamedTextColor.GRAY);
         spawnRound(session.getRound());
     }
 
@@ -725,6 +725,7 @@ public final class GameManager extends DebugCommands {
         if (session.getPhase() == GamePhase.RUNNING) {
             updateComponentLabelVisibility();
             updateArmorDisplays();
+            tickInteractionHints();
             for (final GamePlayer gp : session.getPlayers()) {
                 if (gp.isDowned()) {
                     continue;

@@ -37,6 +37,22 @@ public enum ArmorTier {
         return displayName;
     }
 
+    /**
+     * Name used in the armor-shop purchase chat line. The three whole-set
+     * tiers read {@code Leather Armor} / {@code Gold Armor} / {@code Iron
+     * Armor} (the original AA chat wording); the four diamond pieces keep
+     * their piece names ({@code Diamond Boots}, etc.). The hologram keeps
+     * using {@link #getDisplayName()}, so those labels stay unchanged.
+     */
+    public String purchaseDisplayName() {
+        return switch (this) {
+            case LEATHER_SET -> "Leather Armor";
+            case GOLD_SET -> "Gold Armor";
+            case IRON_SET -> "Iron Armor";
+            default -> displayName;
+        };
+    }
+
     public long getCost() {
         return cost;
     }

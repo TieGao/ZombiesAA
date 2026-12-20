@@ -8,16 +8,19 @@ import org.bukkit.World;
 import org.bukkit.entity.Player;
 
 /**
- * Double Barrel Shotgun presentation: FLAME + LAVA + black smoke; A-level
- * large firework blast, low/heavy, with an explosion weight layer.
+ * Double Barrel Shotgun presentation: FLAME + LAVA + black smoke; one A-level
+ * firework-rocket blast shot (2026-12-20 capture: vol 1.0, pitch 0.7936508,
+ * 50/63). The captured {@code fireworks.largeblast} ID is the old unmapped
+ * bug ID; the remake uses {@code ENTITY_FIREWORK_ROCKET_BLAST}.
  */
 public final class DoubleBarrelShotgunFx implements WeaponFx {
+    /** 2026-12-20 A-level capture pitch, 50/63. */
+    private static final float SHOT_PITCH = 0.7936508f;
+
     @Override
     public void gunSound(final Player player, final Location eye, final float volumeScale) {
-        final float v = Math.max(0.0f, volumeScale);
-        player.playSound(eye, Sound.ENTITY_FIREWORK_ROCKET_BLAST, 0.86f * v, 0.82f);
-        player.playSound(eye, Sound.ENTITY_GENERIC_EXPLODE, 0.34f * v, 1.08f);
-        player.playSound(eye, Sound.ITEM_CROSSBOW_SHOOT, 0.20f * v, 1.04f);
+        player.playSound(eye, Sound.ENTITY_FIREWORK_ROCKET_BLAST,
+                Math.max(0.0f, volumeScale), SHOT_PITCH);
     }
 
     @Override
@@ -40,7 +43,7 @@ public final class DoubleBarrelShotgunFx implements WeaponFx {
 
     @Override
     public float reloadPitch() {
-        return 1.05f;
+        return WeaponFx.RELOAD_PITCH;
     }
 
     @Override

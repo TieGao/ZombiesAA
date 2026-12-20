@@ -5,6 +5,7 @@ import io.github.zombiesaa.game.GamePhase;
 import io.github.zombiesaa.game.GamePlayer;
 import io.github.zombiesaa.game.GameRules;
 import io.github.zombiesaa.game.GameSession;
+import io.github.zombiesaa.game.GameIntroText;
 import io.github.zombiesaa.game.HotbarLayout;
 import io.github.zombiesaa.components.M4Runtime;
 import io.github.zombiesaa.game.PlayerSnapshot;
@@ -22,6 +23,7 @@ import io.github.zombiesaa.map.ComponentDefinition;
 import io.github.zombiesaa.map.DoorDefinition;
 import io.github.zombiesaa.map.MapDefinition;
 import io.github.zombiesaa.map.MapLoader;
+import io.github.zombiesaa.map.MapInterfaceText;
 import io.github.zombiesaa.map.RoundDefinition;
 import io.github.zombiesaa.map.SpawnPointDefinition;
 import io.github.zombiesaa.map.SpawnPos;
@@ -312,6 +314,11 @@ public abstract class ZombieManager extends MapRuntime {
         if (!session.beginRound(round.number(), round.totalZombies())) {
             return;
         }
+        // 2026-12-20 screenshot fidelity: every new round opens with the red
+        // "ROUND <N>" / "第<N>回合" banner plus the Wither spawn roar for the
+        // whole team. Round 1 now comes from here too (the old duplicate
+        // "Alien + Eye Hunter are incoming" subtitle was removed).
+        showRoundBanner(round.number());
         // 2026-12-19 §26.3-A: the new round brings back everyone who was still
         // downed or DEAD (25 s revive window expired) from the previous round:
         // at activeSpawn, full health, ADVENTURE, armor restored, corpse removed.
@@ -1159,6 +1166,50 @@ public abstract class ZombieManager extends MapRuntime {
 
     // -------------------------------------------------------------- game over
 
+    /**
+     * Red round-start banner in each player's client language plus the Wither
+     * spawn roar (1.0 volume / 1.0 pitch) for the whole team. The title exists
+     * for roughly one second, like the original screenshot.
+     */
+    private void showRoundBanner(final int roundNumber) {
+        final Title.Times times = Title.Times.times(Duration.ofMillis(150),
+                Duration.ofMillis(900), Duration.ofMillis(250));
+        for (final Player player : onlineParticipants()) {
+            if (player == null || !player.isOnline()) {
+                continue;
+            }
+            final String language = GameIntroText.languageFor(player.locale());
+            final Title title = Title.title(
+                    Component.text(MapInterfaceText.roundTitle(roundNumber, language), NamedTextColor.RED),
+                    Component.empty(), times);
+            player.showTitle(title);
+            player.playSound(player.getLocation(), Sound.ENTITY_WITHER_SPAWN, 1.0f, 1.0f);
+        }
+    }
+
+    /**
+     * Game-over banner: {@code GAME OVER!} / {@code 游戏结束！} over
+     * {@code You survived to round <N>!} / {@code 你坚持到了第<N>回合！}, plus
+     * the Ender Dragon death sound (1.0 volume / 1.0 pitch) for the whole team.
+     */
+    private void showGameOverBanner(final int roundNumber) {
+        final Title.Times times = Title.Times.times(Duration.ofMillis(150),
+                Duration.ofMillis(1200), Duration.ofMillis(300));
+        for (final Player player : onlineParticipants()) {
+            if (player == null || !player.isOnline()) {
+                continue;
+            }
+            final String language = GameIntroText.languageFor(player.locale());
+            final Title title = Title.title(
+                    Component.text(MapInterfaceText.gameOverTitle(language), NamedTextColor.RED),
+                    Component.text(MapInterfaceText.gameOverSubtitle(roundNumber, language),
+                            NamedTextColor.WHITE),
+                    times);
+            player.showTitle(title);
+            player.playSound(player.getLocation(), Sound.ENTITY_ENDER_DRAGON_DEATH, 1.0f, 1.0f);
+        }
+    }
+
     protected void handleGameOverAfterState(final boolean victory) {
         if (session == null || session.getPhase() != GamePhase.GAME_OVER || gameOverTask != null) {
             return;
@@ -1186,8 +1237,12 @@ public abstract class ZombieManager extends MapRuntime {
             }
             broadcast("VICTORY: all " + rounds + " rounds cleared! Returning to the lobby.", NamedTextColor.GOLD);
         } else {
-            showTitleAll("GAME OVER", "All players are down", NamedTextColor.RED, NamedTextColor.GRAY);
-            broadcast("GAME OVER: all players are down. Returning to the lobby.", NamedTextColor.RED);
+            // 2026-12-20 screenshot 01_11.49.16: "游戏结束！" + "你坚持到了第6回合！"
+            // (English: GAME OVER! + You survived to round N!). The old
+            // "GAME OVER / All players are down" title is replaced; the cleanup
+            // delay and lobby-return flow are unchanged.
+            showGameOverBanner(session.getRound());
+            broadcast("GAME OVER! You survived to round " + session.getRound() + "!", NamedTextColor.RED);
         }
         updateHud();
         final int delay = Math.max(0, gameOverDelaySeconds);

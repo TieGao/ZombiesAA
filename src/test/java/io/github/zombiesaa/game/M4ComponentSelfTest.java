@@ -132,7 +132,7 @@ public final class M4ComponentSelfTest {
 
         eq(5L, PerkType.values().length, "five AA vending-machine perks");
         eq(500L, PerkType.SPEED.costForNextTier(0), "Speed 500");
-        eq(500L, PerkType.FROZEN_BULLETS.costForNextTier(0), "Frozen Bullets 500");
+        eq(1_000L, PerkType.FROZEN_BULLETS.costForNextTier(0), "Frozen Bullets 1000");
         eq(1_000L, PerkType.QUICK_FIRE.costForNextTier(0), "Quick Fire 1000");
         eq(500L, PerkType.QUICK_REVIVE.costForNextTier(0), "Quick Revive 500");
         long extraHealthTotal = 0L;
@@ -312,7 +312,7 @@ public final class M4ComponentSelfTest {
         eq(GameSession.PurchaseOutcome.MAX_TIER, capped.outcome(), "Extra Health tier 11 rejected");
         eq(0L, capped.cost(), "capped Extra Health costs nothing");
         eq(afterAll, p.getGold(), "capped Extra Health charges nothing");
-        eq(1_000_000L - 2500L - 388_500L, afterAll, "perk purchases charge exact AA prices");
+        eq(1_000_000L - 3_000L - 388_500L, afterAll, "perk purchases charge exact AA prices");
 
         final GameSession notRunning = new GameSession("aa", new GamePlayer(id(4), "Dee"));
         eq(GameSession.PurchaseOutcome.NOT_RUNNING,
@@ -1328,24 +1328,24 @@ public final class M4ComponentSelfTest {
         try (var in = Files.newInputStream(aa)) {
             map = MapLoader.load(in);
         }
-        eq(17L, map.components().size(),
-                "bundled map has 17 components (10 provisional demos + 7 confirmed real)");
-        eq(10L, map.components().stream().filter(c -> !c.confirmed()).count(),
-                "all bundled M3/M4 fixtures are explicitly provisional");
+        eq(10L, map.components().size(),
+                "bundled map has 10 components (3 provisional demos + 7 confirmed real)");
+        eq(3L, map.components().stream().filter(c -> !c.confirmed()).count(),
+                "all remaining bundled M3/M4 fixtures are explicitly provisional");
         eq(7L, map.components().stream().filter(ComponentDefinition::confirmed).count(),
                 "seven confirmed real AA components");
-        eq(1L, map.components().stream().filter(c -> c.type() == ComponentType.POWER_SWITCH).count(),
-                "one demo power switch");
+        eq(0L, map.components().stream().filter(c -> c.type() == ComponentType.POWER_SWITCH).count(),
+                "no power switch: AA has no Power Station");
         eq(2L, map.components().stream().filter(c -> c.type() == ComponentType.ARMOR_SHOP).count(),
                 "demo + real armor shop");
         eq(2L, map.components().stream().filter(c -> c.type() == ComponentType.LUCKY_CHEST).count(),
                 "demo + real lucky chest");
-        eq(1L, map.components().stream().filter(c -> c.type() == ComponentType.TEAM_MACHINE).count(),
-                "one demo team machine");
+        eq(0L, map.components().stream().filter(c -> c.type() == ComponentType.TEAM_MACHINE).count(),
+                "no team machine in AA");
         eq(2L, map.components().stream().filter(c -> c.type() == ComponentType.ULTIMATE_MACHINE).count(),
                 "demo + real Ultimate Machine");
-        eq(5L, map.components().stream().filter(c -> c.type() == ComponentType.PERK_MACHINE).count(),
-                "five demo perk machines");
+        eq(0L, map.components().stream().filter(c -> c.type() == ComponentType.PERK_MACHINE).count(),
+                "no standalone perk machines: AA uses one vending machine");
         eq(1L, map.components().stream().filter(c -> c.type() == ComponentType.PERK_VENDING).count(),
                 "one real perk vending machine");
         eq(1L, map.components().stream().filter(c -> c.type() == ComponentType.AMMO_REFILL).count(),
@@ -1376,10 +1376,6 @@ public final class M4ComponentSelfTest {
                 eq(component, map.componentAt(extra).orElse(null),
                         "extra trigger lookup " + component.id() + " " + extra);
             }
-            if (component.type() == ComponentType.PERK_MACHINE) {
-                check(PerkType.byId(component.perkId()) != null, "valid perk on " + component.id());
-                check(component.requiresPower(), "demo perk machine requires power: " + component.id());
-            }
             if (component.type() == ComponentType.WEAPON_SHOP) {
                 check(WeaponShopRules.isShopWeapon(WeaponType.byId(component.weaponId())),
                         "valid base weapon on " + component.id());
@@ -1388,10 +1384,15 @@ public final class M4ComponentSelfTest {
         }
         eq(1L, (long) extraTriggers,
                 "exactly one extra trigger in the bundled map (lucky chest right half)");
-        eq("m4_demo_power_switch", map.componentAt(new BlockPos(10, 71, 28))
-                .orElseThrow().id(), "power switch trigger at (10,71,28)");
-        eq("m4_demo_perk_extra_health", map.componentAt(new BlockPos(13, 71, 22))
-                .orElseThrow().id(), "Extra Health trigger at (13,71,22)");
+        for (final String removed : List.of("m4_demo_power_switch", "m4_demo_team_machine",
+                "m4_demo_perk_speed", "m4_demo_perk_frozen_bullets", "m4_demo_perk_quick_fire",
+                "m4_demo_perk_quick_revive", "m4_demo_perk_extra_health")) {
+            check(map.component(removed).isEmpty(), "removed demo component is gone: " + removed);
+        }
+        check(map.componentAt(new BlockPos(10, 71, 28)).isEmpty(),
+                "removed demo power switch trigger (10,71,28) is gone");
+        check(map.componentAt(new BlockPos(13, 71, 22)).isEmpty(),
+                "removed demo Extra Health trigger (13,71,22) is gone");
 
         // ---- Real AA components: exact triggers, area radius, extra triggers.
         final ComponentDefinition vending = map.component("real_perk_vending_bumper").orElseThrow();

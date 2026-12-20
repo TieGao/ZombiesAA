@@ -3879,15 +3879,12 @@ rounds:
       the_old_one: 1
   note: 持有纸张的 o1（OLD_ONE 1 只@5s）；福利回合，击杀后正式显示 You Win! 并通关（第 105 回合清场 → victory）[remake：沿用 the_old_one 250HP/钻石剑，纸片/900HP/计时未建模]
 components:
-- id: m4_demo_power_switch
-  type: power_switch
-  name: Power Switch (M4 demo)
-  trigger:
-    x: 10
-    y: 71
-    z: 28
-  confirmed: false
-  note: Provisional M4 fixture on decorative stone_bricks south of the practice-hall spawn; NOT an official AA Power Switch.
+# AA has NO Power Station / Power Switch, NO Team Machine and NO standalone Perk
+# Machines: the only perk source is the single Bumper Cars vending machine
+# (real_perk_vending_bumper). The former m4_demo_power_switch / team_machine /
+# 5x perk_machine fixtures were removed per the 2026-12-20 user ruling; do not
+# re-add them as confirmed components. The remaining m3/m4 fixtures below are
+# provisional (confirmed: false) practice-hall props only.
 - id: m4_demo_armor_shop
   type: armor_shop
   name: Armor Shop (M4 demo)
@@ -3908,15 +3905,6 @@ components:
   uses: 5
   confirmed: false
   note: Provisional M4 fixture on decorative stone_bricks; 5 uses, 1000 G (100 G under Shopping Spree). NOT the real Roller Coaster chest.
-- id: m4_demo_team_machine
-  type: team_machine
-  name: Team Machine (M4 demo)
-  trigger:
-    x: 7
-    y: 71
-    z: 28
-  confirmed: false
-  note: Provisional M4 fixture on decorative stone_bricks; opens Ammo Supply / Full Revive / Dragon's Wrath menu. NOT an official AA Team Machine.
 - id: m3_demo_ultimate_machine
   type: ultimate_machine
   name: Ultimate Machine (M3 demo)
@@ -3926,61 +3914,6 @@ components:
     z: 28
   confirmed: false
   note: Provisional M3 fixture on decorative stone_bricks; right-click while holding a weapon to upgrade it one tier for 1500 G. NOT an official AA Ultimate Machine.
-- id: m4_demo_perk_speed
-  type: perk_machine
-  name: Speed Perk Machine (M4 demo)
-  perk: speed
-  trigger:
-    x: 6
-    y: 71
-    z: 28
-  requires-power: true
-  confirmed: false
-  note: Provisional M4 fixture on decorative stone_bricks; requires the demo Power Switch. NOT an official AA Perk machine.
-- id: m4_demo_perk_frozen_bullets
-  type: perk_machine
-  name: Frozen Bullets Perk Machine (M4 demo)
-  perk: frozen_bullets
-  trigger:
-    x: 5
-    y: 71
-    z: 28
-  requires-power: true
-  confirmed: false
-  note: Provisional M4 fixture on decorative stone_bricks; requires the demo Power Switch. NOT an official AA Perk machine.
-- id: m4_demo_perk_quick_fire
-  type: perk_machine
-  name: Quick Fire Perk Machine (M4 demo)
-  perk: quick_fire
-  trigger:
-    x: 4
-    y: 71
-    z: 28
-  requires-power: true
-  confirmed: false
-  note: Provisional M4 fixture on decorative stone_bricks; requires the demo Power Switch. NOT an official AA Perk machine.
-- id: m4_demo_perk_quick_revive
-  type: perk_machine
-  name: Quick Revive Perk Machine (M4 demo)
-  perk: quick_revive
-  trigger:
-    x: 12
-    y: 71
-    z: 22
-  requires-power: true
-  confirmed: false
-  note: Provisional M4 fixture on decorative mossy_stone_bricks near the demo door; requires the demo Power Switch. NOT an official AA Perk machine.
-- id: m4_demo_perk_extra_health
-  type: perk_machine
-  name: Extra Health Perk Machine (M4 demo)
-  perk: extra_health
-  trigger:
-    x: 13
-    y: 71
-    z: 22
-  requires-power: true
-  confirmed: false
-  note: Provisional M4 fixture on decorative stone_bricks near the demo door; 10 tiers, requires the demo Power Switch. NOT an official AA Perk machine.
 - id: real_ultimate_ferris
   type: ultimate_machine
   name: Ultimate Machine (Ferris Wheel)

@@ -148,9 +148,10 @@ public abstract class WeaponEffects extends ZombieManager {
     }
 
     /**
-     * Burst-aware gun sound: {@code pitchScale} shifts every layer of the
-     * family sound so the follow-up rounds of one trigger pull are heard
-     * separately (2026-12-20 10:53, see {@link BurstSoundRules}).
+     * Burst-aware gun sound: {@code pitchScale} shifts the family sound so the
+     * follow-up rounds of one trigger pull are heard separately (2026-12-20
+     * 10:53, see {@link BurstSoundRules}). Families whose capture fixes the
+     * burst pitch (Rainbow Rifle) ignore it.
      */
     public void playGunSound(final Player player, final Location eye, final WeaponType type,
                               final float volumeScale, final float pitchScale) {
@@ -181,7 +182,7 @@ public abstract class WeaponEffects extends ZombieManager {
 
     protected float reloadPitch(final WeaponType type) {
         final WeaponFx fx = fx(type);
-        return fx == null ? 1.30f : fx.reloadPitch();
+        return fx == null ? WeaponFx.RELOAD_PITCH : fx.reloadPitch();
     }
 
     public void spawnImpactParticles(final WeaponType type, final Location hit, final boolean entity) {

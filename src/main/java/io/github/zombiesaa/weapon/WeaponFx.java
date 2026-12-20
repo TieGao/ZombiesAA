@@ -13,6 +13,13 @@ import org.bukkit.entity.Player;
  */
 public interface WeaponFx {
     /**
+     * Unified reload-start pitch from the 2026-12-20 A-level capture: all 15
+     * left-click (reload) captures are {@code ENTITY_HORSE_GALLOP} at volume
+     * 1.0 and pitch 0.4920635 (31/63), across every gun.
+     */
+    float RELOAD_PITCH = 0.4920635f;
+
+    /**
      * Critical-hit pitch multiplier for the hit/gold "ding" layers. The
      * original plays the <b>same</b> hit sound at a higher pitch on a
      * headshot / critical hit (2017 forum: "the pitch is higher if you get a
@@ -38,7 +45,8 @@ public interface WeaponFx {
      * pull is heard separately (2026-12-20 10:53 user feedback: the Ultimate
      * Pistol's second shot was inaudible). The default implementation ignores
      * {@code pitchScale} (families that do not need distinct burst shots keep
-     * their old sound); Pistol and Rainbow Rifle override it.
+     * their old sound); Pistol overrides it, and Rainbow Rifle overrides it to
+     * keep the captured constant burst pitch.
      */
     default void gunSound(final Player player, final Location eye, final float volumeScale,
                           final float pitchScale) {
@@ -55,7 +63,7 @@ public interface WeaponFx {
     /** Muzzle flash particles at {@code flash}. */
     void muzzle(WeaponEffects host, World world, Location flash);
 
-    /** Pitch used for reload start/end sounds. */
+    /** Pitch used for reload start/end sounds (unified A-level capture value). */
     float reloadPitch();
 
     /** Impact particles at {@code hit} (entity or block). */

@@ -54,8 +54,8 @@ public final class AmmoRefillMachine implements MachineHandler {
             return;
         }
         held.refill();
-        M4Runtime.message(player, "Ammo Refill: " + heldType.getDisplayName() + " reloaded for "
-                + cost + " G (round " + round + "; " + gp.getGold() + " G left).", NamedTextColor.GREEN);
+        M4Runtime.message(player, GameFeedbackText.ammoRefillLine(heldType.getDisplayName()),
+                NamedTextColor.GREEN);
         M4Runtime.playPurchaseSound(player);
         host.game.refreshHud();
     }

@@ -20,8 +20,9 @@ public final class ArmorShopMachine implements MachineHandler {
         switch (result.outcome()) {
             case PURCHASED -> {
                 host.applyArmor(player, gp);
-                M4Runtime.message(player, "Bought " + result.tier().getDisplayName() + " for " + result.cost()
-                        + " G (" + result.remainingGold() + " G left).", NamedTextColor.GREEN);
+                M4Runtime.message(player,
+                        GameFeedbackText.armorPurchaseLine(result.tier().purchaseDisplayName()),
+                        NamedTextColor.GREEN);
                 M4Runtime.playPurchaseSound(player);
                 host.game.refreshHud();
             }

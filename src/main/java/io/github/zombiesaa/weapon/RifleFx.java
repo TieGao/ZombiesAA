@@ -8,15 +8,19 @@ import org.bukkit.World;
 import org.bukkit.entity.Player;
 
 /**
- * Rifle presentation: white FIREWORK sparks; A-level large firework blast.
+ * Rifle presentation: white FIREWORK sparks; one A-level firework-rocket blast
+ * shot (2026-12-20 capture: vol 1.0, pitch 2.4920635). The captured
+ * {@code fireworks.largeblast} ID is the old unmapped bug ID, so the remake
+ * uses its modern replacement {@code ENTITY_FIREWORK_ROCKET_BLAST}.
  */
 public final class RifleFx implements WeaponFx {
+    /** 2026-12-20 A-level capture pitch, 157/63. */
+    private static final float SHOT_PITCH = 2.4920635f;
+
     @Override
     public void gunSound(final Player player, final Location eye, final float volumeScale) {
-        final float v = Math.max(0.0f, volumeScale);
-        final float shotPitch = 1.62f + (float) (Math.random() * 0.10);
-        player.playSound(eye, Sound.ENTITY_FIREWORK_ROCKET_BLAST, 0.58f * v, shotPitch);
-        player.playSound(eye, Sound.ITEM_CROSSBOW_SHOOT, 0.26f * v, 1.88f);
+        player.playSound(eye, Sound.ENTITY_FIREWORK_ROCKET_BLAST,
+                Math.max(0.0f, volumeScale), SHOT_PITCH);
     }
 
     @Override
@@ -36,7 +40,7 @@ public final class RifleFx implements WeaponFx {
 
     @Override
     public float reloadPitch() {
-        return 1.80f;
+        return WeaponFx.RELOAD_PITCH;
     }
 
     @Override

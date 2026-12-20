@@ -1,5 +1,6 @@
 package io.github.zombiesaa.game;
 
+import io.github.zombiesaa.components.ArmorTier;
 import io.github.zombiesaa.components.PerkType;
 import io.github.zombiesaa.components.PowerUpType;
 import io.github.zombiesaa.weapon.BurstSoundRules;
@@ -885,33 +886,69 @@ public final class M3FeatureSelfTest {
         // --- Generic insufficient-gold line. ---
         eq("You don't have enough Gold!", GameFeedbackText.NOT_ENOUGH_GOLD, "generic insufficient-gold line");
 
+        // --- Purchase / refill / armor success lines (C1/C2/C3). ---
+        eq("You purchased Rifle!", GameFeedbackText.weaponPurchaseLine("Rifle"),
+                "weapon shop purchase line has no price or balance");
+        eq("You purchased Ultimate Rifle!", GameFeedbackText.weaponPurchaseLine("Ultimate Rifle"),
+                "weapon purchase line uses the bought form's name");
+        eq("You refilled your Rifle!", GameFeedbackText.ammoRefillLine("Rifle"),
+                "generic ammo refill line uses the held weapon name");
+        eq("You refilled your Double Barrel Shotgun II!",
+                GameFeedbackText.ammoRefillLine("Double Barrel Shotgun II"),
+                "ammo refill line keeps the held form's exact name");
+        eq("You purchased Leather Armor!",
+                GameFeedbackText.armorPurchaseLine(ArmorTier.LEATHER_SET.purchaseDisplayName()),
+                "leather armor purchase line reads Leather Armor");
+        eq("You purchased Gold Armor!",
+                GameFeedbackText.armorPurchaseLine(ArmorTier.GOLD_SET.purchaseDisplayName()),
+                "gold armor purchase line reads Gold Armor");
+        eq("You purchased Iron Armor!",
+                GameFeedbackText.armorPurchaseLine(ArmorTier.IRON_SET.purchaseDisplayName()),
+                "iron armor purchase line reads Iron Armor");
+        eq("You purchased Diamond Boots!",
+                GameFeedbackText.armorPurchaseLine(ArmorTier.DIAMOND_BOOTS.purchaseDisplayName()),
+                "diamond boots purchase line keeps the piece name");
+        eq("You purchased Diamond Helmet!",
+                GameFeedbackText.armorPurchaseLine(ArmorTier.DIAMOND_HELMET.purchaseDisplayName()),
+                "diamond helmet purchase line keeps the piece name");
+        eq("You purchased Diamond Leggings!",
+                GameFeedbackText.armorPurchaseLine(ArmorTier.DIAMOND_LEGGINGS.purchaseDisplayName()),
+                "diamond leggings purchase line keeps the piece name");
+        eq("You purchased Diamond Chestplate!",
+                GameFeedbackText.armorPurchaseLine(ArmorTier.DIAMOND_CHESTPLATE.purchaseDisplayName()),
+                "diamond chestplate purchase line keeps the piece name");
+        eq("Leather Set", ArmorTier.LEATHER_SET.getDisplayName(),
+                "armor hologram display name stays Leather Set");
+
         // --- Ultimate Machine target text. ---
-        // 2026-12-20 11:0x: the Double Barrel Shotgun has no separate
-        // "Ultimate"-named form, so every DBSG Ultimate Machine step reads the
-        // plain word "Ultimate" (no roman numeral and no stray space).
-        eq("Ultimate", GameFeedbackText.ultimateUpgradeTarget(WeaponType.DOUBLE_BARREL_SHOTGUN_I),
-                "DBSG base -> Ultimate");
-        eq("Ultimate", GameFeedbackText.ultimateUpgradeTarget(WeaponType.DOUBLE_BARREL_SHOTGUN_II),
-                "DBSG I -> Ultimate");
-        eq("Ultimate", GameFeedbackText.ultimateUpgradeTarget(WeaponType.DOUBLE_BARREL_SHOTGUN_III),
-                "DBSG II -> Ultimate");
-        eq("You have upgraded your Double Barrel Shotgun to Ultimate!",
+        // 2026-12-20 final rule (C6): the Double Barrel Shotgun is a genuine
+        // multi-tier chain, so its I/II/III forms read "Ultimate I/II/III".
+        eq("Ultimate I", GameFeedbackText.ultimateUpgradeTarget(WeaponType.DOUBLE_BARREL_SHOTGUN_I),
+                "DBSG base -> Ultimate I");
+        eq("Ultimate II", GameFeedbackText.ultimateUpgradeTarget(WeaponType.DOUBLE_BARREL_SHOTGUN_II),
+                "DBSG I -> Ultimate II");
+        eq("Ultimate III", GameFeedbackText.ultimateUpgradeTarget(WeaponType.DOUBLE_BARREL_SHOTGUN_III),
+                "DBSG II -> Ultimate III");
+        eq("You have upgraded your Double Barrel Shotgun to Ultimate I!",
                 GameFeedbackText.ultimateUpgradeLine(WeaponType.DOUBLE_BARREL_SHOTGUN,
                         WeaponType.DOUBLE_BARREL_SHOTGUN_I),
-                "DBSG upgrade line reads plain Ultimate (no roman numeral)");
-        check(!GameFeedbackText.ultimateUpgradeLine(WeaponType.DOUBLE_BARREL_SHOTGUN,
+                "DBSG upgrade line reads Ultimate I");
+        check(GameFeedbackText.ultimateUpgradeLine(WeaponType.DOUBLE_BARREL_SHOTGUN,
                         WeaponType.DOUBLE_BARREL_SHOTGUN_I).contains("Ultimate I"),
-                "DBSG upgrade line must not contain 'Ultimate I'");
-        eq("You have upgraded your Double Barrel Shotgun I to Ultimate!",
+                "DBSG upgrade line contains 'Ultimate I'");
+        eq("You have upgraded your Double Barrel Shotgun I to Ultimate II!",
                 GameFeedbackText.ultimateUpgradeLine(WeaponType.DOUBLE_BARREL_SHOTGUN_I,
                         WeaponType.DOUBLE_BARREL_SHOTGUN_II),
-                "DBSG I -> Ultimate full line");
-        eq("You have upgraded your Double Barrel Shotgun II to Ultimate!",
+                "DBSG I -> Ultimate II full line");
+        eq("You have upgraded your Double Barrel Shotgun II to Ultimate III!",
                 GameFeedbackText.ultimateUpgradeLine(WeaponType.DOUBLE_BARREL_SHOTGUN_II,
                         WeaponType.DOUBLE_BARREL_SHOTGUN_III),
-                "DBSG II -> Ultimate full line");
-        eq("Ultimate", GameFeedbackText.ultimateUpgradeTarget(WeaponType.PISTOL_ULTIMATE),
-                "Ultimate-tier forms still read plain Ultimate");
+                "DBSG II -> Ultimate III full line");
+        for (final WeaponType single : List.of(WeaponType.PISTOL_ULTIMATE, WeaponType.RIFLE_ULTIMATE,
+                WeaponType.SHOTGUN_ULTIMATE, WeaponType.FLAMETHROWER_ULTIMATE, WeaponType.ZAPPER_ULTIMATE)) {
+            eq("Ultimate", GameFeedbackText.ultimateUpgradeTarget(single),
+                    "single-form Ultimate family reads plain Ultimate: " + single.getId());
+        }
         eq("You have upgraded your Pistol to Ultimate!",
                 GameFeedbackText.ultimateUpgradeLine(WeaponType.PISTOL, WeaponType.PISTOL_ULTIMATE),
                 "Pistol -> Ultimate line unchanged");

@@ -95,8 +95,8 @@ public final class WeaponShopMachine implements MachineHandler {
         switch (result.outcome()) {
             case PURCHASED -> {
                 player.getInventory().setItem(slot, host.weaponItems.create(base));
-                M4Runtime.message(player, "Bought " + base.getDisplayName() + " for " + result.cost()
-                        + " G (" + result.remainingGold() + " G left).", NamedTextColor.GREEN);
+                M4Runtime.message(player, GameFeedbackText.weaponPurchaseLine(base.getDisplayName()),
+                        NamedTextColor.GREEN);
                 M4Runtime.playPurchaseSound(player);
                 host.game.refreshHud();
             }
@@ -130,8 +130,8 @@ public final class WeaponShopMachine implements MachineHandler {
             return;
         }
         state.refill();
-        M4Runtime.message(player, "Ammo Refill: your " + heldType.getDisplayName() + " is fully reloaded for "
-                + cost + " G (" + gp.getGold() + " G left).", NamedTextColor.GREEN);
+        M4Runtime.message(player, GameFeedbackText.ammoRefillLine(heldType.getDisplayName()),
+                NamedTextColor.GREEN);
         M4Runtime.playPurchaseSound(player);
         host.game.refreshHud();
     }

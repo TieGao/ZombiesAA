@@ -6,6 +6,7 @@ import io.github.zombiesaa.game.GamePlayer;
 import io.github.zombiesaa.game.GameRules;
 import io.github.zombiesaa.game.GameSession;
 import io.github.zombiesaa.game.GameRuntimeBase.TrackedZombie;
+import io.github.zombiesaa.game.GameIntroText;
 import io.github.zombiesaa.game.HotbarLayout;
 import io.github.zombiesaa.components.M4Runtime;
 import io.github.zombiesaa.game.PlayerSnapshot;
@@ -18,6 +19,7 @@ import io.github.zombiesaa.components.ComponentType;
 import io.github.zombiesaa.components.PowerUpType;
 import io.github.zombiesaa.components.SkillItemFactory;
 import io.github.zombiesaa.components.SkillType;
+import io.github.zombiesaa.components.WeaponShopRules;
 import io.github.zombiesaa.map.BlockPos;
 import io.github.zombiesaa.map.ComponentDefinition;
 import io.github.zombiesaa.map.DoorDefinition;
@@ -59,6 +61,8 @@ import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Mob;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
+import org.bukkit.entity.Display;
+import org.bukkit.entity.TextDisplay;
 import org.bukkit.entity.Zombie;
 import org.bukkit.event.Event;
 import org.bukkit.event.block.Action;
@@ -81,7 +85,10 @@ import org.bukkit.potion.PotionEffectType;
 import org.bukkit.projectiles.ProjectileSource;
 import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.util.RayTraceResult;
+import org.bukkit.util.Transformation;
 import org.bukkit.util.Vector;
+import org.joml.AxisAngle4f;
+import org.joml.Vector3f;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -97,6 +104,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -120,6 +128,24 @@ public abstract class MapRuntime extends HudManager {
     }
     /** Last hologram text written per label stand (avoids re-setting the name every tick). */
     private final Map<UUID, String> componentLabelTexts = new HashMap<>();
+    /**
+     * Last interaction target per player so the right-click / sneak prompt is
+     * sent once when the target changes (2026-12-20: no per-tick actionbar
+     * spam; the original shows a single yellow line while aiming at a machine).
+     */
+    private final Map<UUID, String> interactionHintTargets = new HashMap<>();
+    /** Session that {@link #interactionHintTargets} belongs to; reset on a new game. */
+    private GameSession interactionHintSession;
+    /**
+     * ARGB background behind every two-line machine hologram: dark, ~47 %
+     * opaque, matching the 2026-12-20 client screenshots. {@link TextDisplay}
+     * draws one box behind both centred lines.
+     */
+    private static final Color HOLOGRAM_BACKGROUND = Color.fromARGB(120, 0, 0, 0);
+    /** TextDisplay scale: clearly larger than the old armor-stand name tag. */
+    private static final float HOLOGRAM_TEXT_SCALE = 1.5f;
+    /** PDC tag marking our own hologram TextDisplays for stale-entity cleanup. */
+    private NamespacedKey componentDisplayKey;
     /**
      * Facing of the armor-shop set-preview stand: 180 degrees from the raw spawn
      * yaw (2026-12-19 feedback "把盔甲架调转180度"), so the sold set looks at
@@ -280,7 +306,7 @@ public abstract class MapRuntime extends HudManager {
     protected void handleWindowClick(final Player player, final GamePlayer gp, final WindowDefinition window) {
         final WindowRuntime runtime = windowRuntimes.get(window.id());
         if (runtime == null || runtime.totalBoards() == 0) {
-            feedback(player, "This window has no repairable boards.", NamedTextColor.RED);
+            player.sendMessage(Component.text("This window has no repairable boards.", NamedTextColor.RED));
             return;
         }
         final GameSession.WindowRepairResult result = session.repairWindowBoard(
@@ -298,24 +324,32 @@ public abstract class MapRuntime extends HudManager {
                         playWorldSound(block.getLocation(), Sound.BLOCK_ANVIL_LAND, 0.9f, 4.0f);
                     }
                 }
-                feedback(player, "+" + result.reward() + " G  Window repaired"
-                        + (result.brokenBoards() == 0 ? " (fully repaired)" : " (" + result.brokenBoards() + " broken left)"),
-                        NamedTextColor.GREEN);
+                // 2026-12-20 text fidelity C-4: the old "+N G  Window repaired
+                // (fully repaired|N broken left)" actionbar is replaced by the
+                // original chat wording. Every board still pays, and the final
+                // board announces the fully repaired window.
+                if (result.brokenBoards() == 0) {
+                    player.sendMessage(Component.text(MapInterfaceText.WINDOW_FULLY_REPAIRED,
+                            NamedTextColor.GREEN));
+                }
                 // 2026-12-20 09:xx feedback ("修窗户显示的金币也应该显示在聊天栏
                 // 中"): the repair reward is already credited by
                 // repairWindowBoard — including the Double Gold multiplier
                 // (10 G -> 20 G) — so also send the standard gold chat line
                 // "+10 Gold" / "+20 Gold" (gold colour, no running-balance
                 // suffix, no Critical Hit / source tag, matching other gold
-                // lines). The actionbar "Window repaired" feedback stays.
+                // lines). The original's progress lines are chat, not actionbar.
                 if (result.reward() > 0L) {
                     sendGoldChat(player, result.reward(), false);
                 }
                 updateHud();
             }
-            case NO_DAMAGE -> feedback(player, "This window is intact.", NamedTextColor.YELLOW);
-            case NOT_RUNNING -> feedback(player, "The game is not running.", NamedTextColor.RED);
-            default -> feedback(player, "You cannot repair that window.", NamedTextColor.RED);
+            case NO_DAMAGE -> player.sendMessage(Component.text("This window is intact.",
+                    NamedTextColor.YELLOW));
+            case NOT_RUNNING -> player.sendMessage(Component.text("The game is not running.",
+                    NamedTextColor.RED));
+            default -> player.sendMessage(Component.text("You cannot repair that window.",
+                    NamedTextColor.RED));
         }
     }
 
@@ -336,7 +370,9 @@ public abstract class MapRuntime extends HudManager {
                 // (2026-12-20 log-noise cleanup, hidden under INFO).
                 broadcastDoorOpened(player.getName(), door.name());
                 for (final Player online : onlineParticipants()) {
-                    online.playSound(online.getLocation(), Sound.BLOCK_IRON_DOOR_OPEN, 1.0f, 0.8f);
+                    // 2026-12-20 sound fidelity: the original door is wood, so
+                    // use the wooden-door creak (was BLOCK_IRON_DOOR_OPEN).
+                    online.playSound(online.getLocation(), Sound.BLOCK_WOODEN_DOOR_OPEN, 1.0f, 1.0f);
                 }
                 plugin.getLogger().fine("[door] opened " + door.id() + " by " + player.getName()
                         + " for " + result.cost() + " G (blocks=" + door.blocks().size() + ")");
@@ -364,9 +400,14 @@ public abstract class MapRuntime extends HudManager {
      */
     private void broadcastDoorOpened(final String playerName, final String doorName) {
         final Component message = doorOpenedMessage(playerName, doorName);
+        // 2026-12-20 screenshot 04_12.16.12: the same line appears twice — once
+        // as the centre-screen title and once in the bottom-left chat.
+        final Title banner = Title.title(message, Component.empty(),
+                Title.Times.times(Duration.ofMillis(150), Duration.ofMillis(900), Duration.ofMillis(250)));
         for (final Player online : onlineParticipants()) {
             if (online != null && online.isOnline()) {
                 online.sendMessage(message);
+                online.showTitle(banner);
             }
         }
     }
@@ -531,8 +572,9 @@ public abstract class MapRuntime extends HudManager {
                 }));
             }
             final boolean blocked = windowUnderAttack(runtime);
+            final WindowRepairRules.RepairState previousRepair = windowRepairStates.get(window.id());
             final WindowRepairRules.RepairTick tick = WindowRepairRules.advanceRepair(
-                    windowRepairStates.get(window.id()), candidates, blocked, now);
+                    previousRepair, candidates, blocked, now);
             if (tick.outcome() == WindowRepairRules.RepairOutcome.IDLE) {
                 windowRepairStates.remove(window.id());
             } else {
@@ -544,12 +586,37 @@ public abstract class MapRuntime extends HudManager {
                     // User feedback: the crouch/repair sound plays as soon as the
                     // player starts repairing (not only when the board pops).
                     playWorldSound(owner.getLocation(), Sound.ENTITY_ZOMBIE_ATTACK_WOODEN_DOOR, 0.9f, 1.5f);
+                    // 2026-12-20 text fidelity C-4: the original tells the
+                    // repairer to keep holding sneak when the 1 s repair starts.
+                    owner.sendMessage(Component.text(MapInterfaceText.REPAIRING, NamedTextColor.GREEN));
+                }
+            }
+            // The pure state machine has one generic IDLE outcome; the map layer
+            // distinguishes the two original stop messages from the player's
+            // state at that moment.
+            if (tick.outcome() == WindowRepairRules.RepairOutcome.IDLE
+                    && previousRepair != null && previousRepair.owner() != null) {
+                final Player stopped = Bukkit.getPlayer(previousRepair.owner());
+                if (stopped != null && stopped.isOnline()) {
+                    final GamePlayer stoppedGp = session.getPlayer(previousRepair.owner());
+                    if (stoppedGp == null || !stoppedGp.isDowned()) {
+                        final Location loc = stopped.getLocation();
+                        final boolean stillInRange = WindowRepairRules.withinRepairRange(
+                                loc.getX(), loc.getY(), loc.getZ(),
+                                trigger.x(), trigger.y(), trigger.z());
+                        final String line = stopped.isSneaking() && !stillInRange
+                                ? MapInterfaceText.REPAIR_STOPPED_OUT_OF_RANGE
+                                : MapInterfaceText.REPAIR_STOPPED_SNEAK;
+                        stopped.sendMessage(Component.text(line, NamedTextColor.RED));
+                    }
                 }
             }
             if (tick.notifyBlocked() && tick.actor() != null) {
                 final Player target = Bukkit.getPlayer(tick.actor());
                 if (target != null) {
-                    feedback(target, "Repair blocked — zombies are breaking this window!", NamedTextColor.RED);
+                    // 2026-12-20 text fidelity C-4: the original chat line.
+                    target.sendMessage(Component.text(MapInterfaceText.REPAIR_BLOCKED_BY_ENEMIES,
+                            NamedTextColor.RED));
                     target.playSound(target.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.8f, 1.0f);
                 }
             }
@@ -665,17 +732,13 @@ public abstract class MapRuntime extends HudManager {
             final BlockPos t = door.trigger();
             final Location loc = new Location(activeWorld, t.centerX(), t.y() + 2.2, t.centerZ());
             try {
-                final org.bukkit.entity.ArmorStand stand = activeWorld.spawn(loc,
-                        org.bukkit.entity.ArmorStand.class, s -> {
-                            s.setInvisible(true);
-                            s.setMarker(true);
-                            s.setGravity(false);
-                            s.setInvulnerable(true);
-                            s.setCustomNameVisible(true);
-                            s.customName(Component.text(door.name() + "  —  " + door.cost() + " G",
-                                    NamedTextColor.AQUA));
-                        });
-                doorHolograms.put(door.id(), stand.getUniqueId());
+                // 2026-12-20 screenshot 04_11.44.18 / 11.47.41: doors use the
+                // same two-line style as machines — green door name over a gold
+                // "1,500 Gold" price on a dark translucent background.
+                final TextDisplay display = spawnComponentTextDisplay(loc,
+                        new ComponentHologramText.Hologram(door.name(),
+                                ComponentHologramText.gold(door.cost()), false));
+                doorHolograms.put(door.id(), display.getUniqueId());
             } catch (final RuntimeException ex) {
                 plugin.getLogger().log(Level.WARNING, "Could not spawn door hologram for " + door.id(), ex);
             }
@@ -766,12 +829,12 @@ public abstract class MapRuntime extends HudManager {
                     yield shopWeapon == null ? Material.CHEST : WeaponItemFactory.materialFor(shopWeapon);
                 }
             };
-            // Live text: the Ammo Refill / weapon-shop ammo price follows the
-            // current round and the armor ladder follows the nearest player, so
-            // the hologram is refreshed every HUD tick (see
+            // Live text: the Ammo Refill price follows the current round and the
+            // armor ladder / weapon ownership follow the nearest player, so the
+            // hologram is refreshed every HUD tick (see
             // updateComponentLabelVisibility).
-            final String text = componentDisplayText(component, null,
-                    session == null ? 0 : session.getRound());
+            final ComponentHologramText.Hologram hologram = componentHologram(component, null,
+                    session == null ? 0 : session.getRound(), false);
             // 2026-12-19 20:0x user feedback ("悬浮物品仍然高一格"): put the
             // dropped item in the air block the trigger sits in (directly above
             // the machine's top face) instead of one block higher. When the
@@ -804,20 +867,19 @@ public abstract class MapRuntime extends HudManager {
             final double labelOffset = (solidTrigger ? 1.0 : 0.0)
                     + (armorShop ? ARMOR_LABEL_LIFT : 0.0);
             try {
-                final org.bukkit.entity.ArmorStand label = activeWorld.spawn(
-                        displayBase.clone().add(0.0, labelOffset, 0.0), org.bukkit.entity.ArmorStand.class, s -> {
-                            s.setInvisible(true);
-                            s.setMarker(true);
-                            s.setGravity(false);
-                            s.setInvulnerable(true);
-                            s.setCustomNameVisible(false);
-                            s.customName(Component.text(text, NamedTextColor.AQUA));
-                        });
+                // 2026-12-20 screenshot fidelity: two centred lines on a dark
+                // translucent background in a TextDisplay, instead of the old
+                // single aqua armor-stand name tag. The distance-based
+                // "only the nearest machine is visible" rule is unchanged.
+                final TextDisplay label = spawnComponentTextDisplay(
+                        displayBase.clone().add(0.0, labelOffset, 0.0), hologram);
                 componentDisplays.add(label.getUniqueId());
                 componentLabels.add(new ComponentLabel(index, displayBase.clone(), label.getUniqueId()));
+                componentLabelTexts.put(label.getUniqueId(), hologram.plainText());
                 // 2026-12-19 19:2x 用户反馈：悬浮图标应该是"掉落的物品"实体停在
                 // 石英倒台阶上方，而不是一个顶着物品的隐形盔甲架。物品实体用
                 // 无重力/不可拾取/不老化，全息字仍由上面的 marker 盔甲架显示。
+                // 2026-12-20: 全息字改由上面的 TextDisplay 两行显示（见上）。
                 // 2026-12-19 latest feedback ("把盔甲店的物品删了"): the Armor Shop
                 // skips this drop Item entirely (icon == null), so nothing is
                 // dropped or registered; every other machine still gets one.
@@ -888,19 +950,60 @@ public abstract class MapRuntime extends HudManager {
     }
 
     /**
-     * Hologram text for one confirmed component. Every line stays short
-     * ({@link ComponentHologramText}). Only the nearest player's armor/perk
-     * tiers are player-specific; 2026-12-19 latest feedback ("所有人并不共享
-     * 购买状态") removed the weapon-shop ownership lookup, so weapon-shop
-     * labels are fixed and never re-price for the whole team from one
-     * player's inventory. The generic Ammo Refill label still follows the
-     * current round. {@code gp} may be null.
+     * Two-line hologram for one confirmed component. Only the nearest player's
+     * armor/perk tiers and weapon-shop ownership are player-specific; the
+     * generic Ammo Refill label follows the current round. {@code gp} may be
+     * null (initial spawn), in which case the first armor tier and a not-yet-
+     * owned weapon shop are shown until the first HUD tick refreshes it.
      */
-    private static String componentDisplayText(final ComponentDefinition component, final GamePlayer gp,
-                                               final int round) {
+    private static ComponentHologramText.Hologram componentHologram(final ComponentDefinition component,
+                                                                     final GamePlayer gp, final int round,
+                                                                     final boolean ownsWeapon) {
         final ArmorTier armorTier = gp == null ? null : gp.getArmorTier();
         final int extraHealthTier = gp == null ? 0 : gp.getExtraHealthTier();
-        return ComponentHologramText.text(component, armorTier, extraHealthTier, round);
+        return ComponentHologramText.hologram(component, armorTier, extraHealthTier, round, ownsWeapon);
+    }
+
+    /**
+     * Spawns one {@link TextDisplay} hologram: two centred lines, dark
+     * translucent background, always facing the player, never visible through
+     * solid blocks. Tagged in its PDC so {@link #cleanupArenaDecor()} can sweep
+     * leftovers from a crashed previous session.
+     */
+    private TextDisplay spawnComponentTextDisplay(final Location location,
+                                                  final ComponentHologramText.Hologram hologram) {
+        final TextDisplay display = activeWorld.spawn(location, TextDisplay.class, d -> {
+            d.text(messageFor(hologram));
+            d.setAlignment(TextDisplay.TextAlignment.CENTER);
+            d.setBillboard(Display.Billboard.CENTER);
+            d.setDefaultBackground(false);
+            d.setBackgroundColor(HOLOGRAM_BACKGROUND);
+            d.setSeeThrough(false);
+            d.setShadowed(true);
+            d.setLineWidth(200);
+            d.setGravity(false);
+            d.setInvulnerable(true);
+            d.setSilent(true);
+            // Transient: a server restart must never leave orphan holograms.
+            d.setPersistent(false);
+            d.setTransformation(new Transformation(new Vector3f(),
+                    new AxisAngle4f(), new Vector3f(HOLOGRAM_TEXT_SCALE, HOLOGRAM_TEXT_SCALE,
+                    HOLOGRAM_TEXT_SCALE), new AxisAngle4f()));
+        });
+        if (componentDisplayKey == null) {
+            componentDisplayKey = new NamespacedKey(plugin, "component_hologram");
+        }
+        display.getPersistentDataContainer().set(componentDisplayKey, PersistentDataType.BYTE, (byte) 1);
+        return display;
+    }
+
+    /** Renders one two-line hologram: name line coloured by kind, gold price below. */
+    private static Component messageFor(final ComponentHologramText.Hologram hologram) {
+        final NamedTextColor nameColor = hologram.purpleName()
+                ? NamedTextColor.DARK_PURPLE : NamedTextColor.GREEN;
+        return Component.text(hologram.name(), nameColor)
+                .append(Component.newline())
+                .append(Component.text(hologram.price(), NamedTextColor.GOLD));
     }
 
     protected void clearComponentDisplays() {
@@ -1037,6 +1140,7 @@ public abstract class MapRuntime extends HudManager {
         final int round = session.getRound();
         final Set<Integer> visible = new HashSet<>();
         final Map<Integer, GamePlayer> nearestPlayers = new HashMap<>();
+        final Map<Integer, Player> nearestPlayerEntities = new HashMap<>();
         final Map<Integer, Double> nearestDistances = new HashMap<>();
         for (final GamePlayer gp : session.getPlayers()) {
             final Player p = Bukkit.getPlayer(gp.getUuid());
@@ -1057,6 +1161,7 @@ public abstract class MapRuntime extends HudManager {
                 if (previous == null || d < previous) {
                     nearestDistances.put(label.componentIndex(), d);
                     nearestPlayers.put(label.componentIndex(), gp);
+                    nearestPlayerEntities.put(label.componentIndex(), p);
                 }
             }
             if (best != null) {
@@ -1065,24 +1170,279 @@ public abstract class MapRuntime extends HudManager {
         }
         for (final ComponentLabel label : componentLabels) {
             final Entity entity = Bukkit.getEntity(label.standId());
-            if (!(entity instanceof org.bukkit.entity.ArmorStand stand)) {
+            if (!(entity instanceof TextDisplay display)) {
                 continue;
             }
             final boolean show = visible.contains(label.componentIndex());
-            if (stand.isCustomNameVisible() != show) {
-                stand.setCustomNameVisible(show);
-            }
             final int index = label.componentIndex();
             if (index < 0 || index >= components.size()) {
                 continue;
             }
-            final String text = componentDisplayText(components.get(index),
-                    nearestPlayers.get(index), round);
+            if (!show) {
+                final String previous = componentLabelTexts.get(label.standId());
+                if (previous != null && !previous.isEmpty()) {
+                    componentLabelTexts.put(label.standId(), "");
+                    display.text(Component.empty());
+                }
+                continue;
+            }
+            final ComponentDefinition component = components.get(index);
+            final Player owner = nearestPlayerEntities.get(index);
+            final boolean ownsWeapon = ownsShopWeapon(owner, component);
+            final ComponentHologramText.Hologram hologram = componentHologram(component,
+                    nearestPlayers.get(index), round, ownsWeapon);
+            final String text = hologram.plainText();
             if (!text.equals(componentLabelTexts.get(label.standId()))) {
                 componentLabelTexts.put(label.standId(), text);
-                stand.customName(Component.text(text, NamedTextColor.AQUA));
+                display.text(messageFor(hologram));
             }
         }
+    }
+
+    /**
+     * Whether {@code player} already owns any form of the weapon-shop family
+     * configured on {@code component}; used only to render the nearest
+     * player's {@code Unlocked} hologram status (purchases are per player).
+     */
+    private boolean ownsShopWeapon(final Player player, final ComponentDefinition component) {
+        if (player == null || component == null || component.type() != ComponentType.WEAPON_SHOP) {
+            return false;
+        }
+        final WeaponType base = WeaponType.byId(component.weaponId());
+        if (!WeaponShopRules.isShopWeapon(base)) {
+            return false;
+        }
+        final List<WeaponType> inventoryTypes = new ArrayList<>();
+        for (final ItemStack item : player.getInventory().getContents()) {
+            final WeaponType type = weaponItems.weaponOf(item);
+            if (type != null) {
+                inventoryTypes.add(type);
+            }
+        }
+        return WeaponShopRules.ownsFamily(base, inventoryTypes);
+    }
+
+    /** One actionbar prompt target: a stable key and the yellow line to show. */
+    private record InteractionHint(String key, String text) {
+    }
+
+    @Override
+    protected boolean hasInteractionHint(final UUID playerId) {
+        return playerId != null && interactionHintTargets.containsKey(playerId);
+    }
+
+    /**
+     * 2026-12-20 screenshot fidelity: the original shows one yellow actionbar
+     * line while the player looks at / stands next to an interactable object —
+     * {@code Right-click to purchase.} at a machine, {@code Right-click to open!}
+     * at the Vending machine, {@code Right-click to open.} at a door and
+     * {@code Sneak to repair windows.} at a broken window.
+     *
+     * <p>Only a changed target sends a line (the previous key is cached per
+     * player), so standing in one spot never spams the actionbar every HUD
+     * tick. A ray trace covers "look at"; a short proximity fallback covers
+     * the original's "stand close and aim roughly at it" interaction radius.</p>
+     */
+    protected void tickInteractionHints() {
+        if (session == null || session.getPhase() != GamePhase.RUNNING
+                || activeMap == null || activeWorld == null) {
+            return;
+        }
+        if (interactionHintSession != session) {
+            interactionHintTargets.clear();
+            interactionHintSession = session;
+        }
+        final Set<UUID> online = new HashSet<>();
+        for (final GamePlayer gp : session.getPlayers()) {
+            final Player player = Bukkit.getPlayer(gp.getUuid());
+            if (player == null || !player.isOnline()) {
+                continue;
+            }
+            online.add(gp.getUuid());
+            if (gp.isDowned()) {
+                clearInteractionHint(player);
+                continue;
+            }
+            // Never overwrite a purchase / door / repair feedback that is still
+            // inside its own actionbar hold window; the hint is sent on the
+            // first HUD tick after that hold expires.
+            final Long holdUntil = actionBarUntil.get(gp.getUuid());
+            if (holdUntil != null && System.currentTimeMillis() < holdUntil) {
+                continue;
+            }
+            final InteractionHint hint = interactionHintFor(player);
+            final String key = hint == null ? null : hint.key();
+            final String previous = interactionHintTargets.get(gp.getUuid());
+            if (Objects.equals(key, previous)) {
+                continue;
+            }
+            if (key == null) {
+                interactionHintTargets.remove(gp.getUuid());
+                player.sendActionBar(Component.empty());
+            } else {
+                interactionHintTargets.put(gp.getUuid(), key);
+                player.sendActionBar(Component.text(hint.text(), NamedTextColor.YELLOW));
+            }
+        }
+        interactionHintTargets.keySet().removeIf(id -> !online.contains(id));
+    }
+
+    /** Drops one player's cached hint target and clears the actionbar. */
+    private void clearInteractionHint(final Player player) {
+        if (player == null) {
+            return;
+        }
+        if (interactionHintTargets.remove(player.getUniqueId()) != null) {
+            player.sendActionBar(Component.empty());
+        }
+    }
+
+    /** Resolves the single highest-priority interaction prompt for one player. */
+    private InteractionHint interactionHintFor(final Player player) {
+        // "Looking at" first: a 5-block block ray trace, exact trigger or the
+        // component's configured interaction radius.
+        final RayTraceResult hit = activeWorld.rayTraceBlocks(player.getEyeLocation(),
+                player.getEyeLocation().getDirection(), 5.0, FluidCollisionMode.NEVER, true);
+        if (hit != null && hit.getHitBlock() != null) {
+            final BlockPos pos = new BlockPos(hit.getHitBlock().getX(),
+                    hit.getHitBlock().getY(), hit.getHitBlock().getZ());
+            final ComponentDefinition component = componentFor(pos);
+            if (component != null) {
+                return new InteractionHint("component:" + component.id(),
+                        MapInterfaceText.componentHint(component.type()));
+            }
+            final DoorDefinition door = doorForBlock(pos);
+            if (door != null && (session == null || !session.isDoorOpen(door.id()))) {
+                return new InteractionHint("door:" + door.id(), MapInterfaceText.RIGHT_CLICK_DOOR_OPEN);
+            }
+            final WindowDefinition window = windowForBlock(pos);
+            if (window != null && isWindowDamaged(window.id())) {
+                return new InteractionHint("window:" + window.id(), MapInterfaceText.SNEAK_TO_REPAIR);
+            }
+        }
+        // "Standing close" fallback, nearest-first. Components win over doors
+        // (same priority order as the click handler), doors over windows.
+        final ComponentDefinition component = nearestComponent(player);
+        if (component != null) {
+            return new InteractionHint("component:" + component.id(),
+                    MapInterfaceText.componentHint(component.type()));
+        }
+        final DoorDefinition door = nearestDoor(player);
+        if (door != null && (session == null || !session.isDoorOpen(door.id()))) {
+            return new InteractionHint("door:" + door.id(), MapInterfaceText.RIGHT_CLICK_DOOR_OPEN);
+        }
+        final WindowDefinition window = nearestDamagedWindow(player);
+        if (window != null) {
+            return new InteractionHint("window:" + window.id(), MapInterfaceText.SNEAK_TO_REPAIR);
+        }
+        return null;
+    }
+
+    /** A confirmed component matched by exact trigger or its configured radius. */
+    private ComponentDefinition componentFor(final BlockPos pos) {
+        final Optional<ComponentDefinition> exact = activeMap.componentAt(pos);
+        if (exact.isPresent() && exact.get().confirmed()) {
+            return exact.get();
+        }
+        final Optional<ComponentDefinition> near = activeMap.componentNear(pos);
+        return near.isPresent() && near.get().confirmed() ? near.get() : null;
+    }
+
+    /** Nearest confirmed component within its own interaction radius (or 2.5 blocks). */
+    private ComponentDefinition nearestComponent(final Player player) {
+        ComponentDefinition best = null;
+        double bestDistance = Double.MAX_VALUE;
+        final Location loc = player.getLocation();
+        for (final ComponentDefinition component : activeMap.components()) {
+            if (!component.confirmed()) {
+                continue;
+            }
+            final BlockPos trigger = component.trigger();
+            final double radius = Math.max(2.5, component.radius());
+            final double dx = loc.getX() - trigger.centerX();
+            final double dy = loc.getY() - trigger.y();
+            final double dz = loc.getZ() - trigger.centerZ();
+            final double distance = dx * dx + dy * dy + dz * dz;
+            if (distance <= radius * radius && distance < bestDistance) {
+                bestDistance = distance;
+                best = component;
+            }
+        }
+        return best;
+    }
+
+    /** Door whose trigger/body block was hit by the ray trace. */
+    private DoorDefinition doorForBlock(final BlockPos pos) {
+        final Optional<DoorDefinition> exact = doorForInteraction(pos);
+        return exact.orElse(null);
+    }
+
+    /** Nearest unopened door within 3.5 blocks of the player. */
+    private DoorDefinition nearestDoor(final Player player) {
+        DoorDefinition best = null;
+        double bestDistance = 3.5 * 3.5;
+        final Location loc = player.getLocation();
+        for (final DoorDefinition door : activeMap.doors()) {
+            if (session != null && session.isDoorOpen(door.id())) {
+                continue;
+            }
+            double nearest = Double.MAX_VALUE;
+            for (final BlockPos block : door.blocks()) {
+                final double dx = loc.getX() - block.centerX();
+                final double dy = loc.getY() - block.y();
+                final double dz = loc.getZ() - block.centerZ();
+                nearest = Math.min(nearest, dx * dx + dy * dy + dz * dz);
+            }
+            final BlockPos trigger = door.trigger();
+            final double dx = loc.getX() - trigger.centerX();
+            final double dy = loc.getY() - trigger.y();
+            final double dz = loc.getZ() - trigger.centerZ();
+            nearest = Math.min(nearest, dx * dx + dy * dy + dz * dz);
+            if (nearest < bestDistance) {
+                bestDistance = nearest;
+                best = door;
+            }
+        }
+        return best;
+    }
+
+    /** Window whose board/trigger block was hit by the ray trace. */
+    private WindowDefinition windowForBlock(final BlockPos pos) {
+        for (final WindowDefinition window : activeMap.windows()) {
+            if (window.trigger().equals(pos) || window.blocks().contains(pos)) {
+                return window;
+            }
+        }
+        return null;
+    }
+
+    /** Nearest broken window's repair trigger within 3.5 blocks. */
+    private WindowDefinition nearestDamagedWindow(final Player player) {
+        WindowDefinition best = null;
+        double bestDistance = 3.5 * 3.5;
+        final Location loc = player.getLocation();
+        for (final WindowDefinition window : activeMap.windows()) {
+            if (!isWindowDamaged(window.id())) {
+                continue;
+            }
+            final BlockPos trigger = window.trigger();
+            final double dx = loc.getX() - trigger.centerX();
+            final double dy = loc.getY() - trigger.y();
+            final double dz = loc.getZ() - trigger.centerZ();
+            final double distance = dx * dx + dy * dy + dz * dz;
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                best = window;
+            }
+        }
+        return best;
+    }
+
+    /** Whether this window currently has at least one broken board. */
+    private boolean isWindowDamaged(final String windowId) {
+        final WindowRuntime runtime = windowRuntimes.get(windowId);
+        return runtime != null && runtime.totalBoards() > 0
+                && runtime.remainingIntact() < runtime.totalBoards();
     }
 
     /**
@@ -1137,6 +1497,24 @@ public abstract class MapRuntime extends HudManager {
         }
         if (wolves > 0) {
             plugin.getLogger().info("Arena decor cleanup: removed " + wolves + " stray wolf/wolves.");
+        }
+        // TextDisplay holograms are not registered across a server restart, so
+        // sweep every hologram we tagged in a previous (crashed) session before
+        // spawning the fresh set.
+        if (componentDisplayKey == null) {
+            componentDisplayKey = new NamespacedKey(plugin, "component_hologram");
+        }
+        int staleHolograms = 0;
+        for (final org.bukkit.entity.Entity entity : activeWorld.getEntities()) {
+            if (entity instanceof TextDisplay
+                    && entity.getPersistentDataContainer().has(componentDisplayKey, PersistentDataType.BYTE)) {
+                entity.remove();
+                staleHolograms++;
+            }
+        }
+        if (staleHolograms > 0) {
+            plugin.getLogger().info("Arena decor cleanup: removed " + staleHolograms
+                    + " stale hologram TextDisplay(s).");
         }
         int removed = 0;
         for (final org.bukkit.entity.Entity entity : activeWorld.getEntities()) {

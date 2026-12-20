@@ -3,10 +3,14 @@ package io.github.zombiesaa.game;
 import io.github.zombiesaa.map.BlockPos;
 import io.github.zombiesaa.map.ComponentDefinition;
 import io.github.zombiesaa.map.DoorDefinition;
+import io.github.zombiesaa.map.MapInterfaceText;
 import io.github.zombiesaa.map.MapDefinition;
 import io.github.zombiesaa.map.RoundDefinition;
 import io.github.zombiesaa.map.SpawnPointDefinition;
 import io.github.zombiesaa.map.WindowDefinition;
+import io.github.zombiesaa.components.ComponentHologramText;
+import io.github.zombiesaa.components.ComponentType;
+import io.github.zombiesaa.components.PowerUpDisplayRules;
 import io.github.zombiesaa.weapon.WeaponItemFactory;
 import io.github.zombiesaa.weapon.WeaponCombat;
 import io.github.zombiesaa.weapon.WeaponType;
@@ -1105,16 +1109,28 @@ final class RuntimeSelfTest {
                 }
             }
         }
-        check(lines, counts, "m4.components.power_switch", powerSwitches >= 1,
-                "power_switches=" + powerSwitches);
+        // 2026-12-20 user ruling: AA has NO Power Station / Power Switch, NO Team
+        // Machine and NO standalone Perk Machines. The only perk source is the
+        // single Bumper Cars vending machine, so these three counters must be 0.
+        check(lines, counts, "m4.components.power_switch", powerSwitches == 0,
+                "power_switches=" + powerSwitches + " (AA has no Power Station/Power Switch)");
         check(lines, counts, "m4.components.armor_shop", armorShops >= 1,
                 "armor_shops=" + armorShops);
         check(lines, counts, "m4.components.lucky_chest", luckyChests >= 1,
                 "lucky_chests=" + luckyChests);
-        check(lines, counts, "m4.components.team_machine", teamMachines >= 1,
-                "team_machines=" + teamMachines);
-        check(lines, counts, "m4.components.perk_machines", perkMachines >= 1,
-                "perk_machines=" + perkMachines);
+        check(lines, counts, "m4.components.team_machine", teamMachines == 0,
+                "team_machines=" + teamMachines + " (AA has no Team Machine)");
+        check(lines, counts, "m4.components.perk_machines", perkMachines == 0,
+                "perk_machines=" + perkMachines + " (AA has no standalone Perk Machine)");
+        // aa.yml keeps exactly 10 components: 7 confirmed real AA machines /
+        // shops plus 3 provisional M3/M4 practice-hall fixtures.
+        final long confirmedComponents = map.components().stream()
+                .filter(ComponentDefinition::confirmed).count();
+        final long demoComponents = map.components().size() - confirmedComponents;
+        check(lines, counts, "m4.components.aa_total",
+                map.components().size() == 10 && confirmedComponents == 7 && demoComponents == 3,
+                "components=" + map.components().size() + " confirmed=" + confirmedComponents
+                        + " demo=" + demoComponents);
         // 2026-12-19 feedback: one short hologram per machine, and the Ammo
         // Refill price follows the current round instead of a 400–600 G range.
         int longestHologram = 0;
@@ -1158,6 +1174,79 @@ final class RuntimeSelfTest {
                 shotgunLabel.equals("Shotgun — 500 G / ammo 400 G")
                         && shotgunLabel.length() <= io.github.zombiesaa.components.ComponentHologramText.MAX_LENGTH,
                 "shotgun=" + shotgunLabel + " len=" + shotgunLabel.length());
+        // 2026-12-20 screenshot fidelity: every machine is a TWO-line hologram
+        // (name line + gold price / Unlocked / "Right-click to open!"). These
+        // are pure-text assertions on the new rule; the legacy single-line
+        // text() checks above stay as the old-behaviour regression guard.
+        final ComponentHologramText.Hologram ammoRound1 = ComponentHologramText.hologram(
+                ComponentType.AMMO_REFILL, "Ammo Refill", "", "", 0L, null, 0, 1, false);
+        check(lines, counts, "m4.hologram.ammo_refill_round1",
+                "Refill Ammo".equals(ammoRound1.name()) && "400 Gold".equals(ammoRound1.price()),
+                "name=" + ammoRound1.name() + " price=" + ammoRound1.price());
+        final ComponentHologramText.Hologram ultimateHologram = ComponentHologramText.hologram(
+                ComponentType.ULTIMATE_MACHINE, "Ultimate Machine", "", "", 0L, null, 0, 1, false);
+        check(lines, counts, "m4.hologram.ultimate_machine",
+                "Ultimate Machine".equals(ultimateHologram.name())
+                        && "1,500 Gold".equals(ultimateHologram.price()),
+                "name=" + ultimateHologram.name() + " price=" + ultimateHologram.price());
+        final ComponentHologramText.Hologram luckyHologram = ComponentHologramText.hologram(
+                ComponentType.LUCKY_CHEST, "Lucky Chest", "", "", 1000L, null, 0, 1, false);
+        check(lines, counts, "m4.hologram.lucky_chest",
+                "Lucky Chest".equals(luckyHologram.name())
+                        && "1,000 Gold".equals(luckyHologram.price()),
+                "name=" + luckyHologram.name() + " price=" + luckyHologram.price());
+        final ComponentHologramText.Hologram vendingHologram = ComponentHologramText.hologram(
+                ComponentType.PERK_VENDING, "Perk Vending Machine", "", "", 0L, null, 0, 1, false);
+        check(lines, counts, "m4.hologram.perk_vending",
+                "Vending Machine".equals(vendingHologram.name())
+                        && "Right-click to open!".equals(vendingHologram.price())
+                        && vendingHologram.purpleName(),
+                "name=" + vendingHologram.name() + " price=" + vendingHologram.price());
+        final ComponentHologramText.Hologram armorHologram = ComponentHologramText.hologram(
+                ComponentType.ARMOR_SHOP, "Armor Shop", "", "", 0L, null, 0, 1, false);
+        check(lines, counts, "m4.hologram.armor_shop_first_tier",
+                "Leather Armor".equals(armorHologram.name())
+                        && "500 Gold".equals(armorHologram.price()),
+                "name=" + armorHologram.name() + " price=" + armorHologram.price());
+        final ComponentHologramText.Hologram rifleHologram = ComponentHologramText.hologram(
+                ComponentType.WEAPON_SHOP, "Rifle", "", "rifle", 500L, null, 0, 1, false);
+        check(lines, counts, "m4.hologram.weapon_shop_rifle_price",
+                "Rifle".equals(rifleHologram.name()) && "500 Gold".equals(rifleHologram.price()),
+                "name=" + rifleHologram.name() + " price=" + rifleHologram.price());
+        final ComponentHologramText.Hologram rifleOwnedHologram = ComponentHologramText.hologram(
+                ComponentType.WEAPON_SHOP, "Rifle", "", "rifle", 500L, null, 0, 1, true);
+        check(lines, counts, "m4.hologram.weapon_shop_rifle_owned",
+                "Rifle".equals(rifleOwnedHologram.name())
+                        && "Unlocked".equals(rifleOwnedHologram.price()),
+                "name=" + rifleOwnedHologram.name() + " price=" + rifleOwnedHologram.price());
+        // 2026-12-20 screenshot fidelity: round / game-over banners and the
+        // original five-line window-repair chat (C-4). Pure text only.
+        check(lines, counts, "map.text.round_title",
+                "ROUND 5".equals(MapInterfaceText.roundTitle(5, "en"))
+                        && "第5回合".equals(MapInterfaceText.roundTitle(5, "zh")),
+                "en=" + MapInterfaceText.roundTitle(5, "en")
+                        + " zh=" + MapInterfaceText.roundTitle(5, "zh"));
+        check(lines, counts, "map.text.game_over",
+                "GAME OVER!".equals(MapInterfaceText.gameOverTitle("en"))
+                        && "游戏结束！".equals(MapInterfaceText.gameOverTitle("zh"))
+                        && "You survived to round 6!".equals(MapInterfaceText.gameOverSubtitle(6, "en"))
+                        && "你坚持到了第6回合！".equals(MapInterfaceText.gameOverSubtitle(6, "zh")),
+                "en=" + MapInterfaceText.gameOverTitle("en") + " / "
+                        + MapInterfaceText.gameOverSubtitle(6, "en") + "; zh="
+                        + MapInterfaceText.gameOverTitle("zh") + " / "
+                        + MapInterfaceText.gameOverSubtitle(6, "zh"));
+        check(lines, counts, "map.text.repair_five_lines",
+                "Repairing windows. Keep holding SNEAK to continue repairing."
+                        .equals(MapInterfaceText.REPAIRING)
+                        && "Stopped repairing. Stay within range of the window to repair it!"
+                        .equals(MapInterfaceText.REPAIR_STOPPED_OUT_OF_RANGE)
+                        && "Stopped repairing. Hold SNEAK to continue repairing!"
+                        .equals(MapInterfaceText.REPAIR_STOPPED_SNEAK)
+                        && "You have fully repaired this window!"
+                        .equals(MapInterfaceText.WINDOW_FULLY_REPAIRED)
+                        && "You can't repair windows while enemies are nearby!"
+                        .equals(MapInterfaceText.REPAIR_BLOCKED_BY_ENEMIES),
+                "five repair chat lines exact + non-empty");
         // 2026-12-20 feedback: active timed power-ups merge into ONE bossbar per
         // player — "Double Gold, Insta Kill - 6.6s" — names in their theme
         // colours, green 0.1 s countdown, PINK bar. The shared number follows
@@ -1441,6 +1530,19 @@ final class RuntimeSelfTest {
                                 .averageCenterX(luckyTriggers)
                         + "," + io.github.zombiesaa.components.LuckyChestDisplayRules
                                 .averageCenterZ(luckyTriggers));
+        // 2026-12-20 user ruling: PowerUps hover two blocks above the collision
+        // surface with a separate title line 0.8 blocks above the item, not a
+        // ground drop. Pure geometry / proximity assertions only.
+        check(lines, counts, "powerup.display.two_block_hover",
+                Math.abs(PowerUpDisplayRules.itemY(70.0) - 72.0) < 1e-9
+                        && Math.abs(PowerUpDisplayRules.titleY(70.0) - 72.8) < 1e-9
+                        && Math.abs(PowerUpDisplayRules.TITLE_ABOVE_ITEM - 0.8) < 1e-9,
+                "itemY(70)=" + PowerUpDisplayRules.itemY(70.0)
+                        + " titleY(70)=" + PowerUpDisplayRules.titleY(70.0));
+        check(lines, counts, "powerup.display.pickup_range",
+                PowerUpDisplayRules.isWithinPickupRange(0.0, 72.0, 0.0, 0.0, 70.0, 0.0)
+                        && !PowerUpDisplayRules.isWithinPickupRange(0.0, 72.0, 0.0, 2.0, 70.0, 0.0),
+                "player 2.0 below the item allowed; horizontal 2.0 blocks rejected");
 
         lines.add("RUNTIME_SELFTEST_PASS=" + counts[0] + " FAIL=" + counts[1]);
         return lines;

@@ -8,15 +8,15 @@ import org.bukkit.World;
 import org.bukkit.entity.Player;
 
 /**
- * Zombie Zapper presentation: ENCHANTED_HIT particles everywhere; firework +
- * lightning shot sound, thunder hit sound (CPS hit row).
+ * Zombie Zapper presentation: ENCHANTED_HIT particles everywhere; one
+ * A-level flint-and-steel shot (2026-12-20 capture: vol 1.0, pitch
+ * 0.4920635), thunder hit sound (CPS hit row).
  */
 public final class ZapperFx implements WeaponFx {
     @Override
     public void gunSound(final Player player, final Location eye, final float volumeScale) {
-        final float v = Math.max(0.0f, volumeScale);
-        player.playSound(eye, Sound.ENTITY_FIREWORK_ROCKET_BLAST, 0.48f * v, 1.48f);
-        player.playSound(eye, Sound.ENTITY_LIGHTNING_BOLT_IMPACT, 0.32f * v, 1.58f);
+        player.playSound(eye, Sound.ITEM_FLINTANDSTEEL_USE,
+                Math.max(0.0f, volumeScale), 0.4920635f);
     }
 
     @Override
@@ -36,7 +36,7 @@ public final class ZapperFx implements WeaponFx {
 
     @Override
     public float reloadPitch() {
-        return 1.25f;
+        return WeaponFx.RELOAD_PITCH;
     }
 
     @Override

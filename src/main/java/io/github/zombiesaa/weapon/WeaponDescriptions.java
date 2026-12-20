@@ -9,12 +9,13 @@ import java.util.Objects;
  * In-game flavor description (item tooltip lore) for every weapon family.
  * Pure: no Bukkit types, so the catalog can be unit-tested without a server.
  *
- * <p>Text provenance is {@code 02_数值表/武器描述文本原文.md}: the 2017 game
- * text is used where it exists (Pistol short 26.2 form, Shotgun, Rifle,
- * Flamethrower); the remaining families use the NamuWiki English flavor text,
- * which the source table marks as a paraphrase. Ultimate-only wording
- * (Pistol "2 bullets at once") applies to the ultimate form; the other
- * upgraded tiers keep their family description.</p>
+ * <p>Text provenance is the A-level 2026-12-20 client capture
+ * ({@code 06_资料来源/2026-12-20_三份抓包数据整理归类.md} §1.2): every
+ * captured gun row is verbatim. Knife and Puncher have no capture and keep
+ * their previous descriptions (the captured Practice Gun is not part of this
+ * 27-form catalog). Ultimate-only wording (Pistol "2 bullets at once") applies
+ * to the ultimate form; the other upgraded tiers keep their family
+ * description.</p>
  */
 public final class WeaponDescriptions {
     private WeaponDescriptions() {
@@ -29,22 +30,23 @@ public final class WeaponDescriptions {
             case PISTOL -> type == WeaponType.PISTOL_ULTIMATE
                     ? List.of("This is your starter gun. Fires 2 bullets at once.")
                     : List.of("This is your starter gun. You're gonna want to upgrade this at some point.");
-            case RIFLE -> List.of("Shoots at a faster rate than the Pistol.");
+            case RIFLE -> List.of("Shoots with a high rate of fire.");
             case SHOTGUN -> List.of("Shoots a barrage of bullets. Good for close range combat.");
             case FLAMETHROWER -> List.of("Sprays fire on enemies. Less effective on fire zombies.");
-            case GOLD_DIGGER -> List.of("This gun pursues gold. You can reinforce it multiple times!");
+            case GOLD_DIGGER -> List.of("This gun craves Gold. Can be upgraded many times!");
             case PUNCHER -> List.of(
                     "Deals damage to enemies in a small radius and knocks them back when not on cooldown.");
-            case ZAPPER -> List.of("When fired at an enemy, nearby enemies are electrified.");
-            case RAINBOW_RIFLE -> List.of("Fires several colors.");
+            case ZAPPER -> List.of("When you shoot an enemy, nearby enemies are electrified.");
+            case RAINBOW_RIFLE -> List.of("Shoots a burst of color.");
             case DOUBLE_BARREL_SHOTGUN -> List.of(
-                    "Fires twice in quick succession, dealing heavy damage at close range.");
+                    "Shoots two blasts in quick succession, dealing heavy damage close range.");
         };
     }
 
     /**
-     * Tooltip stat block, matching the 26.2 client capture format
-     * ({@code ▪ Damage: 6.0 HP / ▪ Ammo / ▪ Clip Ammo / ▪ Fire Rate / ▪ Reload}).
+     * Tooltip stat block, matching the 2026-12-20 client capture format
+     * ({@code ▪ Damage: 6.0 HP / ▪ Ammo / ▪ Clip Ammo / ▪ Fire Rate / ▪ Reload},
+     * plus {@code ▪ Bullets Per Burst} for the Rainbow Rifle).
      * Melee (Knife/Puncher) has unlimited ammo, so it only shows damage and
      * swing rate. Values come from {@link WeaponType}; shotguns show the
      * per-pellet damage, like the original.
@@ -60,6 +62,11 @@ public final class WeaponDescriptions {
         lines.add("▪ Fire Rate: " + seconds(type.getFireIntervalMillis(), true) + "s");
         if (type.getReloadMillis() > 0L) {
             lines.add("▪ Reload: " + seconds(type.getReloadMillis(), false) + "s");
+        }
+        // 2026-12-20 Rainbow tooltip: a sixth line after Reload. The base form
+        // is 3; upgraded forms report their real 4-pellet burst.
+        if (type.getFamily() == WeaponFamily.RAINBOW_RIFLE) {
+            lines.add("▪ Bullets Per Burst: " + type.getPellets());
         }
         return List.copyOf(lines);
     }

@@ -629,7 +629,9 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
         plugin.getLogger().fine("[gun] auto-reload started for " + player.getName() + " " + type.getId()
                 + " (magazine reached 0/" + type.getMagazineSize() + ", reserve=" + state.getReserveAmmo() + ")");
         feedback(player, "Reloading...", NamedTextColor.YELLOW);
-        player.playSound(player.getLocation(), Sound.ITEM_CROSSBOW_LOADING_START, 0.65f, reloadPitch(type));
+        // 2026-12-20 A-level capture: every gun's reload is one horse gallop at
+        // volume 1.0 / pitch 0.4920635 (15/15 EXACT left-click captures).
+        player.playSound(player.getLocation(), Sound.ENTITY_HORSE_GALLOP, 1.0f, reloadPitch(type));
         updateHud();
         return true;
     }
@@ -734,8 +736,8 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
         }
         if (state.beginReload(now)) {
             feedback(player, "Reloading...", NamedTextColor.YELLOW);
-            player.playSound(player.getLocation(), Sound.ITEM_CROSSBOW_LOADING_START,
-                    0.65f, reloadPitch(type));
+            player.playSound(player.getLocation(), Sound.ENTITY_HORSE_GALLOP,
+                    1.0f, reloadPitch(type));
             updateHud();
         }
     }

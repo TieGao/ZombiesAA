@@ -8,33 +8,30 @@ import org.bukkit.World;
 import org.bukkit.entity.Player;
 
 /**
- * Pistol presentation: CRIT straight trail; CPS main = iron golem hurt with a
- * quiet high firework layer.
+ * Pistol presentation: CRIT straight trail; the A-level 2026-12-20 capture
+ * shot (iron golem hurt, vol 1.0, pitch 2.4920635) is the only firing layer;
+ * the old quiet firework accent is deliberately gone.
  */
 public final class PistolFx implements WeaponFx {
+    /** 2026-12-20 A-level capture pitch, 157/63. */
+    private static final float SHOT_PITCH = 2.4920635f;
+
     @Override
     public void gunSound(final Player player, final Location eye, final float volumeScale) {
-        final float v = Math.max(0.0f, volumeScale);
-        final float shotPitch = 1.50f + (float) (Math.random() * 0.12);
-        player.playSound(eye, Sound.ENTITY_IRON_GOLEM_HURT, 0.82f * v, shotPitch);
-        player.playSound(eye, Sound.ENTITY_FIREWORK_ROCKET_BLAST, 0.22f * v, 1.80f);
+        player.playSound(eye, Sound.ENTITY_IRON_GOLEM_HURT,
+                Math.max(0.0f, volumeScale), SHOT_PITCH);
     }
 
     /**
      * Burst-aware variant (2026-12-20 10:53 user feedback: the Ultimate
-     * Pistol's second shot must be audible). Every layer is pitched by
-     * {@code pitchScale} (clamped to the client's [0.5, 2.0] pitch range) so
-     * the two shots of one trigger pull are heard as two distinct bangs.
+     * Pistol's second shot must be audible). The A-level sound ID/pitch are
+     * kept; only {@code pitchScale} differentiates the follow-up round.
      */
     @Override
     public void gunSound(final Player player, final Location eye, final float volumeScale,
                          final float pitchScale) {
-        final float v = Math.max(0.0f, volumeScale);
-        final float scale = Math.max(0.5f, pitchScale);
-        final float shotPitch = Math.min(2.0f, (1.50f + (float) (Math.random() * 0.12)) * scale);
-        player.playSound(eye, Sound.ENTITY_IRON_GOLEM_HURT, 0.82f * v, shotPitch);
-        player.playSound(eye, Sound.ENTITY_FIREWORK_ROCKET_BLAST, 0.22f * v,
-                Math.min(2.0f, 1.80f * scale));
+        player.playSound(eye, Sound.ENTITY_IRON_GOLEM_HURT,
+                Math.max(0.0f, volumeScale), SHOT_PITCH * Math.max(0.5f, pitchScale));
     }
 
     @Override
@@ -54,7 +51,7 @@ public final class PistolFx implements WeaponFx {
 
     @Override
     public float reloadPitch() {
-        return 1.55f;
+        return WeaponFx.RELOAD_PITCH;
     }
 
     @Override

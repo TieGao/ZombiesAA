@@ -288,9 +288,24 @@ public abstract class HudManager extends GameRuntimeBase {
             final Long until = actionBarUntil.get(gp.getUuid());
             if (until != null && now >= until) {
                 actionBarUntil.remove(gp.getUuid());
-                player.sendActionBar(Component.empty());
+                // A map-layer interaction prompt (machine/door/window) owns the
+                // actionbar while the player keeps the same target; do not wipe
+                // it just because an older feedback hold expired in this tick.
+                if (!hasInteractionHint(gp.getUuid())) {
+                    player.sendActionBar(Component.empty());
+                }
             }
         }
+    }
+
+    /**
+     * Whether the map layer currently shows a persistent interaction prompt
+     * (right-click / sneak hint) in this player's actionbar. Overridden by
+     * {@code MapRuntime}; the HUD layer alone (tests, non-map contexts) has
+     * none.
+     */
+    protected boolean hasInteractionHint(final UUID playerId) {
+        return false;
     }
 
     /**
