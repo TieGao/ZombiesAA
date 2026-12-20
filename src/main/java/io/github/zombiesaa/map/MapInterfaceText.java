@@ -1,6 +1,7 @@
 package io.github.zombiesaa.map;
 
 import io.github.zombiesaa.components.ComponentType;
+import io.github.zombiesaa.i18n.TextLang;
 
 /**
  * Pure, player-visible text used by the map layer (windows, doors, round and
@@ -42,12 +43,70 @@ public final class MapInterfaceText {
     /** Simplified-Chinese game-over banner title (screenshot 2026-12-20_11.49.16). */
     public static final String GAME_OVER_TITLE_ZH = "游戏结束！";
 
+    // task-49: Simplified-Chinese counterparts of the interaction/repair lines.
+    // MapRuntime is wired to the language-aware accessors in 阶段 B-2; the
+    // historical constants above stay byte-identical for existing assertions.
+    public static final String RIGHT_CLICK_PURCHASE_ZH = "右键点击购买。";
+    public static final String RIGHT_CLICK_VENDING_OPEN_ZH = "右键点击打开！";
+    public static final String RIGHT_CLICK_DOOR_OPEN_ZH = "右键点击打开。";
+    public static final String SNEAK_TO_REPAIR_ZH = "潜行以修复窗户。";
+    public static final String REPAIRING_ZH = "正在修复窗户。请按住潜行键继续修复。";
+    public static final String REPAIR_STOPPED_OUT_OF_RANGE_ZH =
+            "修复已停止。请留在窗户附近才能继续修复！";
+    public static final String REPAIR_STOPPED_SNEAK_ZH = "修复已停止。按住潜行键以继续修复！";
+    public static final String WINDOW_FULLY_REPAIRED_ZH = "你已经完整修复了这扇窗户！";
+    public static final String REPAIR_BLOCKED_BY_ENEMIES_ZH = "附近有敌人时无法修复窗户！";
+
     private MapInterfaceText() {
     }
 
     /** Actionbar prompt while looking at / standing next to a component. */
     public static String componentHint(final ComponentType type) {
-        return type == ComponentType.PERK_VENDING ? RIGHT_CLICK_VENDING_OPEN : RIGHT_CLICK_PURCHASE;
+        return componentHint(type, TextLang.EN);
+    }
+
+    /** task-49: localised interaction prompt for a component. */
+    public static String componentHint(final ComponentType type, final String language) {
+        final boolean zh = TextLang.isChinese(language);
+        if (type == ComponentType.PERK_VENDING) {
+            return zh ? RIGHT_CLICK_VENDING_OPEN_ZH : RIGHT_CLICK_VENDING_OPEN;
+        }
+        return zh ? RIGHT_CLICK_PURCHASE_ZH : RIGHT_CLICK_PURCHASE;
+    }
+
+    /** Prompt under an unopened door: {@code Right-click to open.} / {@code 右键点击打开。}. */
+    public static String doorPrompt(final String language) {
+        return TextLang.pick(language, RIGHT_CLICK_DOOR_OPEN, RIGHT_CLICK_DOOR_OPEN_ZH);
+    }
+
+    /** Prompt at a damaged window: {@code Sneak to repair windows.} / {@code 潜行以修复窗户。}. */
+    public static String windowPrompt(final String language) {
+        return TextLang.pick(language, SNEAK_TO_REPAIR, SNEAK_TO_REPAIR_ZH);
+    }
+
+    /** Repair started line. */
+    public static String repairing(final String language) {
+        return TextLang.pick(language, REPAIRING, REPAIRING_ZH);
+    }
+
+    /** Repair interrupted because the player left range. */
+    public static String repairStoppedOutOfRange(final String language) {
+        return TextLang.pick(language, REPAIR_STOPPED_OUT_OF_RANGE, REPAIR_STOPPED_OUT_OF_RANGE_ZH);
+    }
+
+    /** Repair interrupted because sneak was released. */
+    public static String repairStoppedSneak(final String language) {
+        return TextLang.pick(language, REPAIR_STOPPED_SNEAK, REPAIR_STOPPED_SNEAK_ZH);
+    }
+
+    /** Window fully repaired line. */
+    public static String windowFullyRepaired(final String language) {
+        return TextLang.pick(language, WINDOW_FULLY_REPAIRED, WINDOW_FULLY_REPAIRED_ZH);
+    }
+
+    /** Repair blocked by live zombies line. */
+    public static String repairBlockedByEnemies(final String language) {
+        return TextLang.pick(language, REPAIR_BLOCKED_BY_ENEMIES, REPAIR_BLOCKED_BY_ENEMIES_ZH);
     }
 
     /**
@@ -78,6 +137,7 @@ public final class MapInterfaceText {
 
     /** Whether an already-normalised language code is Simplified Chinese. */
     public static boolean isChinese(final String language) {
-        return language != null && "zh".equalsIgnoreCase(language);
+        // task-49: delegate to the shared tolerant rule (zh, ZH, zh_CN, ...).
+        return TextLang.isChinese(language);
     }
 }

@@ -126,6 +126,16 @@ public interface WeaponContext {
 
     void drawParticleLine(Location from, Location to, double spacing, Particle particle);
 
+    /**
+     * Zapper discharge sound at the primary target's location
+     * ({@code ENTITY_LIGHTNING_BOLT_IMPACT}, volume 0.55, pitch 1.35).
+     * Routed through the context so {@link ChainLightningBehavior} does not
+     * touch the Bukkit {@code Sound} registry enum directly and stays
+     * unit-testable without a server (2026-12-20 task-47).
+     */
+    default void playChainLightningSound(Location location) {
+    }
+
     PelletTrace tracePellet(Location eye, Vector direction);
 
     PelletTrace tracePellet(Location eye, Vector direction, double maxRange);
@@ -133,6 +143,15 @@ public interface WeaponContext {
     /** Hitscan trace with an explicit maximum range and per-ray entity hitbox radius. */
     PelletTrace tracePellet(Location eye, Vector direction, double maxRange, double hitbox);
 
+    /**
+     * Frontal cone / point-blank blast query (Shotgun AOE, Flamethrower and
+     * Lightning Rod aim-assist). Since 2026-12-20 task-44 each zombie is judged
+     * by its whole bounding box (direct crosshair-ray entry or bbox
+     * multi-sampling) instead of a single 55 %-height point, so a Giant's feet
+     * and lower body are hittable. {@link ShotgunTarget#center()} is the
+     * resolved actual hit point (used for tracer/impact); {@code distance} and
+     * {@code angleDegrees} are measured to that point.
+     */
     List<ShotgunTarget> findConeTargets(Location eye, Vector aim, double halfAngleDegrees,
                                         double range, boolean pointBlankRelaxed);
 

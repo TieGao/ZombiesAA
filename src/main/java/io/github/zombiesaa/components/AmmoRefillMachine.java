@@ -3,9 +3,12 @@ package io.github.zombiesaa.components;
 import io.github.zombiesaa.game.GamePlayer;
 import io.github.zombiesaa.game.GameFeedbackText;
 import io.github.zombiesaa.game.GameSession;
+import io.github.zombiesaa.i18n.TextLang;
+import io.github.zombiesaa.i18n.TextNames;
 import io.github.zombiesaa.map.ComponentDefinition;
 import io.github.zombiesaa.weapon.WeaponState;
 import io.github.zombiesaa.weapon.WeaponType;
+import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Sound;
 import org.bukkit.entity.Player;
@@ -36,26 +39,30 @@ public final class AmmoRefillMachine implements MachineHandler {
                 player.getInventory().getItemInMainHand());
         final WeaponState held = AmmoRefillRules.heldRefillTarget(heldType, gp);
         if (held == null) {
-            M4Runtime.message(player, "Hold the weapon you want to refill.", NamedTextColor.YELLOW);
+            M4Runtime.message(player, lang -> Component.text(TextLang.pick(lang,
+                    "Hold the weapon you want to refill.",
+                    "请手持你要补充弹药的武器。"), NamedTextColor.YELLOW));
             player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.7f, 1.0f);
             return;
         }
         if (!AmmoRefillRules.needsRefill(held)) {
-            M4Runtime.message(player, heldType.getDisplayName() + " is already fully loaded.",
-                    NamedTextColor.YELLOW);
+            M4Runtime.message(player, lang -> Component.text(TextLang.fmt(lang,
+                    "{0} is already fully loaded.", "{0}已经装满弹药了。",
+                    TextNames.weapon(heldType, lang)), NamedTextColor.YELLOW));
             return;
         }
         final int round = session.getRound();
         final long cost = AmmoRefillRules.costForRound(round);
         if (!gp.spendGold(cost)) {
             // 2026-12-20 screenshot ④: generic insufficient-gold line.
-            M4Runtime.message(player, GameFeedbackText.NOT_ENOUGH_GOLD, NamedTextColor.RED);
+            M4Runtime.message(player, lang -> Component.text(GameFeedbackText.notEnoughGold(lang),
+                    NamedTextColor.RED));
             player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.7f, 1.0f);
             return;
         }
         held.refill();
-        M4Runtime.message(player, GameFeedbackText.ammoRefillLine(heldType.getDisplayName()),
-                NamedTextColor.GREEN);
+        M4Runtime.message(player, lang -> Component.text(GameFeedbackText.ammoRefillLine(
+                TextNames.weapon(heldType, lang), lang), NamedTextColor.GREEN));
         M4Runtime.playPurchaseSound(player);
         host.game.refreshHud();
     }

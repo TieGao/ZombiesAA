@@ -1,6 +1,8 @@
 package io.github.zombiesaa.components;
 
 import io.github.zombiesaa.game.ItemLore;
+import io.github.zombiesaa.i18n.TextLang;
+import io.github.zombiesaa.i18n.TextNames;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Material;
@@ -34,18 +36,36 @@ public final class SkillItemFactory {
     }
 
     public ItemStack create(final SkillType type) {
+        return create(type, TextLang.EN);
+    }
+
+    /**
+     * task-49: per-player localised skill item (display name + lore follow
+     * {@code lang}); material, PDC tag, stack count / unbreakable contract are
+     * identical to {@link #create(SkillType)}.
+     */
+    public ItemStack create(final SkillType type, final String lang) {
+        final boolean zh = TextLang.isChinese(lang);
         final Material material = type == SkillType.HEAL ? Material.GOLDEN_APPLE : Material.BLAZE_ROD;
         final ItemStack item = new ItemStack(material); // fresh stack: amount starts at 1
         final ItemMeta meta = item.getItemMeta();
         if (meta == null) {
             return item;
         }
-        meta.displayName(Component.text(type.getDisplayName() + " Skill", NamedTextColor.AQUA));
+        final String skillName = TextNames.skill(type, lang);
+        meta.displayName(Component.text(zh ? skillName + "技能" : skillName + " Skill",
+                NamedTextColor.AQUA));
         meta.lore(ItemLore.plain(List.of(
-                Component.text(type == SkillType.HEAL
-                        ? "Right-click: heal 8 hearts (nearby 4)"
-                        : "Right-click: Lightning Rod (80 damage)", NamedTextColor.GRAY),
-                Component.text("Cooldown " + (type.getCooldownMillis() / 1000L) + "s", NamedTextColor.DARK_GRAY))));
+                Component.text(zh
+                        ? (type == SkillType.HEAL
+                                ? "右键：治疗 8 颗心（附近队友 4 颗心）"
+                                : "右键：闪电棒（80 点伤害）")
+                        : (type == SkillType.HEAL
+                                ? "Right-click: heal 8 hearts (nearby 4)"
+                                : "Right-click: Lightning Rod (80 damage)"), NamedTextColor.GRAY),
+                Component.text(zh
+                        ? "冷却 " + (type.getCooldownMillis() / 1000L) + " 秒"
+                        : "Cooldown " + (type.getCooldownMillis() / 1000L) + "s", NamedTextColor.DARK_GRAY))));
         meta.setUnbreakable(true);
         meta.addItemFlags(ItemFlag.HIDE_UNBREAKABLE, ItemFlag.HIDE_ATTRIBUTES);
         meta.getPersistentDataContainer().set(skillKey, PersistentDataType.STRING, type.getId());

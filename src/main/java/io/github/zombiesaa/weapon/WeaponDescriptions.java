@@ -1,5 +1,7 @@
 package io.github.zombiesaa.weapon;
 
+import io.github.zombiesaa.i18n.TextLang;
+
 import java.util.List;
 import java.util.ArrayList;
 import java.util.Locale;
@@ -23,7 +25,34 @@ public final class WeaponDescriptions {
 
     /** Flavor line(s) for {@code type}; never empty. */
     public static List<String> forType(final WeaponType type) {
+        return forType(type, TextLang.EN);
+    }
+
+    /**
+     * Localised flavor line(s) for {@code type}; EN returns the original
+     * capture text unchanged, ZH is the task-49 [remake] translation.
+     */
+    public static List<String> forType(final WeaponType type, final String lang) {
         Objects.requireNonNull(type, "type");
+        if (TextLang.isChinese(lang)) {
+            return switch (type.getFamily()) {
+                case KNIFE -> List.of(
+                        "这是你的默认近战武器。不建议在一般战斗中使用。");
+                case PISTOL -> type == WeaponType.PISTOL_ULTIMATE
+                        ? List.of("这是你的初始手枪。一次发射 2 发子弹。")
+                        : List.of("这是你的初始手枪。你迟早会想升级它。");
+                case RIFLE -> List.of("射速很高。");
+                case SHOTGUN -> List.of("一次喷射大量弹丸，适合近距离战斗。");
+                case FLAMETHROWER -> List.of("向敌人喷射火焰。对火焰僵尸效果较差。");
+                case GOLD_DIGGER -> List.of("这把枪渴望金币，可以多次升级！");
+                case PUNCHER -> List.of(
+                        "不在冷却时，对小幅范围内的敌人造成伤害并将其击退。");
+                case ZAPPER -> List.of("当你射击一名敌人时，附近的敌人也会被电击。");
+                case RAINBOW_RIFLE -> List.of("发射一道彩色弹幕。");
+                case DOUBLE_BARREL_SHOTGUN -> List.of(
+                        "快速连续喷射两次，近距离造成高额伤害。");
+            };
+        }
         return switch (type.getFamily()) {
             case KNIFE -> List.of(
                     "This is your default melee weapon. It is not recommended for general use.");
@@ -52,7 +81,28 @@ public final class WeaponDescriptions {
      * per-pellet damage, like the original.
      */
     public static List<String> statLines(final WeaponType type) {
+        return statLines(type, TextLang.EN);
+    }
+
+    /** Localised stat block; numbers/decimals stay identical in both languages. */
+    public static List<String> statLines(final WeaponType type, final String lang) {
         Objects.requireNonNull(type, "type");
+        if (TextLang.isChinese(lang)) {
+            final List<String> lines = new ArrayList<>(6);
+            lines.add("▪ 伤害：" + String.format(Locale.ROOT, "%.1f", type.getDamage()) + " HP");
+            if (!type.isInfiniteAmmo()) {
+                lines.add("▪ 弹药：" + type.getReserveAmmo());
+                lines.add("▪ 弹匣容量：" + type.getMagazineSize());
+            }
+            lines.add("▪ 射速：" + seconds(type.getFireIntervalMillis(), true) + " 秒");
+            if (type.getReloadMillis() > 0L) {
+                lines.add("▪ 装填：" + seconds(type.getReloadMillis(), false) + " 秒");
+            }
+            if (type.getFamily() == WeaponFamily.RAINBOW_RIFLE) {
+                lines.add("▪ 每轮射弹数：" + type.getPellets());
+            }
+            return List.copyOf(lines);
+        }
         final List<String> lines = new ArrayList<>(6);
         lines.add("▪ Damage: " + String.format(Locale.ROOT, "%.1f", type.getDamage()) + " HP");
         if (!type.isInfiniteAmmo()) {
@@ -73,7 +123,17 @@ public final class WeaponDescriptions {
 
     /** Control hints below the stat block (left reload / right shoot, left attack for melee). */
     public static List<String> controlLines(final WeaponType type) {
+        return controlLines(type, TextLang.EN);
+    }
+
+    /** Localised control hints below the stat block. */
+    public static List<String> controlLines(final WeaponType type, final String lang) {
         Objects.requireNonNull(type, "type");
+        if (TextLang.isChinese(lang)) {
+            return type.isMelee()
+                    ? List.of("左键攻击。")
+                    : List.of("左键装填。", "右键射击。");
+        }
         return type.isMelee()
                 ? List.of("LEFT-CLICK to attack.")
                 : List.of("LEFT-CLICK to reload.", "RIGHT-CLICK to shoot.");

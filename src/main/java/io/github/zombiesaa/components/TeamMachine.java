@@ -5,6 +5,8 @@ import io.github.zombiesaa.game.GamePlayer;
 import io.github.zombiesaa.game.GameFeedbackText;
 import io.github.zombiesaa.game.GameSession;
 import io.github.zombiesaa.game.ItemLore;
+import io.github.zombiesaa.i18n.LocalizedText;
+import io.github.zombiesaa.i18n.TextLang;
 import io.github.zombiesaa.map.ComponentDefinition;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -54,28 +56,41 @@ public final class TeamMachine implements MachineHandler {
     @Override
     public void handle(final M4Runtime host, final Player player, final GamePlayer gp,
                        final GameSession session, final ComponentDefinition definition) {
+        final String lang = LocalizedText.lang(player);
         final Inventory inventory = Bukkit.createInventory(null, TEAM_MENU_SIZE,
-                Component.text("Team Machine", NamedTextColor.GOLD));
+                Component.text(TextLang.pick(lang, "Team Machine", "团队机器"), NamedTextColor.GOLD));
         final TeamMenu menu = new TeamMenu(definition, inventory);
-        updateTeamMenu(menu, session);
+        updateTeamMenu(menu, session, lang);
         openTeamMenus.put(player.getUniqueId(), menu);
         player.openInventory(inventory);
         player.playSound(player.getLocation(), Sound.BLOCK_CHEST_OPEN, 0.6f, 1.0f);
     }
 
-    private void updateTeamMenu(final TeamMenu menu, final GameSession session) {
+    private void updateTeamMenu(final TeamMenu menu, final GameSession session, final String lang) {
+        final boolean zh = TextLang.isChinese(lang);
         final Inventory inv = menu.inventory();
-        inv.setItem(AMMO_SLOT, menuItem(Material.ARROW, "Ammo Supply — 1000 G",
-                List.of("Refill every gun for the whole team.", "Click to buy.")));
-        inv.setItem(REVIVE_SLOT, menuItem(Material.TOTEM_OF_UNDYING, "Full Revive — 2000 G",
-                List.of("Revive every downed teammate.", "Click to buy.")));
+        inv.setItem(AMMO_SLOT, menuItem(Material.ARROW, zh
+                        ? "弹药补给 — 1000 金币"
+                        : "Ammo Supply — 1000 G",
+                zh ? List.of("为全队补满所有枪械弹药。", "点击购买。")
+                        : List.of("Refill every gun for the whole team.", "Click to buy.")));
+        inv.setItem(REVIVE_SLOT, menuItem(Material.TOTEM_OF_UNDYING, zh
+                        ? "全体复活 — 2000 金币"
+                        : "Full Revive — 2000 G",
+                zh ? List.of("复活所有倒地的队友。", "点击购买。")
+                        : List.of("Revive every downed teammate.", "Click to buy.")));
         inv.setItem(WRATH_SLOT, menuItem(Material.DRAGON_HEAD,
-                "Dragon's Wrath — " + session.getDragonsWrathCost() + " G",
-                List.of("Destroy all zombies within 15 blocks of this machine.",
-                        "Price rises by 1000 G after every use.", "Click to buy.")));
-        inv.setItem(22, menuItem(Material.BOOK, "Team Machine",
-                List.of("Prices are AA source values (grade B/C).",
-                        "Dragon's Wrath radius 15 blocks; starting price 3000 G.")));
+                zh ? "龙之怒 — " + session.getDragonsWrathCost() + " 金币"
+                        : "Dragon's Wrath — " + session.getDragonsWrathCost() + " G",
+                zh ? List.of("消灭这台机器 15 格范围内的所有僵尸。",
+                        "每次使用后价格提高 1000 金币。", "点击购买。")
+                        : List.of("Destroy all zombies within 15 blocks of this machine.",
+                                "Price rises by 1000 G after every use.", "Click to buy.")));
+        inv.setItem(22, menuItem(Material.BOOK, TextLang.pick(lang, "Team Machine", "团队机器"),
+                zh ? List.of("价格为 AA 来源数值（B/C 级证据）。",
+                        "龙之怒半径 15 格；初始价格 3000 金币。")
+                        : List.of("Prices are AA source values (grade B/C).",
+                                "Dragon's Wrath radius 15 blocks; starting price 3000 G.")));
     }
 
     private static ItemStack menuItem(final Material material, final String name, final List<String> lore) {
@@ -123,7 +138,8 @@ public final class TeamMachine implements MachineHandler {
         }
         final GameSession session = host.game.currentSession();
         if (session == null || session.getPhase() != GamePhase.RUNNING) {
-            M4Runtime.message(player, "The game is not running.", NamedTextColor.RED);
+            M4Runtime.message(player, lang -> Component.text(TextLang.pick(lang,
+                    "The game is not running.", "游戏未在进行中。"), NamedTextColor.RED));
             return;
         }
         final GamePlayer gp = session.getPlayer(player.getUniqueId());
@@ -158,14 +174,18 @@ public final class TeamMachine implements MachineHandler {
                            final TeamMenu menu, final TeamService service) {
         final ComponentDefinition definition = menu.definition();
         if (definition.requiresPower() && !session.isPowerOn()) {
-            M4Runtime.message(player, "Power is off — activate the Power Switch first.", NamedTextColor.RED);
+            M4Runtime.message(player, lang -> Component.text(TextLang.pick(lang,
+                    "Power is off — activate the Power Switch first.",
+                    "电源未开启——请先激活电源开关。"), NamedTextColor.RED));
             player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.7f, 1.0f);
             return;
         }
         if (service == TeamService.DRAGONS_WRATH) {
             final Location center = host.triggerCenter(definition);
             if (center == null || host.game.countZombiesNear(center, DRAGONS_WRATH_RADIUS) == 0) {
-                M4Runtime.message(player, "No zombies within 15 blocks of the Team Machine.", NamedTextColor.YELLOW);
+                M4Runtime.message(player, lang -> Component.text(TextLang.pick(lang,
+                        "No zombies within 15 blocks of the Team Machine.",
+                        "团队机器 15 格范围内没有僵尸。"), NamedTextColor.YELLOW));
                 return;
             }
         }
@@ -174,8 +194,10 @@ public final class TeamMachine implements MachineHandler {
             case SUCCESS -> {
                 switch (service) {
                     case AMMO_SUPPLY -> {
-                        M4Runtime.broadcast(session, "Ammo Supply: the whole team's guns are refilled ("
-                                + player.getName() + " paid " + result.cost() + " G).", NamedTextColor.GREEN);
+                        M4Runtime.broadcast(session, lang -> Component.text(TextLang.fmt(lang,
+                                "Ammo Supply: the whole team's guns are refilled ({0} paid {1} G).",
+                                "弹药补给：全队枪械已补满（{0}支付了 {1} 金币）。",
+                                player.getName(), result.cost()), NamedTextColor.GREEN));
                         M4Runtime.playPurchaseSound(player);
                     }
                     case FULL_REVIVE -> {
@@ -187,31 +209,40 @@ public final class TeamMachine implements MachineHandler {
                                 host.revives.reviveRuntime(revived, revivedGp, spawn);
                             }
                         }
-                        M4Runtime.broadcast(session, "Full Revive: " + result.revivedPlayers().size()
-                                + " teammate(s) revived (" + player.getName() + " paid "
-                                + result.cost() + " G).", NamedTextColor.GREEN);
+                        M4Runtime.broadcast(session, lang -> Component.text(TextLang.fmt(lang,
+                                "Full Revive: {0} teammate(s) revived ({1} paid {2} G).",
+                                "全体复活：已复活 {0} 名队友（{1}支付了 {2} 金币）。",
+                                result.revivedPlayers().size(), player.getName(), result.cost()),
+                                NamedTextColor.GREEN));
                         M4Runtime.playPurchaseSound(player);
                     }
                     case DRAGONS_WRATH -> {
                         final int killed = host.game.killZombiesNear(host.triggerCenter(definition),
                                 DRAGONS_WRATH_RADIUS, player);
-                        M4Runtime.broadcast(session, "Dragon's Wrath! " + killed + " zombie(s) destroyed around "
-                                + "the Team Machine (" + player.getName() + " paid " + result.cost()
-                                + " G).", NamedTextColor.LIGHT_PURPLE);
+                        M4Runtime.broadcast(session, lang -> Component.text(TextLang.fmt(lang,
+                                "Dragon's Wrath! {0} zombie(s) destroyed around the Team Machine ({1} paid {2} G).",
+                                "龙之怒！团队机器周围消灭了 {0} 只僵尸（{1}支付了 {2} 金币）。",
+                                killed, player.getName(), result.cost()),
+                                NamedTextColor.LIGHT_PURPLE));
                         M4Runtime.playPurchaseSound(player);
                         player.playSound(player.getLocation(), Sound.ENTITY_LIGHTNING_BOLT_THUNDER, 1.0f, 0.8f);
                     }
                 }
-                updateTeamMenu(menu, session);
+                updateTeamMenu(menu, session, LocalizedText.lang(player));
                 host.game.refreshHud();
             }
-            case NOTHING_TO_DO -> M4Runtime.message(player, "No downed teammates to revive.", NamedTextColor.YELLOW);
+            case NOTHING_TO_DO -> M4Runtime.message(player, lang -> Component.text(TextLang.pick(lang,
+                    "No downed teammates to revive.",
+                    "没有需要复活的倒地队友。"), NamedTextColor.YELLOW));
             case INSUFFICIENT_GOLD -> {
                 // 2026-12-20 screenshot ④: generic insufficient-gold line.
-                M4Runtime.message(player, GameFeedbackText.NOT_ENOUGH_GOLD, NamedTextColor.RED);
+                M4Runtime.message(player, lang -> Component.text(GameFeedbackText.notEnoughGold(lang),
+                        NamedTextColor.RED));
                 player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.7f, 1.0f);
             }
-            default -> M4Runtime.message(player, "That service is unavailable now.", NamedTextColor.RED);
+            default -> M4Runtime.message(player, lang -> Component.text(TextLang.pick(lang,
+                    "That service is unavailable now.",
+                    "该服务当前不可用。"), NamedTextColor.RED));
         }
     }
 
@@ -219,7 +250,8 @@ public final class TeamMachine implements MachineHandler {
     void debugUseService(final Player target, final GamePlayer gp, final GameSession session,
                          final ComponentDefinition definition, final TeamService service) {
         final Inventory scratch = Bukkit.createInventory(null, TEAM_MENU_SIZE,
-                Component.text("Team Machine", NamedTextColor.GOLD));
+                Component.text(TextLang.pick(LocalizedText.lang(target), "Team Machine", "团队机器"),
+                        NamedTextColor.GOLD));
         handleTeamService(target, gp, session, new TeamMenu(definition, scratch), service);
     }
 

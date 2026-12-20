@@ -2,6 +2,8 @@ package io.github.zombiesaa.hud;
 
 import io.github.zombiesaa.components.PerkType;
 import io.github.zombiesaa.game.ItemLore;
+import io.github.zombiesaa.i18n.TextLang;
+import io.github.zombiesaa.i18n.TextNames;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Material;
@@ -38,24 +40,60 @@ public final class HotbarPlaceholders {
 
     /** Placeholder shown in the first empty gun slot; {@code gunNumber} is the 1-based gun number. */
     public static ItemStack gunSlot(final int gunNumber) {
+        return gunSlot(gunNumber, TextLang.EN);
+    }
+
+    /** task-49: localised gun-slot placeholder for the receiving player's language. */
+    public static ItemStack gunSlot(final int gunNumber, final String lang) {
+        final int n = Math.max(2, gunNumber);
+        if (TextLang.isChinese(lang)) {
+            return named(Material.LIGHT_GRAY_DYE, "枪械 #" + n,
+                    List.of("在商店或幸运箱中购买枪械！"), NamedTextColor.GRAY);
+        }
         return named(Material.LIGHT_GRAY_DYE, "Gun #" + Math.max(2, gunNumber),
                 List.of(GUN_LORE), NamedTextColor.GRAY);
     }
 
     /** Placeholder shown in perk display slot {@code perkNumber} (1-based). */
     public static ItemStack perkSlot(final int perkNumber) {
+        return perkSlot(perkNumber, TextLang.EN);
+    }
+
+    /** task-49: localised perk-slot placeholder. */
+    public static ItemStack perkSlot(final int perkNumber, final String lang) {
+        if (TextLang.isChinese(lang)) {
+            return named(Material.GRAY_DYE, "增益 #" + perkNumber,
+                    List.of("在增益自动售货机购买增益"), NamedTextColor.GRAY);
+        }
         return named(Material.GRAY_DYE, "Perk #" + perkNumber, PERK_LORE, NamedTextColor.GRAY);
     }
 
     /** Placeholder shown in the skill slot; the original uses the same gray dye as the perk slots. */
     public static ItemStack skillSlot() {
+        return skillSlot(TextLang.EN);
+    }
+
+    /** task-49: localised skill-slot placeholder. */
+    public static ItemStack skillSlot(final String lang) {
+        if (TextLang.isChinese(lang)) {
+            return named(Material.GRAY_DYE, "技能", List.of("在幸运箱中寻找技能！"), NamedTextColor.GRAY);
+        }
         return named(Material.GRAY_DYE, "Skill", SKILL_LORE, NamedTextColor.GRAY);
     }
 
     /** Actual perk icon shown once the perk is owned. */
     public static ItemStack perkIcon(final PerkType perk) {
+        return perkIcon(perk, TextLang.EN);
+    }
+
+    /** task-49: localised owned-perk display icon. */
+    public static ItemStack perkIcon(final PerkType perk, final String lang) {
         if (perk == null) {
-            return perkSlot(1);
+            return perkSlot(1, lang);
+        }
+        if (TextLang.isChinese(lang)) {
+            return named(iconMaterial(perk), TextNames.perk(perk, lang), List.of("已激活增益"),
+                    NamedTextColor.GREEN);
         }
         return named(iconMaterial(perk), perk.getDisplayName(), List.of("Active Perk"),
                 NamedTextColor.GREEN);

@@ -4,6 +4,9 @@ import io.github.zombiesaa.game.GamePhase;
 import io.github.zombiesaa.game.GamePlayer;
 import io.github.zombiesaa.game.GameSession;
 import io.github.zombiesaa.game.HotbarLayout;
+import io.github.zombiesaa.i18n.LocalizedText;
+import io.github.zombiesaa.i18n.TextLang;
+import io.github.zombiesaa.i18n.TextNames;
 import io.github.zombiesaa.map.BlockPos;
 import io.github.zombiesaa.map.ComponentDefinition;
 import io.github.zombiesaa.map.MapDefinition;
@@ -144,6 +147,8 @@ final class LuckyChestClaimService {
         private final Location soundOrigin;
         /** Name shown on the roll hologram's second line (the opener). */
         private final String openerName;
+        /** task-49: the opener's client language drives the shared roll/claim text lines. */
+        private final String lang;
         /** Roll exhibit cycle in map pool order; never empty once begin() ran. */
         private List<LuckyReward> rollPool = List.of();
         /** Number of pling notes that have sounded (drives the exhibit index). */
@@ -178,7 +183,7 @@ final class LuckyChestClaimService {
 
         private Pending(final UUID playerId, final String chestId, final LuckyReward reward,
                         final long cost, final int usesRemaining, final Location location,
-                        final Location soundOrigin, final String openerName) {
+                        final Location soundOrigin, final String openerName, final String lang) {
             this.playerId = playerId;
             this.chestId = chestId;
             this.reward = reward;
@@ -187,6 +192,7 @@ final class LuckyChestClaimService {
             this.location = location;
             this.soundOrigin = soundOrigin;
             this.openerName = openerName == null ? "" : openerName;
+            this.lang = TextLang.normalize(lang);
         }
     }
 
@@ -240,6 +246,11 @@ final class LuckyChestClaimService {
      * future MapRuntime-side label implementation.
      */
     List<String> rollingLines(final String chestId) {
+        return rollingLines(chestId, TextLang.EN);
+    }
+
+    /** task-49: localised rolling lines (used for tests/diagnostics; shared display follows the opener). */
+    List<String> rollingLines(final String chestId, final String lang) {
         if (chestId == null) {
             return List.of();
         }
@@ -248,10 +259,13 @@ final class LuckyChestClaimService {
                 continue;
             }
             final String item = pending.rollPool.isEmpty()
-                    ? rewardName(pending.reward)
+                    ? rewardName(pending.reward, lang)
                     : rewardName(pending.rollPool.get(LuckyChestClaimRules.rollDisplayIndex(
                             pending.rollNotesPlayed, pending.rollPool.size())));
-            return List.of("Lucky Chest", pending.openerName + " is rolling...", item);
+            final boolean zh = TextLang.isChinese(lang);
+            return List.of(zh ? "幸运箱" : "Lucky Chest",
+                    zh ? pending.openerName + " 正在抽奖……" : pending.openerName + " is rolling...",
+                    item);
         }
         return List.of();
     }
@@ -273,8 +287,10 @@ final class LuckyChestClaimService {
         }
         final Location location = rewardLocation(definition, player.getWorld());
         final Location chestCenter = chestCenter(definition, player.getWorld());
+        final String openerLang = LocalizedText.lang(player);
         final Pending pending = new Pending(player.getUniqueId(), definition.id(), reward,
-                result.cost(), result.usesRemaining(), location, chestCenter, player.getName());
+                result.cost(), result.usesRemaining(), location, chestCenter, player.getName(),
+                openerLang);
         final List<BlockPos> triggers = definition.allTriggers();
         pending.centerX = LuckyChestDisplayRules.averageCenterX(triggers);
         pending.centerZ = LuckyChestDisplayRules.averageCenterZ(triggers);
@@ -368,14 +384,15 @@ final class LuckyChestClaimService {
         // Original-style reveal text (2026-12-20 user feedback): the opener
         // gets the "You found ... you have 10s" line, every other online
         // participant in the session gets "<opener> found ...!".
-        player.sendMessage(revealMessageForOpener(pending.reward));
+        player.sendMessage(revealMessageForOpener(pending.reward, LocalizedText.lang(player)));
         for (final GamePlayer other : session.getPlayers()) {
             if (other == null || pending.playerId.equals(other.getUuid())) {
                 continue;
             }
             final Player online = Bukkit.getPlayer(other.getUuid());
             if (online != null && online.isOnline()) {
-                online.sendMessage(revealMessageForOthers(pending.openerName, pending.reward));
+                LocalizedText.send(online, lang -> revealMessageForOthers(
+                        pending.openerName, pending.reward, lang));
             }
         }
     }
@@ -395,7 +412,9 @@ final class LuckyChestClaimService {
             return false;
         }
         if (!pending.revealed) {
-            M4Runtime.message(player, "The Lucky Chest is still rolling...", NamedTextColor.YELLOW);
+            M4Runtime.message(player, lang -> Component.text(TextLang.pick(lang,
+                    "The Lucky Chest is still rolling...", "幸运箱还在抽奖中……"),
+                    NamedTextColor.YELLOW));
             return true;
         }
         claim(player, gp, pending);
@@ -461,8 +480,9 @@ final class LuckyChestClaimService {
         event.setCancelled(true);
         if (player == null || !ownerId.equals(player.getUniqueId())) {
             if (player != null) {
-                M4Runtime.message(player, "That Lucky Chest reward belongs to another player.",
-                        NamedTextColor.YELLOW);
+                M4Runtime.message(player, lang -> Component.text(TextLang.pick(lang,
+                        "That Lucky Chest reward belongs to another player.",
+                        "这个幸运箱奖励属于其他玩家。"), NamedTextColor.YELLOW));
             }
             return;
         }
@@ -474,7 +494,9 @@ final class LuckyChestClaimService {
             return;
         }
         if (!pending.revealed) {
-            M4Runtime.message(player, "The Lucky Chest is still rolling...", NamedTextColor.YELLOW);
+            M4Runtime.message(player, lang -> Component.text(TextLang.pick(lang,
+                    "The Lucky Chest is still rolling...", "幸运箱还在抽奖中……"),
+                    NamedTextColor.YELLOW));
             return;
         }
         claim(player, gp, pending);
@@ -496,19 +518,24 @@ final class LuckyChestClaimService {
         switch (decision.outcome()) {
             case EXPIRED -> {
                 discard(pending);
-                M4Runtime.message(player, "The Lucky Chest reward faded away.", NamedTextColor.YELLOW);
+                M4Runtime.message(player, lang -> Component.text(TextLang.pick(lang,
+                        "The Lucky Chest reward faded away.",
+                        "幸运箱奖励已经消失了。"), NamedTextColor.YELLOW));
             }
             case INVALID -> discard(pending);
-            case REJECT_DUPLICATE_PUNCHER -> M4Runtime.message(player,
+            case REJECT_DUPLICATE_PUNCHER -> M4Runtime.message(player, lang -> Component.text(TextLang.pick(lang,
                     "You already own The Puncher — the duplicate cannot be claimed; let it vanish.",
-                    NamedTextColor.YELLOW);
-            case REJECT_FULL_NOT_HOLDING -> M4Runtime.message(player,
+                    "你已经拥有了重拳——重复的奖励无法领取，让它消失吧。"), NamedTextColor.YELLOW));
+            case REJECT_FULL_NOT_HOLDING -> M4Runtime.message(player, lang -> Component.text(TextLang.pick(lang,
                     "All gun slots are full — hold the gun you want to replace and right-click the reward.",
-                    NamedTextColor.YELLOW);
+                    "所有枪械栏位都已满——请手持你想替换的枪械，再右键点击奖励。"), NamedTextColor.YELLOW));
             default -> {
-                final String granted = grant(player, gp, pending.reward, decision);
+                final String lang = LocalizedText.lang(player);
+                final String granted = grant(player, gp, pending.reward, decision, lang);
                 finishClaim(pending);
-                M4Runtime.message(player, "Lucky Chest: " + granted + usesText(pending), NamedTextColor.GOLD);
+                M4Runtime.message(player, l -> Component.text(TextLang.isChinese(l)
+                        ? "幸运箱：" + granted + usesText(pending, l)
+                        : "Lucky Chest: " + granted + usesText(pending, l), NamedTextColor.GOLD));
                 host.game.refreshHud();
             }
         }
@@ -519,12 +546,13 @@ final class LuckyChestClaimService {
     // ------------------------------------------------------------------
 
     private String grant(final Player player, final GamePlayer gp, final LuckyReward reward,
-                         final LuckyChestClaimRules.ClaimDecision decision) {
+                         final LuckyChestClaimRules.ClaimDecision decision, final String lang) {
+        final boolean zh = TextLang.isChinese(lang);
         switch (decision.outcome()) {
             case CLAIM_SKILL -> {
                 final SkillType skill = SkillType.byId(reward.id());
                 if (skill == null) {
-                    return "an unavailable skill";
+                    return zh ? "一个不可用的技能" : "an unavailable skill";
                 }
                 // Only one active skill: clear any old tagged skill item first.
                 final ItemStack[] contents = player.getInventory().getContents();
@@ -533,37 +561,47 @@ final class LuckyChestClaimService {
                         player.getInventory().setItem(i, null);
                     }
                 }
-                player.getInventory().setItem(HotbarLayout.SKILL_SLOT, host.skillItems.create(skill));
+                player.getInventory().setItem(HotbarLayout.SKILL_SLOT,
+                        host.skillItems.create(skill, lang));
                 gp.setSkill(skill);
-                return "rolled " + skill.getDisplayName() + " skill";
+                return zh ? "抽到了" + TextNames.skill(skill, lang) + "技能"
+                        : "rolled " + skill.getDisplayName() + " skill";
             }
             case CLAIM_MELEE -> {
                 final WeaponType type = WeaponType.byId(reward.id());
                 if (type == null) {
-                    return "an unavailable weapon";
+                    return zh ? "一把不可用的武器" : "an unavailable weapon";
                 }
                 final ItemStack oldMelee = player.getInventory().getItem(HotbarLayout.MELEE_SLOT);
-                player.getInventory().setItem(HotbarLayout.MELEE_SLOT, host.weaponItems.create(type));
+                player.getInventory().setItem(HotbarLayout.MELEE_SLOT, host.weaponItems.create(type, lang));
                 gp.getWeapon(type);
                 final WeaponType oldType = host.weaponItems.weaponOf(oldMelee);
-                return "rolled " + type.getDisplayName()
-                        + (oldType == null ? "" : " (replaced " + oldType.getDisplayName() + ")");
+                return zh
+                        ? "抽到了" + TextNames.weapon(type, lang)
+                                + (oldType == null ? "" : "（替换了" + TextNames.weapon(oldType, lang) + "）")
+                        : "rolled " + type.getDisplayName()
+                                + (oldType == null ? "" : " (replaced " + oldType.getDisplayName() + ")");
             }
             case CLAIM_EMPTY_SLOT, CLAIM_REPLACE_HELD -> {
                 final WeaponType type = WeaponType.byId(reward.id());
                 if (type == null) {
-                    return "an unavailable weapon";
+                    return zh ? "一把不可用的武器" : "an unavailable weapon";
                 }
                 final int slot = decision.targetSlot();
                 final WeaponType replaced = slot >= 0
                         ? host.weaponItems.weaponOf(player.getInventory().getItem(slot)) : null;
                 if (slot >= 0) {
-                    player.getInventory().setItem(slot, host.weaponItems.create(type));
+                    player.getInventory().setItem(slot, host.weaponItems.create(type, lang));
                 }
                 gp.getWeapon(type);
+                if (zh) {
+                    return "抽到了" + TextNames.weapon(type, lang)
+                            + (replaced != null ? "（在栏位 " + (slot + 1) + " 替换了"
+                                    + TextNames.weapon(replaced, lang) + "）" : "");
+                }
                 return "rolled " + type.getDisplayName()
                         + (replaced != null ? " (replaced " + replaced.getDisplayName()
-                        + " in slot " + (slot + 1) + ")" : "");
+                                + " in slot " + (slot + 1) + ")" : "");
             }
             case CLAIM_REFILL -> {
                 final WeaponType type = WeaponType.byId(reward.id());
@@ -571,11 +609,14 @@ final class LuckyChestClaimService {
                 if (state != null) {
                     state.refill();
                 }
-                return "rolled " + (type == null ? "a weapon" : type.getDisplayName())
-                        + " — already owned, ammo refilled";
+                return zh
+                        ? "抽到了" + (type == null ? "一把武器" : TextNames.weapon(type, lang))
+                                + " — 已拥有，弹药已补满"
+                        : "rolled " + (type == null ? "a weapon" : type.getDisplayName())
+                                + " — already owned, ammo refilled";
             }
             default -> {
-                return "nothing";
+                return zh ? "没有获得任何东西" : "nothing";
             }
         }
     }
@@ -662,14 +703,16 @@ final class LuckyChestClaimService {
         }
     }
 
-    /** Colour-only single-line roll title: {@code Lucky Chest} dark purple, not bold. */
-    private static Component rollLineTitle() {
-        return Component.text("Lucky Chest", NamedTextColor.DARK_PURPLE);
+    /** Colour-only single-line roll title: {@code Lucky Chest} / {@code 幸运箱}, dark purple, not bold. */
+    private static Component rollLineTitle(final String lang) {
+        return Component.text(TextLang.isChinese(lang) ? "幸运箱" : "Lucky Chest", NamedTextColor.DARK_PURPLE);
     }
 
-    /** Single-line roll status: {@code <opener> is rolling...} yellow bold. */
-    private static Component rollLineRolling(final String openerName) {
-        return Component.text(openerName + " is rolling...", NamedTextColor.YELLOW, TextDecoration.BOLD);
+    /** Single-line roll status: {@code <opener> is rolling...} / {@code <opener> 正在抽奖……}, yellow bold. */
+    private static Component rollLineRolling(final String openerName, final String lang) {
+        return Component.text(TextLang.isChinese(lang)
+                        ? openerName + " 正在抽奖……" : openerName + " is rolling...",
+                NamedTextColor.YELLOW, TextDecoration.BOLD);
     }
 
     /** Single-line current exhibit item name, gold. */
@@ -697,7 +740,7 @@ final class LuckyChestClaimService {
                 first, pending.rollEntityIds);
         pending.lineItemId = spawnTextLine(pending, world,
                 LuckyChestDisplayRules.rollItemLineY(pending.chestBlockY),
-                rollLineItem(rewardName(first)), pending.rollEntityIds);
+                rollLineItem(rewardName(first, pending.lang)), pending.rollEntityIds);
         reuseStaticComponentLabel(pending);
     }
 
@@ -729,7 +772,7 @@ final class LuckyChestClaimService {
         if (pending.lineItemId != null) {
             final Entity entity = Bukkit.getEntity(pending.lineItemId);
             if (entity instanceof ArmorStand line && line.isValid()) {
-                line.customName(rollLineItem(rewardName(shown)));
+                line.customName(rollLineItem(rewardName(shown, pending.lang)));
             }
         }
     }
@@ -785,10 +828,11 @@ final class LuckyChestClaimService {
         }
         spawnItemEntity(pending, world, LuckyChestDisplayRules.rollingItemY(pending.chestBlockY),
                 pending.reward, pending.displayEntityIds);
+        final String claimText = rewardName(pending.reward, pending.lang)
+                + (TextLang.isChinese(pending.lang) ? " — 右键点击领取" : " — right-click to claim");
         pending.claimTextId = spawnTextLine(pending, world,
                 LuckyChestDisplayRules.claimTextY(pending.chestBlockY),
-                Component.text(rewardName(pending.reward) + " — right-click to claim",
-                        NamedTextColor.GOLD),
+                Component.text(claimText, NamedTextColor.GOLD),
                 pending.displayEntityIds);
         try {
             final Location hitboxLocation = new Location(world, pending.centerX,
@@ -881,11 +925,21 @@ final class LuckyChestClaimService {
         if (world == null) {
             return;
         }
-        final Location anchor = new Location(world, pending.centerX,
-                LuckyChestDisplayRules.staticPriceY(pending.chestBlockY), pending.centerZ);
+        final double priceY = LuckyChestDisplayRules.staticPriceY(pending.chestBlockY);
+        final double nameY = LuckyChestDisplayRules.staticNameY(pending.chestBlockY);
+        final Location anchor = new Location(world, pending.centerX, priceY, pending.centerZ);
         ArmorStand nameStand = null;
         ArmorStand priceStand = null;
         TextDisplay twoLineDisplay = null;
+        // task-49: language-agnostic fallbacks. MapRuntime's static Lucky Chest
+        // label is two marker ArmorStands at the exact chest centre and the
+        // staticPriceY / staticNameY heights. Identifying them by geometry lets
+        // the service keep reusing (and restoring) the label after MapRuntime
+        // starts rendering localised / nearest-player-language text, without
+        // depending on the English words "Lucky Chest" or "Gold".
+        ArmorStand slotNameStand = null;
+        ArmorStand slotPriceStand = null;
+        TextDisplay anyTwoLineDisplay = null;
         for (final Entity entity : world.getNearbyEntities(anchor, 2.0, 2.0, 2.0)) {
             if (entity == null || isRollEntity(entity.getUniqueId())) {
                 continue;
@@ -898,7 +952,7 @@ final class LuckyChestClaimService {
                     continue;
                 }
                 final String plain = plainText(stand.customName()).trim();
-                if (plain.equals("Lucky Chest")) {
+                if (plain.equals("Lucky Chest") || plain.equals("幸运箱")) {
                     if (nameStand == null) {
                         nameStand = stand;
                     }
@@ -906,6 +960,14 @@ final class LuckyChestClaimService {
                     if (priceStand == null) {
                         priceStand = stand;
                     }
+                }
+                if (slotNameStand == null && isAtStaticSlot(stand.getLocation(),
+                        pending.centerX, nameY, pending.centerZ)) {
+                    slotNameStand = stand;
+                }
+                if (slotPriceStand == null && isAtStaticSlot(stand.getLocation(),
+                        pending.centerX, priceY, pending.centerZ)) {
+                    slotPriceStand = stand;
                 }
             } else if (entity instanceof TextDisplay display) {
                 if (repurposedPriceLines.containsKey(display.getUniqueId())) {
@@ -915,11 +977,27 @@ final class LuckyChestClaimService {
                     continue;
                 }
                 final String plain = plainText(display.text());
-                if (twoLineDisplay == null && plain.startsWith("Lucky Chest")
-                        && plain.contains("\n")) {
-                    twoLineDisplay = display;
+                if (plain.contains("\n")) {
+                    if (anyTwoLineDisplay == null) {
+                        anyTwoLineDisplay = display;
+                    }
+                    if (twoLineDisplay == null && (plain.startsWith("Lucky Chest")
+                            || plain.startsWith("幸运箱"))) {
+                        twoLineDisplay = display;
+                    }
                 }
             }
+        }
+        if (priceStand == null) {
+            priceStand = slotPriceStand;
+        }
+        if (nameStand == null) {
+            nameStand = slotNameStand;
+        }
+        if (twoLineDisplay == null && priceStand == null) {
+            // Legacy two-line TextDisplay label: only used when no marker price
+            // stand was found by text or by its static slot.
+            twoLineDisplay = anyTwoLineDisplay;
         }
         if (priceStand != null) {
             repurposePriceStand(pending, priceStand);
@@ -929,14 +1007,25 @@ final class LuckyChestClaimService {
             if (nameStand == null && pending.lineTitleId == null) {
                 pending.lineTitleId = spawnTextLine(pending, world,
                         LuckyChestDisplayRules.staticNameY(pending.chestBlockY),
-                        rollLineTitle(), pending.rollEntityIds);
+                        rollLineTitle(pending.lang), pending.rollEntityIds);
             }
             if (pending.lineRollingId == null) {
                 pending.lineRollingId = spawnTextLine(pending, world,
                         LuckyChestDisplayRules.staticPriceY(pending.chestBlockY),
-                        rollLineRolling(pending.openerName), pending.rollEntityIds);
+                        rollLineRolling(pending.openerName, pending.lang), pending.rollEntityIds);
             }
         }
+    }
+
+    /** Whether {@code loc} is the given static hologram slot (chest centre x/z, expected y). */
+    private static boolean isAtStaticSlot(final Location loc, final double x,
+                                          final double expectedY, final double z) {
+        if (loc == null) {
+            return false;
+        }
+        final double dx = loc.getX() - x;
+        final double dz = loc.getZ() - z;
+        return Math.abs(loc.getY() - expectedY) <= 0.1 && dx * dx + dz * dz <= 0.6 * 0.6;
     }
 
     /** Rewrites one static price ArmorStand into the roll status line (ref-counted). */
@@ -948,7 +1037,7 @@ final class LuckyChestClaimService {
             repurposedPriceLines.put(id, state);
         }
         state.users++;
-        stand.customName(rollLineRolling(pending.openerName));
+        stand.customName(rollLineRolling(pending.openerName, pending.lang));
         pending.priceLineId = id;
     }
 
@@ -961,9 +1050,9 @@ final class LuckyChestClaimService {
             repurposedPriceLines.put(id, state);
         }
         state.users++;
-        display.text(Component.text("Lucky Chest", NamedTextColor.DARK_PURPLE)
+        display.text(rollLineTitle(pending.lang)
                 .append(Component.newline())
-                .append(rollLineRolling(pending.openerName)));
+                .append(rollLineRolling(pending.openerName, pending.lang)));
         pending.priceLineId = id;
     }
 
@@ -993,14 +1082,18 @@ final class LuckyChestClaimService {
         }
     }
 
-    /** Whether a plain text line is a {@code <number> Gold} price. */
+    /** Whether a plain text line is a {@code <number> Gold} / {@code <number> 金币} price. */
     private static boolean isGoldPriceText(final String plain) {
         if (plain == null) {
             return false;
         }
         final String text = plain.trim();
-        return text.endsWith(" Gold")
-                && text.substring(0, text.length() - 5).matches("[0-9][0-9,]*");
+        for (final String suffix : new String[]{" Gold", " 金币"}) {
+            if (text.endsWith(suffix)) {
+                return text.substring(0, text.length() - suffix.length()).trim().matches("[0-9][0-9,]*");
+            }
+        }
+        return false;
     }
 
     /** Plain text of an Adventure component, empty for null. */
@@ -1029,12 +1122,24 @@ final class LuckyChestClaimService {
     }
 
     private static String rewardName(final LuckyReward reward) {
+        return rewardName(reward, TextLang.EN);
+    }
+
+    /** task-49: localised reward display name (weapon form name or {@code <skill> Skill}). */
+    private static String rewardName(final LuckyReward reward, final String lang) {
+        final boolean zh = TextLang.isChinese(lang);
         if (reward.kind() == LuckyReward.Kind.SKILL) {
             final SkillType skill = SkillType.byId(reward.id());
+            if (zh) {
+                return skill == null ? "技能" : TextNames.skill(skill, lang) + "技能";
+            }
             return (skill == null ? "Skill" : skill.getDisplayName() + " Skill");
         }
         final WeaponType type = WeaponType.byId(reward.id());
-        return type == null ? "Reward" : type.getDisplayName();
+        if (type == null) {
+            return zh ? "奖励" : "Reward";
+        }
+        return TextNames.weapon(type, lang);
     }
 
     /**
@@ -1046,6 +1151,21 @@ final class LuckyChestClaimService {
      * purple, the 10 s reminder yellow with "10s" red.
      */
     static Component revealMessageForOpener(final LuckyReward reward) {
+        return revealMessageForOpener(reward, TextLang.EN);
+    }
+
+    /** task-49: localised opener reveal line with the same colour roles as the EN original. */
+    static Component revealMessageForOpener(final LuckyReward reward, final String lang) {
+        if (TextLang.isChinese(lang)) {
+            return Component.text("你在", NamedTextColor.YELLOW)
+                    .append(Component.text("幸运箱", NamedTextColor.DARK_PURPLE))
+                    .append(Component.text("中找到了", NamedTextColor.YELLOW))
+                    .append(Component.text(rewardName(reward, lang), NamedTextColor.GOLD))
+                    .append(Component.text("！", NamedTextColor.GRAY))
+                    .append(Component.text("你有", NamedTextColor.YELLOW))
+                    .append(Component.text("10s", NamedTextColor.RED))
+                    .append(Component.text("的时间领取，否则它将会消失！", NamedTextColor.YELLOW));
+        }
         return Component.text("You found ", NamedTextColor.YELLOW)
                 .append(Component.text(rewardName(reward), NamedTextColor.GOLD))
                 .append(Component.text(" in the ", NamedTextColor.GRAY))
@@ -1064,6 +1184,20 @@ final class LuckyChestClaimService {
      * dark purple.
      */
     static Component revealMessageForOthers(final String openerName, final LuckyReward reward) {
+        return revealMessageForOthers(openerName, reward, TextLang.EN);
+    }
+
+    /** task-49: localised broadcast reveal line for other online participants. */
+    static Component revealMessageForOthers(final String openerName, final LuckyReward reward,
+                                            final String lang) {
+        if (TextLang.isChinese(lang)) {
+            return Component.text(openerName == null ? "" : openerName, NamedTextColor.AQUA)
+                    .append(Component.text(" 在", NamedTextColor.YELLOW))
+                    .append(Component.text("幸运箱", NamedTextColor.DARK_PURPLE))
+                    .append(Component.text("中找到了", NamedTextColor.YELLOW))
+                    .append(Component.text(rewardName(reward, lang), NamedTextColor.GOLD))
+                    .append(Component.text("！", NamedTextColor.GRAY));
+        }
         return Component.text(openerName == null ? "" : openerName, NamedTextColor.AQUA)
                 .append(Component.text(" found ", NamedTextColor.YELLOW))
                 .append(Component.text(rewardName(reward), NamedTextColor.GOLD))
@@ -1073,6 +1207,16 @@ final class LuckyChestClaimService {
     }
 
     private static String usesText(final Pending pending) {
+        return usesText(pending, TextLang.EN);
+    }
+
+    /** task-49: localised remaining-draws suffix for the lucky chest success line. */
+    private static String usesText(final Pending pending, final String lang) {
+        if (TextLang.isChinese(lang)) {
+            return pending.usesRemaining == GameSession.LUCKY_CHEST_UNLIMITED_USES
+                    ? "  [无限抽取]"
+                    : "  [剩余 " + pending.usesRemaining + " 次]";
+        }
         return pending.usesRemaining == GameSession.LUCKY_CHEST_UNLIMITED_USES
                 ? "  [unlimited draws]"
                 : "  [" + pending.usesRemaining + " use(s) left]";
@@ -1105,7 +1249,9 @@ final class LuckyChestClaimService {
                 LuckyChestDisplayRules.EXPIRY_CLOSE_VOLUME, LuckyChestDisplayRules.EXPIRY_CLOSE_PITCH);
         discard(pending);
         if (player != null && player.isOnline()) {
-            M4Runtime.message(player, "The Lucky Chest reward vanished (10s).", NamedTextColor.YELLOW);
+            M4Runtime.message(player, lang -> Component.text(TextLang.pick(lang,
+                    "The Lucky Chest reward vanished (10s).",
+                    "幸运箱奖励已消失（10s）。"), NamedTextColor.YELLOW));
         }
     }
 
@@ -1202,7 +1348,9 @@ final class LuckyChestClaimService {
                 iterator.remove();
                 final Player player = Bukkit.getPlayer(pending.playerId);
                 if (player != null && player.isOnline()) {
-                    M4Runtime.message(player, "The Lucky Chest reward vanished (10s).", NamedTextColor.YELLOW);
+                    M4Runtime.message(player, lang -> Component.text(TextLang.pick(lang,
+                            "The Lucky Chest reward vanished (10s).",
+                            "幸运箱奖励已消失（10s）。"), NamedTextColor.YELLOW));
                 }
             }
         }

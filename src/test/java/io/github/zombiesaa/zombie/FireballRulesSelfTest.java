@@ -98,6 +98,67 @@ public final class FireballRulesSelfTest {
         check(FireballRules.creeperExplosionDamage(0.0) > 10.0,
                 "Charged Creeper centre blast is a meaningful hit [remake]");
 
+        // --- task-36: Charged Creeper chain trigger shares the blast radius ---
+        check(FireballRules.withinRadius(0.0, FireballRules.CREEPER_EXPLOSION_RADIUS),
+                "Charged Creeper chain includes a creeper at the same spot");
+        check(FireballRules.withinRadius(FireballRules.CREEPER_EXPLOSION_RADIUS,
+                        FireballRules.CREEPER_EXPLOSION_RADIUS),
+                "Charged Creeper chain includes a creeper exactly on the radius edge");
+        check(!FireballRules.withinRadius(FireballRules.CREEPER_EXPLOSION_RADIUS + 0.0001,
+                        FireballRules.CREEPER_EXPLOSION_RADIUS),
+                "Charged Creeper chain excludes a creeper just outside the blast radius");
+        check(!FireballRules.withinRadius(-0.001, FireballRules.CREEPER_EXPLOSION_RADIUS),
+                "Charged Creeper chain rejects negative distance");
+        check(!FireballRules.withinRadius(Double.NaN, FireballRules.CREEPER_EXPLOSION_RADIUS),
+                "Charged Creeper chain rejects NaN distance");
+
+        // --- task-35 PENDING_AUTHORITY Blaze fireball placeholders (NOT real; OFF) ---
+        // tofix3 only gives qualitative behaviour for Blaze; none of the values
+        // below is authoritative. The fireball path is disabled by default and
+        // these assertions only pin placeholder helper mechanics (linear
+        // falloff/bounds) so the isolated path still compiles/works when enabled
+        // after the user supplies real numbers.
+        check(!FireballRules.PENDING_AUTHORITY_BLAZE_FIREBALL_ENABLED,
+                "PENDING_AUTHORITY: Blaze fireball path is disabled by default");
+        check(FireballRules.PENDING_AUTHORITY_BLAZE_FIREBALL_INTERVAL_MILLIS > 0L
+                        && FireballRules.PENDING_AUTHORITY_BLAZE_FIREBALL_RETRY_MILLIS > 0L
+                        && FireballRules.PENDING_AUTHORITY_BLAZE_FIREBALL_RANGE > 0.0
+                        && FireballRules.PENDING_AUTHORITY_BLAZE_FIREBALL_SPEED > 0.0
+                        && FireballRules.PENDING_AUTHORITY_BLAZE_FIREBALL_SPREAD_DEGREES >= 0.0
+                        && FireballRules.PENDING_AUTHORITY_BLAZE_FIREBALL_EXPLOSION_RADIUS > 0.0,
+                "PENDING_AUTHORITY Blaze placeholders exist for cadence/range/speed/spread/radius only");
+        check(FireballRules.PENDING_AUTHORITY_BLAZE_FIREBALL_MAX_DAMAGE
+                        > FireballRules.PENDING_AUTHORITY_BLAZE_FIREBALL_MIN_DAMAGE
+                        && FireballRules.PENDING_AUTHORITY_BLAZE_FIREBALL_MIN_DAMAGE >= 0.0,
+                "PENDING_AUTHORITY Blaze damage placeholder ordering is sane for the falloff helper");
+        eq(FireballRules.PENDING_AUTHORITY_BLAZE_FIREBALL_MAX_DAMAGE,
+                FireballRules.blazeFireballDamage(0.0),
+                "PENDING_AUTHORITY Blaze helper starts at placeholder centre value");
+        eq(FireballRules.PENDING_AUTHORITY_BLAZE_FIREBALL_MIN_DAMAGE,
+                FireballRules.blazeFireballDamage(
+                        FireballRules.PENDING_AUTHORITY_BLAZE_FIREBALL_EXPLOSION_RADIUS),
+                "PENDING_AUTHORITY Blaze helper ends at placeholder edge value");
+        eq(0.0, FireballRules.blazeFireballDamage(
+                        FireballRules.PENDING_AUTHORITY_BLAZE_FIREBALL_EXPLOSION_RADIUS + 0.0001),
+                "PENDING_AUTHORITY Blaze helper is 0 outside placeholder radius");
+        eq(0.0, FireballRules.blazeFireballDamage(-0.5),
+                "PENDING_AUTHORITY Blaze helper is 0 for negative distance");
+        eq(0.0, FireballRules.blazeFireballDamage(Double.NaN),
+                "PENDING_AUTHORITY Blaze helper is 0 for NaN");
+        check(FireballRules.blazeFireballDamage(
+                        FireballRules.PENDING_AUTHORITY_BLAZE_FIREBALL_EXPLOSION_RADIUS * 0.25)
+                        > FireballRules.blazeFireballDamage(
+                        FireballRules.PENDING_AUTHORITY_BLAZE_FIREBALL_EXPLOSION_RADIUS * 0.75),
+                "PENDING_AUTHORITY Blaze falloff helper decreases with distance");
+        check(FireballRules.isInBlazeTargetRange(0.0)
+                        && FireballRules.isInBlazeTargetRange(
+                                FireballRules.PENDING_AUTHORITY_BLAZE_FIREBALL_RANGE)
+                        && !FireballRules.isInBlazeTargetRange(
+                                FireballRules.PENDING_AUTHORITY_BLAZE_FIREBALL_RANGE + 0.0001)
+                        && !FireballRules.isInBlazeTargetRange(-0.1)
+                        && !FireballRules.isInBlazeTargetRange(Double.NaN),
+                "PENDING_AUTHORITY Blaze target range helper handles edges/invalid input");
+
         // --- shared radius helper ---
         check(FireballRules.withinRadius(0.0, 2.5), "radius helper: centre is inside");
         check(FireballRules.withinRadius(2.5, 2.5), "radius helper: exactly at the edge is inside");

@@ -3,6 +3,8 @@ package io.github.zombiesaa.command;
 import io.github.zombiesaa.ZombiesAAPlugin;
 import io.github.zombiesaa.WorldManager;
 import io.github.zombiesaa.game.GameManager;
+import io.github.zombiesaa.i18n.LocalizedText;
+import io.github.zombiesaa.i18n.TextLang;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
@@ -64,68 +66,90 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
             case "debug" -> debug(sender, args);
             case "selftest" -> gameManager.runRuntimeSelfTest(sender);
             case "reload" -> reload(sender);
-            default -> sender.sendMessage(Component.text("Unknown subcommand: " + args[0], NamedTextColor.RED));
+            default -> replyf(sender, NamedTextColor.RED,
+                    "Unknown subcommand: {0}", "未知子命令：{0}", args[0]);
         }
         return true;
     }
 
     private void worlds(final CommandSender sender) {
-        sender.sendMessage(Component.text("Zombies worlds (" + worldManager.snapshot().size() + "):", NamedTextColor.GOLD));
+        replyf(sender, NamedTextColor.GOLD,
+                "Zombies worlds ({0}):", "Zombies 世界（{0}）：", worldManager.snapshot().size());
+        final boolean zh = TextLang.isChinese(LocalizedText.lang(sender));
         for (final Map.Entry<String, World> entry : worldManager.snapshot().entrySet()) {
             final World world = entry.getValue();
             final Location spawn = worldManager.getSpawn(entry.getKey());
-            sender.sendMessage(Component.text(" - " + entry.getKey() + " -> " + world.getName()
-                    + (worldManager.isMain(entry.getKey()) ? " [main]" : "")
-                    + " chunks=" + world.getLoadedChunks().length
-                    + " spawn=" + (spawn == null ? "?" : spawn.getBlockX() + "," + spawn.getBlockY() + "," + spawn.getBlockZ()),
-                    NamedTextColor.GRAY));
+            final String spawnText = spawn == null ? "?"
+                    : spawn.getBlockX() + "," + spawn.getBlockY() + "," + spawn.getBlockZ();
+            final String mainTag = worldManager.isMain(entry.getKey())
+                    ? (zh ? " [主世界]" : " [main]") : "";
+            replyf(sender, NamedTextColor.GRAY,
+                    " - {0} -> {1}{2} chunks={3} spawn={4}",
+                    " - {0} -> {1}{2} 已加载区块={3} 出生点={4}",
+                    entry.getKey(), world.getName(),
+                    mainTag,
+                    world.getLoadedChunks().length, spawnText);
         }
     }
 
     private void spawn(final CommandSender sender, final String[] args) {
         if (args.length < 2) {
-            sender.sendMessage(Component.text("Usage: /zombies spawn <key>", NamedTextColor.YELLOW));
+            reply(sender, NamedTextColor.YELLOW,
+                    "Usage: /zombies spawn <key>", "用法：/zombies spawn <世界key>");
             return;
         }
         final Location spawn = worldManager.getSpawn(args[1].toLowerCase());
         if (spawn == null) {
-            sender.sendMessage(Component.text("Unknown world key: " + args[1], NamedTextColor.RED));
+            replyf(sender, NamedTextColor.RED,
+                    "Unknown world key: {0}", "未知世界 key：{0}", args[1]);
             return;
         }
-        sender.sendMessage(Component.text("Spawn " + args[1] + ": " + spawn.getWorld().getName()
-                + " " + spawn.getX() + "," + spawn.getY() + "," + spawn.getZ(), NamedTextColor.GREEN));
+        replyf(sender, NamedTextColor.GREEN,
+                "Spawn {0}: {1} {2},{3},{4}",
+                "出生点 {0}：{1} {2},{3},{4}",
+                args[1], spawn.getWorld().getName(), spawn.getX(), spawn.getY(), spawn.getZ());
     }
 
     private void teleport(final CommandSender sender, final String[] args) {
         if (args.length < 3) {
-            sender.sendMessage(Component.text("Usage: /zombies tp <player> <key>", NamedTextColor.YELLOW));
+            reply(sender, NamedTextColor.YELLOW,
+                    "Usage: /zombies tp <player> <key>", "用法：/zombies tp <玩家> <世界key>");
             return;
         }
         final Player target = Bukkit.getPlayerExact(args[1]);
         if (target == null) {
-            sender.sendMessage(Component.text("Player not online: " + args[1], NamedTextColor.RED));
+            replyf(sender, NamedTextColor.RED,
+                    "Player not online: {0}", "玩家不在线：{0}", args[1]);
             return;
         }
         final String key = args[2].toLowerCase();
         final Location spawn = worldManager.getSpawn(key);
         if (spawn == null) {
-            sender.sendMessage(Component.text("Unknown world key: " + args[2], NamedTextColor.RED));
+            replyf(sender, NamedTextColor.RED,
+                    "Unknown world key: {0}", "未知世界 key：{0}", args[2]);
             return;
         }
         target.teleport(spawn);
-        sender.sendMessage(Component.text("Teleported " + target.getName() + " to " + key + " (" + spawn.getWorld().getName() + ")", NamedTextColor.GREEN));
+        replyf(sender, NamedTextColor.GREEN,
+                "Teleported {0} to {1} ({2})",
+                "已将 {0} 传送至 {1}（{2}）",
+                target.getName(), key, spawn.getWorld().getName());
     }
 
     private void reload(final CommandSender sender) {
         plugin.reloadConfig();
         worldManager.loadConfiguredWorlds();
         gameManager.loadMaps();
-        sender.sendMessage(Component.text("Zombies config reloaded; worlds: " + worldManager.loadedWorldKeys(), NamedTextColor.GREEN));
+        replyf(sender, NamedTextColor.GREEN,
+                "Zombies config reloaded; worlds: {0}",
+                "Zombies 配置已重载；世界：{0}", worldManager.loadedWorldKeys());
     }
 
     private void start(final CommandSender sender, final String[] args) {
         if (args.length < 2) {
-            sender.sendMessage(Component.text("Usage: /zombies start <map> [player...]", NamedTextColor.YELLOW));
+            reply(sender, NamedTextColor.YELLOW,
+                    "Usage: /zombies start <map> [player...]",
+                    "用法：/zombies start <地图> [玩家…]");
             return;
         }
         final String key = args[1].toLowerCase(Locale.ROOT);
@@ -134,7 +158,8 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
             for (int i = 2; i < args.length; i++) {
                 final Player target = Bukkit.getPlayerExact(args[i]);
                 if (target == null) {
-                    sender.sendMessage(Component.text("Player not online: " + args[i], NamedTextColor.RED));
+                    replyf(sender, NamedTextColor.RED,
+                            "Player not online: {0}", "玩家不在线：{0}", args[i]);
                     return;
                 }
                 targets.add(target.getUniqueId());
@@ -151,9 +176,9 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
                 for (final UUID member : party) {
                     final Player online = Bukkit.getPlayer(member);
                     if (online == null || !online.isOnline()) {
-                        sender.sendMessage(Component.text(
-                                "A party member is offline: " + member + " — party start cancelled.",
-                                NamedTextColor.RED));
+                        replyf(sender, NamedTextColor.RED,
+                                "A party member is offline: {0} — party start cancelled.",
+                                "队伍成员不在线：{0} — 已取消组队开局。", member);
                         return;
                     }
                     targets.add(member);
@@ -168,15 +193,16 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
     }
 
     private static void sendUsage(final CommandSender sender) {
-        sender.sendMessage(Component.text(
+        reply(sender, NamedTextColor.YELLOW,
                 "Usage: /zombies <worlds|tp <player> <key>|spawn <key>|start <map> [player...]  (empty = your party)|stop|forcestart|rejoin|forcejoin [player]|skip [round]|status|gui [player]|reload|selftest|debug ...>",
-                NamedTextColor.YELLOW));
+                "用法：/zombies <worlds|tp <玩家> <世界key>|spawn <世界key>|start <地图> [玩家…]（留空 = 你的队伍）|stop|forcestart|rejoin|forcejoin [玩家]|skip [回合]|status|gui [玩家]|reload|selftest|debug ...>");
     }
 
     /** {@code /zombies skip [round]}: same semantics as {@code /skipround [round]}. */
     private void skip(final CommandSender sender, final String[] args) {
         if (args.length > 2) {
-            sender.sendMessage(Component.text("Usage: /zombies skip [round]", NamedTextColor.YELLOW));
+            reply(sender, NamedTextColor.YELLOW,
+                    "Usage: /zombies skip [round]", "用法：/zombies skip [回合]");
             return;
         }
         Integer target = null;
@@ -184,7 +210,8 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
             try {
                 target = Integer.valueOf(args[1].trim());
             } catch (final NumberFormatException ex) {
-                sender.sendMessage(Component.text("Round number must be an integer.", NamedTextColor.RED));
+                reply(sender, NamedTextColor.RED,
+                        "Round number must be an integer.", "回合数必须是整数。");
                 return;
             }
         }
@@ -193,7 +220,8 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
 
     private void gui(final CommandSender sender, final String[] args) {
         if (args.length > 2) {
-            sender.sendMessage(Component.text("Usage: /zombies gui [player]", NamedTextColor.YELLOW));
+            reply(sender, NamedTextColor.YELLOW,
+                    "Usage: /zombies gui [player]", "用法：/zombies gui [玩家]");
             return;
         }
         quickMenu.open(sender, args.length == 2 ? args[1] : null);
@@ -213,7 +241,8 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
                 try {
                     gameManager.debugGold(sender, args[2], Long.parseLong(args[3]));
                 } catch (final NumberFormatException ex) {
-                    sender.sendMessage(Component.text("Gold amount must be an integer.", NamedTextColor.RED));
+                    reply(sender, NamedTextColor.RED,
+                            "Gold amount must be an integer.", "金币数量必须是整数。");
                 }
             }
             case "killzombies" -> {
@@ -238,7 +267,8 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
                 try {
                     gameManager.debugSetRound(sender, Integer.parseInt(args[2]));
                 } catch (final NumberFormatException ex) {
-                    sender.sendMessage(Component.text("Round number must be an integer.", NamedTextColor.RED));
+                    reply(sender, NamedTextColor.RED,
+                            "Round number must be an integer.", "回合数必须是整数。");
                 }
             }
             case "breakwindow" -> {
@@ -317,7 +347,7 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
     }
 
     private static void sendDebugUsage(final CommandSender sender) {
-        sender.sendMessage(Component.text(
+        reply(sender, NamedTextColor.YELLOW,
                 "Usage: /zombies debug gold <player> <amount> | killzombies <player> | down <player>"
                         + " | round <n>"
                         + " | breakwindow [windowId] | weapon <player> <weaponId> [1-4]"
@@ -326,7 +356,26 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
                         + " | powerup <player> <insta_kill|max_ammo|double_gold|shopping_spree|carpenter|bonus_gold>"
                         + " | machine <player> <componentId> [ammo_supply|full_revive|dragons_wrath]"
                         + " | drop <player> <powerUpId>",
-                NamedTextColor.YELLOW));
+                "用法：/zombies debug gold <玩家> <数量> | killzombies <玩家> | down <玩家>"
+                        + " | round <回合>"
+                        + " | breakwindow [窗口id] | weapon <玩家> <武器id> [1-4]"
+                        + " | upgrade <玩家> | skill <玩家> <heal|lightning_rod>"
+                        + " | buyperk <玩家> <perkId> | grantperk <玩家> <perkId> | refill <玩家>"
+                        + " | powerup <玩家> <insta_kill|max_ammo|double_gold|shopping_spree|carpenter|bonus_gold>"
+                        + " | machine <玩家> <componentId> [ammo_supply|full_revive|dragons_wrath]"
+                        + " | drop <玩家> <powerUpId>");
+    }
+
+    /** task-49: single-language reply for the sender's own locale (console English). */
+    private static void reply(final CommandSender sender, final NamedTextColor color,
+                              final String en, final String zh) {
+        sender.sendMessage(Component.text(TextLang.pick(LocalizedText.lang(sender), en, zh), color));
+    }
+
+    /** task-49: formatted bilingual reply; placeholders use {@code {0}}, {@code {1}}, ... */
+    private static void replyf(final CommandSender sender, final NamedTextColor color,
+                               final String en, final String zh, final Object... args) {
+        sender.sendMessage(Component.text(TextLang.fmt(LocalizedText.lang(sender), en, zh, args), color));
     }
 
     @Override

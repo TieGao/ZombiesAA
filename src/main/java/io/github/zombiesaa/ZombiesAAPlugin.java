@@ -3,6 +3,8 @@ package io.github.zombiesaa;
 import io.github.zombiesaa.game.GameListener;
 import io.github.zombiesaa.game.GameManager;
 import io.github.zombiesaa.game.HealthRegenManager;
+import io.github.zombiesaa.i18n.LocalizedText;
+import io.github.zombiesaa.i18n.TextLang;
 import io.github.zombiesaa.command.QuickMenu;
 import io.github.zombiesaa.command.RejoinCommand;
 import io.github.zombiesaa.command.ZombiesCommand;
@@ -100,7 +102,8 @@ public final class ZombiesAAPlugin extends JavaPlugin {
         final PluginCommand skipRound = requireCommand("skipround");
         skipRound.setExecutor((sender, command, label, args) -> {
             if (args.length > 1) {
-                sender.sendMessage(Component.text("Usage: /skipround [round]", NamedTextColor.YELLOW));
+                sender.sendMessage(Component.text(TextLang.pick(LocalizedText.lang(sender),
+                        "Usage: /skipround [round]", "用法：/skipround [回合]"), NamedTextColor.YELLOW));
                 return true;
             }
             Integer target = null;
@@ -108,7 +111,8 @@ public final class ZombiesAAPlugin extends JavaPlugin {
                 try {
                     target = Integer.valueOf(args[0].trim());
                 } catch (final NumberFormatException ex) {
-                    sender.sendMessage(Component.text("Round number must be an integer.", NamedTextColor.RED));
+                    sender.sendMessage(Component.text(TextLang.pick(LocalizedText.lang(sender),
+                            "Round number must be an integer.", "回合数必须是整数。"), NamedTextColor.RED));
                     return true;
                 }
             }

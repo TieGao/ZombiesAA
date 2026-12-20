@@ -158,6 +158,13 @@ public final class GamePlayer {
     /**
      * Marks the player as downed.
      *
+     * <p><b>task-41 Perk retention:</b> going down keeps every Perk and every
+     * Extra Health tier (no {@code clearPerks()}). A downed player is only
+     * waiting for a revive; the perk wipe happens when the 25 s revive window
+     * expires ({@link #markDead()}), on Team Machine Full Revive, or by an
+     * explicit {@link #clearPerks()}. Weapons, skill, upgrades and armor are
+     * kept throughout (they are never touched by the downed/dead transitions).</p>
+     *
      * @return {@code true} only on the transition alive/downed -> downed;
      *         {@code false} if the player was already downed
      */
@@ -167,11 +174,6 @@ public final class GamePlayer {
         }
         downed = true;
         dead = false;
-        // AA rule (local source: 武器/护甲保留，Perk 死亡丢失): going down
-        // removes all vending-machine perks and Extra Health tiers. Armor,
-        // weapon ammo/upgrades and the slot-5 skill stay (skill retention is
-        // marked "待核" in the source notes; current choice keeps it).
-        clearPerks();
         return true;
     }
 
@@ -180,6 +182,10 @@ public final class GamePlayer {
      * player stays downed (spectator + corpse) but can no longer be revived
      * by a teammate or the Team Machine; only the next round brings them back.
      *
+     * <p><b>task-41:</b> the downed -> DEAD transition wipes all perks and
+     * Extra Health tiers (the bleed-out cost). Weapons, skill, upgrades and
+     * armor are still kept, even though the player is dead for this round.</p>
+     *
      * @return {@code true} only on the transition downed -> dead
      */
     public boolean markDead() {
@@ -187,6 +193,7 @@ public final class GamePlayer {
             return false;
         }
         dead = true;
+        clearPerks();
         return true;
     }
 

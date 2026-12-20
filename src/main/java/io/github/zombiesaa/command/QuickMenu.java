@@ -10,6 +10,9 @@ import io.github.zombiesaa.game.ItemLore;
 import io.github.zombiesaa.components.PerkType;
 import io.github.zombiesaa.components.SkillItemFactory;
 import io.github.zombiesaa.components.SkillType;
+import io.github.zombiesaa.i18n.LocalizedText;
+import io.github.zombiesaa.i18n.TextLang;
+import io.github.zombiesaa.i18n.TextNames;
 import io.github.zombiesaa.weapon.WeaponFamily;
 import io.github.zombiesaa.weapon.WeaponItemFactory;
 import io.github.zombiesaa.weapon.WeaponState;
@@ -111,7 +114,9 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
     public boolean onCommand(final CommandSender sender, final Command command,
                              final String label, final String[] args) {
         if (args.length > 1) {
-            send(sender, "用法: /" + label + " [玩家]（留空打开自己的菜单）", NamedTextColor.YELLOW);
+            send(sender, NamedTextColor.YELLOW,
+                    "Usage: /" + label + " [player] (empty opens your own menu)",
+                    "用法：/" + label + " [玩家]（留空打开自己的菜单）");
             return true;
         }
         open(sender, args.length == 1 ? args[0] : null);
@@ -143,38 +148,49 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
         final Player target;
         if (targetName == null || targetName.isBlank()) {
             if (!(sender instanceof Player player)) {
-                send(sender, "控制台需要指定玩家: /zgui <玩家> 或 /zombies gui <玩家>", NamedTextColor.YELLOW);
+                send(sender, NamedTextColor.YELLOW,
+                        "Console must specify a player: /zgui <player> or /zombies gui <player>",
+                        "控制台需要指定玩家: /zgui <玩家> 或 /zombies gui <玩家>");
                 return;
             }
             target = player;
         } else {
             target = Bukkit.getPlayerExact(targetName.trim());
             if (target == null) {
-                send(sender, "玩家不在线: " + targetName, NamedTextColor.RED);
+                sendf(sender, NamedTextColor.RED,
+                        "Player not online: {0}", "玩家不在线: {0}", targetName);
                 return;
             }
         }
         if (!target.hasPermission(ADMIN_PERMISSION)) {
-            send(sender, target.getName() + " 没有 " + ADMIN_PERMISSION + " 权限。", NamedTextColor.RED);
+            sendf(sender, NamedTextColor.RED,
+                    "{0} does not have the {1} permission.",
+                    "{0} 没有 {1} 权限。", target.getName(), ADMIN_PERMISSION);
             return;
         }
         final GameSession session = game.currentSession();
         if (session == null || session.getPhase() != GamePhase.RUNNING) {
-            send(sender, "当前没有进行中的对局。先用 /zombies start aa <玩家> 开局。", NamedTextColor.RED);
+            send(sender, NamedTextColor.RED,
+                    "There is no running game. Start one first with /zombies start aa <player>.",
+                    "当前没有进行中的对局。先用 /zombies start aa <玩家> 开局。");
             return;
         }
         final GamePlayer gp = session.getPlayer(target.getUniqueId());
         if (gp == null) {
-            send(sender, target.getName() + " 不在当前对局中。", NamedTextColor.RED);
+            sendf(sender, NamedTextColor.RED,
+                    "{0} is not in the current game.", "{0} 不在当前对局中。", target.getName());
             return;
         }
+        final String lang = LocalizedText.lang(target);
         final Inventory menu = Bukkit.createInventory(null, MENU_SIZE,
-                Component.text("ZombiesAA 快速获取", NamedTextColor.DARK_PURPLE));
-        render(menu, gp);
+                Component.text(TextLang.pick(lang, "ZombiesAA Quick Give", "ZombiesAA 快速获取"),
+                        NamedTextColor.DARK_PURPLE));
+        render(menu, gp, lang);
         openMenus.put(target.getUniqueId(), menu);
         target.openInventory(menu);
         if (!target.equals(sender)) {
-            send(sender, "已为 " + target.getName() + " 打开快速获取菜单。", NamedTextColor.GREEN);
+            sendf(sender, NamedTextColor.GREEN,
+                    "Opened the quick menu for {0}.", "已为 {0} 打开快速获取菜单。", target.getName());
         }
     }
 
@@ -208,7 +224,8 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
         }
         if (!player.hasPermission(ADMIN_PERMISSION)) {
             player.closeInventory();
-            send(player, "需要 " + ADMIN_PERMISSION + " 权限。", NamedTextColor.RED);
+            sendf(player, NamedTextColor.RED,
+                    "Requires the {0} permission.", "需要 {0} 权限。", ADMIN_PERMISSION);
             return;
         }
         if (slot == CLOSE_SLOT) {
@@ -218,19 +235,23 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
         final GameSession session = game.currentSession();
         if (session == null || session.getPhase() != GamePhase.RUNNING) {
             player.closeInventory();
-            send(player, "对局已结束，快速获取菜单已关闭。", NamedTextColor.RED);
+            send(player, NamedTextColor.RED,
+                    "The game has ended; the quick menu has been closed.",
+                    "对局已结束，快速获取菜单已关闭。");
             return;
         }
         final GamePlayer gp = session.getPlayer(player.getUniqueId());
         if (gp == null) {
             player.closeInventory();
-            send(player, "你不在当前对局中，快速获取菜单已关闭。", NamedTextColor.RED);
+            send(player, NamedTextColor.RED,
+                    "You are not in the current game; the quick menu has been closed.",
+                    "你不在当前对局中，快速获取菜单已关闭。");
             return;
         }
         handleSlotAction(player, gp, slot, left, right);
         // Re-render only if the menu was not replaced/closed by the action.
         if (menu.equals(openMenus.get(player.getUniqueId()))) {
-            render(menu, gp);
+            render(menu, gp, LocalizedText.lang(player));
         }
         game.refreshHud();
     }
@@ -296,11 +317,13 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
 
     private void giveWeapon(final Player player, final GamePlayer gp, final WeaponType type) {
         final int slot = findWeaponSlot(player, type);
-        player.getInventory().setItem(slot, weaponItems.create(type));
+        final String lang = LocalizedText.lang(player);
+        player.getInventory().setItem(slot, weaponItems.create(type, lang));
         gp.getWeapon(type);
         player.playSound(player.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.55f, 1.45f);
-        toast(player, "已获得 " + type.getDisplayName() + "（快捷栏第 " + (slot + 1) + " 格）",
-                NamedTextColor.GREEN);
+        toast(player, NamedTextColor.GREEN,
+                "Obtained " + TextNames.weapon(type, TextLang.EN) + " (hotbar slot " + (slot + 1) + ").",
+                "已获得 " + TextNames.weapon(type, lang) + "（快捷栏第 " + (slot + 1) + " 格）");
     }
 
     private int findWeaponSlot(final Player player, final WeaponType type) {
@@ -321,61 +344,86 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
     }
 
     private void grantPerk(final Player player, final GamePlayer gp, final PerkType perk) {
+        final String lang = LocalizedText.lang(player);
         if (perk == PerkType.EXTRA_HEALTH) {
             if (gp.getExtraHealthTier() >= PerkType.MAX_EXTRA_HEALTH_TIER) {
-                toast(player, "Extra Health 已是最高阶（" + PerkType.MAX_EXTRA_HEALTH_TIER + "/"
-                        + PerkType.MAX_EXTRA_HEALTH_TIER + "）。", NamedTextColor.YELLOW);
+                toast(player, NamedTextColor.YELLOW,
+                        "Extra Health is already at the maximum tier ("
+                                + PerkType.MAX_EXTRA_HEALTH_TIER + "/"
+                                + PerkType.MAX_EXTRA_HEALTH_TIER + ").",
+                        "额外生命已是最高阶（" + PerkType.MAX_EXTRA_HEALTH_TIER + "/"
+                                + PerkType.MAX_EXTRA_HEALTH_TIER + "）。");
                 player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.55f, 1.0f);
                 return;
             }
             gp.grantPerk(perk);
             game.syncPerkEffects(player, gp);
             player.playSound(player.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.65f, 1.5f);
-            toast(player, "已获得 Extra Health 第 " + gp.getExtraHealthTier() + " 阶（最大生命 "
-                    + Math.round(gp.getMaxHealth()) + "）", NamedTextColor.GREEN);
+            toast(player, NamedTextColor.GREEN,
+                    "Obtained Extra Health tier " + gp.getExtraHealthTier() + " (max health "
+                            + Math.round(gp.getMaxHealth()) + ").",
+                    "已获得额外生命第 " + gp.getExtraHealthTier() + " 阶（最大生命 "
+                            + Math.round(gp.getMaxHealth()) + "）");
             return;
         }
         if (!gp.grantPerk(perk)) {
-            toast(player, "已经拥有 Perk: " + perk.getDisplayName(), NamedTextColor.YELLOW);
+            toast(player, NamedTextColor.YELLOW,
+                    "Already owns perk: " + TextNames.perk(perk, TextLang.EN),
+                    "已经拥有增益：" + TextNames.perk(perk, lang));
             player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.55f, 1.0f);
             return;
         }
         game.syncPerkEffects(player, gp);
         player.playSound(player.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.65f, 1.5f);
-        toast(player, "已获得 Perk: " + perk.getDisplayName(), NamedTextColor.GREEN);
+        toast(player, NamedTextColor.GREEN,
+                "Obtained perk: " + TextNames.perk(perk, TextLang.EN),
+                "已获得增益：" + TextNames.perk(perk, lang));
     }
 
     private void removePerk(final Player player, final GamePlayer gp, final PerkType perk) {
+        final String lang = LocalizedText.lang(player);
         final int oldTier = gp.getExtraHealthTier();
         if (!gp.removePerk(perk)) {
-            toast(player, "尚未拥有 Perk: " + perk.getDisplayName(), NamedTextColor.YELLOW);
+            toast(player, NamedTextColor.YELLOW,
+                    "Does not own perk: " + TextNames.perk(perk, TextLang.EN),
+                    "尚未拥有增益：" + TextNames.perk(perk, lang));
             return;
         }
         game.syncPerkEffects(player, gp);
         player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 0.65f, 0.65f);
         if (perk == PerkType.EXTRA_HEALTH) {
-            toast(player, "已移除 Perk: Extra Health（清空 " + oldTier + " 阶）", NamedTextColor.YELLOW);
+            toast(player, NamedTextColor.YELLOW,
+                    "Removed perk: Extra Health (cleared " + oldTier + " tier(s)).",
+                    "已移除增益：额外生命（清空 " + oldTier + " 阶）");
         } else {
-            toast(player, "已移除 Perk: " + perk.getDisplayName(), NamedTextColor.YELLOW);
+            toast(player, NamedTextColor.YELLOW,
+                    "Removed perk: " + TextNames.perk(perk, TextLang.EN),
+                    "已移除增益：" + TextNames.perk(perk, lang));
         }
     }
 
     private void clearPerks(final Player player, final GamePlayer gp) {
         if (!gp.clearPerks()) {
-            toast(player, "当前没有可移除的 Perk。", NamedTextColor.YELLOW);
+            toast(player, NamedTextColor.YELLOW,
+                    "There are no perks to remove.", "当前没有可移除的增益。");
             player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.55f, 1.0f);
             return;
         }
         game.syncPerkEffects(player, gp);
         player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 0.65f, 0.55f);
-        toast(player, "已清除全部 Perk（Extra Health 已清零）。", NamedTextColor.YELLOW);
+        toast(player, NamedTextColor.YELLOW,
+                "Cleared all perks (Extra Health reset to 0).",
+                "已清除全部增益（额外生命已清零）。");
     }
 
     private void equipSkill(final Player player, final GamePlayer gp, final SkillType skill) {
+        final String lang = LocalizedText.lang(player);
         gp.setSkill(skill);
-        player.getInventory().setItem(HotbarLayout.SKILL_SLOT, skillItems.create(skill));
+        player.getInventory().setItem(HotbarLayout.SKILL_SLOT, skillItems.create(skill, lang));
         player.playSound(player.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.55f, 1.45f);
-        toast(player, "已装备技能: " + skill.getDisplayName() + "（快捷栏第 5 格）", NamedTextColor.AQUA);
+        toast(player, NamedTextColor.AQUA,
+                "Equipped skill: " + TextNames.skill(skill, TextLang.EN) + " (hotbar slot 5).",
+                "已装备技能：" + TextNames.skill(skill, lang) + "（快捷栏第 5 格）");
     }
 
     private void refillFirearms(final Player player, final GamePlayer gp) {
@@ -387,97 +435,153 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
             }
         }
         player.playSound(player.getLocation(), Sound.ITEM_CROSSBOW_LOADING_END, 0.75f, 1.3f);
-        toast(player, "已补满已拥有的枪械弹药（" + refilled + " 把）。", NamedTextColor.GREEN);
+        toast(player, NamedTextColor.GREEN,
+                "Refilled ammo for all owned firearms (" + refilled + ").",
+                "已补满已拥有的枪械弹药（" + refilled + " 把）。");
     }
 
-    private void toast(final Player player, final String text, final NamedTextColor color) {
+    /** task-49: localised actionbar + chat toast for the acting player. */
+    private void toast(final Player player, final NamedTextColor color, final String en, final String zh) {
+        final String text = TextLang.pick(LocalizedText.lang(player), en, zh);
         player.sendActionBar(Component.text(text, color));
-        send(player, text, color);
+        send(player, color, en, zh);
     }
 
-    private static void send(final CommandSender recipient, final String text, final NamedTextColor color) {
+    /** task-49: prefixed reply in the recipient's own language. */
+    private static void send(final CommandSender recipient, final NamedTextColor color,
+                             final String en, final String zh) {
         recipient.sendMessage(Component.text("[ZombiesAA] ", NamedTextColor.GOLD)
-                .append(Component.text(text, color)));
+                .append(Component.text(TextLang.pick(LocalizedText.lang(recipient), en, zh), color)));
+    }
+
+    /** task-49: formatted prefixed reply; placeholders {@code {0}}, {@code {1}}, ... */
+    private static void sendf(final CommandSender recipient, final NamedTextColor color,
+                              final String en, final String zh, final Object... args) {
+        recipient.sendMessage(Component.text("[ZombiesAA] ", NamedTextColor.GOLD)
+                .append(Component.text(TextLang.fmt(LocalizedText.lang(recipient), en, zh, args), color)));
     }
 
     // ------------------------------------------------------------------
     // Rendering
     // ------------------------------------------------------------------
 
-    private void render(final Inventory menu, final GamePlayer gp) {
+    private void render(final Inventory menu, final GamePlayer gp, final String lang) {
+        final boolean zh = TextLang.isChinese(lang);
         for (int slot = 0; slot < MENU_SIZE; slot++) {
             menu.setItem(slot, menuItem(Material.GRAY_STAINED_GLASS_PANE, Component.text(" "), List.of()));
         }
         menu.setItem(0, menuItem(Material.NETHER_STAR,
-                Component.text("Perks · 左键获取 / 右键移除", NamedTextColor.LIGHT_PURPLE),
+                Component.text(TextLang.pick(lang,
+                        "Perks · Left-click to obtain / Right-click to remove",
+                        "增益 · 左键获取 / 右键移除"), NamedTextColor.LIGHT_PURPLE),
                 List.of(
-                        Component.text("左键 Perk：获取；Extra Health 每次 +1 阶。", NamedTextColor.GRAY),
-                        Component.text("右键 Perk：移除整个 Perk；Extra Health 清空全部阶数。", NamedTextColor.GRAY),
-                        Component.text("免费、立即生效，不消耗金币。", NamedTextColor.DARK_GRAY))));
+                        Component.text(TextLang.pick(lang,
+                                "Left-click perk: obtain; Extra Health +1 tier each time.",
+                                "左键增益：获取；额外生命每次 +1 阶。"), NamedTextColor.GRAY),
+                        Component.text(TextLang.pick(lang,
+                                "Right-click perk: remove the whole perk; Extra Health clears all tiers.",
+                                "右键增益：移除整个增益；额外生命清空全部阶数。"), NamedTextColor.GRAY),
+                        Component.text(TextLang.pick(lang,
+                                "Free, instant, no Gold cost.",
+                                "免费、立即生效，不消耗金币。"), NamedTextColor.DARK_GRAY))));
         for (int i = 0; i < PerkType.values().length; i++) {
-            menu.setItem(PERKS_START + i, perkItem(gp, PerkType.values()[i]));
+            menu.setItem(PERKS_START + i, perkItem(gp, PerkType.values()[i], lang));
         }
         menu.setItem(SKILLS_LABEL_SLOT, menuItem(Material.NETHER_STAR,
-                Component.text("Skills · 左键装备", NamedTextColor.AQUA),
+                Component.text(TextLang.pick(lang, "Skills · Left-click to equip", "技能 · 左键装备"),
+                        NamedTextColor.AQUA),
                 List.of(
-                        Component.text("左键技能：装备到技能槽（快捷栏第 5 格）。", NamedTextColor.GRAY),
-                        Component.text("会清空该技能当前冷却。", NamedTextColor.DARK_GRAY))));
+                        Component.text(TextLang.pick(lang,
+                                "Left-click skill: equip into the skill slot (hotbar slot 5).",
+                                "左键技能：装备到技能槽（快捷栏第 5 格）。"), NamedTextColor.GRAY),
+                        Component.text(TextLang.pick(lang,
+                                "Resets that skill's current cooldown.",
+                                "会清空该技能当前冷却。"), NamedTextColor.DARK_GRAY))));
         for (int i = 0; i < SkillType.values().length; i++) {
-            menu.setItem(SKILLS_START + i, skillItem(gp, SkillType.values()[i]));
+            menu.setItem(SKILLS_START + i, skillItem(gp, SkillType.values()[i], lang));
         }
         for (int i = 0; i < WEAPON_ORDER.size(); i++) {
-            menu.setItem(WEAPONS_START + i, weaponItem(WEAPON_ORDER.get(i)));
+            menu.setItem(WEAPONS_START + i, weaponItem(WEAPON_ORDER.get(i), lang));
         }
         menu.setItem(WEAPONS_LABEL_SLOT, menuItem(Material.NETHER_STAR,
-                Component.text("Weapons · 左键直接拿", NamedTextColor.GOLD),
+                Component.text(TextLang.pick(lang, "Weapons · Left-click to take", "武器 · 左键直接拿"),
+                        NamedTextColor.GOLD),
                 List.of(
-                        Component.text("左键武器：直接放入对应武器槽。", NamedTextColor.GRAY),
-                        Component.text("近战 → 第 1 格；枪械 → 第 2–4 格。", NamedTextColor.GRAY),
-                        Component.text("枪槽已满时替换当前手持枪，否则替换第 2 格。", NamedTextColor.DARK_GRAY))));
+                        Component.text(TextLang.pick(lang,
+                                "Left-click weapon: take directly into the matching weapon slot.",
+                                "左键武器：直接放入对应武器槽。"), NamedTextColor.GRAY),
+                        Component.text(TextLang.pick(lang,
+                                "Melee → slot 1; firearms → slots 2–4.",
+                                "近战 → 第 1 格；枪械 → 第 2–4 格。"), NamedTextColor.GRAY),
+                        Component.text(TextLang.pick(lang,
+                                "When gun slots are full, replaces the held gun; otherwise replaces slot 2.",
+                                "枪槽已满时替换当前手持枪，否则替换第 2 格。"), NamedTextColor.DARK_GRAY))));
         menu.setItem(REFILL_SLOT, menuItem(Material.ARROW,
-                Component.text("补满全部枪械", NamedTextColor.YELLOW),
+                Component.text(TextLang.pick(lang, "Refill all firearms", "补满全部枪械"),
+                        NamedTextColor.YELLOW),
                 List.of(
-                        Component.text("左键：补满已拥有枪械的弹匣与备弹。", NamedTextColor.GRAY),
-                        Component.text("不消耗金币。", NamedTextColor.DARK_GRAY))));
+                        Component.text(TextLang.pick(lang,
+                                "Left-click: refill magazine and reserve of every owned firearm.",
+                                "左键：补满已拥有枪械的弹匣与备弹。"), NamedTextColor.GRAY),
+                        Component.text(TextLang.pick(lang, "No Gold cost.", "不消耗金币。"),
+                                NamedTextColor.DARK_GRAY))));
         menu.setItem(CLEAR_PERKS_SLOT, menuItem(Material.MILK_BUCKET,
-                Component.text("清除全部 Perk", NamedTextColor.RED),
+                Component.text(TextLang.pick(lang, "Clear all perks", "清除全部增益"),
+                        NamedTextColor.RED),
                 List.of(
-                        Component.text("左键：移除全部 Perk，并把 Extra Health 清零。", NamedTextColor.GRAY),
-                        Component.text("不可撤销。", NamedTextColor.DARK_GRAY))));
+                        Component.text(TextLang.pick(lang,
+                                "Left-click: remove all perks and reset Extra Health.",
+                                "左键：移除全部增益，并把额外生命清零。"), NamedTextColor.GRAY),
+                        Component.text(TextLang.pick(lang, "Cannot be undone.", "不可撤销。"),
+                                NamedTextColor.DARK_GRAY))));
         menu.setItem(CLOSE_SLOT, menuItem(Material.BARRIER,
-                Component.text("关闭", NamedTextColor.RED),
-                List.of(Component.text("左键：关闭快速获取菜单。", NamedTextColor.GRAY))));
+                Component.text(TextLang.pick(lang, "Close", "关闭"), NamedTextColor.RED),
+                List.of(Component.text(TextLang.pick(lang,
+                        "Left-click: close the quick menu.",
+                        "左键：关闭快速获取菜单。"), NamedTextColor.GRAY))));
     }
 
-    private static ItemStack perkItem(final GamePlayer gp, final PerkType perk) {
+    private static ItemStack perkItem(final GamePlayer gp, final PerkType perk, final String lang) {
+        final boolean zh = TextLang.isChinese(lang);
         final int tier = perk == PerkType.EXTRA_HEALTH ? gp.getExtraHealthTier() : 0;
         final boolean owned = gp.hasPerk(perk);
         final boolean maxed = perk == PerkType.EXTRA_HEALTH && tier >= PerkType.MAX_EXTRA_HEALTH_TIER;
         final String status = perk == PerkType.EXTRA_HEALTH
-                ? (owned ? "已拥有 · " + tier + "/" + PerkType.MAX_EXTRA_HEALTH_TIER + " 阶"
-                        : "未拥有 · 0/" + PerkType.MAX_EXTRA_HEALTH_TIER + " 阶")
-                : (owned ? "已拥有" : "未拥有");
+                ? (zh
+                        ? (owned ? "已拥有 · " + tier + "/" + PerkType.MAX_EXTRA_HEALTH_TIER + " 阶"
+                                : "未拥有 · 0/" + PerkType.MAX_EXTRA_HEALTH_TIER + " 阶")
+                        : (owned ? "Owned · " + tier + "/" + PerkType.MAX_EXTRA_HEALTH_TIER + " tiers"
+                                : "Not owned · 0/" + PerkType.MAX_EXTRA_HEALTH_TIER + " tiers"))
+                : (zh ? (owned ? "已拥有" : "未拥有") : (owned ? "Owned" : "Not owned"));
         final NamedTextColor statusColor = owned ? NamedTextColor.GREEN : NamedTextColor.GRAY;
         final List<Component> lore = new ArrayList<>();
-        lore.add(Component.text("状态: ", NamedTextColor.GRAY)
+        lore.add(Component.text(TextLang.pick(lang, "Status: ", "状态："), NamedTextColor.GRAY)
                 .append(Component.text(status, statusColor)));
-        lore.add(Component.text(perkDescription(perk), NamedTextColor.GRAY));
+        lore.add(Component.text(TextNames.perkDescription(perk, lang), NamedTextColor.GRAY));
         lore.add(Component.empty());
         if (perk == PerkType.EXTRA_HEALTH) {
-            lore.add(Component.text("左键: ", NamedTextColor.GREEN)
-                    .append(Component.text(maxed ? "已满阶（10/10）" : "获取 / +1 阶 → " + (tier + 1) + "/10",
+            lore.add(Component.text(TextLang.pick(lang, "Left-click: ", "左键："), NamedTextColor.GREEN)
+                    .append(Component.text(zh
+                                    ? (maxed ? "已满阶（10/10）" : "获取 / +1 阶 → " + (tier + 1) + "/10")
+                                    : (maxed ? "Max tier (10/10)"
+                                            : "Obtain / +1 tier → " + (tier + 1) + "/10"),
                             maxed ? NamedTextColor.YELLOW : NamedTextColor.GREEN)));
-            lore.add(Component.text("右键: ", NamedTextColor.RED)
-                    .append(Component.text("移除整个 Perk（清空全部阶数）", NamedTextColor.RED)));
+            lore.add(Component.text(TextLang.pick(lang, "Right-click: ", "右键："), NamedTextColor.RED)
+                    .append(Component.text(TextLang.pick(lang,
+                            "Remove the whole perk (clears all tiers)",
+                            "移除整个增益（清空全部阶数）"), NamedTextColor.RED)));
         } else {
-            lore.add(Component.text("左键: ", NamedTextColor.GREEN)
-                    .append(Component.text(owned ? "已拥有（再次左键无效）" : "获取此 Perk",
+            lore.add(Component.text(TextLang.pick(lang, "Left-click: ", "左键："), NamedTextColor.GREEN)
+                    .append(Component.text(zh
+                                    ? (owned ? "已拥有（再次左键无效）" : "获取此增益")
+                                    : (owned ? "Owned (left-click again has no effect)" : "Obtain this perk"),
                             owned ? NamedTextColor.GRAY : NamedTextColor.GREEN)));
-            lore.add(Component.text("右键: ", NamedTextColor.RED)
-                    .append(Component.text("移除整个 Perk", NamedTextColor.RED)));
+            lore.add(Component.text(TextLang.pick(lang, "Right-click: ", "右键："), NamedTextColor.RED)
+                    .append(Component.text(TextLang.pick(lang,
+                            "Remove the whole perk", "移除整个增益"), NamedTextColor.RED)));
         }
         return menuItem(perkIcon(perk),
-                Component.text(perk.getDisplayName(), owned ? NamedTextColor.GREEN : NamedTextColor.GOLD),
+                Component.text(TextNames.perk(perk, lang), owned ? NamedTextColor.GREEN : NamedTextColor.GOLD),
                 lore);
     }
 
@@ -491,33 +595,30 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
         };
     }
 
-    private static String perkDescription(final PerkType perk) {
-        return switch (perk) {
-            case SPEED -> "效果：移动速度提升";
-            case FROZEN_BULLETS -> "效果：命中使僵尸减速";
-            case QUICK_FIRE -> "效果：枪械射速 +25%";
-            case QUICK_REVIVE -> "效果：复活时间 1.5s → 0.3s";
-            case EXTRA_HEALTH -> "效果：每阶 +4 最大生命（+2 心，最高 10 阶）";
-        };
-    }
-
-    private ItemStack skillItem(final GamePlayer gp, final SkillType skill) {
+    private ItemStack skillItem(final GamePlayer gp, final SkillType skill, final String lang) {
+        final boolean zh = TextLang.isChinese(lang);
         final boolean equipped = gp.getSkill() == skill;
         final List<Component> extra = new ArrayList<>();
         extra.add(Component.empty());
-        extra.add(Component.text("状态: ", NamedTextColor.GRAY)
-                .append(Component.text(equipped ? "已装备" : "未装备",
+        extra.add(Component.text(TextLang.pick(lang, "Status: ", "状态："), NamedTextColor.GRAY)
+                .append(Component.text(zh ? (equipped ? "已装备" : "未装备")
+                                : (equipped ? "Equipped" : "Not equipped"),
                         equipped ? NamedTextColor.GREEN : NamedTextColor.GRAY)));
-        extra.add(Component.text("左键: ", NamedTextColor.AQUA)
-                .append(Component.text(equipped ? "重新装备（重置冷却）" : "装备到技能槽（快捷栏第 5 格）",
+        extra.add(Component.text(TextLang.pick(lang, "Left-click: ", "左键："), NamedTextColor.AQUA)
+                .append(Component.text(zh
+                                ? (equipped ? "重新装备（重置冷却）" : "装备到技能槽（快捷栏第 5 格）")
+                                : (equipped ? "Re-equip (resets cooldown)"
+                                        : "Equip into skill slot (hotbar slot 5)"),
                         NamedTextColor.AQUA)));
-        return appendLore(skillItems.create(skill), extra);
+        return appendLore(skillItems.create(skill, lang), extra);
     }
 
-    private ItemStack weaponItem(final WeaponType type) {
-        return appendLore(weaponItems.create(type), List.of(
+    private ItemStack weaponItem(final WeaponType type, final String lang) {
+        return appendLore(weaponItems.create(type, lang), List.of(
                 Component.empty(),
-                Component.text("左键: 直接拿（自动放入对应武器槽）", NamedTextColor.GREEN),
+                Component.text(TextLang.pick(lang,
+                        "Left-click: take directly (auto-placed into the matching weapon slot)",
+                        "左键：直接拿（自动放入对应武器槽）"), NamedTextColor.GREEN),
                 Component.text("ID: " + type.getId(), NamedTextColor.DARK_GRAY)));
     }
 

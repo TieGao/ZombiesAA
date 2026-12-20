@@ -1,6 +1,8 @@
 package io.github.zombiesaa.command;
 
 import io.github.zombiesaa.game.GameManager;
+import io.github.zombiesaa.i18n.LocalizedText;
+import io.github.zombiesaa.i18n.TextLang;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
@@ -42,7 +44,8 @@ public final class RejoinCommand implements CommandExecutor, TabCompleter {
                              final String label, final String[] args) {
         if ("rejoin".equalsIgnoreCase(command.getName())) {
             if (args.length > 0) {
-                sender.sendMessage(Component.text("Usage: /rejoin", NamedTextColor.YELLOW));
+                sender.sendMessage(Component.text(TextLang.pick(LocalizedText.lang(sender),
+                        "Usage: /rejoin", "用法：/rejoin"), NamedTextColor.YELLOW));
                 return true;
             }
             gameManager.rejoin(sender);
@@ -50,7 +53,8 @@ public final class RejoinCommand implements CommandExecutor, TabCompleter {
         }
         // /forcejoin [player]
         if (args.length > 1) {
-            sender.sendMessage(Component.text("Usage: /forcejoin [player]", NamedTextColor.YELLOW));
+            sender.sendMessage(Component.text(TextLang.pick(LocalizedText.lang(sender),
+                    "Usage: /forcejoin [player]", "用法：/forcejoin [玩家]"), NamedTextColor.YELLOW));
             return true;
         }
         gameManager.forceJoin(sender, args.length == 1 ? args[0] : null);

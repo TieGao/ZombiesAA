@@ -5,6 +5,8 @@ import io.github.zombiesaa.game.GameManager;
 import io.github.zombiesaa.game.GamePhase;
 import io.github.zombiesaa.game.GamePlayer;
 import io.github.zombiesaa.game.GameSession;
+import io.github.zombiesaa.i18n.LocalizedText;
+import io.github.zombiesaa.i18n.TextLang;
 import io.github.zombiesaa.map.ComponentDefinition;
 import io.github.zombiesaa.map.MapDefinition;
 import io.github.zombiesaa.weapon.WeaponItemFactory;
@@ -35,6 +37,7 @@ import org.bukkit.inventory.meta.ItemMeta;
 
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -311,6 +314,99 @@ public final class M4Runtime implements Listener {
         }
     }
 
+    /**
+     * task-52 round-start hook: prepares the fixed-round power-up
+     * designated-monster table for {@code round}. Called from
+     * {@code ZombieManager.spawnRound} right after {@code session.beginRound}
+     * succeeds and before any wave/zombie of the round spawns. Power-up drops
+     * are non-critical cosmetics: failures are logged and swallowed.
+     */
+    public void onRoundStartedPowerUps(final int round, final int totalZombies) {
+        try {
+            powerUps.onRoundStarted(round, totalZombies);
+        } catch (final RuntimeException ex) {
+            plugin.getLogger().log(java.util.logging.Level.WARNING,
+                    "Power-up round-start schedule hook failed — ignored", ex);
+        }
+    }
+
+    /**
+     * task-52 spawn hook: counts one tracked zombie spawn in the round's
+     * designated-monster power-up table. Called from
+     * {@code ZombieManager.spawnZombieAt} on its successful path (after the
+     * tracked registration). Failures are logged and swallowed.
+     */
+    public void onZombieSpawned(final UUID entityId, final int round) {
+        try {
+            powerUps.onZombieSpawned(entityId, round);
+        } catch (final RuntimeException ex) {
+            plugin.getLogger().log(java.util.logging.Level.WARNING,
+                    "Power-up spawn assignment hook failed — ignored", ex);
+        }
+    }
+
+    /**
+     * task-52 identity death hook: drops the fixed-round power-up assigned to
+     * this tracked monster at its own death location (exactly once) and then
+     * runs the preserved per-kill random roll. Called from
+     * {@code ZombieManager.handleEntityDeath} with the dying entity's UUID.
+     * The legacy location-only overload above remains for compatibility.
+     */
+    public void onZombieKilled(final UUID entityId, final Location deathLocation,
+                               final double dropChance, final int lifetimeSeconds) {
+        try {
+            powerUps.onZombieKilled(entityId, deathLocation, dropChance, lifetimeSeconds);
+        } catch (final RuntimeException ex) {
+            plugin.getLogger().log(java.util.logging.Level.WARNING,
+                    "Power-up drop hook failed — ignored so the death event can finish", ex);
+        }
+    }
+
+    /**
+     * task-52 round-cleared cleanup: discards every still-undropped
+     * designated-monster assignment of the round. Called from
+     * {@code ZombieManager.onRoundCleared}. Returns the discarded types.
+     */
+    public List<PowerUpType> onRoundClearedPowerUps() {
+        try {
+            return powerUps.onRoundCleared();
+        } catch (final RuntimeException ex) {
+            plugin.getLogger().log(java.util.logging.Level.WARNING,
+                    "Power-up round-clear cleanup failed — ignored", ex);
+            return List.of();
+        }
+    }
+
+    /**
+     * task-52 {@code clearZombies()} cleanup: forgets every pending
+     * designation / bound carrier of the current round. Called from
+     * {@code ZombieManager.clearZombies}.
+     */
+    public void onZombiesClearedPowerUps() {
+        try {
+            powerUps.onZombiesCleared();
+        } catch (final RuntimeException ex) {
+            plugin.getLogger().log(java.util.logging.Level.WARNING,
+                    "Power-up clearZombies cleanup failed — ignored", ex);
+        }
+    }
+
+    /**
+     * task-52 skip-round cleanup: discards the skipped round's power-up
+     * assignments and resets the round tracker. Called at the start of
+     * {@code ZombieManager.jumpToRound} (the path used by {@code /skipround}
+     * and {@code /zombies skip}); the destination round's {@code spawnRound}
+     * then prepares a fresh table via {@link #onRoundStartedPowerUps}.
+     */
+    public void onRoundSkippedPowerUps() {
+        try {
+            powerUps.onRoundSkipped();
+        } catch (final RuntimeException ex) {
+            plugin.getLogger().log(java.util.logging.Level.WARNING,
+                    "Power-up round-skip cleanup failed — ignored", ex);
+        }
+    }
+
     /** Drops a visible tagged power-up item; exposed for admin/testing hooks. */
     void spawnPowerUpDrop(final Location location, final PowerUpType type, final int lifetimeSeconds) {
         powerUps.spawnPowerUpDrop(location, type, lifetimeSeconds);
@@ -339,38 +435,50 @@ public final class M4Runtime implements Listener {
                                 final String componentId, final String option) {
         final GameSession session = game.currentSession();
         if (session == null || session.getPhase() != GamePhase.RUNNING) {
-            send(sender, "No RUNNING game to trigger a component in.", NamedTextColor.RED);
+            send(sender, lang -> Component.text(TextLang.pick(lang,
+                    "No RUNNING game to trigger a component in.",
+                    "当前没有进行中的对局，无法触发组件。"), NamedTextColor.RED));
             return false;
         }
         final Player target = Bukkit.getPlayerExact(playerName);
         final GamePlayer gp = target == null ? null : session.getPlayer(target.getUniqueId());
         if (target == null || gp == null) {
-            send(sender, "Not a player in the active game: " + playerName, NamedTextColor.RED);
+            send(sender, lang -> Component.text(TextLang.fmt(lang,
+                    "Not a player in the active game: {0}",
+                    "{0} 不是当前对局中的玩家。", playerName), NamedTextColor.RED));
             return false;
         }
         final MapDefinition map = game.currentMap();
         final ComponentDefinition definition = map == null ? null
                 : map.component(componentId).orElse(null);
         if (definition == null) {
-            send(sender, "Unknown component id: " + componentId + ".", NamedTextColor.RED);
+            send(sender, lang -> Component.text(TextLang.fmt(lang,
+                    "Unknown component id: {0}.",
+                    "未知组件 id：{0}。", componentId), NamedTextColor.RED));
             return false;
         }
         if (definition.type() != ComponentType.TEAM_MACHINE) {
             handleComponentClick(target, gp, definition);
-            send(sender, "Triggered component " + definition.id() + " for " + target.getName() + ".",
-                    NamedTextColor.GREEN);
+            send(sender, lang -> Component.text(TextLang.fmt(lang,
+                    "Triggered component {0} for {1}.",
+                    "已为 {1} 触发组件 {0}。", definition.id(), target.getName()),
+                    NamedTextColor.GREEN));
             return true;
         }
         final TeamService service = TeamService.byId(option == null ? null
                 : option.trim().toLowerCase(java.util.Locale.ROOT));
         if (service == null) {
-            send(sender, "Team Machine needs an option: ammo_supply | full_revive | dragons_wrath.",
-                    NamedTextColor.RED);
+            send(sender, lang -> Component.text(TextLang.pick(lang,
+                    "Team Machine needs an option: ammo_supply | full_revive | dragons_wrath.",
+                    "团队机器需要指定选项：ammo_supply | full_revive | dragons_wrath。"),
+                    NamedTextColor.RED));
             return false;
         }
         teamMachine.debugUseService(target, gp, session, definition, service);
-        send(sender, "Triggered Team Machine " + service.getId() + " for " + target.getName() + ".",
-                NamedTextColor.GREEN);
+        send(sender, lang -> Component.text(TextLang.fmt(lang,
+                "Triggered Team Machine {0} for {1}.",
+                "已为 {1} 触发团队机器服务 {0}。", service.getId(), target.getName()),
+                NamedTextColor.GREEN));
         return true;
     }
 
@@ -507,10 +615,20 @@ public final class M4Runtime implements Listener {
         }
     }
 
+    /** task-49: per-player localised chat line; {@code line} is rendered for the player's own language. */
+    static void message(final Player player, final LocalizedText.LocalizedLine line) {
+        LocalizedText.send(player, line);
+    }
+
     static void send(final CommandSender sender, final String text, final NamedTextColor color) {
         if (sender != null) {
             sender.sendMessage(Component.text(text, color));
         }
+    }
+
+    /** task-49: localised sender feedback (players use their locale, console English). */
+    static void send(final CommandSender sender, final LocalizedText.LocalizedLine line) {
+        LocalizedText.send(sender, line);
     }
 
     static void broadcast(final GameSession session, final String text, final NamedTextColor color) {
@@ -521,6 +639,22 @@ public final class M4Runtime implements Listener {
             final Player online = Bukkit.getPlayer(gp.getUuid());
             if (online != null && online.isOnline()) {
                 online.sendMessage(Component.text(text, color));
+            }
+        }
+    }
+
+    /**
+     * task-49: team broadcast in each online participant's own language; the
+     * renderer is invoked once per online participant.
+     */
+    static void broadcast(final GameSession session, final LocalizedText.LocalizedLine line) {
+        if (session == null || line == null) {
+            return;
+        }
+        for (final GamePlayer gp : session.getPlayers()) {
+            final Player online = Bukkit.getPlayer(gp.getUuid());
+            if (online != null && online.isOnline()) {
+                LocalizedText.send(online, line);
             }
         }
     }

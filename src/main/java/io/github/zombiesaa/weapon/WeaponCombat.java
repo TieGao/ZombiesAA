@@ -11,6 +11,8 @@ import io.github.zombiesaa.game.GameRuntimeBase.ShotgunTarget;
 import io.github.zombiesaa.game.GameRuntimeBase.TrackedZombie;
 import io.github.zombiesaa.game.GameSession;
 import io.github.zombiesaa.game.HotbarLayout;
+import io.github.zombiesaa.i18n.LocalizedText;
+import io.github.zombiesaa.i18n.TextLang;
 import io.github.zombiesaa.components.M4Runtime;
 import io.github.zombiesaa.game.PlayerSnapshot;
 
@@ -141,7 +143,9 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
      * Empty-ammo chat hint throttle (2026-12-20 screenshot ③): at most one
      * "This weapon is out of ammo! ..." line per player per second, so
      * repeatedly right-clicking a dry gun cannot flood chat. Auto-reload and
-     * the "Reloading..." feedback are untouched.
+     * the reload feedback are untouched (the reload-start gallop sound stays;
+     * since task-50 the actionbar while reloading is the persistent red bold
+     * RELOADING driven by {@code HudManager}, not a transient message).
      */
     private static final long OUT_OF_AMMO_FEEDBACK_THROTTLE_MILLIS = 1_000L;
     private final Map<UUID, Long> outOfAmmoMessageAt = new HashMap<>();
@@ -443,7 +447,9 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
             return;
         }
         armorShopHintAt.put(player.getUniqueId(), now);
-        player.sendMessage(Component.text("Right-click the armor stand to buy armor.", NamedTextColor.YELLOW));
+        player.sendMessage(Component.text(TextLang.pick(LocalizedText.lang(player),
+                "Right-click the armor stand to buy armor.",
+                "右键点击盔甲架购买护甲。"), NamedTextColor.YELLOW));
     }
 
     /**
@@ -669,7 +675,10 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
                 sendOutOfAmmoMessage(player);
             }
         } else if (result == WeaponState.FireResult.RELOADING) {
-            feedback(player, "Reloading...", NamedTextColor.YELLOW);
+            // 2026-12-20 task-50: a fire attempt while the held gun is
+            // reloading no longer replaces the actionbar with a transient
+            // yellow "Reloading..."; the persistent red bold RELOADING
+            // indicator (HudManager) simply stays on screen.
         }
         // COOLDOWN: silently ignore the extra click. It is the gun's shoot
         // cooldown, not a reload; the next click after the interval fires.
@@ -685,15 +694,22 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
      * Sent through chat, never the actionbar, and throttled per player.
      */
     static Component outOfAmmoMessage() {
-        return Component.text(GameFeedbackText.OUT_OF_AMMO_PREFIX, NamedTextColor.RED)
-                .append(Component.text(GameFeedbackText.MAX_AMMO_LABEL, NamedTextColor.BLUE,
-                        TextDecoration.BOLD))
-                .append(Component.text(" "))
-                .append(Component.text(GameFeedbackText.POWER_UP_LABEL, NamedTextColor.BLUE,
-                        TextDecoration.BOLD))
-                .append(Component.text(GameFeedbackText.OUT_OF_AMMO_MIDDLE, NamedTextColor.RED))
-                .append(Component.text(GameFeedbackText.REFILL_AMMO_WALL_SHOP_LABEL, NamedTextColor.RED))
-                .append(Component.text(".", NamedTextColor.RED));
+        return outOfAmmoMessage(TextLang.EN);
+    }
+
+    /** task-49: localised out-of-ammo chat hint with the same colour breakdown as EN. */
+    static Component outOfAmmoMessage(final String lang) {
+        final GameFeedbackText.OutOfAmmoParts parts = GameFeedbackText.outOfAmmoParts(lang);
+        final Component message = Component.text(parts.prefix(), NamedTextColor.RED)
+                .append(Component.text(parts.maxAmmo(), NamedTextColor.BLUE, TextDecoration.BOLD));
+        final Component spaced = TextLang.isChinese(lang)
+                ? message.append(Component.text(parts.powerUp(), NamedTextColor.BLUE, TextDecoration.BOLD))
+                : message.append(Component.text(" "))
+                        .append(Component.text(parts.powerUp(), NamedTextColor.BLUE, TextDecoration.BOLD));
+        return spaced
+                .append(Component.text(parts.middle(), NamedTextColor.RED))
+                .append(Component.text(parts.wallShop(), NamedTextColor.RED))
+                .append(Component.text(parts.suffix(), NamedTextColor.RED));
     }
 
     /** Sends {@link #outOfAmmoMessage()} to {@code player} at most once per second. */
@@ -704,7 +720,7 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
             return;
         }
         outOfAmmoMessageAt.put(player.getUniqueId(), now);
-        player.sendMessage(outOfAmmoMessage());
+        player.sendMessage(outOfAmmoMessage(LocalizedText.lang(player)));
     }
 
     /**
@@ -734,7 +750,9 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
         }
         plugin.getLogger().fine("[gun] auto-reload started for " + player.getName() + " " + type.getId()
                 + " (magazine reached 0/" + type.getMagazineSize() + ", reserve=" + state.getReserveAmmo() + ")");
-        feedback(player, "Reloading...", NamedTextColor.YELLOW);
+        // 2026-12-20 task-50: no transient "Reloading..." actionbar any more;
+        // updateHud() below puts the persistent red bold RELOADING indicator
+        // on screen while this gun stays held and reloading.
         // 2026-12-20 A-level capture: every gun's reload is one horse gallop at
         // volume 1.0 / pitch 0.4920635 (15/15 EXACT left-click captures).
         player.playSound(player.getLocation(), Sound.ENTITY_HORSE_GALLOP, 1.0f, reloadPitch(type));
@@ -829,19 +847,25 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
                 + " (mag=" + state.getAmmoInMagazine() + "/" + type.getMagazineSize()
                 + ", reserve=" + state.getReserveAmmo() + ", reloading=" + state.isReloading(now) + ")");
         if (state.isReloading(now)) {
-            feedback(player, "Already reloading...", NamedTextColor.YELLOW);
+            feedback(player, TextLang.pick(LocalizedText.lang(player),
+                    "Already reloading...", "已经在换弹了……"), NamedTextColor.YELLOW);
             return;
         }
-        if (state.getAmmoInMagazine() >= type.getMagazineSize()) {
-            feedback(player, type.getDisplayName() + " magazine is full.", NamedTextColor.YELLOW);
+        if (ReloadFeedbackRules.magazineIsFull(type, state)) {
+            // 2026-12-20 task-50: a left click with a full magazine is silent --
+            // no "magazine is full." actionbar, no sound, and the reload still
+            // does not start.
             return;
         }
         if (state.getReserveAmmo() <= 0) {
-            feedback(player, "No reserve ammo.", NamedTextColor.RED);
+            feedback(player, TextLang.pick(LocalizedText.lang(player),
+                    "No reserve ammo.", "没有备用弹药了。"), NamedTextColor.RED);
             return;
         }
         if (state.beginReload(now)) {
-            feedback(player, "Reloading...", NamedTextColor.YELLOW);
+            // 2026-12-20 task-50: keep the reload-start gallop; the actionbar is
+            // now the persistent red bold RELOADING refreshed by updateHud()
+            // (no transient yellow "Reloading...").
             player.playSound(player.getLocation(), Sound.ENTITY_HORSE_GALLOP,
                     1.0f, reloadPitch(type));
             updateHud();
@@ -1122,6 +1146,19 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
     @Override
     public Vector coneDirection(final Vector aim, final double coneAngleRadians) {
         return randomConeDirection(aim, coneAngleRadians);
+    }
+
+    /**
+     * Zapper discharge sound (moved out of {@link ChainLightningBehavior} in
+     * 2026-12-20 task-47 so the behavior class can be unit-tested without a
+     * Bukkit server registry): same {@code ENTITY_LIGHTNING_BOLT_IMPACT}
+     * sound, volume 0.55 and pitch 1.35 at the primary target's location.
+     */
+    @Override
+    public void playChainLightningSound(final Location location) {
+        if (activeWorld != null && location != null) {
+            activeWorld.playSound(location, Sound.ENTITY_LIGHTNING_BOLT_IMPACT, 0.55f, 1.35f);
+        }
     }
 
 }

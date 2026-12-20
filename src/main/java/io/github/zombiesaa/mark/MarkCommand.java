@@ -1,5 +1,7 @@
 package io.github.zombiesaa.mark;
 
+import io.github.zombiesaa.i18n.LocalizedText;
+import io.github.zombiesaa.i18n.TextLang;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Location;
@@ -60,8 +62,10 @@ public final class MarkCommand implements CommandExecutor, TabCompleter {
             case "doormark" -> doorMark(sender, args);
             case "reload" -> {
                 marks.load();
-                sender.sendMessage(Component.text("Marks reloaded from " + marks.file().getName()
-                        + " (" + marks.list("all").size() + " marks).", NamedTextColor.GREEN));
+                replyf(sender, NamedTextColor.GREEN,
+                        "Marks reloaded from {0} ({1} marks).",
+                        "已从 {0} 重载标记（共 {1} 条）。",
+                        marks.file().getName(), marks.list("all").size());
             }
             default -> help(sender);
         }
@@ -70,26 +74,39 @@ public final class MarkCommand implements CommandExecutor, TabCompleter {
 
     private void add(final CommandSender sender, final String[] args, final boolean targetedBlock) {
         if (!(sender instanceof final Player player)) {
-            sender.sendMessage(Component.text("Only players can add marks (the mark uses your location).", NamedTextColor.RED));
+            reply(sender, NamedTextColor.RED,
+                    "Only players can add marks (the mark uses your location).",
+                    "只有玩家可以添加标记（标记使用你的位置）。");
             return;
         }
         if (args.length < 3) {
-            sender.sendMessage(Component.text("Usage: /zm " + (targetedBlock ? "block" : "add")
-                    + " <category> <label...>  (categories: " + MarkManager.categoriesText() + ")", NamedTextColor.YELLOW));
+            replyf(sender, NamedTextColor.YELLOW,
+                    "Usage: /zm " + (targetedBlock ? "block" : "add")
+                            + " <category> <label...>  (categories: " + MarkManager.categoriesText() + ")",
+                    "用法：/zm " + (targetedBlock ? "block" : "add")
+                            + " <分类> <标签…>（分类：" + MarkManager.categoriesText() + "）");
             return;
         }
         final String category = args[1].toLowerCase(Locale.ROOT);
         if (!MarkManager.CATEGORIES.contains(category)) {
-            sender.sendMessage(Component.text("Unknown category '" + category + "'. Valid: " + MarkManager.categoriesText(), NamedTextColor.RED));
+            replyf(sender, NamedTextColor.RED,
+                    "Unknown category '" + category + "'. Valid: " + MarkManager.categoriesText(),
+                    "未知分类“" + category + "”。有效分类：" + MarkManager.categoriesText());
             return;
         }
         final String label = String.join(" ", Arrays.copyOfRange(args, 2, args.length));
         final MarkManager.Mark mark = marks.add(category, label, player, targetedBlock);
-        sender.sendMessage(Component.text("Marked [" + mark.id() + "] " + mark.category() + " \"" + mark.label()
-                + "\" at " + mark.locText() + " in " + mark.world()
-                + (mark.hasBlock() ? " (block " + mark.blockText() + ")" : ""), NamedTextColor.GREEN));
+        replyf(sender, NamedTextColor.GREEN,
+                "Marked [{0}] {1} \"{2}\" at {3} in {4}{5}",
+                "已标记 [{0}] {1} “{2}” 位于 {3}（世界 {4}）{5}",
+                mark.id(), mark.category(), mark.label(), mark.locText(), mark.world(),
+                mark.hasBlock() ? (TextLang.isChinese(LocalizedText.lang(sender))
+                        ? "（方块 " + mark.blockText() + "）"
+                        : " (block " + mark.blockText() + ")") : "");
         if (targetedBlock && !mark.hasBlock()) {
-            sender.sendMessage(Component.text("  Note: no block was targeted within 8 blocks; only the standing location was saved.", NamedTextColor.GRAY));
+            reply(sender, NamedTextColor.GRAY,
+                    "  Note: no block was targeted within 8 blocks; only the standing location was saved.",
+                    "  注意：8 格内未选中方块；仅保存了站立位置。");
         }
     }
 
@@ -97,133 +114,198 @@ public final class MarkCommand implements CommandExecutor, TabCompleter {
         final String query = args.length >= 2 ? args[1] : "all";
         final List<MarkManager.Mark> found = marks.list(query);
         if (found.isEmpty()) {
-            sender.sendMessage(Component.text("No marks" + ("all".equalsIgnoreCase(query) ? "" : " in category '" + query + "'") + ".", NamedTextColor.YELLOW));
+            if ("all".equalsIgnoreCase(query)) {
+                reply(sender, NamedTextColor.YELLOW, "No marks.", "没有标记。");
+            } else {
+                replyf(sender, NamedTextColor.YELLOW,
+                        "No marks in category '" + query + "'.",
+                        "分类“" + query + "”中没有标记。");
+            }
             return;
         }
         final Map<String, List<MarkManager.Mark>> grouped = new LinkedHashMap<>();
         for (final MarkManager.Mark m : found) {
             grouped.computeIfAbsent(m.category(), k -> new ArrayList<>()).add(m);
         }
-        sender.sendMessage(Component.text("Marks (" + found.size() + ") — file: " + marks.file().getName(), NamedTextColor.GOLD));
+        replyf(sender, NamedTextColor.GOLD,
+                "Marks ({0}) — file: {1}", "标记（{0}）— 文件：{1}",
+                found.size(), marks.file().getName());
         for (final Map.Entry<String, List<MarkManager.Mark>> entry : grouped.entrySet()) {
             sender.sendMessage(Component.text(" " + entry.getKey() + ":", NamedTextColor.AQUA));
             for (final MarkManager.Mark m : entry.getValue()) {
+                final boolean zh = TextLang.isChinese(LocalizedText.lang(sender));
                 sender.sendMessage(Component.text("  - " + m.id() + " | " + m.label()
                         + " | " + m.world() + " " + m.locText()
-                        + (m.hasBlock() ? " | block=" + m.blockText() : "")
-                        + " | by " + m.createdBy() + " @ " + m.createdAt(), NamedTextColor.GRAY));
+                        + (m.hasBlock() ? (zh ? " | 方块=" : " | block=") + m.blockText() : "")
+                        + (zh ? " | 创建者 " : " | by ") + m.createdBy() + " @ " + m.createdAt(),
+                        NamedTextColor.GRAY));
             }
         }
     }
 
     private void remove(final CommandSender sender, final String[] args) {
         if (args.length < 2) {
-            sender.sendMessage(Component.text("Usage: /zm remove <id>", NamedTextColor.YELLOW));
+            reply(sender, NamedTextColor.YELLOW, "Usage: /zm remove <id>", "用法：/zm remove <id>");
             return;
         }
         if (marks.remove(args[1])) {
-            sender.sendMessage(Component.text("Removed mark " + args[1] + ".", NamedTextColor.GREEN));
+            replyf(sender, NamedTextColor.GREEN, "Removed mark {0}.", "已移除标记 {0}。", args[1]);
         } else {
-            sender.sendMessage(Component.text("No mark with id '" + args[1] + "'.", NamedTextColor.RED));
+            replyf(sender, NamedTextColor.RED,
+                    "No mark with id '{0}'.", "找不到 id 为“{0}”的标记。", args[1]);
         }
     }
 
     private void teleport(final CommandSender sender, final String[] args) {
         if (!(sender instanceof final Player player)) {
-            sender.sendMessage(Component.text("Only players can teleport to marks.", NamedTextColor.RED));
+            reply(sender, NamedTextColor.RED,
+                    "Only players can teleport to marks.", "只有玩家可以传送到标记。");
             return;
         }
         if (args.length < 2) {
-            sender.sendMessage(Component.text("Usage: /zm tp <id>", NamedTextColor.YELLOW));
+            reply(sender, NamedTextColor.YELLOW, "Usage: /zm tp <id>", "用法：/zm tp <id>");
             return;
         }
         final MarkManager.Mark mark = marks.find(args[1]).orElse(null);
         if (mark == null) {
-            sender.sendMessage(Component.text("No mark with id '" + args[1] + "'.", NamedTextColor.RED));
+            replyf(sender, NamedTextColor.RED,
+                    "No mark with id '{0}'.", "找不到 id 为“{0}”的标记。", args[1]);
             return;
         }
         final Location target = marks.toLocation(mark);
         if (target == null) {
-            sender.sendMessage(Component.text("World '" + mark.world() + "' is not loaded.", NamedTextColor.RED));
+            replyf(sender, NamedTextColor.RED,
+                    "World '{0}' is not loaded.", "世界“{0}”未加载。", mark.world());
             return;
         }
         player.teleport(target);
-        sender.sendMessage(Component.text("Teleported to [" + mark.id() + "] " + mark.label() + ".", NamedTextColor.GREEN));
+        replyf(sender, NamedTextColor.GREEN,
+                "Teleported to [{0}] {1}.", "已传送至 [{0}] {1}。", mark.id(), mark.label());
     }
 
     private void clear(final CommandSender sender, final String[] args) {
         if (args.length < 2) {
-            sender.sendMessage(Component.text("Usage: /zm clear <category|all>", NamedTextColor.YELLOW));
+            reply(sender, NamedTextColor.YELLOW,
+                    "Usage: /zm clear <category|all>", "用法：/zm clear <分类|all>");
             return;
         }
         final int removed = marks.clear(args[1]);
-        sender.sendMessage(Component.text("Cleared " + removed + " mark(s) from '" + args[1] + "'.", NamedTextColor.GREEN));
+        replyf(sender, NamedTextColor.GREEN,
+                "Cleared {0} mark(s) from '{1}'.", "已清除 {0} 条标记（来源：{1}）。",
+                removed, args[1]);
     }
 
     private void doorMark(final CommandSender sender, final String[] args) {
         if (args.length < 2) {
-            sender.sendMessage(Component.text("Usage: /zm doormark <doorId> | stop | list | clear <doorId>", NamedTextColor.YELLOW));
-            sender.sendMessage(Component.text("  doors: " + String.join(", ", marks.doorIds()), NamedTextColor.GRAY));
+            reply(sender, NamedTextColor.YELLOW,
+                    "Usage: /zm doormark <doorId> | stop | list | clear <doorId>",
+                    "用法：/zm doormark <门id> | stop | list | clear <门id>");
+            replyf(sender, NamedTextColor.GRAY, "  doors: {0}", "  门：{0}",
+                    String.join(", ", marks.doorIds()));
             return;
         }
         final Player player = sender instanceof final Player p ? p : null;
         switch (args[1].toLowerCase(Locale.ROOT)) {
             case "stop" -> {
                 if (player == null) {
-                    sender.sendMessage(Component.text("Only players can stop a door-marking session.", NamedTextColor.RED));
+                    reply(sender, NamedTextColor.RED,
+                            "Only players can stop a door-marking session.",
+                            "只有玩家可以停止门标记会话。");
                     return;
                 }
                 final String summary = marks.stopDoorCapture(player);
                 if (summary == null) {
-                    sender.sendMessage(Component.text("You are not in a door-marking session.", NamedTextColor.YELLOW));
+                    reply(sender, NamedTextColor.YELLOW,
+                            "You are not in a door-marking session.", "你不在门标记会话中。");
                 } else {
-                    sender.sendMessage(Component.text("Door capture finished: " + summary
-                            + ". Saved to door_marks.yml — tell the dev to merge into aa.yml.", NamedTextColor.GREEN));
+                    replyf(sender, NamedTextColor.GREEN,
+                            "Door capture finished: {0}. Saved to door_marks.yml — tell the dev to merge into aa.yml.",
+                            "门捕获完成：{0}。已保存至 door_marks.yml——请告知开发者合并进 aa.yml。", summary);
                 }
             }
             case "list" -> {
                 final Map<String, Integer> counts = marks.doorMarkCounts();
                 if (counts.isEmpty()) {
-                    sender.sendMessage(Component.text("No door marks yet.", NamedTextColor.YELLOW));
+                    reply(sender, NamedTextColor.YELLOW, "No door marks yet.", "还没有门标记。");
                 } else {
-                    sender.sendMessage(Component.text("Door marks (door_marks.yml):", NamedTextColor.GOLD));
-                    counts.forEach((d, n) -> sender.sendMessage(Component.text("  " + d + " = " + n + " blocks", NamedTextColor.GRAY)));
+                    reply(sender, NamedTextColor.GOLD,
+                            "Door marks (door_marks.yml):", "门标记（door_marks.yml）：");
+                    counts.forEach((d, n) -> replyf(sender, NamedTextColor.GRAY,
+                            "  {0} = {1} blocks", "  {0} = {1} 个方块", d, n));
                 }
             }
             case "clear" -> {
                 if (args.length < 3) {
-                    sender.sendMessage(Component.text("Usage: /zm doormark clear <doorId>", NamedTextColor.YELLOW));
+                    reply(sender, NamedTextColor.YELLOW,
+                            "Usage: /zm doormark clear <doorId>", "用法：/zm doormark clear <门id>");
                     return;
                 }
                 marks.clearDoorMarks(args[2]);
-                sender.sendMessage(Component.text("Cleared door marks for " + args[2] + ".", NamedTextColor.GREEN));
+                replyf(sender, NamedTextColor.GREEN,
+                        "Cleared door marks for {0}.", "已清除门 {0} 的标记。", args[2]);
             }
             default -> {
                 if (player == null) {
-                    sender.sendMessage(Component.text("Only players can start a door-marking session.", NamedTextColor.RED));
+                    reply(sender, NamedTextColor.RED,
+                            "Only players can start a door-marking session.",
+                            "只有玩家可以开始门标记会话。");
                     return;
                 }
                 final String doorId = args[1].toLowerCase(Locale.ROOT);
                 marks.beginDoorCapture(player, doorId);
-                sender.sendMessage(Component.text("Door-marking STARTED for [" + doorId + "].", NamedTextColor.GREEN));
-                sender.sendMessage(Component.text("Break each door body block one by one — they will NOT actually break, just be recorded. "
-                        + "Run /zm doormark stop when done.", NamedTextColor.GRAY));
+                replyf(sender, NamedTextColor.GREEN,
+                        "Door-marking STARTED for [{0}].", "已开始门标记 [{0}]。", doorId);
+                reply(sender, NamedTextColor.GRAY,
+                        "Break each door body block one by one — they will NOT actually break, just be recorded. "
+                                + "Run /zm doormark stop when done.",
+                        "请逐个破坏门的每个主体方块——它们不会被真正破坏，只会被记录。完成后运行 /zm doormark stop。");
             }
         }
     }
 
     private void help(final CommandSender sender) {
-        sender.sendMessage(Component.text("ZombiesAA marks — /zm :", NamedTextColor.GOLD));
-        sender.sendMessage(Component.text("  /zm add <category> <label...>    mark your standing location", NamedTextColor.GRAY));
-        sender.sendMessage(Component.text("  /zm block <category> <label...>  same, plus the block you look at (door/window/machine triggers)", NamedTextColor.GRAY));
-        sender.sendMessage(Component.text("  /zm list [category|all]          list saved marks", NamedTextColor.GRAY));
-        sender.sendMessage(Component.text("  /zm tp <id>                      teleport to a mark", NamedTextColor.GRAY));
-        sender.sendMessage(Component.text("  /zm remove <id>                  delete one mark", NamedTextColor.GRAY));
-        sender.sendMessage(Component.text("  /zm clear <category|all>         delete a category (or everything)", NamedTextColor.GRAY));
-        sender.sendMessage(Component.text("  /zm doormark <doorId>            capture door body blocks by breaking them (no real break); stop/list/clear", NamedTextColor.GRAY));
-        sender.sendMessage(Component.text("  /zm reload                       reload marks.yml", NamedTextColor.GRAY));
-        sender.sendMessage(Component.text("  Categories: " + MarkManager.categoriesText(), NamedTextColor.AQUA));
-        sender.sendMessage(Component.text("  Saved to: plugins/ZombiesAA/marks.yml", NamedTextColor.DARK_GRAY));
+        reply(sender, NamedTextColor.GOLD, "ZombiesAA marks — /zm :", "ZombiesAA 标记 — /zm ：");
+        reply(sender, NamedTextColor.GRAY,
+                "  /zm add <category> <label...>    mark your standing location",
+                "  /zm add <分类> <标签…>    标记你站立的位置");
+        reply(sender, NamedTextColor.GRAY,
+                "  /zm block <category> <label...>  same, plus the block you look at (door/window/machine triggers)",
+                "  /zm block <分类> <标签…>  同上，并包含你注视的方块（门/窗/机器触发器）");
+        reply(sender, NamedTextColor.GRAY,
+                "  /zm list [category|all]          list saved marks",
+                "  /zm list [分类|all]          列出已保存的标记");
+        reply(sender, NamedTextColor.GRAY,
+                "  /zm tp <id>                      teleport to a mark",
+                "  /zm tp <id>                      传送到标记");
+        reply(sender, NamedTextColor.GRAY,
+                "  /zm remove <id>                  delete one mark",
+                "  /zm remove <id>                  删除一条标记");
+        reply(sender, NamedTextColor.GRAY,
+                "  /zm clear <category|all>         delete a category (or everything)",
+                "  /zm clear <分类|all>         删除某个分类（或全部）");
+        reply(sender, NamedTextColor.GRAY,
+                "  /zm doormark <doorId>            capture door body blocks by breaking them (no real break); stop/list/clear",
+                "  /zm doormark <门id>            通过破坏方块捕获门主体（不会真破坏）；stop/list/clear");
+        reply(sender, NamedTextColor.GRAY,
+                "  /zm reload                       reload marks.yml",
+                "  /zm reload                       重载 marks.yml");
+        replyf(sender, NamedTextColor.AQUA,
+                "  Categories: {0}", "  分类：{0}", MarkManager.categoriesText());
+        reply(sender, NamedTextColor.DARK_GRAY,
+                "  Saved to: plugins/ZombiesAA/marks.yml",
+                "  保存位置：plugins/ZombiesAA/marks.yml");
+    }
+
+    /** task-49: single-language reply for the sender's own locale (console English). */
+    private static void reply(final CommandSender sender, final NamedTextColor color,
+                              final String en, final String zh) {
+        sender.sendMessage(Component.text(TextLang.pick(LocalizedText.lang(sender), en, zh), color));
+    }
+
+    /** task-49: formatted bilingual reply; placeholders use {@code {0}}, {@code {1}}, ... */
+    private static void replyf(final CommandSender sender, final NamedTextColor color,
+                               final String en, final String zh, final Object... args) {
+        sender.sendMessage(Component.text(TextLang.fmt(LocalizedText.lang(sender), en, zh, args), color));
     }
 
     @Override

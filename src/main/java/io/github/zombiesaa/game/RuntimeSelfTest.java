@@ -5,6 +5,7 @@ import io.github.zombiesaa.map.ComponentDefinition;
 import io.github.zombiesaa.map.DoorDefinition;
 import io.github.zombiesaa.map.MapInterfaceText;
 import io.github.zombiesaa.map.MapDefinition;
+import io.github.zombiesaa.map.MapRuntime;
 import io.github.zombiesaa.map.RoundDefinition;
 import io.github.zombiesaa.map.SpawnPointDefinition;
 import io.github.zombiesaa.map.WindowDefinition;
@@ -19,7 +20,11 @@ import io.github.zombiesaa.weapon.WeaponType;
 import io.github.zombiesaa.zombie.CubeSpawnSafety;
 import io.github.zombiesaa.zombie.CubeSplitRules;
 import io.github.zombiesaa.zombie.DamageReductionRules;
+import io.github.zombiesaa.zombie.ElderGuardianWarningSequence;
 import io.github.zombiesaa.zombie.InstaKillRules;
+import io.github.zombiesaa.zombie.UfoDropRules;
+import io.github.zombiesaa.zombie.UfoOpeningAnimation;
+import io.github.zombiesaa.zombie.UfoVisualRules;
 import io.github.zombiesaa.zombie.ZombieAppearance;
 import io.github.zombiesaa.zombie.ZombieHead;
 import io.github.zombiesaa.zombie.ZombieKind;
@@ -31,6 +36,8 @@ import io.papermc.paper.datacomponent.item.UseEffects;
 import io.papermc.paper.datacomponent.item.consumable.ItemUseAnimation;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
+import net.kyori.adventure.title.Title;
 import org.bukkit.Bukkit;
 import org.bukkit.FluidCollisionMode;
 import org.bukkit.Location;
@@ -61,6 +68,7 @@ import org.bukkit.scoreboard.Scoreboard;
 import org.bukkit.util.RayTraceResult;
 import org.bukkit.util.Vector;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
@@ -630,12 +638,20 @@ final class RuntimeSelfTest {
                 "types=" + kindEntityTypes.size()
                         + (notSpawnable.length() == 0 ? "" : " not_spawnable=" + notSpawnable));
 
-        // M5 cube split (main gold source): blob / magma_blob are ordinary
-        // growing cubes — full NBT Size 9 (grow 1→2→4→9) with full-size HP
-        // 140/206 anchored to the 2026-12-20 user capture (the 140/206
-        // tier-to-species split is [remake]); Mega Blob / Mega Magma are the
-        // untouched 7-stage kings (NBT Size 23) from the user's live data
-        // (docs/AA_MegaBlob分裂7阶段.md).
+        // M5 cube rules — task-40 authority (Mega 7-stage chain) + task-37
+        // authority (ordinary blob growth):
+        //   Mega Blob / Mega Magma are the 7-stage kings (NBT Size 23 → 15 → 11
+        //   → 7 → 3 → 1 → 0) with HP 900 / 324 / 144 / 64 / 16 / 4 / 1 (first 3
+        //   plugin-specified, last 4 (Size+1)^2); each non-terminal death rolls
+        //   2–4 children and Size 0 is terminal. Mega Magma defense is
+        //   90 / 48 / 36 / 24 / 12 / 6 / 3 (stage-1 extra 90, else (Size+1)*3;
+        //   the old 54 is retired).
+        //   Ordinary blob / magma_blob are NOT part of the split chain: task-37
+        //   has them spawn at NBT Size 0 and grow to Slime cap Size 8 / Magma
+        //   cap Size 9 in ~25 s, HP Slime 25→150 / Magma 50→250. ZombieKind's
+        //   maxHealth() defaults are those full-size anchors 150/250 (the old
+        //   140/206 capture values are retired); the appearance slimeSize 9 is
+        //   only the skin template, spawnWaveZombieAt overrides it to 0.
         final ZombieAppearance blobSkin = ZombieAppearance.byId("blob");
         final ZombieAppearance magmaSkin = ZombieAppearance.byId("magma_blob");
         final ZombieAppearance megaSkin = ZombieAppearance.byId("mega_blob");
@@ -647,6 +663,9 @@ final class RuntimeSelfTest {
                 && megaSkin.entityType() == EntityType.SLIME && megaSkin.slimeSize() == 23
                 && megaMagmaSkin.entityType() == EntityType.MAGMA_CUBE && megaMagmaSkin.slimeSize() == 23;
         final boolean splitRules = CubeSplitRules.KING_SIZE == 23
+                && CubeSplitRules.TERMINAL_SIZE == 0
+                && CubeSplitRules.SPLIT_CHAIN_SIZES.length == 7
+                && CubeSplitRules.SPLIT_CHAIN_HEALTH.length == 7
                 && CubeSplitRules.nextSplitSize(23) == 15
                 && CubeSplitRules.nextSplitSize(15) == 11
                 && CubeSplitRules.nextSplitSize(11) == 7
@@ -654,29 +673,88 @@ final class RuntimeSelfTest {
                 && CubeSplitRules.nextSplitSize(3) == 1
                 && CubeSplitRules.nextSplitSize(1) == 0
                 && CubeSplitRules.nextSplitSize(0) == -1
+                && CubeSplitRules.nextSplitSize(24) == -1
+                && CubeSplitRules.nextSplitSize(4) == -1
+                && CubeSplitRules.splits(1) && !CubeSplitRules.splits(0)
+                && CubeSplitRules.chainStageIndex(23) == 0 && CubeSplitRules.chainStageIndex(0) == 6
+                && CubeSplitRules.chainStageIndex(4) == -1
                 && CubeSplitRules.splitHealth(23) == 900.0 && CubeSplitRules.splitHealth(15) == 324.0
                 && CubeSplitRules.splitHealth(11) == 144.0 && CubeSplitRules.splitHealth(7) == 64.0
+                && CubeSplitRules.splitHealth(3) == 16.0
                 && CubeSplitRules.splitHealth(1) == 4.0 && CubeSplitRules.splitHealth(0) == 1.0
-                && CubeSplitRules.MIN_CHILDREN == 2 && CubeSplitRules.MAX_CHILDREN == 4;
+                && CubeSplitRules.MIN_CHILDREN == 2 && CubeSplitRules.MAX_CHILDREN == 4
+                && CubeSplitRules.CHILD_ROLL_BOUND == 3
+                && CubeSplitRules.childCount(0) == 2 && CubeSplitRules.childCount(1) == 3
+                && CubeSplitRules.childCount(2) == 4
+                && CubeSplitRules.splitsOnDeath(ZombieKind.MEGA_BLOB)
+                && CubeSplitRules.splitsOnDeath(ZombieKind.MEGA_MAGMA)
+                && !CubeSplitRules.splitsOnDeath(ZombieKind.BLOB)
+                && !CubeSplitRules.splitsOnDeath(ZombieKind.MAGMA_BLOB)
+                && CubeSplitRules.splitChildKind(ZombieKind.MEGA_BLOB) == ZombieKind.BLOB
+                && CubeSplitRules.splitChildKind(ZombieKind.MEGA_MAGMA) == ZombieKind.MAGMA_BLOB
+                && CubeSplitRules.splitChildKind(ZombieKind.BLOB) == null;
+        // Mega Magma defense table 90 / 48 / 36 / 24 / 12 / 6 / 3 (old 54 retired).
+        final boolean megaMagmaArmorRules = CubeSplitRules.MEGA_MAGMA_KING_ARMOR == 90.0
+                && CubeSplitRules.SPLIT_CHAIN_MEGA_MAGMA_ARMOR.length == 7
+                && CubeSplitRules.megaMagmaArmor(23) == 90.0
+                && CubeSplitRules.megaMagmaArmor(15) == 48.0
+                && CubeSplitRules.megaMagmaArmor(11) == 36.0
+                && CubeSplitRules.megaMagmaArmor(7) == 24.0
+                && CubeSplitRules.megaMagmaArmor(3) == 12.0
+                && CubeSplitRules.megaMagmaArmor(1) == 6.0
+                && CubeSplitRules.megaMagmaArmor(0) == 3.0
+                && CubeSplitRules.megaMagmaArmor(30) == 90.0
+                && CubeSplitRules.megaMagmaArmor(18) == 57.0
+                && CubeSplitRules.megaMagmaArmor(-5) == 3.0
+                && DamageReductionRules.megaMagmaArmor(15) == 48.0;
         final boolean growthRules = CubeSplitRules.FULL_SIZE == 9
-                && CubeSplitRules.INITIAL_GROWTH_SIZE == 1
-                && CubeSplitRules.GROWTH_SIZES.length == 4
-                && CubeSplitRules.nextGrowthSize(1) == 2
-                && CubeSplitRules.nextGrowthSize(2) == 4
-                && CubeSplitRules.nextGrowthSize(4) == 9
-                && CubeSplitRules.nextGrowthSize(9) == -1
-                && CubeSplitRules.growthHealth(ZombieKind.BLOB, 1) == 1.0
-                && CubeSplitRules.growthHealth(ZombieKind.BLOB, 2) == 4.0
-                && CubeSplitRules.growthHealth(ZombieKind.BLOB, 4) == 16.0
-                && CubeSplitRules.growthHealth(ZombieKind.BLOB, 9) == 140.0
-                && CubeSplitRules.growthHealth(ZombieKind.MAGMA_BLOB, 9) == 206.0
-                && ZombieKind.BLOB.maxHealth() == 140.0
-                && ZombieKind.MAGMA_BLOB.maxHealth() == 206.0
+                && CubeSplitRules.INITIAL_GROWTH_SIZE == 0
+                && CubeSplitRules.BLOB_FULL_SIZE == 8
+                && CubeSplitRules.MAGMA_BLOB_FULL_SIZE == 9
+                && CubeSplitRules.BLOB_GROWTH_SIZES.length == 9
+                && CubeSplitRules.MAGMA_BLOB_GROWTH_SIZES.length == 10
+                && CubeSplitRules.GROWTH_SIZES.length == 10
+                && CubeSplitRules.nextGrowthSize(ZombieKind.BLOB, 0) == 1
+                && CubeSplitRules.nextGrowthSize(ZombieKind.BLOB, 7) == 8
+                && CubeSplitRules.nextGrowthSize(ZombieKind.BLOB, 8) == -1
+                && CubeSplitRules.nextGrowthSize(ZombieKind.MAGMA_BLOB, 0) == 1
+                && CubeSplitRules.nextGrowthSize(ZombieKind.MAGMA_BLOB, 8) == 9
+                && CubeSplitRules.nextGrowthSize(ZombieKind.MAGMA_BLOB, 9) == -1
+                && CubeSplitRules.nextGrowthSize(ZombieKind.MEGA_BLOB, 0) == -1
+                && CubeSplitRules.growthHealth(ZombieKind.BLOB, 0) == 25.0
+                && CubeSplitRules.growthHealth(ZombieKind.BLOB, 8) == 150.0
+                && CubeSplitRules.growthHealth(ZombieKind.MAGMA_BLOB, 0) == 50.0
+                && CubeSplitRules.growthHealth(ZombieKind.MAGMA_BLOB, 9) == 250.0
+                && CubeSplitRules.growthDefensePoints(ZombieKind.BLOB, 8) == 0.0
+                && CubeSplitRules.growthDefensePoints(ZombieKind.MAGMA_BLOB, 0) == 3.0
+                && CubeSplitRules.growthDefensePoints(ZombieKind.MAGMA_BLOB, 9) == 30.0
+                && ZombieKind.BLOB.maxHealth() == 150.0
+                && ZombieKind.MAGMA_BLOB.maxHealth() == 250.0
+                && ZombieKind.MEGA_BLOB.maxHealth() == 900.0
+                && ZombieKind.MEGA_MAGMA.maxHealth() == 900.0
                 && ZombieKind.BLOB.movementSpeed() == 0.30
                 && ZombieKind.MAGMA_BLOB.movementSpeed() == 0.30;
-        check(lines, counts, "cube.split.rules", cubeSkins && splitRules && growthRules,
-                "blob=SLIME/9/140HP magma=MAGMA_CUBE/9/206HP speed=0.30 mega=SLIME/23 mega_magma=MAGMA_CUBE/23 "
-                        + "chain 23>15>11>7>3>1>0 children 2-4 growth 1>2>4>9");
+        check(lines, counts, "cube.split.rules",
+                cubeSkins && splitRules && megaMagmaArmorRules && growthRules,
+                "mega=SLIME/23 HP900 mega_magma=MAGMA_CUBE/23 HP900 chain 23>15>11>7>3>1>0 "
+                        + "chainHP 900/324/144/64/16/4/1 armor 90/48/36/24/12/6/3 children 2-4 "
+                        + "size0 terminal; blob full Size8 HP25->150, magma full Size9 HP50->250 speed=0.30");
+
+        // Mega Magma armor table → flat 1.8 reduction (task-40): 90/48/36/24
+        // are capped at 80% (6 dmg -> 1.2), 12 -> 48% (3.12), 6 -> 24% (4.56),
+        // 3 -> 12% (5.28); the ×1.5 critical share ignores the layer (9 -> 9).
+        final boolean megaStageArmorDamageOk =
+                Math.abs(DamageReductionRules.applyArmor(90.0, 6.0, 0.0) - 1.2) < 1e-9
+                && Math.abs(DamageReductionRules.applyArmor(48.0, 6.0, 0.0) - 1.2) < 1e-9
+                && Math.abs(DamageReductionRules.applyArmor(36.0, 6.0, 0.0) - 1.2) < 1e-9
+                && Math.abs(DamageReductionRules.applyArmor(24.0, 6.0, 0.0) - 1.2) < 1e-9
+                && Math.abs(DamageReductionRules.applyArmor(12.0, 6.0, 0.0) - 3.12) < 1e-9
+                && Math.abs(DamageReductionRules.applyArmor(6.0, 6.0, 0.0) - 4.56) < 1e-9
+                && Math.abs(DamageReductionRules.applyArmor(3.0, 6.0, 0.0) - 5.28) < 1e-9
+                && Math.abs(DamageReductionRules.applyArmorWithBypass(48.0, 9.0, 0.0, 9.0) - 9.0) < 1e-9
+                && Math.abs(DamageReductionRules.applyArmorWithBypass(3.0, 9.0, 0.0, 9.0) - 9.0) < 1e-9;
+        check(lines, counts, "mega.magma.armor_table", megaStageArmorDamageOk,
+                "stages 90/48/36/24/12/6/3 -> 6 dmg 1.2/1.2/1.2/1.2/3.12/4.56/5.28; crit 9 ignores armor");
 
         // Real spawn probe for the two 12-block kings: size 23 + stage-1 HP 900;
         // Mega Magma also gets the 90 armour cap. Spawned high in open air and
@@ -1780,96 +1858,118 @@ final class RuntimeSelfTest {
                         + (mergedStaticNameY - mergedStaticPriceY) + "/"
                         + (mergedClaimTextY - mergedStaticNameY));
 
-        // ---- 2026-12-20 15:0x + 15:4x batch: vending machine body-box rule ---
-        // The player marked the whole Bumper Cars machine (“贩卖机整体”, 29
-        // blocks): main trigger = oak_button (14,72,-7) + 28 extra-triggers
-        // spanning x13..16 / y71..76 / z-9..-7. The front check is now a box
-        // over the whole trigger set: +Z is front, front = pz - (maxZ + 0.5)
-        // must be in (-0.25, 1.5], the player centre x must be in
-        // [minX, maxX + 1] = [13, 17] and |py - mainY| <= 1.0. Side, back,
-        // inside-body and too-far positions never pass; every column of the
-        // machine is reachable from the front.
+        // ---- 2026-12-20 17:2x batch: vending machine TOUCH rule (task-46) ----
+        // User feedback “售卖机碰到方块就能买”: the 15:4x front-only box
+        // (front ∈ (-0.25, 1.5], px ∈ [13, 17], |py - 72| ≤ 1.0) is replaced
+        // by a pure touch test against ANY of the 29 marked body blocks. The
+        // player hitbox [px±0.3] × [py, py+1.8] × [pz±0.3] must touch — or be
+        // within 0.25 blocks of — some marked block cube (gap ≤ 0.25 on every
+        // axis). Front, sides, back, corners and the top now pass; a player
+        // 0.7 or more from a face still fails; the machine stays
+        // exact-trigger-only (radius 0) so clicking an unmarked adjacent block
+        // never opens it.
         final ComponentDefinition vendingOnMap = map.component("real_perk_vending_bumper").orElse(null);
         final List<BlockPos> vendingBody = vendingOnMap == null ? List.of() : vendingOnMap.allTriggers();
-        final boolean vendingFrontOk =
+        final boolean vendingTouchOk =
                 vendingBody.size() == 29
                         && vendingBody.get(0).equals(new BlockPos(14, 72, -7))
+                        // front: hugging the oak_button face + the adjacent block centre
                         && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
-                                vendingBody, 14.5, 72.0, -5.5)       // straight in front, front 1.0
+                                vendingBody, 14.5, 72.0, -5.7)       // hugging the face (gap 0)
                         && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
-                                vendingBody, 16.5, 72.0, -6.0)       // right half, front 0.5
+                                vendingBody, 14.5, 72.0, -5.5)       // adjacent front block centre (gap 0.2)
                         && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
-                                vendingBody, 13.0, 72.0, -5.0)       // left edge, max depth 1.5 inclusive
+                                vendingBody, 16.5, 72.0, -6.5)       // right half, in the z=-7 recess (gap 0.2)
+                        // sides: touching the x=14 / x=16 columns from outside
                         && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
-                                vendingBody, 17.0, 72.0, -6.7)       // right edge, hugging (front -0.2)
+                                vendingBody, 13.5, 72.0, -7.5)       // left side (gap 0.2)
                         && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
-                                vendingBody, 14.5, 72.0, -6.7)       // hugging the body face
-                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
-                                vendingBody, 14.5, 72.0, -6.76)      // inside the body face (front -0.26)
-                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
-                                vendingBody, 12.5, 72.0, -5.5)       // left side
-                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
-                                vendingBody, 17.5, 72.0, -5.5)       // right side
-                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
-                                vendingBody, 12.99, 72.0, -5.5)      // just outside the footprint
-                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
-                                vendingBody, 17.01, 72.0, -5.5)
-                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
-                                vendingBody, 14.5, 72.0, -7.5)       // inside the body
-                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
-                                vendingBody, 14.5, 72.0, -8.5)       // behind the machine
-                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
-                                vendingBody, 14.5, 72.0, -4.9)       // 1.6 in front (> 1.5)
-                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
-                                vendingBody, 14.5, 72.0, -4.5)       // 2.0 blocks away
+                                vendingBody, 17.5, 72.0, -7.5)       // right side (gap 0.2)
                         && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
-                                vendingBody, 14.5, 73.0, -5.5)       // one block higher, within tolerance
+                                vendingBody, 12.5, 74.0, -7.5)       // left protrusion block (13,74,-8) one floor up
+                        // back and corners
+                        && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, 14.5, 72.0, -9.5)       // directly behind (gap 0.2)
+                        && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, 17.5, 72.0, -9.5)       // back-right corner (0.2 on X and Z)
+                        && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, 13.5, 72.0, -9.5)       // back-left corner
+                        // vertical: the 1.8-block hitbox spans several marked layers
+                        && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, 14.5, 74.5, -5.5)       // in front of the upper (14,74,-7) block
+                        && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, 15.5, 77.0, -7.5)       // standing on the top marked blocks (y=76)
+                        && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, 15.5, 77.2, -7.5)       // 0.2 above the roof, within tolerance
+                        // clearly too far / not touching any marked block
                         && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
-                                vendingBody, 14.5, 74.5, -5.5)       // too high (2.5 > 1.0)
+                                vendingBody, 14.5, 72.0, -5.4)       // front gap 0.3 (> 0.25)
                         && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
-                                vendingBody, 14.5, 70.9, -5.5)       // too low (1.1 > 1.0)
+                                vendingBody, 14.5, 72.0, -4.9)       // 0.8 in front of the face
                         && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
-                                vendingBody, 14.5, 75.0, -5.5)       // on top of the machine
+                                vendingBody, 14.5, 72.0, -4.5)       // 1.2 in front of the face
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, 18.0, 72.0, -7.5)       // right, gap 0.7 (one block away)
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, 18.5, 72.0, -7.5)       // right, gap 1.2
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, 14.5, 72.0, -10.0)      // back, gap 0.7
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, 14.5, 72.0, -10.5)      // back, gap 1.2
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, 15.5, 77.6, -7.5)       // 0.6 above the roof
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, 18.5, 72.0, -9.5)       // diagonal far corner
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, 14.5, 76.4, -5.5)       // too high in front
                         && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
                                 (List<BlockPos>) null, 14.5, 72.0, -5.5)
                         && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
                                 List.of(), 14.5, 72.0, -5.5)
                         && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
                                 vendingBody, Double.NaN, 72.0, -5.5)
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, Double.POSITIVE_INFINITY, 72.0, -5.5)
                         && io.github.zombiesaa.map.VendingInteractionRules
-                                .VENDING_INTERACTION_RANGE == 1.5
+                                .PLAYER_HITBOX_HALF_WIDTH == 0.3
                         && io.github.zombiesaa.map.VendingInteractionRules
-                                .VENDING_FRONT_MARGIN == 0.25
+                                .PLAYER_HITBOX_HEIGHT == 1.8
                         && io.github.zombiesaa.map.VendingInteractionRules
-                                .VENDING_VERTICAL_TOLERANCE == 1.0;
-        check(lines, counts, "vending.front_rule", vendingFrontOk,
+                                .VENDING_TOUCH_TOLERANCE == 0.25;
+        check(lines, counts, "vending.touch_rule", vendingTouchOk,
                 "body=" + vendingBody.size()
-                        + " front1.0=true rightHalf=true edges=true hug-0.2=true"
-                        + " insideFace=false side=false back=false far1.6=false"
-                        + " y+1=true y+2.5=false range=1.5 frontMargin=0.25 vTol=1.0");
+                        + " frontHug=true frontAdj=true rightRecess=true left=true right=true"
+                        + " back=true corners=true top=true gap0.3=false farFront=false"
+                        + " sideGap0.7=false backGap0.7=false roof0.6=false nan=false inf=false"
+                        + " hitbox=0.3x1.8 tolerance=0.25");
 
-        // Legacy single-block overloads: the block is treated as a 1x1 body,
-        // so the old button-column cases keep their previous answers.
+        // Single-block overloads use the same touch rule: the one block is the
+        // whole body, so touching it from front, either side, behind or on top
+        // passes; a gap of 0.6 or more fails.
         final boolean vendingSingleOk =
                 io.github.zombiesaa.map.VendingInteractionRules.isInFront(
-                        14, 72, -7, 14.5, 72.0, -5.5)       // straight in front, 1.0 block
+                        14, 72, -7, 14.5, 72.0, -5.5)       // front, gap 0.2
                         && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
-                                14, 72, -7, 14.5, 72.0, -6.6)   // hugging the panel, front 0.4
-                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
-                                14, 72, -7, 16.5, 72.0, -7.5)   // beside the machine
-                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
-                                14, 72, -7, 14.5, 72.0, -8.5)   // behind the machine
-                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
-                                14, 72, -7, 14.5, 72.0, -4.5)   // 2.0 blocks away (> 1.5 range)
-                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
-                                14, 72, -7, 16.0, 72.0, -6.0)   // right of the single button block
+                                14, 72, -7, 14.5, 72.0, -6.7)   // hugging the panel
                         && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
-                                14, 72, -7, 14.5, 73.0, -5.5)   // one block higher, within tolerance
+                                14, 72, -7, 15.5, 72.0, -6.5)   // right side, gap 0.2
+                        && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                14, 72, -7, 13.5, 72.0, -6.5)   // left side, gap 0.2
+                        && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                14, 72, -7, 14.5, 72.0, -7.5)   // behind, gap 0.2
+                        && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                14, 72, -7, 14.5, 73.0, -6.5)   // standing on top of the block
                         && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
-                                14, 72, -7, 14.5, 74.5, -5.5);  // too high (2.5 > 1.0)
+                                14, 72, -7, 16.0, 72.0, -6.5)   // right, gap 0.7
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                14, 72, -7, 14.5, 72.0, -4.5)   // front, gap 1.2
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                14, 72, -7, 14.5, 72.0, -8.0)   // behind, gap 0.7
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                14, 72, -7, 14.5, 73.6, -6.5);  // 0.6 above the block
         check(lines, counts, "vending.single_block_compat", vendingSingleOk,
-                "front1.0=true hug0.4=true side=false back=false far2.0=false"
-                        + " rightOfButton=false y+1=true y+2.5=false");
+                "front=true hug=true rightSide=true leftSide=true back=true onTop=true"
+                        + " sideGap0.7=false frontGap1.2=false backGap0.7=false above0.6=false");
 
         final BlockPos vendingTrigger = new BlockPos(14, 72, -7);
         final ComponentDefinition vendingDef = new ComponentDefinition(
@@ -1880,11 +1980,13 @@ final class RuntimeSelfTest {
                 "", "", 0L, 0, 0.0, List.of(new BlockPos(16, 72, -8)), false, false, "");
         check(lines, counts, "vending.component_overload",
                 io.github.zombiesaa.map.VendingInteractionRules.isInFront(
-                        vendingDef, 16.5, 72.0, -6.0)         // right half via the extra trigger
+                        vendingDef, 17.5, 72.0, -7.5)         // right side of the extra trigger (16,72,-8)
                         && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
-                                vendingDef, 14.5, 72.0, -5.5)  // left half via the main trigger
+                                vendingDef, 16.5, 72.0, -6.5)  // front of the extra trigger
+                        && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingDef, 14.5, 72.0, -5.5)  // front of the main trigger
                         && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
-                                nonVendingDef, 16.5, 72.0, -6.0)
+                                nonVendingDef, 17.5, 72.0, -7.5)
                         && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
                                 (ComponentDefinition) null, 14.5, 72.0, -5.5)
                         && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
@@ -1893,12 +1995,14 @@ final class RuntimeSelfTest {
                                 vendingTrigger, 14.5, 72.0, -8.5)
                         && vendingOnMap != null
                         && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
-                                vendingOnMap, 16.5, 72.0, -6.0)
+                                vendingOnMap, 17.5, 72.0, -7.5)    // real map, right side
+                        && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingOnMap, 14.5, 72.0, -9.5)    // real map, back
                         && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
-                                vendingOnMap, 17.5, 72.0, -5.5),
-                "component allTriggers rightHalf=true mainHalf=true nonVending=false"
-                        + " nullComponent=false nullTrigger=false triggerOverload back=false"
-                        + " mapRightHalf=true mapSide=false");
+                                vendingOnMap, 17.5, 72.0, -5.5),   // real map, diagonal far
+                "component allTriggers extraRight=true extraFront=true mainFront=true"
+                        + " nonVending=false nullComponent=false nullTrigger=false"
+                        + " singleBackGap1.2=false mapRight=true mapBack=true mapDiagFar=false");
 
         // Exact-only: radius 0 in aa.yml means componentNear never falls back
         // to adjacent unmarked blocks; every marked block resolves via componentAt.
@@ -1915,6 +2019,65 @@ final class RuntimeSelfTest {
         check(lines, counts, "vending.exact_only", vendingExactOnly,
                 "radius=" + (vendingOnMap == null ? "null" : vendingOnMap.radius())
                         + " all29Exact=true adjacentAt=false adjacentNear=false");
+
+        // ---- 2026-12-20 17:2x batch: door-opened banner is a SUBTITLE (task-45) ----
+        // The "<player> opened <door>!" line used to be the big title; it is
+        // now the subtitle while the big title line stays empty. Chat still
+        // gets the same Component and the banner timing is unchanged
+        // (500/3000/500 ms = 4 s). Assert the exact component + timing from
+        // the same factories broadcastDoorOpened uses.
+        final Component doorLine = MapRuntime.doorOpenedMessage("Steve", "Bumper Cars");
+        final Component doorExpected = Component.text("Steve", NamedTextColor.AQUA)
+                .append(Component.text(" opened ", NamedTextColor.GRAY))
+                .append(Component.text("Bumper Cars", NamedTextColor.GREEN, TextDecoration.BOLD))
+                .append(Component.text("!", NamedTextColor.GRAY));
+        final Title doorBanner = MapRuntime.doorOpenedTitle("Steve", "Bumper Cars");
+        final boolean doorBannerOk = doorLine.equals(doorExpected)
+                && doorBanner.title().equals(Component.empty())
+                && doorBanner.subtitle().equals(doorExpected)
+                && Duration.ofMillis(500).equals(doorBanner.times().fadeIn())
+                && Duration.ofMillis(3000).equals(doorBanner.times().stay())
+                && Duration.ofMillis(500).equals(doorBanner.times().fadeOut())
+                && doorBanner.times().fadeIn().plus(doorBanner.times().stay())
+                        .plus(doorBanner.times().fadeOut()).equals(Duration.ofSeconds(4));
+        check(lines, counts, "door.opened.subtitle_banner", doorBannerOk,
+                "titleEmpty=" + doorBanner.title().equals(Component.empty())
+                        + " chatMatchesSubtitle=" + doorLine.equals(doorBanner.subtitle())
+                        + " timesMs=" + doorBanner.times().fadeIn().toMillis() + "/"
+                        + doorBanner.times().stay().toMillis() + "/"
+                        + doorBanner.times().fadeOut().toMillis());
+
+        // ---- 2026-12-20 17:2x batch: Ultimate Machine floating ANVIL removed (task-48) ----
+        // spawnComponentDisplays() asks componentDisplayIcon(type, weaponId)
+        // (pure type table in ComponentDisplayRules): ULTIMATE_MACHINE -> null
+        // means no drop Item is spawned or registered. Its name/price
+        // hologram text is asserted above (m4.hologram.ultimate_machine) and
+        // stays unchanged. Armor Shop and Lucky Chest stay icon-less; every
+        // other machine keeps its icon.
+        final boolean displayIconsOk =
+                MapRuntime.componentDisplayIcon(ComponentType.ULTIMATE_MACHINE, "") == null
+                        && MapRuntime.componentDisplayIcon(ComponentType.ARMOR_SHOP, "") == null
+                        && MapRuntime.componentDisplayIcon(ComponentType.LUCKY_CHEST, "") == null
+                        && MapRuntime.componentDisplayIcon(ComponentType.PERK_MACHINE, "")
+                                == Material.ENCHANTED_BOOK
+                        && MapRuntime.componentDisplayIcon(ComponentType.PERK_VENDING, "")
+                                == Material.ENCHANTED_BOOK
+                        && MapRuntime.componentDisplayIcon(ComponentType.TEAM_MACHINE, "")
+                                == Material.COMPARATOR
+                        && MapRuntime.componentDisplayIcon(ComponentType.POWER_SWITCH, "")
+                                == Material.LEVER
+                        && MapRuntime.componentDisplayIcon(ComponentType.AMMO_REFILL, "")
+                                == Material.ARROW
+                        && MapRuntime.componentDisplayIcon(ComponentType.WEAPON_SHOP, "rifle")
+                                == WeaponItemFactory.materialFor(WeaponType.RIFLE)
+                        && MapRuntime.componentDisplayIcon(ComponentType.WEAPON_SHOP, "no_such_weapon")
+                                == Material.CHEST
+                        && MapRuntime.componentDisplayIcon(null, "") == null;
+        check(lines, counts, "m4.display_icon.ultimate_removed", displayIconsOk,
+                "ultimate=null armor=null lucky=null perk=ENCHANTED_BOOK vending=ENCHANTED_BOOK"
+                        + " team=COMPARATOR power=LEVER ammo=ARROW rifleShop="
+                        + MapRuntime.componentDisplayIcon(ComponentType.WEAPON_SHOP, "rifle")
+                        + " unknownWeapon=CHEST");
 
         // ---- 2026-12-20 15:0x batch: window repair reach 2.0 ------------------
         // AA repair carpet: trigger (-14,71,7); 2.0 horizontal blocks from the
@@ -2109,8 +2272,376 @@ final class RuntimeSelfTest {
                 "reviverEn=" + reviveBarEn + " reviverZh=" + reviveBarZh
                         + " downedEn=" + downedBarEn + " downedZh=" + downedBarZh);
 
+        // ---- 2026-12-21 task-53: R10+ UFO opening animation (r10dymaticopen.schem) ----
+        // Decoded data is frozen in UfoOpeningAnimation (see tools/parse_r10_ufo_schem.py):
+        // three poses (deep → middle → shallow) of lime glass panes under the
+        // central UFO; 163/77/63 blocks including 8 static rim trapdoors each,
+        // of which only the 155/69/55 = 279 lime panes are ever placed; the 3
+        // red_wool markers are never placed. World box x -4..4 / y 97..103 /
+        // z 8..16 under the UFO bottom (0,105,12)=smooth_stone.
+        final List<UfoOpeningAnimation.Frame> ufoFrames = UfoOpeningAnimation.frames();
+        boolean ufoOpeningTableOk = ufoFrames.size() == 3
+                && ufoFrames.get(0).blockCount() == 163
+                && ufoFrames.get(1).blockCount() == 77
+                && ufoFrames.get(2).blockCount() == 63
+                && ufoFrames.get(0).glassPanes().size() == 155
+                && ufoFrames.get(1).glassPanes().size() == 69
+                && ufoFrames.get(2).glassPanes().size() == 55
+                && ufoFrames.get(0).rimTrapdoors().size() == 8
+                && ufoFrames.get(1).rimTrapdoors().size() == 8
+                && ufoFrames.get(2).rimTrapdoors().size() == 8
+                && UfoOpeningAnimation.animatedBlocks().size() == 279
+                && UfoOpeningAnimation.markers().size() == 3
+                && UfoOpeningAnimation.allFrameBlocks().size() == 303
+                && UfoOpeningAnimation.worldRimTrapdoors().size() == 8
+                && UfoOpeningAnimation.TOTAL_PANE_BLOCKS == 279
+                && UfoOpeningAnimation.TOTAL_FRAME_BLOCKS == 303
+                && UfoOpeningAnimation.PANE_SHAPE_COUNT == 11
+                && UfoOpeningAnimation.FRAME_COUNT == 3
+                && UfoOpeningAnimation.FRAME_DEPTH == 9
+                && UfoOpeningAnimation.FRAME_STRIDE == 15
+                && UfoOpeningAnimation.WORLD_UFO_BOTTOM_Y == 105
+                && UfoOpeningAnimation.WORLD_ANIMATION_TOP_Y == 103
+                && UfoOpeningAnimation.defaultTotalTicks() == 36
+                && UfoOpeningAnimation.defaultDurationMillis() == 1800L;
+        boolean ufoNoRedWoolInFrames = true;
+        boolean ufoAnimatedOnlyPanes = true;
+        boolean ufoInsideBox = true;
+        final java.util.Set<String> ufoAnimatedPositions = new java.util.HashSet<>();
+        for (final UfoOpeningAnimation.Frame frame : ufoFrames) {
+            ufoNoRedWoolInFrames &= !frame.containsRedWool();
+            for (final UfoOpeningAnimation.Block b : frame.blocks()) {
+                ufoNoRedWoolInFrames &= !b.isMarker() && !b.state().contains("red_wool");
+            }
+        }
+        for (final UfoOpeningAnimation.Block b : UfoOpeningAnimation.animatedBlocks()) {
+            ufoAnimatedOnlyPanes &= b.isPane() && !b.isMarker() && !b.isTrapdoor()
+                    && b.state().startsWith("minecraft:lime_stained_glass_pane[")
+                    && !b.state().contains("red_wool");
+            ufoInsideBox &= b.worldX() >= -4 && b.worldX() <= 4
+                    && b.worldY() >= 97 && b.worldY() <= 103
+                    && b.worldZ() >= 8 && b.worldZ() <= 16;
+            ufoAnimatedPositions.add(ufoPosKey(b));
+        }
+        for (final UfoOpeningAnimation.Block m : UfoOpeningAnimation.markers()) {
+            ufoNoRedWoolInFrames &= m.isMarker() && "minecraft:red_wool".equals(m.state())
+                    && !ufoAnimatedPositions.contains(ufoPosKey(m));
+        }
+        // The 8 static rim trapdoors (world y=103, identical in all poses and
+        // already present in the world) are never part of the placed set: no
+        // animated pane shares a position with them.
+        final java.util.Set<String> ufoRimKeys = new java.util.HashSet<>();
+        for (final UfoOpeningAnimation.Block r : UfoOpeningAnimation.worldRimTrapdoors()) {
+            ufoRimKeys.add(ufoPosKey(r));
+        }
+        boolean ufoNoRimOverlap = ufoRimKeys.size() == 8;
+        for (final String key : ufoAnimatedPositions) {
+            ufoNoRimOverlap &= !ufoRimKeys.contains(key);
+        }
+        final boolean ufoOpeningDigestOk = "ff3877cab3359948a6918fc010b09eddaf7cbd5e2cd26c4317ee069143092546"
+                .equals(UfoOpeningAnimation.canonicalDigest());
+        check(lines, counts, "ufo.opening.table",
+                ufoOpeningTableOk && ufoNoRedWoolInFrames && ufoAnimatedOnlyPanes && ufoInsideBox
+                        && ufoNoRimOverlap && ufoAnimatedPositions.size() == 158 && ufoOpeningDigestOk,
+                "frames=3 blocks=163/77/63 panes=155/69/55 rim=8/8/8 animatedBlocks=279 (158 distinct "
+                        + "positions, none on the rim) markers=3 red_wool never placed box=x[-4..4],y[97..103],z[8..16] "
+                        + "digest=" + UfoOpeningAnimation.canonicalDigest().substring(0, 8));
+
+        // Task-53 schedule + task-39 timing contract: 3 passes × 3 poses × 4
+        // ticks = 36 ticks = 1.8 s. The 15 Elder Guardian warning sounds stay
+        // on round ticks 0..170 (30 ticks of silence), R10 wave0 stays at
+        // 10 s = 200 ticks, so the opening ends 164 ticks before wave0 and the
+        // animation never shifts the warning ticks or the airdrop wave.
+        final List<UfoOpeningAnimation.Step> ufoSchedule = UfoOpeningAnimation.defaultSchedule();
+        final RoundDefinition ufoR10 = map.round(10).orElse(null);
+        final int ufoR10Wave0Ticks = ufoR10 == null || ufoR10.waves().isEmpty() ? -1
+                : ufoR10.waves().get(0).atSeconds() * 20;
+        final int[] ufoWarningOffsets = ElderGuardianWarningSequence.offsets();
+        final boolean ufoOpeningScheduleOk =
+                UfoOpeningAnimation.defaultTotalTicks() == 36
+                && UfoOpeningAnimation.defaultDurationMillis() == 1800L
+                && ufoSchedule.size() == 9
+                && UfoOpeningAnimation.totalTicks(ufoSchedule) == 36
+                && UfoOpeningAnimation.withinTaskBounds(ufoSchedule)
+                && UfoOpeningAnimation.frameAtTick(0L) == 0
+                && UfoOpeningAnimation.frameAtTick(3L) == 0
+                && UfoOpeningAnimation.frameAtTick(4L) == 1
+                && UfoOpeningAnimation.frameAtTick(8L) == 2
+                && UfoOpeningAnimation.frameAtTick(35L) == 2
+                && UfoOpeningAnimation.frameAtTick(36L) == -1
+                && ufoSchedule.get(0).ticks() == 4 && ufoSchedule.get(8).ticks() == 4
+                && ufoSchedule.get(0).frameIndex() == 0 && ufoSchedule.get(2).frameIndex() == 2
+                && ufoSchedule.get(8).frameIndex() == 2;
+        check(lines, counts, "ufo.opening.schedule", ufoOpeningScheduleOk,
+                "passes=3 ticks/pose=4 total=36 ticks=1.8s steps=9 withinTaskBounds="
+                        + UfoOpeningAnimation.withinTaskBounds(ufoSchedule)
+                        + " frameAtTick(0/4/8/35/36)=" + UfoOpeningAnimation.frameAtTick(0L) + "/"
+                        + UfoOpeningAnimation.frameAtTick(4L) + "/" + UfoOpeningAnimation.frameAtTick(8L)
+                        + "/" + UfoOpeningAnimation.frameAtTick(35L) + "/"
+                        + UfoOpeningAnimation.frameAtTick(36L));
+        final boolean ufoTask39TimingOk = UfoDropRules.isDropRound(10)
+                && !UfoDropRules.isDropRound(9)
+                && UfoDropRules.isDropWave(10, 0)
+                && ElderGuardianWarningSequence.UFO_START_TICK == 0
+                && ElderGuardianWarningSequence.LEAD_TICKS == 170
+                && ElderGuardianWarningSequence.UFO_SILENCE_BEFORE_WAVE_TICKS == 30
+                && ufoWarningOffsets.length == 15
+                && ufoWarningOffsets[0] == 0 && ufoWarningOffsets[14] == 170
+                && ufoR10Wave0Ticks == 200
+                && ufoR10Wave0Ticks - ElderGuardianWarningSequence.LEAD_TICKS == 30
+                && ufoR10Wave0Ticks - UfoOpeningAnimation.defaultTotalTicks() == 164
+                && UfoOpeningAnimation.defaultTotalTicks() < ufoR10Wave0Ticks
+                && ElderGuardianWarningSequence.planWarningStarts(true).equals(List.of(0));
+        check(lines, counts, "ufo.opening.r10_timing_contract", ufoTask39TimingOk,
+                "R10 dropRound=true R9=false R10 wave0=" + ufoR10Wave0Ticks + "t warning="
+                        + ufoWarningOffsets[0] + ".." + ufoWarningOffsets[14] + " ("
+                        + ufoWarningOffsets.length + " sounds) animation=0.."
+                        + (UfoOpeningAnimation.defaultTotalTicks() - 1) + " end="
+                        + UfoOpeningAnimation.defaultTotalTicks() + "t buffer="
+                        + (ufoR10Wave0Ticks - UfoOpeningAnimation.defaultTotalTicks())
+                        + "t (warning end + 30t = wave0, unchanged)");
+
+        // Task-39 static curtain vs task-53 opening: both use the y=103 pane
+        // layer (task-39 beam starts at y=104, panes y=103..96; opening top
+        // layer y=103), and 36 of the 43 static curtain positions coincide
+        // with frame-0 panes — hence the runtime defers setupUfoVisualsForRound()
+        // until the opening finishes (tick 36) instead of letting both layers
+        // fight over the same session-block records.
+        final java.util.Set<String> ufoCurtainPositions = new java.util.HashSet<>();
+        for (final UfoVisualRules.Pane pane : UfoVisualRules.defaultPanePositions()) {
+            ufoCurtainPositions.add(pane.x() + "," + pane.y() + "," + pane.z());
+        }
+        int ufoCurtainOverlapFrame0 = 0;
+        for (final UfoOpeningAnimation.Block b : ufoFrames.get(0).glassPanes()) {
+            if (ufoCurtainPositions.contains(ufoPosKey(b))) {
+                ufoCurtainOverlapFrame0++;
+            }
+        }
+        final boolean ufoStaticOrderOk = ufoCurtainPositions.size() == 43
+                && ufoCurtainOverlapFrame0 == 36
+                && UfoVisualRules.BEAM_START_Y == UfoOpeningAnimation.WORLD_ANIMATION_TOP_Y + 1
+                && UfoVisualRules.CENTER_X == UfoOpeningAnimation.WORLD_UFO_CENTER_X
+                && UfoVisualRules.CENTER_Z == UfoOpeningAnimation.WORLD_UFO_CENTER_Z
+                && UfoVisualRules.SMOOTH_STONE_Y == UfoOpeningAnimation.WORLD_ANIMATION_TOP_Y + 1;
+        check(lines, counts, "ufo.opening.static_curtain_overlap", ufoStaticOrderOk,
+                "static curtain panes=" + ufoCurtainPositions.size()
+                        + " overlap with opening frame0=" + ufoCurtainOverlapFrame0
+                        + " (same top pane layer y=103) -> static anchors/curtain are laid only after tick "
+                        + UfoOpeningAnimation.defaultTotalTicks());
+
+        // Selective rollback model (pure): playing the default schedule and
+        // applying the per-switch diff (panesToRestoreOnSwitch) leaves exactly
+        // the current pose's panes placed after every step; the finish cleanup
+        // (panesToRestoreOnSwitch(frame, -1)) restores the last pose's 55 panes
+        // to an empty placed set. Only lime panes ever appear in these lists
+        // (never red_wool, never the rim trapdoors), matching the runtime's
+        // "restore only the animation's own positions via restoreSessionBlocks".
+        final java.util.Set<String> ufoSimulatedPlaced = new java.util.HashSet<>();
+        boolean ufoRestoreModelOk = true;
+        int ufoPrevFrame = -1;
+        for (final UfoOpeningAnimation.Step step : ufoSchedule) {
+            final int f = step.frameIndex();
+            if (ufoPrevFrame >= 0 && ufoPrevFrame != f) {
+                for (final UfoOpeningAnimation.Block b
+                        : UfoOpeningAnimation.panesToRestoreOnSwitch(ufoPrevFrame, f)) {
+                    ufoRestoreModelOk &= b.isPane() && !b.isMarker() && !b.isTrapdoor()
+                            && ufoSimulatedPlaced.remove(ufoPosKey(b));
+                }
+            }
+            final java.util.Set<String> expectedNow = new java.util.HashSet<>();
+            for (final UfoOpeningAnimation.Block b : UfoOpeningAnimation.frame(f).glassPanes()) {
+                ufoRestoreModelOk &= b.isPane() && !b.isMarker() && !b.isTrapdoor();
+                ufoSimulatedPlaced.add(ufoPosKey(b));
+                expectedNow.add(ufoPosKey(b));
+            }
+            ufoRestoreModelOk &= ufoSimulatedPlaced.equals(expectedNow);
+            ufoPrevFrame = f;
+        }
+        int ufoFinalRestore = 0;
+        for (final UfoOpeningAnimation.Block b : UfoOpeningAnimation.panesToRestoreOnSwitch(ufoPrevFrame, -1)) {
+            ufoRestoreModelOk &= b.isPane() && ufoSimulatedPlaced.remove(ufoPosKey(b));
+            ufoFinalRestore++;
+        }
+        ufoRestoreModelOk &= ufoSimulatedPlaced.isEmpty() && ufoFinalRestore == 55
+                && UfoOpeningAnimation.panesToRestoreOnSwitch(-1, 0).isEmpty()
+                && UfoOpeningAnimation.panesToRestoreOnSwitch(2, 99).isEmpty();
+        check(lines, counts, "ufo.opening.selective_restore_model", ufoRestoreModelOk,
+                "9-step diff keeps placed==current pose; finish restores " + ufoFinalRestore
+                        + " panes -> placed empty; restore lists contain only lime panes");
+
+        // ---- task-52: fixed-round PowerUp designated-monster drop table (wiring) ----
+        // Pure factory verification (no player / world interaction needed): the
+        // round-start schedule now assigns each scheduled power-up to a
+        // designated tracked monster of the round (PowerUpDropAssignments) and
+        // drops it at that monster's death location; nothing is spawned on the
+        // floor at round start. Also verifies the M4Runtime facade methods the
+        // ZombieManager hooks call, and the hover block-Y fix numbers.
+        final java.util.UUID p52Ik = new java.util.UUID(0L, 5_201L);
+        final java.util.UUID p52Ma = new java.util.UUID(0L, 5_202L);
+        final java.util.UUID p52Shop = new java.util.UUID(0L, 5_203L);
+        final io.github.zombiesaa.components.PowerUpDropAssignments p52Table =
+                new io.github.zombiesaa.components.PowerUpDropAssignments();
+        p52Table.prepareRound(5,
+                io.github.zombiesaa.components.PowerUpScheduleRules.dropsForRound(5, 1, 1, 1), 20);
+        boolean p52TableOk = p52Table.designatedOrdinals().equals(List.of(5, 10, 15))
+                && p52Table.pendingCount() == 3;
+        for (int s = 1; s <= 4; s++) {
+            p52TableOk &= p52Table.onZombieSpawned(new java.util.UUID(0L, 5_300L + s)) == null;
+        }
+        p52TableOk &= p52Table.onZombieSpawned(p52Ik)
+                == io.github.zombiesaa.components.PowerUpType.INSTA_KILL;
+        for (int s = 6; s <= 9; s++) {
+            p52TableOk &= p52Table.onZombieSpawned(new java.util.UUID(0L, 5_300L + s)) == null;
+        }
+        p52TableOk &= p52Table.onZombieSpawned(p52Ma)
+                == io.github.zombiesaa.components.PowerUpType.MAX_AMMO;
+        for (int s = 11; s <= 14; s++) {
+            p52TableOk &= p52Table.onZombieSpawned(new java.util.UUID(0L, 5_300L + s)) == null;
+        }
+        p52TableOk &= p52Table.onZombieSpawned(p52Shop)
+                == io.github.zombiesaa.components.PowerUpType.SHOPPING_SPREE;
+        p52TableOk &= p52Table.onZombieKilled(new java.util.UUID(0L, 5_999L)) == null
+                && p52Table.onZombieKilled(p52Ik)
+                == io.github.zombiesaa.components.PowerUpType.INSTA_KILL
+                && p52Table.onZombieKilled(p52Ik) == null
+                && p52Table.onZombieKilled(p52Ma)
+                == io.github.zombiesaa.components.PowerUpType.MAX_AMMO;
+        final List<io.github.zombiesaa.components.PowerUpType> p52Left =
+                p52Table.onRoundCleared();
+        p52TableOk &= p52Left.equals(List.of(io.github.zombiesaa.components.PowerUpType.SHOPPING_SPREE))
+                && p52Table.onZombieKilled(p52Shop) == null
+                && p52Table.onZombieSpawned(new java.util.UUID(0L, 5_998L)) == null
+                && p52Table.pendingCount() == 0;
+        check(lines, counts, "powerup.task52.designated_kill_drop_cleanup", p52TableOk,
+                "R5 3 drops -> ordinals 5/10/15; non-designated kills drop nothing; designated carriers drop "
+                        + "once; round clear discards the rest and kills after clear drop nothing; left="
+                        + p52Left);
+
+        boolean p52ScheduleOk = io.github.zombiesaa.components.PowerUpScheduleRules
+                        .dropsForRound(102, 1, 1, 1)
+                        .equals(List.of(io.github.zombiesaa.components.PowerUpType.MAX_AMMO))
+                && io.github.zombiesaa.components.PowerUpScheduleRules.dropsForRound(102, 2, 2, 3)
+                        .equals(List.of(io.github.zombiesaa.components.PowerUpType.MAX_AMMO))
+                && io.github.zombiesaa.components.PowerUpScheduleRules.dropsForRound(55, 1, 1, 1)
+                        .equals(List.of(io.github.zombiesaa.components.PowerUpType.SHOPPING_SPREE))
+                && io.github.zombiesaa.components.PowerUpScheduleRules.dropsForRound(105, 1, 1, 1)
+                        .equals(List.of(io.github.zombiesaa.components.PowerUpType.SHOPPING_SPREE));
+        for (final int bossRound : io.github.zombiesaa.components.PowerUpScheduleRules.bossRounds()) {
+            p52ScheduleOk &= io.github.zombiesaa.components.PowerUpScheduleRules
+                    .dropsForRound(bossRound, 1, 1, 1).isEmpty();
+        }
+        check(lines, counts, "powerup.task52.schedule_sets_kept", p52ScheduleOk,
+                "3 independent patterns untouched: R102 both MA patterns keep Max Ammo, R55/R105 Shopping, "
+                        + "boss rounds empty");
+
+        final boolean p52HoverOk =
+                io.github.zombiesaa.components.PowerUpHoverRules.hoverItemY(72.0, 72.0, true) == 74.0
+                        && io.github.zombiesaa.components.PowerUpHoverRules.hoverItemY(72.0, 1.0, true) == 74.0
+                        && io.github.zombiesaa.components.PowerUpHoverRules.hoverItemY(72.0, 1.0, true) != 3.0
+                        && io.github.zombiesaa.components.PowerUpHoverRules.acceptableSurface(72.0, 72.0)
+                        && !io.github.zombiesaa.components.PowerUpHoverRules.acceptableSurface(72.0, 1.0)
+                        && io.github.zombiesaa.components.PowerUpHoverRules.lowestScanY(72.0, -64) == 64
+                        && io.github.zombiesaa.components.PowerUpHoverRules.footprintOffsets().size() == 9;
+        check(lines, counts, "powerup.task52.hover_block_y_fix", p52HoverOk,
+                "world top = blockY + local box maxY (71+1.0=72 -> item 74.0); raw local 1.0 -> 74.0 not 3.0; "
+                        + "bounded scan y>=64; 9-sample footprint");
+
+        boolean p52FacadeOk;
+        try {
+            final Class<?> m4 = io.github.zombiesaa.components.M4Runtime.class;
+            p52FacadeOk = m4.getMethod("onRoundStartedPowerUps", int.class, int.class) != null
+                    && m4.getMethod("onZombieSpawned", java.util.UUID.class, int.class) != null
+                    && m4.getMethod("onZombieKilled", java.util.UUID.class, org.bukkit.Location.class,
+                    double.class, int.class) != null
+                    && m4.getMethod("onRoundClearedPowerUps") != null
+                    && m4.getMethod("onZombiesClearedPowerUps") != null
+                    && m4.getMethod("onRoundSkippedPowerUps") != null
+                    && m4.getMethod("onZombieKilled", org.bukkit.Location.class,
+                    double.class, int.class) != null;
+        } catch (final ReflectiveOperationException ex) {
+            p52FacadeOk = false;
+        }
+        check(lines, counts, "powerup.task52.m4_facade_wiring", p52FacadeOk,
+                "M4Runtime: onRoundStartedPowerUps/onZombieSpawned/onZombieKilled(UUID,..)/"
+                        + "onRoundClearedPowerUps/onZombiesClearedPowerUps/onRoundSkippedPowerUps + legacy kill overload");
+
+        // ---- task-49 final: global EN/ZH localisation at the runtime helper layer ----
+        // Historical EN assertions above stay untouched (old no-lang APIs are EN
+        // delegates); these pin the new per-language renderers and the task-45
+        // subtitle banner in Chinese as well.
+        final net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer plain49 =
+                net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText();
+        final Component doorZh = io.github.zombiesaa.map.MapRuntime.doorOpenedMessage(
+                "Steve", "Bumper Cars", "zh");
+        final Title doorZhBanner = io.github.zombiesaa.map.MapRuntime.doorOpenedTitle(
+                "Steve", "Bumper Cars", "zh");
+        check(lines, counts, "i18n.door_prompts_subtitle_zh",
+                "Steve 打开了 碰碰车！".equals(plain49.serialize(doorZh))
+                        && doorZhBanner.title().equals(Component.empty())
+                        && doorZhBanner.subtitle().equals(doorZh)
+                        && Duration.ofMillis(500).equals(doorZhBanner.times().fadeIn())
+                        && Duration.ofMillis(3000).equals(doorZhBanner.times().stay())
+                        && Duration.ofMillis(500).equals(doorZhBanner.times().fadeOut())
+                        && MapInterfaceText.componentHint(ComponentType.PERK_VENDING, "zh")
+                                .equals("右键点击打开！")
+                        && MapInterfaceText.componentHint(ComponentType.ARMOR_SHOP, "zh")
+                                .equals("右键点击购买。")
+                        && MapInterfaceText.doorPrompt("zh").equals("右键点击打开。")
+                        && MapInterfaceText.windowPrompt("zh").equals("潜行以修复窗户。"),
+                "doorZh=" + plain49.serialize(doorZh)
+                        + " titleEmpty=" + doorZhBanner.title().equals(Component.empty())
+                        + " subtitleMatchesChat=" + doorZhBanner.subtitle().equals(doorZh)
+                        + " vendingHint=" + MapInterfaceText.componentHint(ComponentType.PERK_VENDING, "zh")
+                        + " doorPrompt=" + MapInterfaceText.doorPrompt("zh")
+                        + " windowPrompt=" + MapInterfaceText.windowPrompt("zh"));
+
+        final boolean i18nEndgameOk =
+                "灭世者".equals(io.github.zombiesaa.zombie.EndgameRules.worldEnderName("zh"))
+                        && "灭世者 — 4.2秒".equals(io.github.zombiesaa.zombie.EndgameRules
+                                .worldEnderCountdownLine(4_200L, "zh"))
+                        && "你赢了！".equals(io.github.zombiesaa.zombie.EndgameRules.victoryTitle("zh"))
+                        && "胜利：全部 105 回合已清除！即将返回大厅。".equals(
+                                io.github.zombiesaa.zombie.EndgameRules.victoryBroadcast(105, "zh"))
+                        && "游戏结束！你坚持到了第 6 回合！".equals(
+                                io.github.zombiesaa.zombie.EndgameRules.gameOverBroadcast(6, "zh"))
+                        && "弹药已补满！".equals(
+                                io.github.zombiesaa.zombie.EndgameRules.ammoRefillMessage("zh"))
+                        && "第 5 回合：2 名倒地队友已在出生点自动复活。".equals(
+                                io.github.zombiesaa.zombie.EndgameRules
+                                        .roundAutoRevivedBroadcast(5, 2, "zh"))
+                        && "World Ender — 4.2s".equals(io.github.zombiesaa.zombie.EndgameRules
+                                .worldEnderCountdownLine(4_200L, "en"));
+        check(lines, counts, "i18n.endgame_zh", i18nEndgameOk,
+                "worldEnder=灭世者/World Ender — 4.2秒; victory=你赢了！; gameOver=游戏结束！你坚持到了第 6 回合！; "
+                        + "ammo=弹药已补满！; autoRevive=第 5 回合：2 名倒地队友已在出生点自动复活。");
+
+        final boolean i18nHudHoloOk =
+                "双倍金币, 秒杀 - 6.6秒".equals(plain49.serialize(
+                        io.github.zombiesaa.hud.HudManager.powerUpBarTitle("zh",
+                                List.of(io.github.zombiesaa.components.PowerUpType.INSTA_KILL,
+                                        io.github.zombiesaa.components.PowerUpType.DOUBLE_GOLD), 6_600L)))
+                        && "Double Gold, Insta Kill - 6.6s".equals(plain49.serialize(
+                                io.github.zombiesaa.hud.HudManager.powerUpBarTitle("en",
+                                        List.of(io.github.zombiesaa.components.PowerUpType.INSTA_KILL,
+                                                io.github.zombiesaa.components.PowerUpType.DOUBLE_GOLD),
+                                        6_600L)))
+                        && "幸运箱".equals(io.github.zombiesaa.components.ComponentHologramText.hologram(
+                                ComponentType.LUCKY_CHEST, "", "", "", 1_000L, null, 0, 1, false, "zh").name())
+                        && "1,000 金币".equals(io.github.zombiesaa.components.ComponentHologramText.hologram(
+                                ComponentType.LUCKY_CHEST, "", "", "", 1_000L, null, 0, 1, false, "zh").price())
+                        && "+50 金币（闪电棒）".equals(io.github.zombiesaa.game.GameFeedbackText.goldLine(
+                                "zh", 50L, false, "闪电棒"));
+        check(lines, counts, "i18n.hud_hologram_powerup_zh", i18nHudHoloOk,
+                "powerUpBarZh=双倍金币, 秒杀 - 6.6秒; powerUpBarEn=Double Gold, Insta Kill - 6.6s; "
+                        + "luckyHologram=幸运箱 / 1,000 金币; gold=+50 金币（闪电棒）");
+
         lines.add("RUNTIME_SELFTEST_PASS=" + counts[0] + " FAIL=" + counts[1]);
         return lines;
+    }
+
+    /** World-position key ("x,y,z") for a decoded UFO opening block. */
+    private static String ufoPosKey(final UfoOpeningAnimation.Block b) {
+        return b.worldX() + "," + b.worldY() + "," + b.worldZ();
     }
 
     private static void check(final List<String> lines, final int[] counts,

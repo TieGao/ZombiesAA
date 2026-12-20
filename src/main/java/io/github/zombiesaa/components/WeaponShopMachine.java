@@ -4,9 +4,13 @@ import io.github.zombiesaa.game.GamePlayer;
 import io.github.zombiesaa.game.GameFeedbackText;
 import io.github.zombiesaa.game.GameSession;
 import io.github.zombiesaa.game.HotbarLayout;
+import io.github.zombiesaa.i18n.LocalizedText;
+import io.github.zombiesaa.i18n.TextLang;
+import io.github.zombiesaa.i18n.TextNames;
 import io.github.zombiesaa.map.ComponentDefinition;
 import io.github.zombiesaa.weapon.WeaponState;
 import io.github.zombiesaa.weapon.WeaponType;
+import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Sound;
 import org.bukkit.entity.Player;
@@ -48,7 +52,9 @@ public final class WeaponShopMachine implements MachineHandler {
                        final GameSession session, final ComponentDefinition definition) {
         final WeaponType base = WeaponType.byId(definition.weaponId());
         if (!WeaponShopRules.isShopWeapon(base)) {
-            M4Runtime.message(player, "This weapon shop is misconfigured.", NamedTextColor.RED);
+            M4Runtime.message(player, lang -> Component.text(TextLang.pick(lang,
+                    "This weapon shop is misconfigured.",
+                    "这家武器商店配置有误。"), NamedTextColor.RED));
             return;
         }
         // Ownership is read from the actual inventory items of the clicking
@@ -72,8 +78,10 @@ public final class WeaponShopMachine implements MachineHandler {
                 player.getInventory().getItemInMainHand());
         final WeaponType held = WeaponShopRules.heldFamilyForm(base, heldType);
         if (held == null) {
-            M4Runtime.message(player, "Hold your " + base.getFamily().getDisplayName()
-                    + " to refill it here.", NamedTextColor.YELLOW);
+            M4Runtime.message(player, lang -> Component.text(TextLang.fmt(lang,
+                    "Hold your {0} to refill it here.",
+                    "请手持你的{0}以在此补充弹药。",
+                    TextNames.weaponFamily(base.getFamily(), lang)), NamedTextColor.YELLOW));
             player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.7f, 1.0f);
             return;
         }
@@ -85,8 +93,10 @@ public final class WeaponShopMachine implements MachineHandler {
                          final WeaponType base) {
         final int slot = findFreeGunSlot(host, player);
         if (slot < 0) {
-            M4Runtime.message(player, "No free gun slot for " + base.getDisplayName()
-                    + " — free one of gun slots 2–4 first.", NamedTextColor.YELLOW);
+            M4Runtime.message(player, lang -> Component.text(TextLang.fmt(lang,
+                    "No free gun slot for {0} — free one of gun slots 2–4 first.",
+                    "没有空的枪械栏位可放{0}——请先腾出枪械栏 2–4 中的一个。",
+                    TextNames.weapon(base, lang)), NamedTextColor.YELLOW));
             player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.7f, 1.0f);
             return;
         }
@@ -94,18 +104,22 @@ public final class WeaponShopMachine implements MachineHandler {
         final GameSession.WeaponPurchaseResult result = session.tryBuyWeapon(gp.getUuid(), base, cost);
         switch (result.outcome()) {
             case PURCHASED -> {
-                player.getInventory().setItem(slot, host.weaponItems.create(base));
-                M4Runtime.message(player, GameFeedbackText.weaponPurchaseLine(base.getDisplayName()),
-                        NamedTextColor.GREEN);
+                final String lang = LocalizedText.lang(player);
+                player.getInventory().setItem(slot, host.weaponItems.create(base, lang));
+                M4Runtime.message(player, l -> Component.text(GameFeedbackText.weaponPurchaseLine(
+                        TextNames.weapon(base, l), l), NamedTextColor.GREEN));
                 M4Runtime.playPurchaseSound(player);
                 host.game.refreshHud();
             }
             case INSUFFICIENT_GOLD -> {
                 // 2026-12-20 screenshot ④: generic insufficient-gold line.
-                M4Runtime.message(player, GameFeedbackText.NOT_ENOUGH_GOLD, NamedTextColor.RED);
+                M4Runtime.message(player, lang -> Component.text(GameFeedbackText.notEnoughGold(lang),
+                        NamedTextColor.RED));
                 player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.7f, 1.0f);
             }
-            default -> M4Runtime.message(player, "You cannot buy that weapon now.", NamedTextColor.RED);
+            default -> M4Runtime.message(player, lang -> Component.text(TextLang.pick(lang,
+                    "You cannot buy that weapon now.",
+                    "你现在无法购买那把武器。"), NamedTextColor.RED));
         }
     }
 
@@ -118,20 +132,23 @@ public final class WeaponShopMachine implements MachineHandler {
                             final WeaponType heldType) {
         final WeaponState state = gp.getWeapon(heldType);
         if (!AmmoRefillRules.needsRefill(state)) {
-            M4Runtime.message(player, "Your " + heldType.getDisplayName() + " is already fully loaded.",
-                    NamedTextColor.YELLOW);
+            M4Runtime.message(player, lang -> Component.text(TextLang.fmt(lang,
+                    "Your {0} is already fully loaded.",
+                    "你的{0}已经装满弹药了。", TextNames.weapon(heldType, lang)),
+                    NamedTextColor.YELLOW));
             return;
         }
         final long cost = AmmoRefillRules.WEAPON_SHOP_REFILL_COST;
         if (!gp.spendGold(cost)) {
             // 2026-12-20 screenshot ④: generic insufficient-gold line.
-            M4Runtime.message(player, GameFeedbackText.NOT_ENOUGH_GOLD, NamedTextColor.RED);
+            M4Runtime.message(player, lang -> Component.text(GameFeedbackText.notEnoughGold(lang),
+                    NamedTextColor.RED));
             player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.7f, 1.0f);
             return;
         }
         state.refill();
-        M4Runtime.message(player, GameFeedbackText.ammoRefillLine(heldType.getDisplayName()),
-                NamedTextColor.GREEN);
+        M4Runtime.message(player, l -> Component.text(GameFeedbackText.ammoRefillLine(
+                TextNames.weapon(heldType, l), l), NamedTextColor.GREEN));
         M4Runtime.playPurchaseSound(player);
         host.game.refreshHud();
     }

@@ -4,7 +4,12 @@ import io.github.zombiesaa.game.GameIntroText;
 import io.github.zombiesaa.game.GamePhase;
 import io.github.zombiesaa.game.GamePlayer;
 import io.github.zombiesaa.game.GameSession;
+import io.github.zombiesaa.hud.HudManager;
+import io.github.zombiesaa.i18n.LocalizedText;
+import io.github.zombiesaa.i18n.TextLang;
+import io.github.zombiesaa.i18n.TextNames;
 import io.github.zombiesaa.map.AARegions;
+import io.github.zombiesaa.zombie.ZombieKind;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.title.Title;
@@ -61,7 +66,15 @@ import java.util.UUID;
  * out they become DEAD: the sidebar shows {@code DEAD}, the corpse stays as a
  * marker but can no longer be revived by teammates or the Team Machine. At
  * the start of the next round every still-downed / DEAD participant is
- * revived at the active spawn with full health, armor and perk effects.</p>
+ * revived at the active spawn with half health (task-34: 50% of their max
+ * health, at least 1.0 HP), armor and perk effects.</p>
+ *
+ * <p><b>Perk retention (task-41):</b> going down no longer wipes perks — the
+ * downed player keeps every Perk and Extra Health tier while waiting for a
+ * revive; the next-round auto revive keeps them too. Only running out of the
+ * 25 s revive window (DEAD, via {@code GamePlayer.markDead()}) and the Team
+ * Machine Full Revive clear the perks / Extra Health tiers. Weapons, skill,
+ * upgrades and armor are kept through every down/dead transition.</p>
  *
  * <p>The reviver also gets the original post-revive Speed II boost (about
  * 3–5 s). The service is also used by the Team Machine's Full Revive service
@@ -180,20 +193,21 @@ public final class ReviveService {
                                      final GamePlayer gp, final GamePhase phase,
                                      final String killerName) {
         final String area = AARegions.areaAt(player.getLocation().getX(), player.getLocation().getZ());
-        final Component knockedDown = knockedDownMessage(gp.getName(), killerName, area);
-        final Component toDowned = reviveSelfMessage();
-        final Component toTeammates = reviveTeammatesMessage();
         final UUID targetId = player.getUniqueId();
         for (final GamePlayer member : session.getPlayers()) {
             final Player online = Bukkit.getPlayer(member.getUuid());
             if (online == null || !online.isOnline()) {
                 continue;
             }
-            online.sendMessage(knockedDown);
+            // task-49: every recipient's copy is rendered in that player's own
+            // client language (killer kind / area name included).
+            final String lang = LocalizedText.lang(online);
+            online.sendMessage(knockedDownMessage(lang, gp.getName(), killerName, area));
             if (phase != GamePhase.RUNNING) {
                 continue;
             }
-            online.sendMessage(online.getUniqueId().equals(targetId) ? toDowned : toTeammates);
+            online.sendMessage(online.getUniqueId().equals(targetId)
+                    ? reviveSelfMessage(lang) : reviveTeammatesMessage(lang));
         }
     }
 
@@ -205,7 +219,22 @@ public final class ReviveService {
      */
     static Component knockedDownMessage(final String playerName, final String killerName,
                                         final String area) {
-        final String killer = killerName == null || killerName.isBlank() ? "Unknown" : killerName;
+        return knockedDownMessage(TextLang.EN, playerName, killerName, area);
+    }
+
+    /** task-49: localised knocked-down broadcast; colours mirror the EN original. */
+    static Component knockedDownMessage(final String lang, final String playerName,
+                                        final String killerName, final String area) {
+        final String killer = localizedKillerName(killerName, lang);
+        if (TextLang.isChinese(lang)) {
+            final String localizedArea = TextNames.area(area, lang);
+            return Component.text(playerName, NamedTextColor.AQUA)
+                    .append(Component.text(" 在 ", NamedTextColor.YELLOW))
+                    .append(Component.text(localizedArea, NamedTextColor.GREEN))
+                    .append(Component.text(" 被 ", NamedTextColor.YELLOW))
+                    .append(Component.text(killer, NamedTextColor.RED))
+                    .append(Component.text(" 击倒了！", NamedTextColor.YELLOW));
+        }
         return Component.text(playerName, NamedTextColor.AQUA)
                 .append(Component.text(" was knocked down by ", NamedTextColor.YELLOW))
                 .append(Component.text(killer, NamedTextColor.RED))
@@ -216,6 +245,16 @@ public final class ReviveService {
 
     /** Builds the downed player's line: {@code You have 25s to get revived!} (25s red, rest yellow). */
     static Component reviveSelfMessage() {
+        return reviveSelfMessage(TextLang.EN);
+    }
+
+    /** task-49: localised personal revive-window line (seconds stay red). */
+    static Component reviveSelfMessage(final String lang) {
+        if (TextLang.isChinese(lang)) {
+            return Component.text("你有 ", NamedTextColor.YELLOW)
+                    .append(Component.text(REVIVE_WINDOW_SECONDS + "s", NamedTextColor.RED))
+                    .append(Component.text(" 的时间等待被救援！", NamedTextColor.YELLOW));
+        }
         return Component.text("You have ", NamedTextColor.YELLOW)
                 .append(Component.text(REVIVE_WINDOW_SECONDS + "s", NamedTextColor.RED))
                 .append(Component.text(" to get revived!", NamedTextColor.YELLOW));
@@ -223,6 +262,16 @@ public final class ReviveService {
 
     /** Builds the teammates' line: {@code You have 25s to revive them!} (25s red, rest yellow). */
     static Component reviveTeammatesMessage() {
+        return reviveTeammatesMessage(TextLang.EN);
+    }
+
+    /** task-49: localised teammates revive-window line (seconds stay red). */
+    static Component reviveTeammatesMessage(final String lang) {
+        if (TextLang.isChinese(lang)) {
+            return Component.text("你有 ", NamedTextColor.YELLOW)
+                    .append(Component.text(REVIVE_WINDOW_SECONDS + "s", NamedTextColor.RED))
+                    .append(Component.text(" 的时间去救援队友！", NamedTextColor.YELLOW));
+        }
         return Component.text("You have ", NamedTextColor.YELLOW)
                 .append(Component.text(REVIVE_WINDOW_SECONDS + "s", NamedTextColor.RED))
                 .append(Component.text(" to revive them!", NamedTextColor.YELLOW));
@@ -231,6 +280,7 @@ public final class ReviveService {
     /** Spawns the lying Mannequin corpse at the player's current (death) spot. */
     private void spawnCorpse(final Player player, final GamePlayer gp) {
         final Location deathSpot = player.getLocation().clone();
+        final String corpseLang = LocalizedText.lang(player);
         final Mannequin corpse;
         try {
             corpse = player.getWorld().spawn(deathSpot, Mannequin.class, m -> {
@@ -261,7 +311,7 @@ public final class ReviveService {
                             + player.getName() + ": " + ex);
                 }
                 try {
-                    m.setDescription(Component.text(descriptionFor(gp.getName(), false),
+                    m.setDescription(Component.text(descriptionFor(gp.getName(), false, corpseLang),
                             NamedTextColor.RED));
                 } catch (final RuntimeException ex) {
                     host.plugin.getLogger().warning("Could not set description on revive corpse for "
@@ -295,9 +345,35 @@ public final class ReviveService {
                 + " (pose=SLEEPING)");
     }
 
-    private static String descriptionFor(final String name, final boolean dead) {
+    private static String descriptionFor(final String name, final boolean dead, final String lang) {
+        if (TextLang.isChinese(lang)) {
+            return dead ? name + " — 已死亡（下回合返回）"
+                    : name + " — 按住 SHIFT 救援";
+        }
         return dead ? name + " — DEAD (returns next round)"
                 : name + " — HOLD SHIFT to revive";
+    }
+
+    /**
+     * task-49: resolves the internal killer label to the recipient's language.
+     * ZombieManager passes canonical English kind names ("Unknown" fallback);
+     * known kinds map through TextNames, any other player/entity name stays.
+     */
+    private static String localizedKillerName(final String killerName, final String lang) {
+        if (killerName == null || killerName.isBlank()) {
+            return TextLang.isChinese(lang) ? "未知" : "Unknown";
+        }
+        if (TextLang.isChinese(lang)) {
+            if ("Unknown".equals(killerName)) {
+                return "未知";
+            }
+            for (final ZombieKind kind : ZombieKind.values()) {
+                if (kind.displayName().equals(killerName)) {
+                    return TextNames.zombie(kind, lang);
+                }
+            }
+        }
+        return killerName;
     }
 
     private static ItemStack copyOf(final ItemStack item) {
@@ -337,24 +413,33 @@ public final class ReviveService {
             return;
         }
         cancelProgressForTarget(targetId);
+        final Player player = Bukkit.getPlayer(targetId);
+        final String deadLang = player == null ? TextLang.EN : LocalizedText.lang(player);
         final Mannequin marker = downedMarkers.get(targetId);
         if (marker != null && marker.isValid()) {
             try {
-                marker.setDescription(Component.text(descriptionFor(gp.getName(), true),
+                marker.setDescription(Component.text(descriptionFor(gp.getName(), true, deadLang),
                         NamedTextColor.DARK_RED));
             } catch (final RuntimeException ex) {
                 host.plugin.getLogger().warning("Could not update DEAD corpse label for "
                         + gp.getName() + ": " + ex);
             }
         }
-        final Player player = Bukkit.getPlayer(targetId);
         if (player != null && player.isOnline()) {
-            player.showTitle(Title.title(Component.text("DEAD", NamedTextColor.DARK_RED),
-                    Component.text("You will be revived next round", NamedTextColor.GRAY),
+            // task-41: downed -> DEAD wipes the player's perks / Extra Health
+            // tiers. Push that into the live player right away: drops the
+            // infinite Speed effect and resets MAX_HEALTH / hotbar perk icons
+            // (the downed player is already at 1 HP, so no health is lost).
+            host.game.syncPerkEffects(player, gp);
+            player.showTitle(Title.title(
+                    Component.text(TextLang.isChinese(deadLang) ? "已死亡" : "DEAD", NamedTextColor.DARK_RED),
+                    Component.text(TextLang.pick(deadLang,
+                            "You will be revived next round", "你将在下一回合复活"), NamedTextColor.GRAY),
                     DOWN_TITLE_TIMES));
         }
-        M4Runtime.broadcast(session, gp.getName()
-                + "'s revive time ran out — DEAD until the next round.", NamedTextColor.DARK_RED);
+        M4Runtime.broadcast(session, lang -> Component.text(TextLang.fmt(lang,
+                "{0}'s revive time ran out — DEAD until the next round.",
+                "{0} 的救援时间已耗尽——已死亡，直到下一回合。", gp.getName()), NamedTextColor.DARK_RED));
         host.plugin.getLogger().info("[revive] revive window expired for " + gp.getName()
                 + " -> DEAD (round " + session.getRound() + ")");
         host.game.refreshHud();
@@ -419,7 +504,8 @@ public final class ReviveService {
                 clearReviveActionBars(reviver, target);
                 if (reviver != null && reviver.isOnline() && reviverGp != null
                         && !reviverGp.isDowned()) {
-                    M4Runtime.message(reviver, "Revive interrupted.", NamedTextColor.GRAY);
+                    M4Runtime.message(reviver, lang -> Component.text(TextLang.pick(lang,
+                            "Revive interrupted.", "救援已中断。"), NamedTextColor.GRAY));
                 }
                 continue;
             }
@@ -531,8 +617,8 @@ public final class ReviveService {
      */
     public static String reviverActionBarText(final String lang, final String targetName,
                                               final long remainingMillis) {
-        final String name = displayName(targetName);
-        return GameIntroText.isChinese(lang)
+        final String name = displayName(targetName, lang);
+        return TextLang.isChinese(lang)
                 ? "正在救援 " + name + "... " + formatRemainingSeconds(remainingMillis)
                 : "Reviving " + name + "... " + formatRemainingSeconds(remainingMillis);
     }
@@ -544,14 +630,17 @@ public final class ReviveService {
      */
     public static String downedActionBarText(final String lang, final String reviverName,
                                              final long remainingMillis) {
-        final String name = displayName(reviverName);
-        return GameIntroText.isChinese(lang)
+        final String name = displayName(reviverName, lang);
+        return TextLang.isChinese(lang)
                 ? "正在被 " + name + " 救援... " + formatRemainingSeconds(remainingMillis)
                 : name + " is reviving you... " + formatRemainingSeconds(remainingMillis);
     }
 
-    private static String displayName(final String name) {
-        return name == null || name.isBlank() ? "teammate" : name;
+    private static String displayName(final String name, final String lang) {
+        if (name != null && !name.isBlank()) {
+            return name;
+        }
+        return TextLang.isChinese(lang) ? "队友" : "teammate";
     }
 
     /**
@@ -621,8 +710,9 @@ public final class ReviveService {
         }
         final Player target = Bukkit.getPlayer(targetId);
         reviveRuntime(target, targetGp, location);
-        M4Runtime.broadcast(session, targetGp.getName() + " was revived by " + reviver.getName() + ".",
-                NamedTextColor.GREEN);
+        M4Runtime.broadcast(session, lang -> Component.text(TextLang.fmt(lang,
+                "{0} was revived by {1}.", "{0} 已被 {1} 复活。",
+                targetGp.getName(), reviver.getName()), NamedTextColor.GREEN));
         // Original post-revive boost: the reviver gets Speed II for ~4 s.
         reviver.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, REVIVE_SPEED_TICKS,
                 REVIVE_SPEED_AMPLIFIER, false, true, true));
@@ -684,6 +774,21 @@ public final class ReviveService {
         return revived.size();
     }
 
+    // ------------------------------------------------------------------
+    // Revive health (task-34)
+    // ------------------------------------------------------------------
+
+    /**
+     * Health a revived participant gets back: half of their maximum health,
+     * never below 1.0 HP. All three revive paths (hold-Shift rescue, Team
+     * Machine Full Revive and next-round auto revive) go through
+     * {@link #reviveRuntime}; rejoin is deliberately NOT changed by this rule.
+     * Pure helper so the table can be pinned by self-tests.
+     */
+    public static double reviveHealth(final double maxHealth) {
+        return io.github.zombiesaa.game.ReviveRules.reviveHealth(maxHealth);
+    }
+
     /** Restores a downed player at {@code location} (also used by Team Machine Full Revive). */
     void reviveRuntime(final Player target, final GamePlayer gp, final Location location) {
         // A revived player must never keep a pending DEAD deadline or an
@@ -703,9 +808,17 @@ public final class ReviveService {
         if (maxHealth != null) {
             maxHealth.setBaseValue(gp.getMaxHealth());
         }
-        target.setHealth(gp.getMaxHealth());
+        // task-34: every revive path comes back at half health (50% of max,
+        // at least 1.0 HP). MAX_HEALTH stays at the full value. The base value
+        // is written BEFORE syncPerkEffects() below, so its "attribute changed"
+        // branch sees oldBase == target and does not bump health back to full.
+        target.setHealth(reviveHealth(gp.getMaxHealth()));
         target.setFireTicks(0);
         target.setFallDistance(0.0f);
+        // task-43: every revive path (Shift rescue, Team Machine Full Revive,
+        // next-round auto revive) re-pins foodLevel=20 / saturation=20 in case
+        // hunger drained while the player was downed or spectating.
+        HudManager.lockHunger(target);
         host.applyArmor(target, gp);
         host.game.syncPerkEffects(target, gp);
     }

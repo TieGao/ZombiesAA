@@ -9,19 +9,33 @@ package io.github.zombiesaa.zombie;
  *   kings split along the chain
  *   {@code NBT Size 23 → 15 → 11 → 7 → 3 → 1 → 0} (internal 24→16→12→8→4→2→1).
  *   Stages 1–3 have plugin-specified HP 900 / 324 / 144; stages 4–7 fall back
- *   to {@code (Size + 1)²} = 64 / 16 / 4 / 1. Each death spawns 2–4 children
- *   of the next stage; a Size-0 child (stage 7) no longer splits.</li>
- *   <li><b>Growth — small blobs.</b> {@code blob} / {@code magma_blob} spawn
- *   tiny (size 1) and slowly grow 1 → 2 → 4 → 9 (one stage every
- *   {@link #GROW_INTERVAL_MILLIS}). The final Size 9 and the two full-size
- *   max-health values 140 (Slime Blob) / 206 (Magma Blob) come from the user's
- *   2026-12-20 00:54:42 WorldTools capture
- *   ({@code out/_user_zips/aa_slimes_cubes_entities.json}: two Size-9
- *   {@code minecraft:magma_cube}, max_health 206.0 / 140.0, movement_speed
- *   0.30). The 140/206 tier-to-species split and the intermediate-stage
- *   stats are documented [remake] values — both captured entities were magma
- *   cubes. They do NOT split on death (the user's correction: growing blobs
- *   are the main money path).</li>
+ *   to {@code (Size + 1)²} = 64 / 16 / 4 / 1. Mega Magma defence is
+ *   {@code 90 / 48 / 36 / 24 / 12 / 6 / 3}: the stage-1 king carries the
+ *   plugin's extra full 90, every smaller stage is {@code (Size + 1) × 3}
+ *   (the old 54 is retired); {@link #megaMagmaArmor(int)} is the single
+ *   authority and {@code GameManager.applySessionArmorRules} turns it into the
+ *   flat 1.8 reduction layer. Each death rolls 2–4 children of the next stage
+ *   (vanilla {@code 2 + random.nextInt(3)}); the runtime may skip a child when
+ *   no validated spawn column exists (15:14 cascade safety), so it never
+ *   spawns more than rolled. A Size-0 child (stage 7) is terminal: killing it
+ *   spawns nothing and it is cleaned up like any other tracked zombie.</li>
+ *   <li><b>Growth — small blobs (task-37, 2026-12-20).</b> {@code blob} and
+ *   {@code magma_blob} spawn at NBT Size 0 and grow one size per stage within
+ *   ~25 s ({@link #GROW_TOTAL_MILLIS}): Slime Blob caps at Size
+ *   {@link #BLOB_FULL_SIZE} (8), Magma Blob at {@link #MAGMA_BLOB_FULL_SIZE}
+ *   (9). Each stage raises HP/max health, hitbox (via the cube size), movement
+ *   speed, melee damage and outgoing hit knockback; Magma Blob also gains
+ *   defence points 3→30 while Slime Blob stays at 0. Magma Blob base HP is 50
+ *   (R26+ anchor); Slime base HP 25 and the intermediate curves are explicit
+ *   [remake] values. Full-size HP uses the xAlign R47 anchors 150 (Slime,
+ *   Size 8) / 250 (Magma, Size 9), replacing the old 140/206 capture values.
+ *   Grown blobs do NOT split on death (only the Mega kings split).</li>
+ *   <li><b>Fixed Magma Cube (Molten summon).</b> A separately flagged
+ *   {@code magma_blob} at fixed Size 2 [remake]: 60 HP, 6 defence points, fast
+ *   (movement speed 0.42 [remake]), does not grow and does not split. Its
+ *   runtime flag lives in {@code ZombieManager.fixedMagmaCubes}; the Mega
+ *   7-stage chain and its children are unaffected by these ordinary-growth
+ *   curves.</li>
  * </ul>
  *
  * <p>The 7-stage chain children keep their normal family kind
@@ -40,6 +54,16 @@ public final class CubeSplitRules {
     public static final double[] SPLIT_CHAIN_HEALTH = {900.0, 324.0, 144.0, 64.0, 16.0, 4.0, 1.0};
     /** Mega Magma stage 1 extra armour cap (Hypixel adds a full 90 armour). */
     public static final double MEGA_MAGMA_KING_ARMOR = 90.0;
+    /**
+     * Mega Magma defence at each of the 7 stages: 90 / 48 / 36 / 24 / 12 / 6 / 3.
+     * Stage 1 (Size 23) is the plugin's extra 90 armour; every smaller stage is
+     * {@code (Size + 1) × 3} (15→48, 11→36, 7→24, 3→12, 1→6, 0→3). The old 54
+     * value is retired. This table is what {@link #megaMagmaArmor(int)} returns
+     * for chain stages and what {@code GameManager.applySessionArmorRules}
+     * feeds into the flat 1.8 custom layer (90/48/36/24 → 80% cap, 12 → 48%,
+     * 6 → 24%, 3 → 12%).
+     */
+    public static final double[] SPLIT_CHAIN_MEGA_MAGMA_ARMOR = {90.0, 48.0, 36.0, 24.0, 12.0, 6.0, 3.0};
 
     /** Vanilla: {@code 2 + random.nextInt(3)} children. */
     public static final int MIN_CHILDREN = 2;
@@ -47,32 +71,74 @@ public final class CubeSplitRules {
     /** Bound for the random roll passed to {@link #childCount(int)} ({@code random.nextInt(3)}). */
     public static final int CHILD_ROLL_BOUND = 3;
 
-    /** Growth stages of a small blob: spawn tiny (1), medium (2), large (4), full Size 9 (captured). */
-    public static final int[] GROWTH_SIZES = {1, 2, 4, 9};
-    /** Size a growing blob is spawned at. */
-    public static final int INITIAL_GROWTH_SIZE = 1;
-    /** Fully grown blob size: NBT Size 9, from the 2026-12-20 capture. */
-    public static final int FULL_SIZE = 9;
-    /**
-     * Full-size Slime Blob max health. [remake] tier assignment: the capture
-     * only found magma cubes (140 and 206); the lower value is assigned to the
-     * weaker slime blob and the higher value to Magma Blob (see verify doc).
-     */
-    public static final double BLOB_FULL_HEALTH = 140.0;
-    /** Full-size Magma Blob max health: captured Size-9 magma cube max_health base 206.0. */
-    public static final double MAGMA_BLOB_FULL_HEALTH = 206.0;
-    /**
-     * Full-size manual melee damage of a growing Slime Blob. The 2026-12-20
-     * xAlign table gives {@code blob} Attack Power 0.0 (it is not a base
-     * melee attacker); this independent constant keeps the plugin's manual
-     * cube melee at the old playable 2.0 so Slime Blobs do not become
-     * harmless. [remake]
-     */
+    // -------------------------------------------------------- small blob growth (task-37)
+    /** Slime Blob growth stages: NBT Size 0..8 (cap 8), one size per stage. */
+    public static final int[] BLOB_GROWTH_SIZES = {0, 1, 2, 3, 4, 5, 6, 7, 8};
+    /** Magma Blob growth stages: NBT Size 0..9 (cap 9), one size per stage. */
+    public static final int[] MAGMA_BLOB_GROWTH_SIZES = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
+    /** Legacy generic stage list (kept as the larger Magma chain; prefer per-kind helpers). */
+    public static final int[] GROWTH_SIZES = MAGMA_BLOB_GROWTH_SIZES;
+    /** Growing Small Blobs spawn at NBT Size 0 (task-37 authority). */
+    public static final int INITIAL_GROWTH_SIZE = 0;
+    /** Slime Blob growth cap: NBT Size 8 (task-37; distinct from Magma 9). */
+    public static final int BLOB_FULL_SIZE = 8;
+    /** Magma Blob growth cap: NBT Size 9 (task-37; distinct from Slime 8). */
+    public static final int MAGMA_BLOB_FULL_SIZE = 9;
+    /** Legacy largest cap (Magma Blob = 9), kept for older callers/tests. */
+    public static final int FULL_SIZE = MAGMA_BLOB_FULL_SIZE;
+    /** Nominal time from Size 0 to full grown for both kinds: 25 s (task-37 "约 25 秒"). */
+    public static final long GROW_TOTAL_MILLIS = 25_000L;
+    /** [remake] Slime Blob base HP at Size 0; full is 150 (xAlign R47 anchor). */
+    public static final double BLOB_BASE_HEALTH = 25.0;
+    /** Slime Blob full HP at Size 8: xAlign R47 anchor 150 (replaces capture 140). */
+    public static final double BLOB_FULL_HEALTH = 150.0;
+    /** Magma Blob base HP at Size 0: 50 (R26+ authority). */
+    public static final double MAGMA_BLOB_BASE_HEALTH = 50.0;
+    /** Magma Blob full HP at Size 9: xAlign R47 anchor 250 (replaces capture 206). */
+    public static final double MAGMA_BLOB_FULL_HEALTH = 250.0;
+    /** [remake] Slime Blob manual melee at Size 0; full 2.0 at Size 8. */
+    public static final double BLOB_BASE_MELEE_DAMAGE = 0.5;
+    /** Full-size Slime Blob manual melee damage [remake]. */
     public static final double BLOB_MELEE_DAMAGE = 2.0;
-    /** Full-size manual melee damage of a growing Magma Blob (same rationale as {@link #BLOB_MELEE_DAMAGE}, old 3.0). */
+    /** [remake] Magma Blob manual melee at Size 0; full 3.0 at Size 9. */
+    public static final double MAGMA_BLOB_BASE_MELEE_DAMAGE = 0.75;
+    /** Full-size Magma Blob manual melee damage [remake]. */
     public static final double MAGMA_BLOB_MELEE_DAMAGE = 3.0;
-    /** [remake] time between two growth stages (1→2, 2→4, 4→9): 5 s each (≈15 s to full size). */
-    public static final long GROW_INTERVAL_MILLIS = 5000L;
+    /** [remake] Slime Blob movement speed at Size 0. */
+    public static final double BLOB_BASE_SPEED = 0.15;
+    /** [remake] Slime Blob movement speed at Size 8. */
+    public static final double BLOB_FULL_SPEED = 0.30;
+    /** [remake] Magma Blob movement speed at Size 0. */
+    public static final double MAGMA_BLOB_BASE_SPEED = 0.15;
+    /** [remake] Magma Blob movement speed at Size 9. */
+    public static final double MAGMA_BLOB_FULL_SPEED = 0.30;
+    /** Slime Blob defence points at every stage: 0 (task-37). */
+    public static final double BLOB_DEFENSE = 0.0;
+    /** Magma Blob base defence at Size 0: 3 (task-37). */
+    public static final double MAGMA_BLOB_BASE_DEFENSE = 3.0;
+    /** Magma Blob defence gain per size: 3 -> 3 + 3×Size -> 30 at Size 9 (task-37). */
+    public static final double MAGMA_BLOB_DEFENSE_PER_SIZE = 3.0;
+    /** Magma Blob full defence at Size 9: 30 (task-37). */
+    public static final double MAGMA_BLOB_FULL_DEFENSE = 30.0;
+    /** [remake] Slime Blob outgoing hit knockback at Size 0 (flat impulse). */
+    public static final double BLOB_BASE_KNOCKBACK = 0.10;
+    /** [remake] Slime Blob outgoing hit knockback at Size 8. */
+    public static final double BLOB_FULL_KNOCKBACK = 0.55;
+    /** [remake] Magma Blob outgoing hit knockback at Size 0. */
+    public static final double MAGMA_BLOB_BASE_KNOCKBACK = 0.15;
+    /** [remake] Magma Blob outgoing hit knockback at Size 9. */
+    public static final double MAGMA_BLOB_FULL_KNOCKBACK = 0.70;
+    // Fixed Magma Cube (Molten Zombie summon; task-37)
+    /** Fixed Magma Cube HP: 60 (task-37 authority). */
+    public static final double MAGMA_CUBE_HEALTH = 60.0;
+    /** Fixed Magma Cube defence points: 6 (task-37 authority). */
+    public static final double MAGMA_CUBE_DEFENSE = 6.0;
+    /** [remake] Fixed Magma Cube movement speed: fast (0.42). */
+    public static final double MAGMA_CUBE_SPEED = 0.42;
+    /** [remake] Fixed Magma Cube manual melee: legacy 2/3 at Size 2. */
+    public static final double MAGMA_CUBE_MELEE_DAMAGE = 2.0 / 3.0;
+    /** [remake] Fixed Magma Cube hit knockback (disruptive, flat). */
+    public static final double MAGMA_CUBE_KNOCKBACK = 0.45;
 
     private CubeSplitRules() {
     }
@@ -103,14 +169,24 @@ public final class CubeSplitRules {
         return null;
     }
 
-    /** True when {@code size} is one of the 7 chain stages. */
-    public static boolean isChainSize(final int size) {
-        for (final int stage : SPLIT_CHAIN_SIZES) {
-            if (stage == size) {
-                return true;
+    /**
+     * 0-based index (0..6) of {@code size} in the 7-stage chain
+     * (23→15→11→7→3→1→0), or {@code -1} when {@code size} is not a chain stage.
+     * Non-chain sizes (e.g. 24, 16, 4, 2, negative) never split — the chain is
+     * not "round up/down" or hierarchical in between; it is exactly this list.
+     */
+    public static int chainStageIndex(final int size) {
+        for (int i = 0; i < SPLIT_CHAIN_SIZES.length; i++) {
+            if (SPLIT_CHAIN_SIZES[i] == size) {
+                return i;
             }
         }
-        return false;
+        return -1;
+    }
+
+    /** True when {@code size} is one of the 7 chain stages. */
+    public static boolean isChainSize(final int size) {
+        return chainStageIndex(size) >= 0;
     }
 
     /**
@@ -144,12 +220,21 @@ public final class CubeSplitRules {
     }
 
     /**
-     * Mega Magma armour by stage: the stage-1 king gets the 90 full-armour cap,
-     * every smaller stage gets the documented default {@code (Size + 1) × 3}.
+     * Mega Magma defence by stage: the stage-1 king (Size 23, or anything
+     * larger) gets the 90 full-armour cap; every smaller chain stage returns
+     * its row of {@link #SPLIT_CHAIN_MEGA_MAGMA_ARMOR}
+     * (48 / 36 / 24 / 12 / 6 / 3, i.e. {@code (Size + 1) × 3}). Non-chain
+     * sizes keep that same {@code (max(0, Size) + 1) × 3} formula — the old 54
+     * is retired and appears nowhere. Runtime applies the result as the custom
+     * Mega Magma layer in {@code GameManager.applySessionArmorRules}.
      */
     public static double megaMagmaArmor(final int size) {
         if (size >= KING_SIZE) {
             return MEGA_MAGMA_KING_ARMOR;
+        }
+        final int stage = chainStageIndex(size);
+        if (stage >= 0) {
+            return SPLIT_CHAIN_MEGA_MAGMA_ARMOR[stage];
         }
         return (Math.max(0, size) + 1) * 3.0;
     }
@@ -181,38 +266,119 @@ public final class CubeSplitRules {
     }
 
     /**
-     * Next growth stage size after {@code currentSize} ({@code 1 -> 2},
-     * {@code 2 -> 4}, {@code 4 -> 9}), or {@code -1} when already at the
-     * captured full size 9 / unknown.
+     * Highest growth Size for a kind: 8 for Slime Blob, 9 for Magma Blob,
+     * {@code -1} for every other kind (incl. Mega kings/children).
      */
-    public static int nextGrowthSize(final int currentSize) {
-        for (int i = 0; i < GROWTH_SIZES.length - 1; i++) {
-            if (GROWTH_SIZES[i] == currentSize) {
-                return GROWTH_SIZES[i + 1];
-            }
+    public static int maxGrowthSize(final ZombieKind kind) {
+        if (kind == ZombieKind.BLOB) {
+            return BLOB_FULL_SIZE;
+        }
+        if (kind == ZombieKind.MAGMA_BLOB) {
+            return MAGMA_BLOB_FULL_SIZE;
         }
         return -1;
     }
 
-    // ----------------------------------------------------------- stats by size
+    /** True when {@code size} is a stage of {@code kind}'s growth chain (0..cap). */
+    public static boolean isGrowthSize(final ZombieKind kind, final int size) {
+        final int cap = maxGrowthSize(kind);
+        return cap >= 0 && size >= 0 && size <= cap;
+    }
 
     /**
-     * Max health of a growing small blob at {@code size}: full Size 9 returns
-     * the capture-anchored 140.0 (Slime Blob) / 206.0 (Magma Blob); earlier
-     * stages 1/2/4 keep the old vanilla size&sup2; placeholders (1/4/16)
-     * [remake]. Only the growth path uses this; the Mega split chain uses
-     * {@link #splitHealth(int)} and must not be changed by these values.
+     * Next growth stage size after {@code currentSize}: Slime
+     * {@code 0 -> 1 -> ... -> 8}, Magma {@code 0 -> 1 -> ... -> 9}. Returns
+     * {@code -1} at the kind's cap, for unknown kinds or negative sizes.
+     */
+    public static int nextGrowthSize(final ZombieKind kind, final int currentSize) {
+        final int cap = maxGrowthSize(kind);
+        if (cap < 0 || currentSize < 0 || currentSize >= cap) {
+            return -1;
+        }
+        return currentSize + 1;
+    }
+
+    /**
+     * Legacy one-argument overload using Magma Blob's stage chain (cap 9).
+     * New runtime code uses {@link #nextGrowthSize(ZombieKind, int)}.
+     */
+    public static int nextGrowthSize(final int currentSize) {
+        return nextGrowthSize(ZombieKind.MAGMA_BLOB, currentSize);
+    }
+
+    /**
+     * Nominal delay from {@code currentSize} to its next stage so the whole
+     * chain spans {@link #GROW_TOTAL_MILLIS} (25,000 ms) from Size 0 to cap:
+     * Slime's 8 steps are each 3,125 ms; Magma's 9 steps are 2,777–2,778 ms
+     * each. Returns 0 at cap / for unknown kinds. Stage cadence distribution
+     * is [remake]; the ~25 s window itself is task-37 authority.
+     */
+    public static long growthDelayMillis(final ZombieKind kind, final int currentSize) {
+        final int cap = maxGrowthSize(kind);
+        if (cap < 0 || currentSize < 0 || currentSize >= cap) {
+            return 0L;
+        }
+        final long before = Math.round((double) GROW_TOTAL_MILLIS * currentSize / cap);
+        final long after = Math.round((double) GROW_TOTAL_MILLIS * (currentSize + 1) / cap);
+        return Math.max(1L, after - before);
+    }
+
+    // ----------------------------------------------------------- stats by size
+
+    /** Fraction 0..1 of the way through a kind's growth chain (clamped). */
+    private static double growthProgress(final ZombieKind kind, final int size) {
+        final int cap = maxGrowthSize(kind);
+        if (cap <= 0) {
+            return 0.0;
+        }
+        final int clamped = Math.max(0, Math.min(cap, size));
+        return (double) clamped / cap;
+    }
+
+    private static double lerp(final double from, final double to, final double t) {
+        return from + (to - from) * t;
+    }
+
+    /**
+     * Max health of a growing small blob at {@code size}. Linear between the
+     * anchors [remake intermediate stages, clamped outside 0..cap]:
+     * <ul>
+     *   <li>Slime Blob: 25 HP at Size 0 [remake base] → 150 HP at Size 8
+     *       (xAlign R47 anchor).</li>
+     *   <li>Magma Blob: 50 HP at Size 0 (R26+ authority) → 250 HP at Size 9
+     *       (xAlign R47 anchor).</li>
+     * </ul>
+     * Only the ordinary growth path uses this; Mega chain stages use
+     * {@link #splitHealth(int)} and fixed Magma Cubes use
+     * {@link #MAGMA_CUBE_HEALTH}.
      */
     public static double growthHealth(final ZombieKind kind, final int size) {
-        if (size == FULL_SIZE) {
-            if (kind == ZombieKind.BLOB) {
-                return BLOB_FULL_HEALTH;
-            }
-            if (kind == ZombieKind.MAGMA_BLOB) {
-                return MAGMA_BLOB_FULL_HEALTH;
-            }
+        if (kind == ZombieKind.BLOB) {
+            return lerp(BLOB_BASE_HEALTH, BLOB_FULL_HEALTH, growthProgress(kind, size));
         }
-        return (double) size * size;
+        if (kind == ZombieKind.MAGMA_BLOB) {
+            return lerp(MAGMA_BLOB_BASE_HEALTH, MAGMA_BLOB_FULL_HEALTH, growthProgress(kind, size));
+        }
+        // Legacy fallback for non-growth kinds.
+        return (double) Math.max(0, size) * Math.max(0, size);
+    }
+
+    /**
+     * Defence points at a growth stage (task-37): Slime Blob 0 at every size;
+     * Magma Blob 3 at Size 0 plus 3 per size → 30 at Size 9
+     * ({@code 3 + 3 × Size}). Runtime writes this to the ARMOR attribute so the
+     * flat 1.8 session armor rule (min(20, armor)/25) applies it.
+     */
+    public static double growthDefensePoints(final ZombieKind kind, final int size) {
+        if (kind == ZombieKind.BLOB) {
+            return BLOB_DEFENSE;
+        }
+        if (kind == ZombieKind.MAGMA_BLOB) {
+            final int clamped = Math.max(0, Math.min(MAGMA_BLOB_FULL_SIZE, size));
+            return Math.min(MAGMA_BLOB_FULL_DEFENSE,
+                    MAGMA_BLOB_BASE_DEFENSE + MAGMA_BLOB_DEFENSE_PER_SIZE * clamped);
+        }
+        return 0.0;
     }
 
     /**
@@ -234,8 +400,8 @@ public final class CubeSplitRules {
      * magma_blob / Mega Blob / Mega Magma Attack Power 0.0). Growing blobs
      * keep their old playable full-size values 2.0 (Slime Blob) / 3.0 (Magma
      * Blob); the two Mega kings return 0.0 — their threat is the 7-stage
-     * split, not a melee hit. Used by {@code ZombieManager.tickSlimeWalking}
-     * and by {@link #growthAttackDamage}. [remake]
+     * split, not a melee hit. This returns the full-size melee value; the
+     * growing path uses the per-stage {@link #growthAttackDamage}. [remake]
      */
     public static double meleeAttackDamage(final ZombieKind kind) {
         if (kind == ZombieKind.BLOB) {
@@ -248,14 +414,51 @@ public final class CubeSplitRules {
     }
 
     /**
-     * Attack damage attribute of a growing small blob at {@code size}: the
-     * independent full-size melee value scaled linearly by
-     * {@code size / FULL_SIZE} (size / 9) [remake] — blob 2.0/9, 4.0/9, 8.0/9,
-     * 2.0 and magma_blob 1/3, 2/3, 4/3, 3.0 for size 1 / 2 / 4 / 9. (The
-     * capture's magma cube NBT has no attack_damage attribute, so this stays
-     * a [remake] value and the manual melee uses {@link #meleeAttackDamage}.)
+     * Melee damage (also written to ATTACK_DAMAGE) at a growth stage [remake]:
+     * Slime Blob 0.5 at Size 0 → 2.0 at Size 8; Magma Blob 0.75 at Size 0 →
+     * 3.0 at Size 9. Linear in size between the base and full melee anchors,
+     * clamped outside 0..cap. The Mega chain and fixed Magma Cube use their
+     * own existing damage rules instead.
      */
     public static double growthAttackDamage(final ZombieKind kind, final int size) {
-        return scaledAttackDamage(meleeAttackDamage(kind), FULL_SIZE, size);
+        if (kind == ZombieKind.BLOB) {
+            return lerp(BLOB_BASE_MELEE_DAMAGE, BLOB_MELEE_DAMAGE, growthProgress(kind, size));
+        }
+        if (kind == ZombieKind.MAGMA_BLOB) {
+            return lerp(MAGMA_BLOB_BASE_MELEE_DAMAGE, MAGMA_BLOB_MELEE_DAMAGE, growthProgress(kind, size));
+        }
+        return 0.0;
+    }
+
+    /**
+     * Movement speed at a growth stage [remake]: both families climb linearly
+     * from 0.15 at Size 0 to 0.30 at their cap (Slime Size 8 / Magma Size 9),
+     * clamped outside 0..cap. Runtime writes this to MOVEMENT_SPEED and uses
+     * it to scale the glide / hop driver.
+     */
+    public static double growthSpeed(final ZombieKind kind, final int size) {
+        if (kind == ZombieKind.BLOB) {
+            return lerp(BLOB_BASE_SPEED, BLOB_FULL_SPEED, growthProgress(kind, size));
+        }
+        if (kind == ZombieKind.MAGMA_BLOB) {
+            return lerp(MAGMA_BLOB_BASE_SPEED, MAGMA_BLOB_FULL_SPEED, growthProgress(kind, size));
+        }
+        return 0.0;
+    }
+
+    /**
+     * Outgoing flat hit knockback impulse at a growth stage [remake]: Slime
+     * Blob 0.10 → 0.55 across Size 0..8; Magma Blob 0.15 → 0.70 across
+     * Size 0..9. Applied horizontally to a player struck by the cube's manual
+     * melee so larger stages push harder; clamped outside 0..cap.
+     */
+    public static double growthKnockback(final ZombieKind kind, final int size) {
+        if (kind == ZombieKind.BLOB) {
+            return lerp(BLOB_BASE_KNOCKBACK, BLOB_FULL_KNOCKBACK, growthProgress(kind, size));
+        }
+        if (kind == ZombieKind.MAGMA_BLOB) {
+            return lerp(MAGMA_BLOB_BASE_KNOCKBACK, MAGMA_BLOB_FULL_KNOCKBACK, growthProgress(kind, size));
+        }
+        return 0.0;
     }
 }

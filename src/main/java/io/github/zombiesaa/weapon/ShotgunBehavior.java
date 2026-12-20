@@ -57,6 +57,18 @@ import static io.github.zombiesaa.game.GameRuntimeBase.SHOTGUN_RANGE;
  * the "any landed critical pellet" flag. The Insta Kill branch is unchanged: an
  * Insta Kill kill is never a critical, bypasses nothing (0), pays no
  * per-pellet gold, and pays the flat +50 once per dead zombie.</p>
+ *
+ * <p><b>2026-12-20 task-44 (impact/tracer at the real hit point):</b>
+ * {@link ShotgunTarget#center()} is the hit point resolved by the bbox cone
+ * query ({@code WeaponEffects.findConeTargets} / {@code ShotgunConeRules}) --
+ * the exact crosshair-ray entry point when the aim ray enters the entity's
+ * bounding box, otherwise the best-aligned bbox sample inside the blast. Both
+ * the jittered tracers and the impact particles/smoke below use that resolved
+ * point (recorded per target before damage is applied), instead of recomputing
+ * {@code getHeight() * 0.55} from the zombie's location after it may already
+ * have been knocked back or died. A shotgun aimed at a Giant's feet therefore
+ * sparks at the feet. Pellet count, damage, critical rules and gold are
+ * unchanged.</p>
  */
 public final class ShotgunBehavior implements WeaponBehavior {
     @Override
@@ -95,6 +107,9 @@ public final class ShotgunBehavior implements WeaponBehavior {
         final int extraPellets = pellets % usedTargets;
         final ShotgunPelletLedger ledger = new ShotgunPelletLedger();
         final Map<UUID, LivingEntity> hitEntities = new LinkedHashMap<>();
+        // 2026-12-20 task-44: actual hit point per target (ShotgunTarget.center()),
+        // used for tracers and for the impact particles/smoke after settlement.
+        final Map<UUID, Location> hitPoints = new LinkedHashMap<>();
         // 2026-12-20 10:42 task-40: armor-bypassing (critical) share per target:
         // the sum of LANDED critical pellets' 1.5x damage (Shotgun 6.75 / DBSG
         // 10.5 each). Passed to damageZombieFromSession in the settlement loop
@@ -110,6 +125,7 @@ public final class ShotgunBehavior implements WeaponBehavior {
             if (!zombie.isValid() || zombie.isDead() || zombie.getHealth() <= 0.0) {
                 continue;
             }
+            final Location hitPoint = resolvedHitPoint(target);
             final int assigned = basePellets + (i < extraPellets ? 1 : 0);
             // 2026-12-19 Insta Kill: the first pellet that lands is already
             // lethal (damageZombieFromSession boosts it to health + 1000), so
@@ -127,9 +143,10 @@ public final class ShotgunBehavior implements WeaponBehavior {
                     continue; // already settled for this trigger pull
                 }
                 hitEntities.putIfAbsent(zombie.getUniqueId(), zombie);
+                hitPoints.putIfAbsent(zombie.getUniqueId(), hitPoint);
                 // A single jittered tracer for the pellet that landed the kill.
                 ctx.drawWeaponTracer(type, muzzle,
-                        ctx.jitter(target.center(), 0.18), 1.1);
+                        ctx.jitter(hitPoint, 0.18), 1.1);
                 continue;
             }
             for (int pellet = 0; pellet < assigned; pellet++) {
@@ -148,6 +165,7 @@ public final class ShotgunBehavior implements WeaponBehavior {
                     break; // this trigger pull already killed the target: later pellets are void
                 }
                 hitEntities.putIfAbsent(zombie.getUniqueId(), zombie);
+                hitPoints.putIfAbsent(zombie.getUniqueId(), hitPoint);
                 anyCrit |= pelletCritical;
                 if (pelletCritical) {
                     // Only LANDED (recordHit == true) critical pellets add to the
@@ -169,7 +187,7 @@ public final class ShotgunBehavior implements WeaponBehavior {
                 ctx.goldFeedback(player, gold, pelletCritical);
                 // Each landed pellet gets a short jittered tracer towards the target.
                 ctx.drawWeaponTracer(type, muzzle,
-                        ctx.jitter(target.center(), 0.18), 1.1);
+                        ctx.jitter(hitPoint, 0.18), 1.1);
             }
         }
         if (ledger.isEmpty()) {
@@ -193,8 +211,15 @@ public final class ShotgunBehavior implements WeaponBehavior {
                 ctx.applyBulletEffects(zombie, gp, type, now);
                 anySurvivor = true;
             }
-            final Location impact = zombie.getLocation().clone()
-                    .add(0.0, zombie.getHeight() * 0.55, 0.0);
+            // 2026-12-20 task-44: impact at the actual resolved hit point (feet
+            // for a Giant aimed at its feet), not at 55 % of the body or at the
+            // zombie's post-damage location.
+            Location impact = hitPoints.get(hit.id());
+            if (impact == null) {
+                impact = zombie.getLocation().clone()
+                        .add(0.0, zombie.getHeight() * 0.55, 0.0);
+            }
+            impact = impact.clone();
             ctx.spawnImpactParticles(type, impact, true);
             ctx.activeWorld().spawnParticle(Particle.SMOKE, impact, 6, 0.22, 0.28, 0.22, 0.02);
         }
@@ -203,5 +228,19 @@ public final class ShotgunBehavior implements WeaponBehavior {
             // critical (and at least one target survived, as before).
             ctx.playHitSound(player, type, anyCrit);
         }
+    }
+
+    /**
+     * Actual hit point resolved by the bbox cone query; the 55 %-height torso
+     * fallback only covers a legacy/synthetic target whose {@code center()} is
+     * null.
+     */
+    private static Location resolvedHitPoint(final ShotgunTarget target) {
+        final Location center = target.center();
+        if (center != null) {
+            return center.clone();
+        }
+        final LivingEntity zombie = target.entity();
+        return zombie.getLocation().clone().add(0.0, zombie.getHeight() * 0.55, 0.0);
     }
 }

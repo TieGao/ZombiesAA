@@ -1,5 +1,7 @@
 package io.github.zombiesaa.map;
 
+import io.github.zombiesaa.i18n.TextNames;
+
 import java.util.List;
 
 /**
@@ -64,8 +66,18 @@ public final class AARegions {
         return nearest == null ? PARK_ENTRANCE : nearest.name();
     }
 
+    /** task-49: area name in the requested language ({@code Park Entrance} / {@code 公园入口}). */
+    public static String areaAt(final double x, final double z, final String lang) {
+        return TextNames.area(areaAt(x, z), lang);
+    }
+
     /** The four room names (Park Entrance first, then the three paid side rooms). */
     public static List<String> names() {
         return List.of(PARK_ENTRANCE, BUMPER_CARS, FERRIS_WHEEL, ROLLER_COASTER);
+    }
+
+    /** task-49: the four room names in the requested language, in the same order as {@link #names()}. */
+    public static List<String> names(final String lang) {
+        return names().stream().map(name -> TextNames.area(name, lang)).toList();
     }
 }

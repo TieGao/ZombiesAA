@@ -1,5 +1,7 @@
 package io.github.zombiesaa.mark;
 
+import io.github.zombiesaa.i18n.LocalizedText;
+import io.github.zombiesaa.i18n.TextLang;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.block.Block;
@@ -32,7 +34,10 @@ public final class MarkListener implements Listener {
         final int count = marks.captureBlock(player, block);
         // Protect the map while marking: cancel the actual break.
         event.setCancelled(true);
-        player.sendActionBar(Component.text("Door [" + marks.capturingDoor(player) + "] block #"
-                + count + " = " + block.getType().name().toLowerCase(java.util.Locale.ROOT), NamedTextColor.AQUA));
+        final String material = block.getType().name().toLowerCase(java.util.Locale.ROOT);
+        player.sendActionBar(Component.text(TextLang.fmt(LocalizedText.lang(player),
+                "Door [{0}] block #{1} = {2}",
+                "门 [{0}] 方块 #{1} = {2}",
+                marks.capturingDoor(player), count, material), NamedTextColor.AQUA));
     }
 }

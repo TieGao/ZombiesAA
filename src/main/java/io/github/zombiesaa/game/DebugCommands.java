@@ -17,6 +17,9 @@ import io.github.zombiesaa.components.PerkType;
 import io.github.zombiesaa.components.PowerUpType;
 import io.github.zombiesaa.components.SkillItemFactory;
 import io.github.zombiesaa.components.SkillType;
+import io.github.zombiesaa.i18n.LocalizedText;
+import io.github.zombiesaa.i18n.TextLang;
+import io.github.zombiesaa.i18n.TextNames;
 import io.github.zombiesaa.map.BlockPos;
 import io.github.zombiesaa.map.ComponentDefinition;
 import io.github.zombiesaa.map.DoorDefinition;
@@ -125,23 +128,30 @@ public abstract class DebugCommands extends WeaponCombat {
      */
     public void debugGold(final CommandSender sender, final String playerName, final long amount) {
         if (session == null || session.getPhase() != GamePhase.RUNNING) {
-            send(sender, "No RUNNING game to add gold to.", NamedTextColor.RED);
+            i18nSend(sender, NamedTextColor.RED,
+                    "No RUNNING game to add gold to.", "当前没有进行中的对局，无法添加金币。");
             return;
         }
         if (amount <= 0L || amount > 1_000_000L) {
-            send(sender, "Amount must be between 1 and 1000000.", NamedTextColor.RED);
+            i18nSend(sender, NamedTextColor.RED,
+                    "Amount must be between 1 and 1000000.", "数量必须在 1 到 1000000 之间。");
             return;
         }
         final Player target = Bukkit.getPlayerExact(playerName);
         final GamePlayer gp = target == null ? null : session.getPlayer(target.getUniqueId());
         if (target == null || gp == null) {
-            send(sender, "Not a player in the active game: " + playerName, NamedTextColor.RED);
+            i18nSendf(sender, NamedTextColor.RED,
+                    "Not a player in the active game: {0}",
+                    "{0} 不是当前对局中的玩家。", playerName);
             return;
         }
         gp.addGold(amount);
-        feedback(target, "+" + amount + " G (admin test grant)", NamedTextColor.GOLD);
-        send(sender, "Added " + amount + " G to " + target.getName() + " (now " + gp.getGold() + " G).",
-                NamedTextColor.GREEN);
+        i18nFeedbackf(target, NamedTextColor.GOLD,
+                "+{0} G (admin test grant)", "+{0} 金币（管理员测试发放）", amount);
+        i18nSendf(sender, NamedTextColor.GREEN,
+                "Added {0} G to {1} (now {2} G).",
+                "已向 {1} 添加 {0} 金币（当前 {2} 金币）。",
+                amount, target.getName(), gp.getGold());
         updateHud();
     }
 
@@ -161,7 +171,9 @@ public abstract class DebugCommands extends WeaponCombat {
         final WeaponType type = WeaponType.byId(weaponId == null ? null
                 : weaponId.trim().toLowerCase(Locale.ROOT));
         if (type == null) {
-            send(sender, "Unknown weapon id: " + weaponId + ". Use a lowercase id from WeaponType.", NamedTextColor.RED);
+            i18nSendf(sender, NamedTextColor.RED,
+                    "Unknown weapon id: {0}. Use a lowercase id from WeaponType.",
+                    "未知武器 id：{0}。请使用 WeaponType 中的小写 id。", weaponId);
             return;
         }
         int slot = -1;
@@ -169,13 +181,16 @@ public abstract class DebugCommands extends WeaponCombat {
             try {
                 slot = Integer.parseInt(slotArg.trim()) - 1;
             } catch (final NumberFormatException ex) {
-                send(sender, "Slot must be an integer (1 = melee, 2-4 = guns).", NamedTextColor.RED);
+                i18nSend(sender, NamedTextColor.RED,
+                        "Slot must be an integer (1 = melee, 2-4 = guns).",
+                        "栏位必须是整数（1 = 近战，2–4 = 枪械）。");
                 return;
             }
             if (!HotbarLayout.isWeaponSlot(slot)
                     || (type.isMelee() != (slot == HotbarLayout.MELEE_SLOT))) {
-                send(sender, "Slot mismatch: melee forms use slot 1; firearms use slots 2-4.",
-                        NamedTextColor.RED);
+                i18nSend(sender, NamedTextColor.RED,
+                        "Slot mismatch: melee forms use slot 1; firearms use slots 2-4.",
+                        "栏位不匹配：近战形态使用栏位 1；枪械使用栏位 2–4。");
                 return;
             }
         }
@@ -200,12 +215,16 @@ public abstract class DebugCommands extends WeaponCombat {
                 }
             }
         }
-        target.getInventory().setItem(slot, weaponItems.create(type));
+        target.getInventory().setItem(slot, weaponItems.create(type, LocalizedText.lang(target)));
         gp.getWeapon(type);
-        feedback(target, "Equipped " + type.getDisplayName() + " in slot " + (slot + 1) + ".",
-                NamedTextColor.GREEN);
-        send(sender, "Gave " + type.getId() + " (" + type.getDisplayName() + ") to "
-                + target.getName() + " in hotbar slot " + (slot + 1) + ".", NamedTextColor.GREEN);
+        i18nFeedbackf(target, NamedTextColor.GREEN,
+                "Equipped {0} in slot {1}.", "已装备 {0} 到栏位 {1}。",
+                TextNames.weapon(type, LocalizedText.lang(target)), slot + 1);
+        i18nSendf(sender, NamedTextColor.GREEN,
+                "Gave {0} ({1}) to {2} in hotbar slot {3}.",
+                "已将 {0}（{1}）给予 {2}，位于快捷栏第 {3} 格。",
+                type.getId(), TextNames.weapon(type, LocalizedText.lang(sender)),
+                target.getName(), slot + 1);
         updateHud();
     }
 
@@ -221,32 +240,45 @@ public abstract class DebugCommands extends WeaponCombat {
         }
         final WeaponType held = weaponItems.weaponOf(target.getInventory().getItemInMainHand());
         if (held == null) {
-            send(sender, "Hold a weapon in the main hand before upgrading.", NamedTextColor.RED);
+            i18nSend(sender, NamedTextColor.RED,
+                    "Hold a weapon in the main hand before upgrading.",
+                    "升级前请先手持一把武器。");
             return;
         }
         final GameSession.UpgradeResult result = session.tryUpgradeWeapon(target.getUniqueId(), held);
         switch (result.outcome()) {
             case UPGRADED -> {
                 target.getInventory().setItem(target.getInventory().getHeldItemSlot(),
-                        weaponItems.create(result.upgraded()));
+                        weaponItems.create(result.upgraded(), LocalizedText.lang(target)));
                 target.playSound(target.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.8f, 1.3f);
-                feedback(target, "Upgraded to " + result.upgraded().getDisplayName()
-                        + "  (-" + result.cost() + " G, " + result.remainingGold() + " G left)",
-                        NamedTextColor.GREEN);
-                send(sender, "Upgraded " + target.getName() + ": " + held.getId() + " -> "
-                        + result.upgraded().getId() + " for " + result.cost() + " G.", NamedTextColor.GREEN);
+                i18nFeedbackf(target, NamedTextColor.GREEN,
+                        "Upgraded to {0}  (-{1} G, {2} G left)",
+                        "已升级为 {0}  （-{1} 金币，剩余 {2} 金币）",
+                        TextNames.weapon(result.upgraded(), LocalizedText.lang(target)),
+                        result.cost(), result.remainingGold());
+                i18nSendf(sender, NamedTextColor.GREEN,
+                        "Upgraded {0}: {1} -> {2} for {3} G.",
+                        "已升级 {0}：{1} -> {2}，花费 {3} 金币。",
+                        target.getName(), held.getId(), result.upgraded().getId(), result.cost());
                 updateHud();
             }
-            case MAX_TIER -> send(sender, held.getDisplayName() + " is already at its maximum tier.",
-                    NamedTextColor.YELLOW);
-            case NOT_UPGRADABLE -> send(sender, held.getDisplayName() + " has no upgrade chain.",
-                    NamedTextColor.YELLOW);
+            case MAX_TIER -> i18nSendf(sender, NamedTextColor.YELLOW,
+                    "{0} is already at its maximum tier.", "{0}已达到最高阶。",
+                    TextNames.weapon(held, LocalizedText.lang(sender)));
+            case NOT_UPGRADABLE -> i18nSendf(sender, NamedTextColor.YELLOW,
+                    "{0} has no upgrade chain.", "{0}没有可升级路线。",
+                    TextNames.weapon(held, LocalizedText.lang(sender)));
             case INSUFFICIENT_GOLD -> {
-                send(sender, "Not enough gold: need " + result.cost() + " G, player has "
-                        + result.remainingGold() + " G.", NamedTextColor.RED);
-                feedback(target, "Not enough gold to upgrade (" + result.cost() + " G).", NamedTextColor.RED);
+                i18nSendf(sender, NamedTextColor.RED,
+                        "Not enough gold: need {0} G, player has {1} G.",
+                        "金币不足：需要 {0} 金币，玩家拥有 {1} 金币。",
+                        result.cost(), result.remainingGold());
+                i18nFeedbackf(target, NamedTextColor.RED,
+                        "Not enough gold to upgrade ({0} G).", "金币不足，无法升级（{0} 金币）。",
+                        result.cost());
             }
-            default -> send(sender, "Cannot upgrade right now (" + result.outcome() + ").", NamedTextColor.RED);
+            default -> i18nSendf(sender, NamedTextColor.RED,
+                    "Cannot upgrade right now ({0}).", "当前无法升级（{0}）。", result.outcome());
         }
     }
 
@@ -258,16 +290,21 @@ public abstract class DebugCommands extends WeaponCombat {
         }
         final SkillType skill = SkillType.byId(skillId == null ? null : skillId.trim().toLowerCase(Locale.ROOT));
         if (skill == null) {
-            send(sender, "Unknown skill id: " + skillId + " (heal | lightning_rod).", NamedTextColor.RED);
+            i18nSendf(sender, NamedTextColor.RED,
+                    "Unknown skill id: {0} (heal | lightning_rod).",
+                    "未知技能 id：{0}（heal | lightning_rod）。", skillId);
             return;
         }
         final GamePlayer gp = session.getPlayer(target.getUniqueId());
         gp.setSkill(skill);
-        target.getInventory().setItem(HotbarLayout.SKILL_SLOT, skillItems.create(skill));
-        feedback(target, "Skill equipped: " + skill.getDisplayName() + " (right-click to use).",
-                NamedTextColor.AQUA);
-        send(sender, "Gave skill " + skill.getId() + " to " + target.getName()
-                + " (hotbar slot 5).", NamedTextColor.GREEN);
+        target.getInventory().setItem(HotbarLayout.SKILL_SLOT,
+                skillItems.create(skill, LocalizedText.lang(target)));
+        i18nFeedbackf(target, NamedTextColor.AQUA,
+                "Skill equipped: {0} (right-click to use).",
+                "已装备技能：{0}（右键使用）。", TextNames.skill(skill, LocalizedText.lang(target)));
+        i18nSendf(sender, NamedTextColor.GREEN,
+                "Gave skill {0} to {1} (hotbar slot 5).",
+                "已将技能 {0} 给予 {1}（快捷栏第 5 格）。", skill.getId(), target.getName());
         updateHud();
     }
 
@@ -284,8 +321,10 @@ public abstract class DebugCommands extends WeaponCombat {
         }
         final PerkType perk = PerkType.byId(perkId == null ? null : perkId.trim().toLowerCase(Locale.ROOT));
         if (perk == null) {
-            send(sender, "Unknown perk id: " + perkId + " (speed | frozen_bullets | quick_fire | "
-                    + "quick_revive | extra_health).", NamedTextColor.RED);
+            i18nSendf(sender, NamedTextColor.RED,
+                    "Unknown perk id: {0} (speed | frozen_bullets | quick_fire | quick_revive | extra_health).",
+                    "未知增益 id：{0}（speed | frozen_bullets | quick_fire | quick_revive | extra_health）。",
+                    perkId);
             return;
         }
         final GameSession.PerkPurchaseResult result = session.tryBuyPerk(target.getUniqueId(), perk);
@@ -294,25 +333,38 @@ public abstract class DebugCommands extends WeaponCombat {
                 final GamePlayer gp = session.getPlayer(target.getUniqueId());
                 syncPerkEffects(target, gp);
                 target.playSound(target.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.8f, 1.45f);
-                final String label = perk == PerkType.EXTRA_HEALTH
-                        ? perk.getDisplayName() + " Tier " + result.tier() : perk.getDisplayName();
-                feedback(target, "Perk bought: " + label + "  (-" + result.cost() + " G, "
-                        + result.remainingGold() + " G left)", NamedTextColor.GREEN);
-                send(sender, "Bought " + label + " for " + target.getName() + " (" + result.cost()
-                        + " G; " + result.remainingGold() + " G left).", NamedTextColor.GREEN);
+                final String targetLang = LocalizedText.lang(target);
+                final String senderLang = LocalizedText.lang(sender);
+                final String targetLabel = perkLabel(perk, result.tier(), targetLang);
+                final String senderLabel = perkLabel(perk, result.tier(), senderLang);
+                i18nFeedbackf(target, NamedTextColor.GREEN,
+                        "Perk bought: {0}  (-{1} G, {2} G left)",
+                        "已购买增益：{0}  （-{1} 金币，剩余 {2} 金币）",
+                        targetLabel, result.cost(), result.remainingGold());
+                i18nSendf(sender, NamedTextColor.GREEN,
+                        "Bought {0} for {1} ({2} G; {3} G left).",
+                        "已为 {1} 购买 {0}（{2} 金币；剩余 {3} 金币）。",
+                        senderLabel, target.getName(), result.cost(), result.remainingGold());
                 updateHud();
             }
             case INSUFFICIENT_GOLD -> {
-                send(sender, "Not enough gold: need " + result.cost() + " G, player has "
-                        + result.remainingGold() + " G.", NamedTextColor.RED);
-                feedback(target, "Not enough gold for " + perk.getDisplayName() + " (" + result.cost()
-                        + " G).", NamedTextColor.RED);
+                i18nSendf(sender, NamedTextColor.RED,
+                        "Not enough gold: need {0} G, player has {1} G.",
+                        "金币不足：需要 {0} 金币，玩家拥有 {1} 金币。",
+                        result.cost(), result.remainingGold());
+                i18nFeedbackf(target, NamedTextColor.RED,
+                        "Not enough gold for {0} ({1} G).",
+                        "金币不足，无法购买{0}（{1} 金币）。",
+                        TextNames.perk(perk, LocalizedText.lang(target)), result.cost());
             }
-            case ALREADY_OWNED -> send(sender, target.getName() + " already owns " + perk.getDisplayName() + ".",
-                    NamedTextColor.YELLOW);
-            case MAX_TIER -> send(sender, perk.getDisplayName() + " is already at maximum tier.",
-                    NamedTextColor.YELLOW);
-            default -> send(sender, "Cannot buy perk right now (" + result.outcome() + ").", NamedTextColor.RED);
+            case ALREADY_OWNED -> i18nSendf(sender, NamedTextColor.YELLOW,
+                    "{0} already owns {1}.", "{0} 已拥有 {1}。",
+                    target.getName(), TextNames.perk(perk, LocalizedText.lang(sender)));
+            case MAX_TIER -> i18nSendf(sender, NamedTextColor.YELLOW,
+                    "{0} is already at maximum tier.", "{0}已达到最高阶。",
+                    TextNames.perk(perk, LocalizedText.lang(sender)));
+            default -> i18nSendf(sender, NamedTextColor.RED,
+                    "Cannot buy perk right now ({0}).", "当前无法购买该增益（{0}）。", result.outcome());
         }
     }
 
@@ -324,7 +376,8 @@ public abstract class DebugCommands extends WeaponCombat {
         }
         final PerkType perk = PerkType.byId(perkId == null ? null : perkId.trim().toLowerCase(Locale.ROOT));
         if (perk == null) {
-            send(sender, "Unknown perk id: " + perkId + ".", NamedTextColor.RED);
+            i18nSendf(sender, NamedTextColor.RED,
+                    "Unknown perk id: {0}.", "未知增益 id：{0}。", perkId);
             return;
         }
         final GamePlayer gp = session.getPlayer(target.getUniqueId());
@@ -335,16 +388,22 @@ public abstract class DebugCommands extends WeaponCombat {
             granted = gp.grantPerk(perk);
         }
         if (!granted) {
-            send(sender, target.getName() + " already has " + perk.getDisplayName()
-                    + (perk == PerkType.EXTRA_HEALTH ? " at max tier." : "."), NamedTextColor.YELLOW);
+            final String senderLang = LocalizedText.lang(sender);
+            i18nSendf(sender, NamedTextColor.YELLOW,
+                    "{0} already has {1}" + (perk == PerkType.EXTRA_HEALTH ? " at max tier." : "."),
+                    "{0} 已拥有 {1}" + (perk == PerkType.EXTRA_HEALTH ? "，且已达到最高阶。" : "。"),
+                    target.getName(), TextNames.perk(perk, senderLang));
             return;
         }
         syncPerkEffects(target, gp);
-        final String label = perk == PerkType.EXTRA_HEALTH
-                ? perk.getDisplayName() + " Tier " + gp.getExtraHealthTier() : perk.getDisplayName();
-        feedback(target, "Perk granted: " + label, NamedTextColor.LIGHT_PURPLE);
-        send(sender, "Granted " + label + " to " + target.getName()
-                + " (max_health=" + formatDamage(gp.getMaxHealth()) + ").", NamedTextColor.GREEN);
+        final String targetLabel = perkLabel(perk, gp.getExtraHealthTier(), LocalizedText.lang(target));
+        final String senderLabel = perkLabel(perk, gp.getExtraHealthTier(), LocalizedText.lang(sender));
+        i18nFeedbackf(target, NamedTextColor.LIGHT_PURPLE,
+                "Perk granted: {0}", "已发放增益：{0}", targetLabel);
+        i18nSendf(sender, NamedTextColor.GREEN,
+                "Granted {0} to {1} (max_health={2}).",
+                "已向 {1} 发放 {0}（最大生命={2}）。",
+                senderLabel, target.getName(), formatDamage(gp.getMaxHealth()));
         updateHud();
     }
 
@@ -360,20 +419,26 @@ public abstract class DebugCommands extends WeaponCombat {
                 state.refill();
             }
         }
-        feedback(target, "All firearms refilled (admin test).", NamedTextColor.GREEN);
-        send(sender, "Refilled all owned firearms of " + target.getName() + ".", NamedTextColor.GREEN);
+        i18nFeedback(target, NamedTextColor.GREEN,
+                "All firearms refilled (admin test).", "所有枪械弹药已补满（管理员测试）。");
+        i18nSendf(sender, NamedTextColor.GREEN,
+                "Refilled all owned firearms of {0}.", "已补满 {0} 拥有的所有枪械。", target.getName());
         updateHud();
     }
 
     /** Resolves an online participant for admin debug helpers, or sends a uniform error. */
     protected Player debugTarget(final CommandSender sender, final String playerName) {
         if (session == null || session.getPhase() != GamePhase.RUNNING) {
-            send(sender, "No RUNNING game to use this debug command in.", NamedTextColor.RED);
+            i18nSend(sender, NamedTextColor.RED,
+                    "No RUNNING game to use this debug command in.",
+                    "当前没有进行中的对局，无法使用此调试命令。");
             return null;
         }
         final Player target = playerName == null ? null : Bukkit.getPlayerExact(playerName);
         if (target == null || session.getPlayer(target.getUniqueId()) == null) {
-            send(sender, "Not a player in the active game: " + playerName, NamedTextColor.RED);
+            i18nSendf(sender, NamedTextColor.RED,
+                    "Not a player in the active game: {0}",
+                    "{0} 不是当前对局中的玩家。", playerName);
             return null;
         }
         return target;
@@ -389,17 +454,22 @@ public abstract class DebugCommands extends WeaponCombat {
      */
     public void debugKillZombies(final CommandSender sender, final String playerName) {
         if (session == null || session.getPhase() != GamePhase.RUNNING) {
-            send(sender, "No RUNNING game to kill zombies in.", NamedTextColor.RED);
+            i18nSend(sender, NamedTextColor.RED,
+                    "No RUNNING game to kill zombies in.",
+                    "当前没有进行中的对局，无法清除僵尸。");
             return;
         }
         final Player killer = Bukkit.getPlayerExact(playerName);
         if (killer == null || session.getPlayer(killer.getUniqueId()) == null) {
-            send(sender, "Not a player in the active game: " + playerName, NamedTextColor.RED);
+            i18nSendf(sender, NamedTextColor.RED,
+                    "Not a player in the active game: {0}",
+                    "{0} 不是当前对局中的玩家。", playerName);
             return;
         }
         final List<TrackedZombie> snapshot = new ArrayList<>(zombies.values());
         if (snapshot.isEmpty()) {
-            send(sender, "No live zombies to kill.", NamedTextColor.YELLOW);
+            i18nSend(sender, NamedTextColor.YELLOW,
+                    "No live zombies to kill.", "没有存活的僵尸可清除。");
             return;
         }
         int killed = 0;
@@ -410,8 +480,9 @@ public abstract class DebugCommands extends WeaponCombat {
                 killed++;
             }
         }
-        send(sender, "Admin test kill triggered for " + killed + " zombie(s), credited to "
-                + killer.getName() + ".", NamedTextColor.GREEN);
+        i18nSendf(sender, NamedTextColor.GREEN,
+                "Admin test kill triggered for {0} zombie(s), credited to {1}.",
+                "已触发管理员测试清除 {0} 只僵尸，击杀记入 {1}。", killed, killer.getName());
     }
 
     /**
@@ -421,51 +492,78 @@ public abstract class DebugCommands extends WeaponCombat {
      */
     public void debugSetRound(final CommandSender sender, final int roundNumber) {
         if (session == null || session.getPhase() != GamePhase.RUNNING) {
-            send(sender, "No RUNNING game to change the round in.", NamedTextColor.RED);
+            i18nSend(sender, NamedTextColor.RED,
+                    "No RUNNING game to change the round in.",
+                    "当前没有进行中的对局，无法更改回合。");
             return;
         }
         final RoundDefinition target = activeMap == null ? null : activeMap.round(roundNumber).orElse(null);
         if (target == null) {
-            send(sender, "No such round: " + roundNumber + " (configured 1.."
-                    + (activeMap == null ? 0 : activeMap.maxRound()) + ").", NamedTextColor.RED);
+            i18nSendf(sender, NamedTextColor.RED,
+                    "No such round: {0} (configured 1..{1}).",
+                    "不存在该回合：{0}（已配置 1..{1}）。",
+                    roundNumber, activeMap == null ? 0 : activeMap.maxRound());
             return;
         }
         final int previous = session.getRound();
         if (!jumpToRound(roundNumber)) {
-            send(sender, "Could not jump to round " + roundNumber + ".", NamedTextColor.RED);
+            i18nSendf(sender, NamedTextColor.RED,
+                    "Could not jump to round {0}.", "无法跳转至第 {0} 回合。", roundNumber);
             return;
         }
-        showTitleAll("ROUND " + roundNumber, "Debug jump (" + target.totalZombies() + " zombies, "
-                + target.waveCount() + " waves)", NamedTextColor.RED, NamedTextColor.GRAY);
-        send(sender, "Jumped from round " + previous + " to round " + roundNumber + " ("
-                + target.totalZombies() + " zombies, " + target.waveCount() + " waves, first wave at "
-                + target.waves().get(0).atSeconds() + "s).", NamedTextColor.GREEN);
+        final Title.Times times = Title.Times.times(Duration.ofMillis(150),
+                Duration.ofMillis(900), Duration.ofMillis(250));
+        for (final Player online : onlineParticipants()) {
+            final String lang = LocalizedText.lang(online);
+            online.showTitle(Title.title(
+                    Component.text(TextLang.isChinese(lang)
+                            ? "第" + roundNumber + "回合" : "ROUND " + roundNumber, NamedTextColor.RED),
+                    Component.text(TextLang.fmt(lang,
+                            "Debug jump ({0} zombies, {1} waves)",
+                            "调试跳转（{0} 只僵尸，{1} 波）",
+                            target.totalZombies(), target.waveCount()), NamedTextColor.GRAY),
+                    times));
+        }
+        i18nSendf(sender, NamedTextColor.GREEN,
+                "Jumped from round {0} to round {1} ({2} zombies, {3} waves, first wave at {4}s).",
+                "已从第 {0} 回合跳转至第 {1} 回合（{2} 只僵尸，{3} 波，第一波在 {4} 秒）。",
+                previous, roundNumber, target.totalZombies(), target.waveCount(),
+                target.waves().get(0).atSeconds());
     }
 
     /** Admin-only M2 verification helper: downs a participant through the normal down path. */
     public void debugDown(final CommandSender sender, final String playerName) {
         if (session == null || session.getPhase() != GamePhase.RUNNING) {
-            send(sender, "No RUNNING game to down a player in.", NamedTextColor.RED);
+            i18nSend(sender, NamedTextColor.RED,
+                    "No RUNNING game to down a player in.",
+                    "当前没有进行中的对局，无法击倒玩家。");
             return;
         }
         final Player target = Bukkit.getPlayerExact(playerName);
         final GamePlayer gp = target == null ? null : session.getPlayer(target.getUniqueId());
         if (target == null || gp == null) {
-            send(sender, "Not a player in the active game: " + playerName, NamedTextColor.RED);
+            i18nSendf(sender, NamedTextColor.RED,
+                    "Not a player in the active game: {0}",
+                    "{0} 不是当前对局中的玩家。", playerName);
             return;
         }
         if (gp.isDowned()) {
-            send(sender, target.getName() + " is already down.", NamedTextColor.YELLOW);
+            i18nSendf(sender, NamedTextColor.YELLOW,
+                    "{0} is already down.", "{0} 已经倒地了。", target.getName());
             return;
         }
         downPlayer(target);
-        send(sender, "Downed " + target.getName() + " via the runtime down path.", NamedTextColor.GREEN);
+        i18nSendf(sender, NamedTextColor.GREEN,
+                "Downed {0} via the runtime down path.",
+                "已通过运行时倒地流程击倒 {0}。", target.getName());
     }
 
     /** Admin-only M2 verification helper: break one intact board of a window. */
     public void debugBreakWindow(final CommandSender sender, final String windowId) {
         if (session == null || session.getPhase() != GamePhase.RUNNING) {
-            send(sender, "No RUNNING game to damage a window in.", NamedTextColor.RED);
+            i18nSend(sender, NamedTextColor.RED,
+                    "No RUNNING game to damage a window in.",
+                    "当前没有进行中的对局，无法破坏窗户。");
             return;
         }
         WindowRuntime chosen = null;
@@ -480,7 +578,8 @@ public abstract class DebugCommands extends WeaponCombat {
             chosen = windowRuntimes.get(windowId);
         }
         if (chosen == null) {
-            send(sender, "Unknown window: " + windowId, NamedTextColor.RED);
+            i18nSendf(sender, NamedTextColor.RED,
+                    "Unknown window: {0}", "未知窗户：{0}", windowId);
             return;
         }
         int index = -1;
@@ -491,12 +590,49 @@ public abstract class DebugCommands extends WeaponCombat {
             }
         }
         if (index < 0 || !breakWindowBoardAt(chosen, index)) {
-            send(sender, "Window " + chosen.definition.id() + " has no intact boards left.", NamedTextColor.YELLOW);
+            i18nSendf(sender, NamedTextColor.YELLOW,
+                    "Window {0} has no intact boards left.",
+                    "窗户 {0} 没有完好的窗板了。", chosen.definition.id());
             return;
         }
-        send(sender, "Broke one board on window " + chosen.definition.id()
-                + " (broken=" + session.getBrokenBoards(chosen.definition.id()) + ").", NamedTextColor.GREEN);
+        i18nSendf(sender, NamedTextColor.GREEN,
+                "Broke one board on window {0} (broken={1}).",
+                "已破坏窗户 {0} 的一块窗板（已破坏数={1}）。",
+                chosen.definition.id(), session.getBrokenBoards(chosen.definition.id()));
         updateHud();
+    }
+
+    // ------------------------------------------------- task-49 i18n helpers
+
+    /** Label used by debug feedback: {@code <Perk> Tier N} in EN, {@code <增益> 第 N 阶} in ZH. */
+    private static String perkLabel(final PerkType perk, final int tier, final String lang) {
+        final String name = TextNames.perk(perk, lang);
+        if (perk != PerkType.EXTRA_HEALTH) {
+            return name;
+        }
+        return TextLang.isChinese(lang)
+                ? name + " 第 " + tier + " 阶"
+                : name + " Tier " + tier;
+    }
+
+    private static void i18nSend(final CommandSender sender, final NamedTextColor color,
+                                 final String en, final String zh) {
+        sender.sendMessage(Component.text(TextLang.pick(LocalizedText.lang(sender), en, zh), color));
+    }
+
+    private static void i18nSendf(final CommandSender sender, final NamedTextColor color,
+                                  final String en, final String zh, final Object... args) {
+        sender.sendMessage(Component.text(TextLang.fmt(LocalizedText.lang(sender), en, zh, args), color));
+    }
+
+    private void i18nFeedback(final Player target, final NamedTextColor color,
+                              final String en, final String zh) {
+        feedback(target, TextLang.pick(LocalizedText.lang(target), en, zh), color);
+    }
+
+    private void i18nFeedbackf(final Player target, final NamedTextColor color,
+                               final String en, final String zh, final Object... args) {
+        feedback(target, TextLang.fmt(LocalizedText.lang(target), en, zh, args), color);
     }
 
     // ------------------------------------------------------------- M4 hooks

@@ -6,6 +6,9 @@ import io.github.zombiesaa.game.GamePhase;
 import io.github.zombiesaa.game.GamePlayer;
 import io.github.zombiesaa.game.GameSession;
 import io.github.zombiesaa.game.ItemLore;
+import io.github.zombiesaa.i18n.LocalizedText;
+import io.github.zombiesaa.i18n.TextLang;
+import io.github.zombiesaa.i18n.TextNames;
 import io.github.zombiesaa.map.BlockPos;
 import io.github.zombiesaa.map.MapDefinition;
 import io.github.zombiesaa.map.WindowDefinition;
@@ -44,10 +47,12 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
@@ -57,20 +62,33 @@ import java.util.concurrent.ThreadLocalRandom;
  * expiry and debug hooks. Drops come from two sources:
  * <ul>
  *   <li><b>Fixed-round schedule</b> ({@link PowerUpScheduleRules}, 2026-12-20
- *       15:0x user ruling): on the first tick of each new RUNNING round this
- *       service spawns the table's Insta Kill / Max Ammo / Shopping Spree drops
- *       (several may coexist in one round). The three core power-ups each lock
- *       their <b>own</b> pattern independently at game start (Insta Kill 1–2,
- *       Max Ammo 1–2, Shopping Spree 1–3); a boss round clears every drop
- *       instead.</li>
+ *       15:0x user ruling; task-52 drop mechanism): <b>no longer spawned on
+ *       the floor at round start</b>. On the first tick of each new RUNNING
+ *       round (or from the round-start hook) the service prepares a
+ *       {@link PowerUpDropAssignments} table that assigns the table's Insta
+ *       Kill / Max Ammo / Shopping Spree drops (several may coexist in one
+ *       round) to designated monsters of that round. A designated monster
+ *       drops its power-up at its own death location when it is killed. The
+ *       three core power-ups each lock their <b>own</b> pattern independently
+ *       at game start (Insta Kill 1–2, Max Ammo 1–2, Shopping Spree 1–3); a
+ *       boss round clears every drop and every assignment instead.</li>
  *   <li><b>Per-kill random drop</b> ({@code game.power-up-drop-chance}, default
  *       0.10): the only natural source of the other three power-ups — Double
  *       Gold, Carpenter and Bonus Gold (no fixed-round table). It keeps at most
  *       one unclaimed drop at a time and does not offer Bonus Gold after round
- *       15 or once used.</li>
+ *       15 or once used. A kill that spawns a scheduled drop also runs this
+ *       roll, but the just-spawned drop makes the "at most one unclaimed
+ *       drop" gate refuse the random one (same as before, when a scheduled
+ *       floor drop was already present).</li>
  * </ul>
  * Drops near a window are moved to that window's repair strip so they stay
- * reachable.
+ * reachable. Hover placement uses {@link PowerUpHoverRules} plus the block-Y
+ * offset fix: {@code Block#getCollisionShape()} returns block-relative boxes
+ * (the old scan used {@code box.getMaxY()} = 1.0 as an absolute top, which put
+ * every drop at y=3.0 — the RCON-reported {@code m4_power_up} at
+ * {@code (0.5, 3.0, 8.9)}), and the new scan adds the block Y, samples the
+ * horizontal footprint, bounds the downward search and falls back to the drop
+ * origin over a gap instead of the world bottom.
  *
  * <p>Presentation follows {@code 07_图片资料/原版默认UI/Power-up拾取标题横幅样式.md}
  * (§1 ground label, §2.1 pickup chat banner, §2.3 pickup sound, §四 remake
@@ -92,16 +110,20 @@ import java.util.concurrent.ThreadLocalRandom;
  * {@code verify/2026-12-19_powerup_drop_styles.md}.</p>
  *
  * <p>Fixed-round schedule (2026-12-20, gap G-20/G-21, see
- * {@code verify/2026-12-20_powerup_schedule.md}): the game locks its three
- * independent patterns once per session
- * ({@link PowerUpScheduleRules#rollPattern}); {@link #tick(long)} detects a
- * round change and applies {@link PowerUpScheduleRules#dropsForRound}.
- * The hook deliberately lives here (driven by the existing M4 HUD tick) so
- * ZombieManager's round/death code paths need no edits. All drops still use
- * {@link #spawnPowerUpDrop} (2-block-high hover item display, separate floating
- * title, 10 s white blink, particles, PDC identity tag) and keep the
- * debug/drop hooks working. Because {@code ItemDisplay} is not a pickable
- * {@code Item}, claiming is done by the proximity sweep in
+ * {@code verify/2026-12-20_powerup_schedule.md}; drop mechanism revised by
+ * task-52): the game locks its three independent patterns once per session
+ * ({@link PowerUpScheduleRules#rollPattern}). For every new round the service
+ * prepares a {@link PowerUpDropAssignments} table (from the round-start hook
+ * {@link #onRoundStarted(int, int)}, wired into {@code ZombieManager.spawnRound},
+ * or lazily on the first HUD tick of the round) that spreads the scheduled
+ * drops over designated monsters of that round. The designated monster's death
+ * ({@link #onZombieKilled(UUID, Location, double, int)}, wired into
+ * {@code ZombieManager.handleEntityDeath}; the legacy location-only hook is a
+ * fallback) spawns the power-up at its death location. Nothing is spawned on
+ * the floor at round start any more. All drops still use {@link #spawnPowerUpDrop} (2-block-high hover item
+ * display, separate floating title, 10 s white blink, particles, PDC identity
+ * tag) and keep the debug/drop hooks working. Because {@code ItemDisplay} is
+ * not a pickable {@code Item}, claiming is done by the proximity sweep in
  * {@link #checkProximityPickups()} (same PDC-tagged display entities are still
  * cleaned by UUID and by tag; the legacy {@code EntityPickupItemEvent} path is
  * kept for any tagged item left over from an older build).
@@ -135,16 +157,6 @@ public final class PowerUpService {
      */
     static final String HEAD_PROFILE_NAME = "zombiesaa_pu";
     /**
-     * [remake] Fixed floor spots around the active spawn for the round-start
-     * scheduled drops (the original AA floor coordinates are not documented).
-     * Tried in order, rotated by drop index, so a multi-drop round (e.g. R5 =
-     * Insta Kill + Max Ammo + Shopping Spree) gets distinct reachable spots.
-     */
-    private static final double[][] DROP_SPOT_OFFSETS = {
-            {0.0, 0.0}, {2.0, 0.0}, {-2.0, 0.0}, {0.0, 2.0}, {0.0, -2.0},
-            {2.0, 2.0}, {-2.0, 2.0}, {2.0, -2.0}, {-2.0, -2.0}
-    };
-    /**
      * Per-kill random drop candidates (2026-12-20 15:0x user ruling): only the
      * three power-ups that have no fixed-round table — Double Gold, Carpenter
      * and Bonus Gold. Insta Kill / Max Ammo / Shopping Spree come exclusively
@@ -156,6 +168,12 @@ public final class PowerUpService {
     private final M4Runtime host;
     private final NamespacedKey powerUpKey;
     private final Map<UUID, DropState> powerUpDrops = new HashMap<>();
+    /**
+     * task-52: the current round's designated-monster assignment table. It
+     * replaces the old "spawn the round's scheduled drops around the spawn at
+     * round start" behaviour; see {@link PowerUpDropAssignments}.
+     */
+    private final PowerUpDropAssignments dropAssignments = new PowerUpDropAssignments();
     /**
      * Wall-clock time of the last throttled per-kill prune
      * ({@link #trySpawnDropOnKill}); 0 means "never". Reset by
@@ -174,14 +192,17 @@ public final class PowerUpService {
         private final long expiresAtMillis;
         /** UUID of the separate floating title ({@link TextDisplay}). */
         private final UUID titleId;
+        /** task-49: display language chosen when the shared drop entity spawned. */
+        private final String lang;
         private boolean whiteFlash;
 
         private DropState(final PowerUpType type, final long expiresAtMillis, final boolean whiteFlash,
-                          final UUID titleId) {
+                          final UUID titleId, final String lang) {
             this.type = type;
             this.expiresAtMillis = expiresAtMillis;
             this.whiteFlash = whiteFlash;
             this.titleId = titleId;
+            this.lang = TextLang.normalize(lang);
         }
     }
 
@@ -218,7 +239,7 @@ public final class PowerUpService {
                 // form "<player> activated <bold themed name>[ for Ns]!". The
                 // player name is aqua &b per the 2026-12-20 in-game screenshot.
                 final String playerName = source != null ? source.getName() : "Someone";
-                broadcastMessage(session, pickupAnnouncement(playerName, type));
+                broadcastMessage(session, lang -> pickupAnnouncement(lang, playerName, type));
                 if (source != null) {
                     playActivationSound(source, type);
                 }
@@ -227,13 +248,16 @@ public final class PowerUpService {
             }
             case ALREADY_USED -> {
                 if (source != null) {
-                    M4Runtime.message(source, "Bonus Gold has already been used this game.", NamedTextColor.YELLOW);
+                    M4Runtime.message(source, lang -> Component.text(TextLang.pick(lang,
+                            "Bonus Gold has already been used this game.",
+                            "奖励金币本局已经使用过了。"), NamedTextColor.YELLOW));
                 }
                 return false;
             }
             case NOT_RUNNING -> {
                 if (source != null) {
-                    M4Runtime.message(source, "The game is not running.", NamedTextColor.RED);
+                    M4Runtime.message(source, lang -> Component.text(TextLang.pick(lang,
+                            "The game is not running.", "游戏未在进行中。"), NamedTextColor.RED));
                 }
                 return false;
             }
@@ -289,25 +313,34 @@ public final class PowerUpService {
     public boolean debugPowerUp(final CommandSender sender, final String playerName, final String powerUpId) {
         final GameSession session = host.game.currentSession();
         if (session == null || session.getPhase() != GamePhase.RUNNING) {
-            M4Runtime.send(sender, "No RUNNING game to apply a power-up to.", NamedTextColor.RED);
+            M4Runtime.send(sender, lang -> Component.text(TextLang.pick(lang,
+                    "No RUNNING game to apply a power-up to.",
+                    "当前没有进行中的对局，无法施加道具。"), NamedTextColor.RED));
             return false;
         }
         final PowerUpType type = PowerUpType.byId(powerUpId == null ? null
                 : powerUpId.trim().toLowerCase(Locale.ROOT));
         if (type == null) {
-            M4Runtime.send(sender, "Unknown power-up '" + powerUpId + "'. Known: insta_kill, max_ammo, "
-                    + "double_gold, shopping_spree, carpenter, bonus_gold.", NamedTextColor.RED);
+            M4Runtime.send(sender, lang -> Component.text(TextLang.fmt(lang,
+                    "Unknown power-up '{0}'. Known: insta_kill, max_ammo, double_gold, shopping_spree, carpenter, bonus_gold.",
+                    "未知道具“{0}”。已知：insta_kill、max_ammo、double_gold、shopping_spree、carpenter、bonus_gold。",
+                    powerUpId), NamedTextColor.RED));
             return false;
         }
         final Player target = Bukkit.getPlayerExact(playerName);
         final GamePlayer gp = target == null ? null : session.getPlayer(target.getUniqueId());
         if (target == null || gp == null) {
-            M4Runtime.send(sender, "Not a player in the active game: " + playerName, NamedTextColor.RED);
+            M4Runtime.send(sender, lang -> Component.text(TextLang.fmt(lang,
+                    "Not a player in the active game: {0}",
+                    "{0} 不是当前对局中的玩家。", playerName), NamedTextColor.RED));
             return false;
         }
         final boolean applied = applyPowerUp(target, type, "admin test");
-        M4Runtime.send(sender, (applied ? "Applied " : "Could not apply ") + type.getId()
-                + " to " + target.getName() + ".", applied ? NamedTextColor.GREEN : NamedTextColor.YELLOW);
+        M4Runtime.send(sender, lang -> Component.text(TextLang.isChinese(lang)
+                ? (applied ? "已将 " : "无法将 ") + type.getId() + " 施加给 " + target.getName() + "。"
+                : (applied ? "Applied " : "Could not apply ") + type.getId()
+                        + " to " + target.getName() + ".",
+                applied ? NamedTextColor.GREEN : NamedTextColor.YELLOW));
         return applied;
     }
 
@@ -331,11 +364,40 @@ public final class PowerUpService {
      * {@code <player> activated <Power-up name>[ for Ns]!}.
      */
     static Component pickupAnnouncement(final String playerName, final PowerUpType type) {
+        return pickupAnnouncement(TextLang.EN, playerName, type);
+    }
+
+    /**
+     * task-49: localised pickup banner; colours/segments mirror the EN
+     * original ({@code <player> activated <bold theme name>[ for Ns]!} /
+     * {@code <player> 激活了<bold 道具名>[，持续 N 秒]！}). The Shopping Spree
+     * second line keeps the {@code "  > "} prefix and dark-purple Lucky Chest
+     * highlight.
+     */
+    static Component pickupAnnouncement(final String lang, final String playerName,
+                                        final PowerUpType type) {
+        if (TextLang.isChinese(lang)) {
+            final Component zhLine = Component.text()
+                    .append(Component.text(playerName, NamedTextColor.AQUA))
+                    .append(Component.text(" 激活了", NamedTextColor.YELLOW))
+                    .append(Component.text(TextNames.powerUp(type, lang), themeColor(type),
+                            TextDecoration.BOLD))
+                    .append(pickupSuffix(lang, type))
+                    .build();
+            if (type != PowerUpType.SHOPPING_SPREE) {
+                return zhLine;
+            }
+            return zhLine.append(Component.newline())
+                    .append(Component.text("  ", NamedTextColor.YELLOW))
+                    .append(Component.text("> ", NamedTextColor.YELLOW, TextDecoration.BOLD))
+                    .append(Component.text("幸运箱", NamedTextColor.DARK_PURPLE))
+                    .append(Component.text("现在限时大降价，赶快购买吧！", NamedTextColor.YELLOW));
+        }
         final Component line = Component.text()
                 .append(Component.text(playerName, NamedTextColor.AQUA))
                 .append(Component.text(" activated ", NamedTextColor.YELLOW))
                 .append(Component.text(type.getDisplayName(), themeColor(type), TextDecoration.BOLD))
-                .append(pickupSuffix(type))
+                .append(pickupSuffix(lang, type))
                 .build();
         if (type != PowerUpType.SHOPPING_SPREE) {
             return line;
@@ -352,6 +414,19 @@ public final class PowerUpService {
 
     /** {@code "!"} or {@code " for Ns!"}; every timed line marks its seconds in red ({@code &c}). */
     private static Component pickupSuffix(final PowerUpType type) {
+        return pickupSuffix(TextLang.EN, type);
+    }
+
+    /** task-49: localised suffix ({@code !} or {@code for Ns!} / {@code ，持续 N 秒！}) with red seconds. */
+    private static Component pickupSuffix(final String lang, final PowerUpType type) {
+        if (TextLang.isChinese(lang)) {
+            if (!type.isTimed()) {
+                return Component.text("！", NamedTextColor.YELLOW);
+            }
+            return Component.text("，持续 ", NamedTextColor.YELLOW)
+                    .append(Component.text((type.getDurationMillis() / 1000L) + " 秒", NamedTextColor.RED))
+                    .append(Component.text("！", NamedTextColor.YELLOW));
+        }
         if (!type.isTimed()) {
             return Component.text("!", NamedTextColor.YELLOW);
         }
@@ -360,15 +435,20 @@ public final class PowerUpService {
                 .append(Component.text("!", NamedTextColor.YELLOW));
     }
 
-    /** Sends one component message to every online participant (same audience as M4Runtime.broadcast). */
-    private static void broadcastMessage(final GameSession session, final Component message) {
-        if (session == null) {
+    /**
+     * task-49: sends one localised message to every online participant (same
+     * audience as M4Runtime.broadcast); the renderer runs per player with that
+     * player's own client language.
+     */
+    private static void broadcastMessage(final GameSession session,
+                                         final LocalizedText.LocalizedLine line) {
+        if (session == null || line == null) {
             return;
         }
         for (final GamePlayer gp : session.getPlayers()) {
             final Player online = Bukkit.getPlayer(gp.getUuid());
             if (online != null && online.isOnline()) {
-                online.sendMessage(message);
+                online.sendMessage(line.at(LocalizedText.lang(online)));
             }
         }
     }
@@ -390,7 +470,18 @@ public final class PowerUpService {
      * halves of the blink (2026-12-20 model restoration request).
      */
     private static Component dropTitle(final PowerUpType type, final boolean whiteFlash) {
-        return Component.text(type.allCapsTitle(),
+        return dropTitle(TextLang.EN, type, whiteFlash);
+    }
+
+    /**
+     * task-49: localised ground-label title. EN keeps the ALL-CAPS display
+     * name; ZH uses the localised power-up name (Chinese has no case). Both
+     * stay bold and keep the theme-colour / white-flash colour rule.
+     */
+    private static Component dropTitle(final String lang, final PowerUpType type,
+                                       final boolean whiteFlash) {
+        final String text = TextLang.isChinese(lang) ? TextNames.powerUp(type, lang) : type.allCapsTitle();
+        return Component.text(text,
                 whiteFlash ? NamedTextColor.WHITE : themeColor(type), TextDecoration.BOLD);
     }
 
@@ -406,17 +497,33 @@ public final class PowerUpService {
     // ------------------------------------------------------------------
 
     /**
-     * Called when a tracked zombie dies: the per-kill <b>random drop</b>
-     * ({@code game.power-up-drop-chance}, default 0.10). With a positive
-     * {@code dropChance} (0..1) one random item out of Double Gold / Carpenter
-     * / Bonus Gold is dropped at the death spot when no drop is currently on
-     * the floor. The three core power-ups (Insta Kill / Max Ammo / Shopping
-     * Spree) are never rolled here — they only come from the fixed-round
-     * schedule ({@link #maybeApplyRoundSchedule}). Bonus Gold is skipped once
-     * used this game or after round 15.
+     * Called when a tracked zombie dies (task-52 identity overload): first
+     * resolves the fixed-round <b>scheduled</b> drop assigned to this monster
+     * (dropped at its death location exactly once), then runs the preserved
+     * per-kill <b>random drop</b> roll ({@code game.power-up-drop-chance},
+     * default 0.10; only Double Gold / Carpenter / Bonus Gold; at most one
+     * unclaimed drop on the floor; Bonus Gold skipped once used or after round
+     * 15). The three core power-ups (Insta Kill / Max Ammo / Shopping Spree)
+     * are never rolled randomly — they only come from the locked round
+     * schedule's designated monsters.
+     *
+     * <p>Wiring: {@code ZombieManager.handleEntityDeath} calls this overload
+     * (through {@code M4Runtime.onZombieKilled(UUID, ...)}) with the dying
+     * entity's UUID so the pre-bound designated monster is recognised. The
+     * location-only overload below is kept as a transitional fallback for
+     * callers that do not know the entity id.</p>
      */
-    public void onZombieKilled(final Location deathLocation, final double dropChance, final int lifetimeSeconds) {
+    public void onZombieKilled(final UUID entityId, final Location deathLocation,
+                               final double dropChance, final int lifetimeSeconds) {
         try {
+            if (deathLocation != null && deathLocation.getWorld() != null) {
+                final PowerUpType scheduled = dropAssignments.onZombieKilled(entityId);
+                if (scheduled != null) {
+                    spawnPowerUpDrop(deathLocation, scheduled, lifetimeSeconds);
+                    host.plugin.getLogger().info("[powerup] designated monster " + entityId
+                            + " dropped scheduled " + scheduled.getId() + " at " + describe(deathLocation));
+                }
+            }
             trySpawnDropOnKill(deathLocation, dropChance, lifetimeSeconds);
         } catch (final RuntimeException ex) {
             // 2026-12-20 live log: an IllegalArgumentException from
@@ -430,7 +537,44 @@ public final class PowerUpService {
         }
     }
 
-    /** The actual drop roll; always called inside the try/catch of {@link #onZombieKilled}. */
+    /**
+     * Legacy location-only death hook, kept for compatibility. The wired
+     * {@code ZombieManager.handleEntityDeath} calls the identity overload
+     * above; this one only drives the scheduled drop through the transitional
+     * <b>kill-ordinal</b> fallback
+     * ({@link PowerUpDropAssignments#onUnidentifiedZombieKilled()}) while no
+     * spawn identity event has been seen this round, then runs the unchanged
+     * per-kill random drop roll. Once spawn events are wired (the normal case)
+     * it never consumes a scheduled assignment.
+     */
+    public void onZombieKilled(final Location deathLocation, final double dropChance, final int lifetimeSeconds) {
+        try {
+            if (deathLocation != null && deathLocation.getWorld() != null) {
+                final PowerUpType scheduled = dropAssignments.onUnidentifiedZombieKilled();
+                if (scheduled != null) {
+                    spawnPowerUpDrop(deathLocation, scheduled, lifetimeSeconds);
+                    host.plugin.getLogger().info("[powerup] kill-ordinal designated monster dropped scheduled "
+                            + scheduled.getId() + " at " + describe(deathLocation));
+                }
+            }
+            trySpawnDropOnKill(deathLocation, dropChance, lifetimeSeconds);
+        } catch (final RuntimeException ex) {
+            host.plugin.getLogger().log(java.util.logging.Level.WARNING,
+                    "Power-up drop failed on a zombie kill — skipped (death settlement continues)", ex);
+        }
+    }
+
+    /** Compact "world (x, y, z)" used by the power-up drop logs. */
+    private static String describe(final Location location) {
+        if (location == null || location.getWorld() == null) {
+            return "no-world";
+        }
+        return location.getWorld().getName() + " ("
+                + String.format(Locale.ROOT, "%.2f, %.2f, %.2f",
+                location.getX(), location.getY(), location.getZ()) + ")";
+    }
+
+    /** The actual random drop roll; always called inside the try/catch of the kill hooks above. */
     private void trySpawnDropOnKill(final Location deathLocation, final double dropChance,
                                     final int lifetimeSeconds) {
         final GameSession session = host.game.currentSession();
@@ -497,13 +641,17 @@ public final class PowerUpService {
             return;
         }
         final Location dropLoc = relocateDropOutOfWindow(location);
+        // task-49: the display entity is shared by every nearby player, so its
+        // single language is chosen once at spawn (nearest online session
+        // participant); pickup/expiry chat lines remain per-recipient.
+        final String lang = dropLanguage(dropLoc);
         final Location hoverLoc = hoverLocation(dropLoc);
         final int lifeSeconds = Math.max(1, lifetimeSeconds);
         final long now = System.currentTimeMillis();
         final long expiresAt = now + lifeSeconds * 1000L;
         final boolean startWhite = isWhiteFlashPhase(now, expiresAt);
-        final Component title = dropTitle(type, startWhite);
-        final ItemStack stack = createDropStack(type, title);
+        final Component title = dropTitle(lang, type, startWhite);
+        final ItemStack stack = createDropStack(type, title, lang);
         if (stack == null) {
             return;
         }
@@ -559,9 +707,40 @@ public final class PowerUpService {
             return;
         }
         powerUpDrops.put(display.getUniqueId(),
-                new DropState(type, expiresAt, startWhite, label.getUniqueId()));
+                new DropState(type, expiresAt, startWhite, label.getUniqueId(), lang));
         spawnDropParticles(hoverLoc);
         world.playSound(dropLoc, Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.9f, 1.3f);
+    }
+
+    /**
+     * task-49: language of a shared world drop display: the nearest online
+     * participant of the current session at spawn time; English when nobody is
+     * online/in range or there is no session. Blink updates reuse this stored
+     * language so the title never flips mid-drop.
+     */
+    private String dropLanguage(final Location at) {
+        final GameSession session = host.game.currentSession();
+        if (session == null || at == null || at.getWorld() == null) {
+            return TextLang.EN;
+        }
+        Player nearest = null;
+        double best = Double.MAX_VALUE;
+        for (final GamePlayer gp : session.getPlayers()) {
+            final Player online = Bukkit.getPlayer(gp.getUuid());
+            if (online == null || !online.isOnline() || online.getWorld() != at.getWorld()) {
+                continue;
+            }
+            try {
+                final double distance = online.getLocation().distanceSquared(at);
+                if (distance < best) {
+                    best = distance;
+                    nearest = online;
+                }
+            } catch (final RuntimeException ignored) {
+                // different world / unloaded chunk: not a candidate
+            }
+        }
+        return nearest == null ? TextLang.EN : LocalizedText.lang(nearest);
     }
 
     /**
@@ -573,7 +752,7 @@ public final class PowerUpService {
      * {@link #isPowerUpStack} survives the skull profile and every material
      * type.
      */
-    private ItemStack createDropStack(final PowerUpType type, final Component title) {
+    private ItemStack createDropStack(final PowerUpType type, final Component title, final String lang) {
         final ItemStack stack = new ItemStack(dropMaterial(type));
         final ItemMeta meta = stack.getItemMeta();
         if (meta == null) {
@@ -582,11 +761,17 @@ public final class PowerUpService {
         // [remake] §1: original label is the plain ALL-CAPS power-up name, single
         // line, no exclamation mark, painted bold in the power-up's theme colour.
         meta.displayName(title);
+        final boolean zh = TextLang.isChinese(lang);
         meta.lore(ItemLore.plain(List.of(
-                Component.text(type.isTimed()
-                        ? "Team effect for " + (type.getDurationMillis() / 1000L) + "s"
-                        : "Instant team effect", NamedTextColor.GRAY),
-                Component.text("Pick up to activate", NamedTextColor.YELLOW))));
+                Component.text(zh
+                        ? (type.isTimed()
+                                ? "团队效果，持续 " + (type.getDurationMillis() / 1000L) + " 秒"
+                                : "即时团队效果")
+                        : (type.isTimed()
+                                ? "Team effect for " + (type.getDurationMillis() / 1000L) + "s"
+                                : "Instant team effect"), NamedTextColor.GRAY),
+                Component.text(TextLang.pick(lang, "Pick up to activate", "拾取以激活"),
+                        NamedTextColor.YELLOW))));
         meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES);
         if (meta instanceof SkullMeta skull && type.usesHeadTexture()) {
             applyHeadTexture(skull, type);
@@ -642,35 +827,77 @@ public final class PowerUpService {
     }
 
     /**
-     * [remake] Returns the hover-display position raised
-     * {@link PowerUpDisplayRules#ITEM_HOVER_ABOVE_FLOOR} blocks above the
-     * collision surface below {@code origin}. Using the block collision shape
-     * (not just the block Y) keeps carpets/slabs accurate, and keeps the item
-     * inside the proximity pickup reach of a player standing on that surface
-     * ({@link PowerUpDisplayRules#isWithinPickupRange}).
+     * Hover-display position for a drop at {@code origin} (task-52 fix).
+     *
+     * <p><b>Root cause of the RCON-reported y=3.0:</b> {@code Block#getCollisionShape()}
+     * returns its bounding boxes <b>relative to the block</b> (vanilla
+     * {@code BlockCollisions} moves them by {@code BlockPos}; Paper's
+     * {@code VoxelShape} wrapper does not). The old code used
+     * {@code box.getMaxY()} directly as the absolute surface top: a full floor
+     * block always gave 1.0, so {@code PowerUpDisplayRules.itemY(1.0)} put
+     * every drop at y=3.0. This scan adds the block's {@code y} to get the
+     * real world-space top (e.g. y=71 + 1.0 = 72.0 → item y=74.0).</p>
+     *
+     * <p>Two further guards from {@link PowerUpHoverRules}: the old single
+     * column scan at the map spawn {@code (0.5, 72.0, 8.9)} (block z=8's
+     * boundary, whose column has no floor near y=72) fell through to the world
+     * bottom; the new scan samples the entity-sized horizontal footprint (so
+     * neighbouring block columns at a block edge are checked too), stops after
+     * {@link PowerUpHoverRules#MAX_FLOOR_DISTANCE} blocks below the origin,
+     * accepts only a top inside the tolerance window, and falls back to
+     * {@code itemY(originY)} (the death spot) when no floor exists (over a gap
+     * or mid-air kill) — never to the world bottom.</p>
      */
     private static Location hoverLocation(final Location origin) {
         final World world = origin.getWorld();
         if (world == null) {
             return origin.clone();
         }
-        final int blockX = (int) Math.floor(origin.getX());
-        final int blockZ = (int) Math.floor(origin.getZ());
-        final int startY = Math.min(world.getMaxHeight() - 1, (int) Math.floor(origin.getY()));
-        for (int y = startY; y >= world.getMinHeight(); y--) {
-            final Block block = world.getBlockAt(blockX, y, blockZ);
-            final Collection<BoundingBox> boxes = block.getCollisionShape().getBoundingBoxes();
-            double top = Double.NaN;
-            for (final BoundingBox box : boxes) {
-                if (Double.isNaN(top) || box.getMaxY() > top) {
-                    top = box.getMaxY();
-                }
+        final double originY = origin.getY();
+        final int startY = Math.min(world.getMaxHeight() - 1, (int) Math.floor(originY));
+        final int lowestY = PowerUpHoverRules.lowestScanY(originY, world.getMinHeight());
+        final Set<Long> visitedColumns = new HashSet<>();
+        double bestTop = Double.NaN;
+        boolean surfaceFound = false;
+        for (final PowerUpHoverRules.HorizontalOffset offset : PowerUpHoverRules.footprintOffsets()) {
+            final int blockX = (int) Math.floor(origin.getX() + offset.dx());
+            final int blockZ = (int) Math.floor(origin.getZ() + offset.dz());
+            final long columnKey = (((long) blockX) << 32) ^ (blockZ & 0xffffffffL);
+            if (!visitedColumns.add(columnKey)) {
+                continue;
             }
-            if (!Double.isNaN(top)) {
-                return new Location(world, origin.getX(), PowerUpDisplayRules.itemY(top), origin.getZ());
+            for (int y = startY; y >= lowestY; y--) {
+                final Block block = world.getBlockAt(blockX, y, blockZ);
+                final Collection<BoundingBox> boxes = block.getCollisionShape().getBoundingBoxes();
+                double top = Double.NaN;
+                for (final BoundingBox box : boxes) {
+                    // Block#getCollisionShape() returns boxes RELATIVE to the
+                    // block (vanilla BlockCollisions moves them by BlockPos;
+                    // Paper's VoxelShape wrapper does not). The old code read
+                    // box.getMaxY() as an absolute top -> 1.0 for every full
+                    // block -> itemY(1.0) = 3.0 for every drop (the RCON y=3.0
+                    // anomaly). Always add the block Y here.
+                    final double worldTop = y + box.getMaxY();
+                    if (Double.isNaN(top) || worldTop > top) {
+                        top = worldTop;
+                    }
+                }
+                if (Double.isNaN(top)) {
+                    continue;
+                }
+                // The highest collision surface of this column decides it; a
+                // top outside the accepted window (world-bottom floor, a wall
+                // the origin is embedded in) is ignored for this column.
+                if (PowerUpHoverRules.acceptableSurface(originY, top)
+                        && (!surfaceFound || top > bestTop)) {
+                    bestTop = top;
+                    surfaceFound = true;
+                }
+                break;
             }
         }
-        return new Location(world, origin.getX(), PowerUpDisplayRules.itemY(origin.getY()), origin.getZ());
+        final double itemY = PowerUpHoverRules.hoverItemY(originY, bestTop, surfaceFound);
+        return new Location(world, origin.getX(), itemY, origin.getZ());
     }
 
     /** [remake] §1: white burst/smoke puff at the drop point (original drops emit white particles). */
@@ -759,22 +986,29 @@ public final class PowerUpService {
         final GamePlayer gp = session == null || target == null ? null
                 : session.getPlayer(target.getUniqueId());
         if (session == null || session.getPhase() != GamePhase.RUNNING || target == null || gp == null) {
-            M4Runtime.send(sender, "Not a player in a RUNNING game: " + playerName, NamedTextColor.RED);
+            M4Runtime.send(sender, lang -> Component.text(TextLang.fmt(lang,
+                    "Not a player in a RUNNING game: {0}",
+                    "{0} 不是进行中对局里的玩家。", playerName), NamedTextColor.RED));
             return false;
         }
         final PowerUpType type = PowerUpType.byId(powerUpId == null ? null
                 : powerUpId.trim().toLowerCase(Locale.ROOT));
         if (type == null) {
-            M4Runtime.send(sender, "Unknown power-up '" + powerUpId + "'.", NamedTextColor.RED);
+            M4Runtime.send(sender, lang -> Component.text(TextLang.fmt(lang,
+                    "Unknown power-up '{0}'.", "未知道具“{0}”。", powerUpId), NamedTextColor.RED));
             return false;
         }
         if (type == PowerUpType.BONUS_GOLD && (session.hasUsedBonusGold() || session.getRound() > 15)) {
-            M4Runtime.send(sender, "Bonus Gold is not available now (used or round > 15).", NamedTextColor.YELLOW);
+            M4Runtime.send(sender, lang -> Component.text(TextLang.pick(lang,
+                    "Bonus Gold is not available now (used or round > 15).",
+                    "奖励金币现在不可用（本局已使用或回合数 > 15）。"), NamedTextColor.YELLOW));
             return false;
         }
         spawnPowerUpDrop(target.getLocation().clone().add(0.0, 0.2, 0.0), type, 30);
-        M4Runtime.send(sender, "Dropped " + type.getId() + " power-up at " + target.getName()
-                + " (pick it up to activate).", NamedTextColor.GREEN);
+        M4Runtime.send(sender, lang -> Component.text(TextLang.fmt(lang,
+                "Dropped {0} power-up at {1} (pick it up to activate).",
+                "已在 {1} 处投放 {0} 道具（拾取即可激活）。",
+                type.getId(), target.getName()), NamedTextColor.GREEN));
         return true;
     }
 
@@ -824,8 +1058,9 @@ public final class PowerUpService {
 
     /**
      * Called once per HUD tick while a session exists: updates/blinks the
-     * floating titles, runs the proximity pickup sweep, applies the AA
-     * fixed-round power-up schedule when a new RUNNING round is seen, and
+     * floating titles, runs the proximity pickup sweep, prepares the AA
+     * fixed-round designated-monster drop table when a new RUNNING round is
+     * seen (fallback path of the {@link #onRoundStarted(int, int)} hook), and
      * expires timed power-ups.
      */
     public void tick(final long now) {
@@ -845,52 +1080,59 @@ public final class PowerUpService {
         }
         final List<PowerUpType> expired = session.expirePowerUps(now);
         if (!expired.isEmpty()) {
-            final StringBuilder names = new StringBuilder();
-            for (final PowerUpType type : expired) {
-                if (names.length() > 0) {
-                    names.append(", ");
+            M4Runtime.broadcast(session, lang -> {
+                final StringBuilder names = new StringBuilder();
+                for (final PowerUpType type : expired) {
+                    if (names.length() > 0) {
+                        names.append(", ");
+                    }
+                    names.append(TextNames.powerUp(type, lang));
                 }
-                names.append(type.getDisplayName());
-            }
-            M4Runtime.broadcast(session, "Power-up ended: " + names + ".", NamedTextColor.GRAY);
+                return Component.text(TextLang.fmt(lang,
+                        "Power-up ended: {0}.", "道具效果结束：{0}。", names), NamedTextColor.GRAY);
+            });
             host.game.refreshHud();
         }
     }
 
     /**
-     * Applies the AA fixed-round power-up schedule (task-27) on the first HUD
-     * tick of each new round while RUNNING.
-     *
-     * <ul>
-     *   <li>A brand-new session rolls and locks its three independent patterns
-     *       once ({@link PowerUpScheduleRules#rollPattern}: Insta Kill 1–2, Max
-     *       Ammo 1–2, Shopping Spree 1–3 — 12 equally likely combinations).
-     *       They stay fixed for the rest of that game and are logged once.</li>
-     *   <li>Each round number is handled exactly once. A boss round despawns
-     *       every power-up drop on the floor and spawns nothing.</li>
-     *   <li>Otherwise every item of
-     *       {@link PowerUpScheduleRules#dropsForRound(int, PowerUpScheduleRules.Pattern)}
-     *       is spawned at a distinct [remake] spot around the active spawn
-     *       (see {@link #safeDropSpot}) with the configured drop lifetime.</li>
-     * </ul>
-     *
-     * <p>The hook lives in the existing M4 HUD tick instead of
-     * {@code ZombieManager.spawnRound} so the round/death code paths stay
-     * untouched; the first tick arrives within one HUD period (≤0.5 s) of the
-     * round starting.</p>
+     * Locks the three independent schedule patterns once per session
+     * ({@link PowerUpScheduleRules#rollPattern}: Insta Kill 1–2, Max Ammo 1–2,
+     * Shopping Spree 1–3 — 12 equally likely combinations, fixed for the whole
+     * game and logged once). A new session resets the previous session's
+     * round tracker and designated-monster assignment table.
      */
-    private void maybeApplyRoundSchedule(final GameSession session) {
+    private PowerUpScheduleRules.Pattern ensurePatternLocked(final GameSession session) {
         final UUID sessionId = session.getId();
         if (!sessionId.equals(scheduleSessionId)) {
             scheduleSessionId = sessionId;
             schedulePattern = PowerUpScheduleRules.rollPattern(ThreadLocalRandom.current());
             lastScheduledRound = -1;
+            dropAssignments.reset();
             host.plugin.getLogger().info("[powerup] schedule locked for session " + sessionId
                     + ": instaKillPattern=" + schedulePattern.instaKillPattern()
                     + " maxAmmoPattern=" + schedulePattern.maxAmmoPattern()
                     + " shoppingPattern=" + schedulePattern.shoppingPattern());
         }
-        final int round = session.getRound();
+        return schedulePattern;
+    }
+
+    /**
+     * Prepares the task-52 designated-monster drop table for {@code round}
+     * (once per round number):
+     * <ul>
+     *   <li>a boss round clears every floor drop (and the table) and schedules
+     *       nothing;</li>
+     *   <li>a round with no scheduled item leaves the table empty;</li>
+     *   <li>otherwise {@link PowerUpScheduleRules#dropsForRound} are assigned
+     *       to designated spawn ordinals of the round's {@code totalZombies}
+     *       tracked monsters ({@link PowerUpDropAssignments#prepareRound}).
+     *       <b>Nothing is spawned on the floor at round start.</b></li>
+     * </ul>
+     */
+    private void prepareRoundSchedule(final GameSession session, final int round, final int totalZombies,
+                                      final String source) {
+        final PowerUpScheduleRules.Pattern pattern = ensurePatternLocked(session);
         if (round == lastScheduledRound) {
             return;
         }
@@ -902,65 +1144,165 @@ public final class PowerUpService {
                     + " is a boss round: no scheduled drops, cleared " + cleared + " drop(s)");
             return;
         }
-        final List<PowerUpType> scheduled = PowerUpScheduleRules.dropsForRound(round, schedulePattern);
+        final List<PowerUpType> scheduled = PowerUpScheduleRules.dropsForRound(round, pattern);
         if (scheduled.isEmpty()) {
+            dropAssignments.reset();
             return;
         }
-        final Location base = host.game.activeSpawn();
-        if (base == null || base.getWorld() == null) {
-            host.plugin.getLogger().warning("[powerup] round " + round
-                    + ": no active spawn, scheduled drops skipped: " + scheduled);
-            return;
-        }
-        final int lifetimeSeconds = host.game.powerUpDropLifetimeSeconds();
-        for (int i = 0; i < scheduled.size(); i++) {
-            spawnPowerUpDrop(safeDropSpot(base, i), scheduled.get(i), lifetimeSeconds);
-        }
+        final int total = Math.max(1, totalZombies);
+        dropAssignments.prepareRound(round, scheduled, total);
         host.plugin.getLogger().info("[powerup] round " + round + " schedule (instaKill="
-                + schedulePattern.instaKillPattern() + ", maxAmmo="
-                + schedulePattern.maxAmmoPattern() + ", shopping="
-                + schedulePattern.shoppingPattern()
-                + ") spawned " + scheduled);
+                + pattern.instaKillPattern() + ", maxAmmo=" + pattern.maxAmmoPattern()
+                + ", shopping=" + pattern.shoppingPattern() + ") assigned " + scheduled
+                + " to designated monster ordinal(s) " + dropAssignments.designatedOrdinals()
+                + " of " + total + " [" + source + "]");
     }
 
     /**
-     * [remake] Picks a reachable floor spot around the active spawn for the
-     * index-th scheduled drop of a round: rotates through
-     * {@link #DROP_SPOT_OFFSETS} and skips candidates that are not an open
-     * 2-block-high air pocket above a collision floor. Falls back to the spawn
-     * point itself.
+     * HUD-tick fallback: prepares the round's designated-monster table on the
+     * first tick of a new RUNNING round when the round-start hook
+     * ({@link #onRoundStarted(int, int)}) has not been wired yet. The tracker
+     * total is taken from {@code session.getRemainingZombies()} (the round
+     * total before the first kill). Nothing is spawned on the floor here any
+     * more — scheduled drops only appear when a designated monster dies.
      */
-    private static Location safeDropSpot(final Location base, final int index) {
-        final World world = base.getWorld();
-        if (world == null) {
-            return base.clone();
+    private void maybeApplyRoundSchedule(final GameSession session) {
+        ensurePatternLocked(session);
+        final int round = session.getRound();
+        if (round == lastScheduledRound) {
+            return;
         }
-        for (int i = 0; i < DROP_SPOT_OFFSETS.length; i++) {
-            final double[] offset = DROP_SPOT_OFFSETS[(index + i) % DROP_SPOT_OFFSETS.length];
-            final Location candidate = base.clone().add(offset[0], 0.0, offset[1]);
-            if (isSafeDropSpot(world, candidate)) {
-                return candidate;
-            }
-        }
-        return base.clone();
+        prepareRoundSchedule(session, round, Math.max(1, session.getRemainingZombies()), "hud-tick");
     }
 
-    /** True when the candidate cell is air with air above and a collision floor below. */
-    private static boolean isSafeDropSpot(final World world, final Location location) {
-        final int x = (int) Math.floor(location.getX());
-        final int y = (int) Math.floor(location.getY());
-        final int z = (int) Math.floor(location.getZ());
-        final Block below = world.getBlockAt(x, y - 1, z);
-        if (below.getCollisionShape().getBoundingBoxes().isEmpty()) {
-            return false;
+    // ------------------------------------------------------------------
+    // task-52: fixed-round drops -> designated monster -> drop on death
+    // ------------------------------------------------------------------
+
+    /**
+     * Round-start hook for the fixed-round schedule. Wiring:
+     * {@code ZombieManager.spawnRound} right after {@code session.beginRound}
+     * succeeds and before any wave/zombie of the round spawns, with
+     * {@code round.number()} and {@code round.totalZombies()}. Rolls/locks the
+     * session pattern on first use, clears the previous round's assignment
+     * table, clears floor drops on a boss round, and otherwise prepares the
+     * new round's designated-monster table from the authoritative total.
+     * Calling it for a round the HUD-tick fallback already prepared is a
+     * no-op. Any failure is logged and swallowed so a cosmetic schedule can
+     * never abort round setup.
+     */
+    public void onRoundStarted(final int round, final int totalZombies) {
+        try {
+            final GameSession session = host.game.currentSession();
+            if (session == null || session.getPhase() != GamePhase.RUNNING
+                    || session.getRound() != round) {
+                return;
+            }
+            ensurePatternLocked(session);
+            prepareRoundSchedule(session, round, totalZombies, "round-start");
+        } catch (final RuntimeException ex) {
+            host.plugin.getLogger().log(java.util.logging.Level.WARNING,
+                    "Power-up round-start schedule failed — skipped for this round", ex);
         }
-        return world.getBlockAt(x, y, z).isPassable() && world.getBlockAt(x, y + 1, z).isPassable();
+    }
+
+    /**
+     * Spawn hook for the designated-monster table. Wiring:
+     * {@code ZombieManager.spawnZombieAt}, once per successfully tracked spawn
+     * (just before {@code return living;}), in spawn order, with the entity
+     * UUID and the current round. Counts the round's tracked spawns (split
+     * children / summoned monsters included, they are tracked zombies too) and
+     * binds the monster whose spawn ordinal is designated to carry a scheduled
+     * power-up. If the round-start hook was not called yet, the table is
+     * prepared lazily from the session's current remaining count. Failures are
+     * logged and swallowed.
+     */
+    public void onZombieSpawned(final UUID entityId, final int round) {
+        try {
+            if (entityId == null) {
+                return;
+            }
+            final GameSession session = host.game.currentSession();
+            if (session == null || session.getPhase() != GamePhase.RUNNING
+                    || session.getRound() != round) {
+                return;
+            }
+            ensurePatternLocked(session);
+            if (round != lastScheduledRound || dropAssignments.round() != round) {
+                prepareRoundSchedule(session, round, Math.max(1, session.getRemainingZombies()),
+                        "lazy-spawn");
+            }
+            if (dropAssignments.round() != round) {
+                return; // boss round / no scheduled drops
+            }
+            final PowerUpType bound = dropAssignments.onZombieSpawned(entityId);
+            if (bound != null) {
+                host.plugin.getLogger().info("[powerup] round " + round + ": designated monster "
+                        + entityId + " now carries " + bound.getId());
+            }
+        } catch (final RuntimeException ex) {
+            host.plugin.getLogger().log(java.util.logging.Level.WARNING,
+                    "Power-up spawn assignment failed — ignored for this monster", ex);
+        }
+    }
+
+    /**
+     * Round-cleared cleanup. Wiring: {@code ZombieManager.onRoundCleared}
+     * (after the round-clear guard accepts, before/after scheduling the next
+     * round). Discards every still-undropped assignment of the round so an
+     * unkilled designated monster can never drop after the round ended. Floor
+     * drops are not touched here (they keep their normal lifetime / boss
+     * clear).
+     *
+     * @return the scheduled power-ups that were discarded (never dropped)
+     */
+    public List<PowerUpType> onRoundCleared() {
+        final List<PowerUpType> leftover = dropAssignments.onRoundCleared();
+        if (!leftover.isEmpty()) {
+            host.plugin.getLogger().info("[powerup] round cleared: discarded " + leftover.size()
+                    + " unclaimed scheduled assignment(s) " + leftover);
+        }
+        return leftover;
+    }
+
+    /**
+     * {@code clearZombies()} cleanup. Wiring: {@code ZombieManager.clearZombies}
+     * (after the tracked map is cleared). Forgets every pending designation
+     * and every bound carrier of the current round, because the removed
+     * zombies can no longer drop anything.
+     */
+    public void onZombiesCleared() {
+        final int pending = dropAssignments.pendingCount();
+        final int bound = dropAssignments.boundMonsters().size();
+        dropAssignments.onZombiesCleared();
+        if (pending > 0 || bound > 0) {
+            host.plugin.getLogger().info("[powerup] zombies cleared: discarded " + pending
+                    + " scheduled assignment(s), " + bound + " bound carrier(s)");
+        }
+    }
+
+    /**
+     * Skip-round cleanup. Wiring: at the start of {@code ZombieManager.jumpToRound}
+     * (i.e. <b>before</b> its {@code clearZombies()} + {@code spawnRound(new)}),
+     * which is the path used by {@code /skipround} and {@code /zombies skip}.
+     * Discards the skipped round's assignment table and resets the round
+     * tracker so the destination round prepares a fresh table.
+     */
+    public void onRoundSkipped() {
+        final int pending = dropAssignments.pendingCount();
+        dropAssignments.reset();
+        lastScheduledRound = -1;
+        if (pending > 0) {
+            host.plugin.getLogger().info("[powerup] round skipped: discarded " + pending
+                    + " scheduled assignment(s)");
+        }
     }
 
     /**
      * Removes every tracked power-up display and any PDC-tagged power-up
-     * entity/item in the active world (boss-round despawn). Returns how many
-     * entities were removed (for the log line only).
+     * entity/item in the active world (boss-round despawn), and clears the
+     * round's designated-monster assignment table. Returns how many entities
+     * were removed (for the log line only).
      */
     int clearDrops() {
         int removed = 0;
@@ -977,6 +1319,9 @@ public final class PowerUpService {
         }
         powerUpDrops.clear();
         lastPruneAtMillis = 0L;
+        // task-52: clearing the floor drops also drops the designated-monster
+        // assignment table (boss round, explicit clear).
+        dropAssignments.reset();
         final World world = host.game.activeWorld();
         if (world != null) {
             removed += sweepTagged(world.getEntitiesByClass(ItemDisplay.class));
@@ -1018,7 +1363,7 @@ public final class PowerUpService {
                 state.whiteFlash = whiteFlash;
                 final org.bukkit.entity.Entity titleEntity = Bukkit.getEntity(state.titleId);
                 if (titleEntity instanceof TextDisplay titleDisplay && titleDisplay.isValid()) {
-                    titleDisplay.text(dropTitle(state.type, whiteFlash));
+                    titleDisplay.text(dropTitle(state.lang, state.type, whiteFlash));
                 }
             }
         }
@@ -1105,6 +1450,9 @@ public final class PowerUpService {
         scheduleSessionId = null;
         schedulePattern = null;
         lastScheduledRound = -1;
+        // task-52: a session end / skip / clear must never leave a designated
+        // monster assignment behind for the next session.
+        dropAssignments.reset();
         for (final Map.Entry<UUID, DropState> entry : new ArrayList<>(powerUpDrops.entrySet())) {
             final org.bukkit.entity.Entity display = Bukkit.getEntity(entry.getKey());
             if (display != null && display.isValid()) {

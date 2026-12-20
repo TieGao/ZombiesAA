@@ -1,5 +1,7 @@
 package io.github.zombiesaa.components;
 
+import io.github.zombiesaa.i18n.TextLang;
+import io.github.zombiesaa.i18n.TextNames;
 import io.github.zombiesaa.map.ComponentDefinition;
 import io.github.zombiesaa.weapon.WeaponType;
 
@@ -66,11 +68,21 @@ public final class ComponentHologramText {
     public static Hologram hologram(final ComponentDefinition component, final ArmorTier armorTier,
                                     final int extraHealthTier, final int round,
                                     final boolean ownsWeapon) {
+        return hologram(component, armorTier, extraHealthTier, round, ownsWeapon, TextLang.EN);
+    }
+
+    /**
+     * task-49: localised two-line hologram for one component. The legacy
+     * no-{@code lang} overload keeps its exact English output.
+     */
+    public static Hologram hologram(final ComponentDefinition component, final ArmorTier armorTier,
+                                    final int extraHealthTier, final int round,
+                                    final boolean ownsWeapon, final String lang) {
         if (component == null) {
             return new Hologram("", "", false);
         }
         return hologram(component.type(), component.name(), component.perkId(), component.weaponId(),
-                component.cost(), armorTier, extraHealthTier, round, ownsWeapon);
+                component.cost(), armorTier, extraHealthTier, round, ownsWeapon, lang);
     }
 
     /**
@@ -87,56 +99,78 @@ public final class ComponentHologramText {
     public static Hologram hologram(final ComponentType type, final String fallbackName, final String perkId,
                                     final String weaponId, final long cost, final ArmorTier armorTier,
                                     final int extraHealthTier, final int round, final boolean ownsWeapon) {
+        return hologram(type, fallbackName, perkId, weaponId, cost, armorTier, extraHealthTier,
+                round, ownsWeapon, TextLang.EN);
+    }
+
+    /**
+     * task-49: localised variant of {@link #hologram(ComponentType, String, String, String, long, ArmorTier, int, int, boolean)}.
+     * Colour roles ({@code purpleName} / gold price) and numeric formatting are
+     * identical in both languages; only the display text changes.
+     */
+    public static Hologram hologram(final ComponentType type, final String fallbackName, final String perkId,
+                                    final String weaponId, final long cost, final ArmorTier armorTier,
+                                    final int extraHealthTier, final int round, final boolean ownsWeapon,
+                                    final String lang) {
         if (type == null) {
             return new Hologram("", "", false);
         }
+        final boolean zh = TextLang.isChinese(lang);
+        final String unlocked = zh ? "已解锁" : "Unlocked";
         return switch (type) {
-            case POWER_SWITCH -> new Hologram("Power Switch", "Unlocked", false);
+            case POWER_SWITCH -> new Hologram(zh ? "电源开关" : "Power Switch", unlocked, false);
             case ARMOR_SHOP -> {
                 final ArmorTier next = ArmorTier.next(armorTier);
                 if (next == null) {
                     // 2026-12-20 original dump: the maxed shop shows the last
                     // piece's name (Diamond Chestplate) rather than "MAX".
-                    yield new Hologram(armorHologramName(ArmorTier.DIAMOND_CHESTPLATE),
-                            "Unlocked", false);
+                    yield new Hologram(armorHologramName(ArmorTier.DIAMOND_CHESTPLATE, lang),
+                            unlocked, false);
                 }
                 // Whole-set tiers read Leather Armor / Gold Armor / Iron Armor in
                 // the original holograms; diamond pieces keep their piece names.
-                yield new Hologram(armorHologramName(next), gold(next.getCost()), false);
+                yield new Hologram(armorHologramName(next, lang), gold(next.getCost(), lang), false);
             }
             case PERK_MACHINE -> {
                 final PerkType perk = PerkType.byId(perkId);
                 if (perk == null) {
-                    yield new Hologram("Perk Machine", "Unlocked", true);
+                    yield new Hologram(zh ? "增益机器" : "Perk Machine", unlocked, true);
                 }
                 final long price = perk.costForNextTier(extraHealthTier);
-                yield new Hologram(perk.getDisplayName(),
-                        price < 0L ? "Unlocked" : gold(price), true);
+                yield new Hologram(TextNames.perk(perk, lang),
+                        price < 0L ? unlocked : gold(price, lang), true);
             }
             // Original dump: dark-purple "Vending Machine" over a yellow
             // "RIGHT-CLICK TO OPEN!" line (menu, so no single price).
-            case PERK_VENDING -> new Hologram("Vending Machine", "Right-click to open!", true);
-            case ULTIMATE_MACHINE -> new Hologram("Ultimate Machine",
-                    gold(WeaponType.UPGRADE_COST), false);
+            case PERK_VENDING -> new Hologram(zh ? "增益自动售货机" : "Vending Machine",
+                    zh ? "右键点击打开！" : "Right-click to open!", true);
+            case ULTIMATE_MACHINE -> new Hologram(zh ? "终极机器" : "Ultimate Machine",
+                    gold(WeaponType.UPGRADE_COST, lang), false);
             // Original dump: dark-purple "Lucky Chest" over "1,000 Gold".
-            case LUCKY_CHEST -> new Hologram("Lucky Chest", gold(cost), true);
-            case TEAM_MACHINE -> new Hologram("Team Machine", "Unlocked", false);
-            case AMMO_REFILL -> new Hologram("Refill Ammo",
-                    gold(AmmoRefillRules.costForRound(round)), false);
+            case LUCKY_CHEST -> new Hologram(zh ? "幸运箱" : "Lucky Chest", gold(cost, lang), true);
+            case TEAM_MACHINE -> new Hologram(zh ? "团队机器" : "Team Machine", unlocked, false);
+            case AMMO_REFILL -> new Hologram(zh ? "弹药补给" : "Refill Ammo",
+                    gold(AmmoRefillRules.costForRound(round), lang), false);
             case WEAPON_SHOP -> {
                 final WeaponType weapon = WeaponType.byId(weaponId);
-                final String name = weapon == null ? fallbackName : weapon.getDisplayName();
+                final String name = weapon == null ? fallbackName : TextNames.weapon(weapon, lang);
                 final long price = cost > 0L ? cost : WeaponShopRules.DEFAULT_WEAPON_PRICE;
                 // 2026-12-20 screenshot 02_11.47.50: a family the nearest player
                 // already owns reads "Unlocked" instead of a price.
-                yield new Hologram(name, ownsWeapon ? "Unlocked" : gold(price), false);
+                yield new Hologram(name, ownsWeapon ? unlocked : gold(price, lang), false);
             }
         };
     }
 
     /** {@code 1,500 Gold} — gold price with the original thousands separator. */
     public static String gold(final long amount) {
-        return String.format(Locale.ROOT, "%,d Gold", Math.max(0L, amount));
+        return gold(amount, TextLang.EN);
+    }
+
+    /** task-49: {@code 1,500 Gold} / {@code 1,500 金币} with the original thousands separator. */
+    public static String gold(final long amount, final String lang) {
+        return String.format(Locale.ROOT, TextLang.isChinese(lang) ? "%,d 金币" : "%,d Gold",
+                Math.max(0L, amount));
     }
 
     /**
@@ -146,11 +180,25 @@ public final class ComponentHologramText {
      * this pure text helper does not depend on the separate purchase-chat API.
      */
     static String armorHologramName(final ArmorTier tier) {
+        return armorHologramName(tier, TextLang.EN);
+    }
+
+    /**
+     * task-49: localised hologram armor name; the EN branch keeps the original
+     * whole-set names via enum values instead of relying on the English
+     * {@code " Set"} suffix (which a translated display name would not carry).
+     */
+    static String armorHologramName(final ArmorTier tier, final String lang) {
         if (tier == null) {
-            return "Armor Shop";
+            return TextLang.isChinese(lang) ? "护甲商店" : "Armor Shop";
         }
-        final String name = tier.getDisplayName();
-        return name.endsWith(" Set") ? name.substring(0, name.length() - 4) + " Armor" : name;
+        if (TextLang.isChinese(lang)) {
+            return TextNames.armorPurchase(tier, lang);
+        }
+        return switch (tier) {
+            case LEATHER_SET, GOLD_SET, IRON_SET -> tier.purchaseDisplayName();
+            default -> tier.getDisplayName();
+        };
     }
 
     /** Hologram for one configured component, using the nearest player's armor/perk state. */

@@ -15,6 +15,7 @@ import io.github.zombiesaa.components.WeaponShopRules;
 import io.github.zombiesaa.map.AARegions;
 import io.github.zombiesaa.map.BlockPos;
 import io.github.zombiesaa.map.ComponentDefinition;
+import io.github.zombiesaa.map.ComponentDisplayRules;
 import io.github.zombiesaa.map.MapDefinition;
 import io.github.zombiesaa.map.MapLoader;
 import io.github.zombiesaa.map.VendingInteractionRules;
@@ -100,6 +101,7 @@ public final class M4ComponentSelfTest {
         testLuckyChestClaimRules();
         testAmmoRefillRules();
         testComponentHolograms();
+        testComponentDisplayRules();
         testWeaponShopRules();
         testWeaponPurchase();
         testPowerUps();
@@ -227,15 +229,30 @@ public final class M4ComponentSelfTest {
 
         p.setArmorTier(ArmorTier.DIAMOND_BOOTS);
         check(p.markDowned(), "mark downed");
-        check(p.getPerks().isEmpty(), "going down clears all perks");
-        eq(0, p.getExtraHealthTier(), "going down resets Extra Health tier");
-        eq(20.0, p.getMaxHealth(), "going down returns max health to 20");
-        eq(500L, p.getFireIntervalMillis(WeaponType.PISTOL), "going down removes Quick Fire");
+        // task-41: going down keeps ALL perks / Extra Health tiers (the player
+        // is only waiting for a revive); the wipe happens on DEAD (markDead),
+        // the Team Machine Full Revive, or an explicit clearPerks().
+        check(p.hasPerk(PerkType.SPEED) && p.hasPerk(PerkType.QUICK_FIRE)
+                && p.hasPerk(PerkType.QUICK_REVIVE), "going down keeps all perks");
+        eq(10, p.getExtraHealthTier(), "going down keeps Extra Health tier 10");
+        eq(60.0, p.getMaxHealth(), "going down keeps max health 60");
+        eq(400L, p.getFireIntervalMillis(WeaponType.PISTOL), "going down keeps Quick Fire (400ms)");
+        eq(300L, p.getReviveDurationMillis(), "going down keeps Quick Revive (300ms)");
         eq(ArmorTier.DIAMOND_BOOTS, p.getArmorTier(), "going down keeps purchased armor");
         eq(SkillType.LIGHTNING_ROD, p.getSkill(), "going down keeps the skill (source notes pending)");
         check(p.revive(), "revive downed player");
         check(!p.isDowned(), "revived player is alive");
+        check(p.hasPerk(PerkType.SPEED) && p.getExtraHealthTier() == 10,
+                "teammate revive keeps perks and Extra Health");
         check(!p.revive(), "reviving an alive player is a no-op");
+        check(p.markDowned(), "down again for the DEAD-wipe check");
+        check(p.markDead(), "downed -> DEAD when the 25s revive window expires");
+        check(p.getPerks().isEmpty(), "DEAD clears all perks");
+        eq(0, p.getExtraHealthTier(), "DEAD resets Extra Health tier");
+        eq(20.0, p.getMaxHealth(), "DEAD returns max health to 20");
+        eq(500L, p.getFireIntervalMillis(WeaponType.PISTOL), "DEAD removes Quick Fire");
+        eq(ArmorTier.DIAMOND_BOOTS, p.getArmorTier(), "DEAD keeps purchased armor");
+        eq(SkillType.LIGHTNING_ROD, p.getSkill(), "DEAD keeps the skill");
     }
 
     private static void testPowerSwitchAndArmor() {
@@ -708,6 +725,63 @@ public final class M4ComponentSelfTest {
                 "hologram_" + type.getId(), type, "Armor Shop (Park Entrance)",
                 new BlockPos(0, 64, 0), perkId, weaponId, cost, 0, 0.0, List.of(), false, true, "");
         return ComponentHologramText.text(definition, tier, extraHealthTier, round);
+    }
+
+    /**
+     * 2026-12-20 17:2x feedback “删终极机器悬浮铁砧”: the pure floating
+     * drop-icon table used by MapRuntime.spawnComponentDisplays() (via
+     * MapRuntime.componentDisplayIcon). The Ultimate Machine now has NO
+     * floating drop Item; its name/price hologram and interaction are
+     * unchanged. Armor Shop and Lucky Chest stay icon-less, every other
+     * machine keeps its icon (Weapon Shop resolves the sold gun dynamically).
+     */
+    private static void testComponentDisplayRules() {
+        eq(ComponentDisplayRules.IconKind.NONE,
+                ComponentDisplayRules.iconKind(ComponentType.ULTIMATE_MACHINE),
+                "Ultimate Machine has no floating drop icon any more (ANVIL removed)");
+        eq(ComponentDisplayRules.IconKind.NONE,
+                ComponentDisplayRules.iconKind(ComponentType.ARMOR_SHOP),
+                "Armor Shop keeps no floating drop icon (removed 2026-12-19)");
+        eq(ComponentDisplayRules.IconKind.NONE,
+                ComponentDisplayRules.iconKind(ComponentType.LUCKY_CHEST),
+                "Lucky Chest keeps no floating drop icon (own chest is the body)");
+        eq(ComponentDisplayRules.IconKind.ENCHANTED_BOOK,
+                ComponentDisplayRules.iconKind(ComponentType.PERK_MACHINE),
+                "Perk Machine keeps its enchanted-book icon");
+        eq(ComponentDisplayRules.IconKind.ENCHANTED_BOOK,
+                ComponentDisplayRules.iconKind(ComponentType.PERK_VENDING),
+                "Vending Machine keeps its enchanted-book icon");
+        eq(ComponentDisplayRules.IconKind.COMPARATOR,
+                ComponentDisplayRules.iconKind(ComponentType.TEAM_MACHINE),
+                "Team Machine keeps its comparator icon");
+        eq(ComponentDisplayRules.IconKind.LEVER,
+                ComponentDisplayRules.iconKind(ComponentType.POWER_SWITCH),
+                "Power Switch keeps its lever icon");
+        eq(ComponentDisplayRules.IconKind.ARROW,
+                ComponentDisplayRules.iconKind(ComponentType.AMMO_REFILL),
+                "Ammo Refill keeps its arrow icon");
+        eq(ComponentDisplayRules.IconKind.WEAPON,
+                ComponentDisplayRules.iconKind(ComponentType.WEAPON_SHOP),
+                "Weapon Shop keeps its dynamic sold-gun icon");
+        eq(ComponentDisplayRules.IconKind.NONE,
+                ComponentDisplayRules.iconKind(null),
+                "null component type has no drop icon");
+        // Exhaustiveness guard: every ComponentType must have an explicit icon
+        // kind, and exactly the three documented types are icon-less.
+        int none = 0;
+        for (final ComponentType type : ComponentType.values()) {
+            final ComponentDisplayRules.IconKind kind = ComponentDisplayRules.iconKind(type);
+            check(kind != null, "display icon kind defined for " + type.getId());
+            final boolean expectedIconless = type == ComponentType.ARMOR_SHOP
+                    || type == ComponentType.LUCKY_CHEST
+                    || type == ComponentType.ULTIMATE_MACHINE;
+            check((kind == ComponentDisplayRules.IconKind.NONE) == expectedIconless,
+                    "drop icon presence matches the documented table for " + type.getId());
+            if (kind == ComponentDisplayRules.IconKind.NONE) {
+                none++;
+            }
+        }
+        eq(3L, (long) none, "exactly three component types spawn no floating drop item");
     }
 
     private static void testWeaponShopRules() {
@@ -1409,7 +1483,7 @@ public final class M4ComponentSelfTest {
         // (radius 0, like the Ultimate Machine / Lucky Chest) so adjacent
         // unmarked blocks never open the vending menu.
         eq(0.0, vending.radius(),
-                "real perk vending is exact-trigger-only (radius 0; body-box front rule)");
+                "real perk vending is exact-trigger-only (radius 0; touch rule)");
         check(!vending.requiresPower(), "real perk vending does not require power in the bundled config");
         check(vending.confirmed(), "real perk vending is confirmed");
         check(vending.perkId().isEmpty(), "perk_vending has no single perk");
@@ -1451,33 +1525,146 @@ public final class M4ComponentSelfTest {
                 "componentNear no longer falls back to the unmarked block beside the button");
         check(map.componentNear(new BlockPos(14, 72, -7)).isEmpty(),
                 "componentNear never returns the radius-0 vending component");
-        // Body-box front rule over the real 29 triggers: x13..16 / y71..76 /
-        // z-9..-7, front = pz - (maxZ + 0.5) = pz + 6.5 in (-0.25, 1.5],
-        // px in [13, 17], |py - 72| <= 1.0.
+        // 2026-12-20 17:2x feedback “售卖机碰到方块就能买”: the 15:4x body-box
+        // front rule is replaced by a pure touch test over the real 29 marked
+        // trigger blocks. Player hitbox [px±0.3] × [py, py+1.8] × [pz±0.3]
+        // must touch / be within VENDING_TOUCH_TOLERANCE (0.25) of some marked
+        // block cube on every axis. Front, sides, back, corners and top pass;
+        // a 0.7 gap fails.
+        eq(0.3, VendingInteractionRules.PLAYER_HITBOX_HALF_WIDTH,
+                "vending hitbox half-width is 0.3");
+        eq(1.8, VendingInteractionRules.PLAYER_HITBOX_HEIGHT,
+                "vending hitbox height is 1.8");
+        eq(0.25, VendingInteractionRules.VENDING_TOUCH_TOLERANCE,
+                "vending touch tolerance is 0.25");
+        // front: hugging the oak_button face / standing on the adjacent block
         check(VendingInteractionRules.isInFront(vending, 14.5, 72.0, -5.5),
-                "vending front: straight in front (left half)");
-        check(VendingInteractionRules.isInFront(vending, 16.5, 72.0, -6.0),
-                "vending front: right half x=16.5 is now accepted");
-        check(VendingInteractionRules.isInFront(vending, 17.0, 72.0, -5.0),
-                "vending front: right edge x=17.0 at max depth 1.5 inclusive");
-        check(VendingInteractionRules.isInFront(vending, 13.0, 72.0, -6.7),
-                "vending front: left edge x=13.0 hugging the body face");
-        check(VendingInteractionRules.isInFront(vending, 16.5, 73.0, -6.5),
-                "vending front: one block higher within vertical tolerance");
-        check(!VendingInteractionRules.isInFront(vending, 12.5, 72.0, -5.5),
-                "vending front: left side x=12.5 rejected");
-        check(!VendingInteractionRules.isInFront(vending, 17.5, 72.0, -5.5),
-                "vending front: right side x=17.5 rejected");
-        check(!VendingInteractionRules.isInFront(vending, 14.5, 72.0, -7.5),
-                "vending front: inside the body z=-7.5 rejected");
-        check(!VendingInteractionRules.isInFront(vending, 14.5, 72.0, -8.5),
-                "vending front: behind the machine z=-8.5 rejected");
+                "vending touch: front adjacent block centre (gap 0.2)");
+        check(VendingInteractionRules.isInFront(vending, 14.5, 72.0, -5.7),
+                "vending touch: hugging the oak_button face (gap 0)");
+        check(VendingInteractionRules.isInFront(vending, 16.5, 72.0, -6.5),
+                "vending touch: right half in the z=-7 recess (gap 0.2)");
+        // sides
+        check(VendingInteractionRules.isInFront(vending, 13.5, 72.0, -7.5),
+                "vending touch: left side (gap 0.2)");
+        check(VendingInteractionRules.isInFront(vending, 17.5, 72.0, -7.5),
+                "vending touch: right side (gap 0.2)");
+        check(VendingInteractionRules.isInFront(vending, 12.5, 74.0, -7.5),
+                "vending touch: left protrusion block (13,74,-8) from the side one floor up");
+        // back and corners
+        check(VendingInteractionRules.isInFront(vending, 14.5, 72.0, -9.5),
+                "vending touch: directly behind (gap 0.2)");
+        check(VendingInteractionRules.isInFront(vending, 17.5, 72.0, -9.5),
+                "vending touch: back-right corner (0.2 on X and Z)");
+        check(VendingInteractionRules.isInFront(vending, 13.5, 72.0, -9.5),
+                "vending touch: back-left corner (0.2 on X and Z)");
+        // vertical: the 1.8-block hitbox spans several marked layers
+        check(VendingInteractionRules.isInFront(vending, 14.5, 74.5, -5.5),
+                "vending touch: in front of the upper (14,74,-7) block");
+        check(VendingInteractionRules.isInFront(vending, 15.5, 77.0, -7.5),
+                "vending touch: standing on the top marked blocks (y=76)");
+        check(VendingInteractionRules.isInFront(vending, 15.5, 77.2, -7.5),
+                "vending touch: hovering 0.2 above the roof, within tolerance");
+        // clearly too far / not touching any marked block
+        check(!VendingInteractionRules.isInFront(vending, 14.5, 72.0, -5.4),
+                "vending touch: front gap 0.3 (> 0.25) rejected");
         check(!VendingInteractionRules.isInFront(vending, 14.5, 72.0, -4.9),
-                "vending front: beyond 1.5 in front (z=-4.9) rejected");
-        check(!VendingInteractionRules.isInFront(vending, 14.5, 74.5, -5.5),
-                "vending front: too high (2.5 > 1.0) rejected");
-        check(!VendingInteractionRules.isInFront(vending, 14.5, 75.0, -5.5),
-                "vending front: standing on top of the machine rejected");
+                "vending touch: 0.8 in front of the face rejected");
+        check(!VendingInteractionRules.isInFront(vending, 14.5, 72.0, -4.5),
+                "vending touch: 1.2 in front of the face rejected");
+        check(!VendingInteractionRules.isInFront(vending, 18.0, 72.0, -7.5),
+                "vending touch: right, one block away (gap 0.7) rejected");
+        check(!VendingInteractionRules.isInFront(vending, 18.5, 72.0, -7.5),
+                "vending touch: right, gap 1.2 rejected");
+        check(!VendingInteractionRules.isInFront(vending, 14.5, 72.0, -10.0),
+                "vending touch: back, one block away (gap 0.7) rejected");
+        check(!VendingInteractionRules.isInFront(vending, 14.5, 72.0, -10.5),
+                "vending touch: back, gap 1.2 rejected");
+        check(!VendingInteractionRules.isInFront(vending, 15.5, 77.6, -7.5),
+                "vending touch: 0.6 above the roof rejected");
+        check(!VendingInteractionRules.isInFront(vending, 18.5, 72.0, -9.5),
+                "vending touch: far diagonal corner rejected");
+        check(!VendingInteractionRules.isInFront(vending, 14.5, 76.4, -5.5),
+                "vending touch: too high in front rejected");
+        // invalid input
+        check(!VendingInteractionRules.isInFront((ComponentDefinition) null, 14.5, 72.0, -5.5),
+                "vending touch: null component rejected");
+        check(!VendingInteractionRules.isInFront((List<BlockPos>) null, 14.5, 72.0, -5.5),
+                "vending touch: null trigger list rejected");
+        check(!VendingInteractionRules.isInFront(List.of(), 14.5, 72.0, -5.5),
+                "vending touch: empty trigger list rejected");
+        check(!VendingInteractionRules.isInFront(java.util.Arrays.asList((BlockPos) null, null),
+                        14.5, 72.0, -5.5),
+                "vending touch: list of only null blocks rejected");
+        check(!VendingInteractionRules.isInFront(vending, Double.NaN, 72.0, -5.5),
+                "vending touch: NaN x rejected");
+        check(!VendingInteractionRules.isInFront(vending, 14.5, Double.NaN, -5.5),
+                "vending touch: NaN y rejected");
+        check(!VendingInteractionRules.isInFront(vending, 14.5, 72.0, Double.NaN),
+                "vending touch: NaN z rejected");
+        check(!VendingInteractionRules.isInFront(vending, Double.POSITIVE_INFINITY, 72.0, -5.5),
+                "vending touch: +Infinity x rejected");
+        // single-block overload: same touch rule, the one block is the whole body
+        check(VendingInteractionRules.isInFront(14, 72, -7, 14.5, 72.0, -5.5),
+                "vending single block: front (gap 0.2)");
+        check(VendingInteractionRules.isInFront(14, 72, -7, 14.5, 72.0, -6.7),
+                "vending single block: hugging the panel");
+        check(VendingInteractionRules.isInFront(14, 72, -7, 15.5, 72.0, -6.5),
+                "vending single block: right side (gap 0.2)");
+        check(VendingInteractionRules.isInFront(14, 72, -7, 13.5, 72.0, -6.5),
+                "vending single block: left side (gap 0.2)");
+        check(VendingInteractionRules.isInFront(14, 72, -7, 14.5, 72.0, -7.5),
+                "vending single block: behind (gap 0.2)");
+        check(VendingInteractionRules.isInFront(14, 72, -7, 14.5, 73.0, -6.5),
+                "vending single block: standing on top");
+        check(!VendingInteractionRules.isInFront(14, 72, -7, 16.0, 72.0, -6.5),
+                "vending single block: right gap 0.7 rejected");
+        check(!VendingInteractionRules.isInFront(14, 72, -7, 14.5, 72.0, -4.5),
+                "vending single block: front gap 1.2 rejected");
+        check(!VendingInteractionRules.isInFront(14, 72, -7, 14.5, 72.0, -8.0),
+                "vending single block: back gap 0.7 rejected");
+        check(!VendingInteractionRules.isInFront(14, 72, -7, 14.5, 73.6, -6.5),
+                "vending single block: 0.6 above rejected");
+        check(!VendingInteractionRules.isInFront((BlockPos) null, 14.5, 72.0, -5.5),
+                "vending single block: null trigger rejected");
+        // Every one of the 29 marked blocks must be touchable from each
+        // horizontal face (0.2 gap) and from the top — the old front-only box
+        // rejected side/back/corner contact.
+        boolean allMarkedTouchable = true;
+        int touchProbes = 0;
+        for (final BlockPos b : vending.allTriggers()) {
+            final double cx = b.x() + 0.5;
+            final double cz = b.z() + 0.5;
+            final double py = b.y();
+            if (!VendingInteractionRules.isInFront(vending, b.x() + 1.5, py, cz)
+                    || !VendingInteractionRules.isInFront(vending, b.x() - 0.5, py, cz)
+                    || !VendingInteractionRules.isInFront(vending, cx, py, b.z() + 1.5)
+                    || !VendingInteractionRules.isInFront(vending, cx, py, b.z() - 0.5)
+                    || !VendingInteractionRules.isInFront(vending, cx, py + 1.0, cz)) {
+                allMarkedTouchable = false;
+                break;
+            }
+            touchProbes += 5;
+        }
+        check(allMarkedTouchable && touchProbes == 29 * 5,
+                "vending touch: all 29 marked blocks reachable from ±X, ±Z and top ("
+                        + touchProbes + " probes)");
+        // Component overload: main + extra trigger are both touchable, and the
+        // same "too far" positions stay rejected.
+        final ComponentDefinition twoBlockVending = new ComponentDefinition(
+                "synthetic_vending", ComponentType.PERK_VENDING, "Perk Vending Machine",
+                new BlockPos(14, 72, -7), "", "", 0L, 0, 0.0,
+                List.of(new BlockPos(16, 72, -8)), false, true, "");
+        check(VendingInteractionRules.isInFront(twoBlockVending, 17.5, 72.0, -7.5),
+                "vending component overload: extra-trigger right side passes");
+        check(VendingInteractionRules.isInFront(twoBlockVending, 16.5, 72.0, -6.5),
+                "vending component overload: extra-trigger front passes");
+        check(VendingInteractionRules.isInFront(twoBlockVending, 14.5, 72.0, -5.5),
+                "vending component overload: main-trigger front passes");
+        check(!VendingInteractionRules.isInFront(twoBlockVending, 17.5, 72.0, -5.5),
+                "vending component overload: far diagonal rejected");
+        check(!VendingInteractionRules.isInFront(twoBlockVending, 18.5, 72.0, -7.5),
+                "vending component overload: far right rejected");
 
         final ComponentDefinition ultimate = map.component("real_ultimate_ferris").orElseThrow();
         eq(new BlockPos(21, 72, 31), ultimate.trigger(),

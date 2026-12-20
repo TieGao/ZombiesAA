@@ -60,6 +60,14 @@ package io.github.zombiesaa.zombie;
  * ({@code the_old_one} R40 250 / R64 650 / R102 900, {@code mega_magma} 900,
  * {@code mini_space_blaster} R60 250, {@code charged_creeper} R48 90 /
  * R83 110 / R93 120). Their appearance's hand item is unchanged.</p>
+ *
+ * <p><b>Movement speed (2026-12-20 task-51, xAlign staircase table).</b>
+ * Spawn movement speed comes from {@link #movementSpeed(ZombieKind, int, int, int)}:
+ * each value is held until the next recorded round (a staircase — never
+ * interpolated). The handoff only preserves anchors, not the complete
+ * per-round table; the implemented anchors and the explicitly reconstructed
+ * transition rounds are documented on that method. Kinds without a speed row
+ * keep their {@link ZombieKind#movementSpeed()} value [remake/pending].</p>
  */
 public final class ZombieRoundStats {
     private ZombieRoundStats() {
@@ -140,6 +148,186 @@ public final class ZombieRoundStats {
     }
 
     /**
+     * Task-38: kinds that are immune to <b>gun / skill / Puncher knockback</b>.
+     *
+     * <ul>
+     *   <li>the four Giant kinds — task-29; they also carry
+     *       {@code KNOCKBACK_RESISTANCE=1.0} at spawn;</li>
+     *   <li>{@link ZombieKind#THE_OLD_ONE} — task-38; <b>plugin-side only</b>:
+     *       {@code GameRuntimeBase.applyKnockback} early-returns and
+     *       {@code damageZombieFromSession} snapshots / restores its velocity
+     *       around the hit. It is deliberately <b>not</b> given
+     *       {@code KNOCKBACK_RESISTANCE=1.0}, so explosions and melee knockback
+     *       still move it (the source only says "resistant to gun knockback").</li>
+     * </ul>
+     *
+     * <p>This predicate must not be used for Giant-only rules (defence
+     * points, step height, follow range, heavy-chaser targeting): those keep
+     * using {@link #isGiantKind(ZombieKind)}.</p>
+     */
+    public static boolean isGunKnockbackImmune(final ZombieKind kind) {
+        return isGiantKind(kind) || kind == ZombieKind.THE_OLD_ONE;
+    }
+
+    // ---------------------------------------------------------------- Movement speed
+
+    /**
+     * [remake] Transition rounds reconstructed for endpoint-only handoff rows
+     * (the authoritative full table was not available; see
+     * {@link #movementSpeed(ZombieKind, int, int, int)}). They only select the
+     * step; values are held, never interpolated.
+     */
+    private static final int EYE_HUNTER_FINAL_SPEED_ROUND = 50;
+    private static final int GIANT_FINAL_SPEED_ROUND = 50;
+    private static final int DA_BOMB_FINAL_SPEED_ROUND = 86;
+    /** Pig Zombie's only known Speed row is R16 (waves alternate 0.32 / 0.33). */
+    private static final int PIG_ZOMBIE_ALTERNATING_SPEED_ROUND = 16;
+
+    /**
+     * Movement speed of a freshly spawned {@code kind} at {@code roundNumber}.
+     * Equivalent to {@code movementSpeed(kind, roundNumber, -1, -1)}.
+     */
+    public static double movementSpeed(final ZombieKind kind, final int roundNumber) {
+        return movementSpeed(kind, roundNumber, -1, -1);
+    }
+
+    /**
+     * xAlign movement-speed staircase for task-51 (2026-12-20): values are
+     * <b>held until the next anchor</b>, never interpolated. Rounds are clamped
+     * to {@code >= 1}.
+     *
+     * <p><b>Recorded anchors (HANDOFF §45.1 task-51):</b></p>
+     * <ul>
+     *   <li>Alien: R1 {@code 0.25} → R50 {@code 0.38} (R1–49 hold 0.25; R50+
+     *       hold 0.38).</li>
+     *   <li>Eye Hunter: {@code 0.33} → {@code 0.37}. The handoff gives only the
+     *       endpoints, so the step round 50 is a documented [remake]
+     *       reconstruction.</li>
+     *   <li>Pig Zombie: at R16 waves alternate {@code 0.32} (even 0-based
+     *       {@code waveIndex}, starting with wave 0) and {@code 0.33} (odd
+     *       waveIndex). With no wave index, {@code waveAtSeconds} maps onto the
+     *       R16 schedule (10/16/22/27/33/38 s); with neither, wave 0 (0.32) is
+     *       assumed. Other rounds keep the kind base speed [remake/pending].</li>
+     *   <li>Giant (all four kinds): {@code 0.41} → {@code 0.46}. The handoff has
+     *       no transition round, so round 50 is a [remake] reconstruction.</li>
+     *   <li>Ghast {@code 0.70}; The Old One {@code 0.495}; Mega Blob
+     *       {@code 0.70}; Mega Magma {@code 0.42}; World Ender {@code 0.25} —
+     *       constant rows at every round.</li>
+     *   <li>Da Bomb: {@code 0.45} → {@code 0.495}. The handoff has no transition
+     *       round; round 86 (its medium HP anchor) is a [remake]
+     *       reconstruction.</li>
+     *   <li>Iron Golem: the handoff lists the contexts R20W2 / R31W2 / R41 /
+     *       R41W2 but no numeric values, so every round/wave keeps the current
+     *       {@link ZombieKind#movementSpeed()} {@code 0.25} [remake/pending].</li>
+     * </ul>
+     *
+     * <p>All other kinds keep {@link ZombieKind#movementSpeed()}
+     * [remake/pending full table].</p>
+     *
+     * @param waveIndex      0-based wave index within the round (same convention
+     *                       as {@link #mainHandForRound(ZombieKind, int, int, int)}),
+     *                       or {@code -1} when there is no wave context
+     * @param waveAtSeconds  scheduled wave offset from round start, or {@code -1};
+     *                       used only as a fallback for Pig Zombie's R16 waves
+     */
+    public static double movementSpeed(final ZombieKind kind, final int roundNumber,
+                                       final int waveIndex, final int waveAtSeconds) {
+        final int round = Math.max(1, roundNumber);
+        switch (kind) {
+            case ALIEN:
+                return round >= 50 ? 0.38 : 0.25;
+            case EYE_HUNTER:
+                return round >= EYE_HUNTER_FINAL_SPEED_ROUND ? 0.37 : 0.33;
+            case PIG_ZOMBIE:
+                if (round == PIG_ZOMBIE_ALTERNATING_SPEED_ROUND) {
+                    final int wave = pigZombieRound16Wave(waveIndex, waveAtSeconds);
+                    return (wave & 1) == 0 ? 0.32 : 0.33;
+                }
+                return kind.movementSpeed();
+            case GHAST:
+                return 0.70;
+            case THE_OLD_ONE:
+                return 0.495;
+            case DA_BOMB:
+                return round >= DA_BOMB_FINAL_SPEED_ROUND ? 0.495 : 0.45;
+            case MEGA_BLOB:
+                return 0.70;
+            case MEGA_MAGMA:
+                return 0.42;
+            case WORLD_ENDER:
+                return 0.25;
+            case GIANT:
+            case GIANT_IRON:
+            case GIANT_DIAMOND:
+            case RAINBOW_GIANT:
+                return round >= GIANT_FINAL_SPEED_ROUND ? 0.46 : 0.41;
+            default:
+                // Includes IRON_GOLEM (known wave contexts, no numeric values in
+                // the available handoff) and every kind without a speed anchor.
+                return kind.movementSpeed();
+        }
+    }
+
+    /**
+     * Resolves Pig Zombie's R16 wave index for the 0.32/0.33 alternation.
+     * The R16 wave schedule in {@code aa.yml} is 10/16/22/27/33/38 s.
+     */
+    private static int pigZombieRound16Wave(final int waveIndex, final int waveAtSeconds) {
+        if (waveIndex >= 0) {
+            return waveIndex;
+        }
+        if (waveAtSeconds < 0) {
+            return 0;
+        }
+        if (waveAtSeconds >= 38) {
+            return 5;
+        }
+        if (waveAtSeconds >= 33) {
+            return 4;
+        }
+        if (waveAtSeconds >= 27) {
+            return 3;
+        }
+        if (waveAtSeconds >= 22) {
+            return 2;
+        }
+        if (waveAtSeconds >= 16) {
+            return 1;
+        }
+        return 0;
+    }
+
+    /**
+     * Kinds that stay fixed in place (task-51): Ghast (hovering statue),
+     * Blaze (stationary turret), Mega Blob (arena-centre stage-1 king) and
+     * World Ender (R101 stationary wipe boss). {@code ZombieManager} disables
+     * their AI/target/navigation/board-breaking (and the cube walk driver for
+     * Mega Blob); their health, armour, hit-taking, death handling and special
+     * schedulers (Ghast volleys, R101 wipe) remain active.
+     */
+    public static boolean isStationaryKind(final ZombieKind kind) {
+        return kind == ZombieKind.GHAST || kind == ZombieKind.BLAZE
+                || kind == ZombieKind.MEGA_BLOB || kind == ZombieKind.WORLD_ENDER;
+    }
+
+    /**
+     * Permanent fire immunity (task-36): Pig Zombie and the ordinary Magma
+     * Blob family. {@link ZombieKind#MAGMA_BLOB} covers ordinary growing Magma
+     * Blobs, the fixed small Magma Cubes summoned by Molten Zombie (flagged in
+     * {@code ZombieManager.fixedMagmaCubes}) and Mega Magma chain children
+     * (same kind); the {@code MEGA_MAGMA} king is left to task-40's scope.
+     *
+     * <p>Fire immunity means flamethrower/attack ignition is refused, fire
+     * ticks are cleared instead of burning, and FIRE / FIRE_TICK / LAVA /
+     * HOT_FLOOR / CAMPFIRE damage is cancelled. Direct gun / melee / generic
+     * impact damage still applies normally. Pure JDK rule, shared by
+     * {@code GameManager} and {@code ZombieManager}.</p>
+     */
+    public static boolean isFireImmune(final ZombieKind kind) {
+        return kind == ZombieKind.PIG_ZOMBIE || kind == ZombieKind.MAGMA_BLOB;
+    }
+
+    /**
      * Original defence points for a Giant kind: 9 gold / 15 iron / 20 diamond /
      * 7 rainbow leather. Non-Giant kinds return {@link #NO_GIANT_DEFENSE_TABLE}
      * ({@code -1}) so callers keep using the {@code ARMOR} attribute for them.
@@ -189,12 +377,13 @@ public final class ZombieRoundStats {
      * R96 100; Guardian Zombie R89 100 / R99 120; Mega Blob 900 / Mega Magma
      * 900; World Ender R101 500.</p>
      *
-     * <p><b>Blob caveat:</b> {@code blob} / {@code magma_blob} normally spawn
-     * through the growing-cube path, which uses the 2026-12-20 WorldTools
-     * capture health (full Size 9 = 140 / 206 HP, see
-     * {@link CubeSplitRules#growthHealth(ZombieKind, int)}) instead of this
-     * round table. The anchors above therefore only apply to a non-growth
-     * spawn (debug / round-table probe).</p>
+     * <p><b>Blob caveat (task-37):</b> {@code blob} / {@code magma_blob}
+     * normally spawn through the growing-cube path, which uses the size-stage
+     * table in {@link CubeSplitRules#growthHealth(ZombieKind, int)}: Size 0
+     * → Slime cap Size 8 / 150 HP (xAlign R47 anchor) and Magma cap Size 9 /
+     * 250 HP (same anchor; base 50 at R26+). The round anchors above (incl.
+     * Magma R81/R91 260/270) therefore only apply to a non-growth debug /
+     * round-table probe until growth HP is made round-aware separately.</p>
      */
     public static double maxHealth(final ZombieKind kind, final int roundNumber) {
         if (kind == ZombieKind.ALIEN) {

@@ -3,13 +3,16 @@ package io.github.zombiesaa.game;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.entity.Projectile;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.entity.EntityShootBowEvent;
 import org.bukkit.event.entity.EntityTargetEvent;
 import org.bukkit.event.entity.ExplosionPrimeEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.entity.ProjectileHitEvent;
 import org.bukkit.event.entity.SlimeSplitEvent;
 import org.bukkit.event.player.PlayerItemConsumeEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
@@ -144,5 +147,43 @@ public final class GameListener implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onEntityExplode(final EntityExplodeEvent event) {
         gameManager.handleEntityExplode(event);
+    }
+
+    /**
+     * Task-35: Eye Hunter's vanilla skeleton bow shots are replaced by the
+     * plugin's distance-scaled, LOS-gated custom arrows ({@code tickEyeHunters}
+     * spawns them); cancel the vanilla arrow event so it cannot double-attack.
+     */
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onEntityShootBow(final EntityShootBowEvent event) {
+        if (event != null && gameManager.isCustomBowMob(event.getEntity())) {
+            event.setCancelled(true);
+        }
+    }
+
+    /**
+     * Task-35: Clown juggling-ball impact -> controlled player-only explosion
+     * only when the PENDING_AUTHORITY Clown path is enabled (default OFF, so no
+     * such projectile exists in normal play). Untagged projectiles are ignored.
+     */
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onProjectileHit(final ProjectileHitEvent event) {
+        if (event != null) {
+            gameManager.handleMobProjectileHit(event.getEntity());
+        }
+    }
+
+    /**
+     * Task-35 projectile damage bridge (runs before the normal handlers):
+     * Clown Snowballs are inert on direct hit (triggering the custom blast
+     * instead) and Blaze fireballs only damage via their controlled explosion
+     * when those PENDING_AUTHORITY paths are enabled (default OFF); Eye Hunter
+     * arrows may only hurt live session participants.
+     */
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
+    public void onMobProjectileDamage(final EntityDamageByEntityEvent event) {
+        if (event != null && event.getDamager() instanceof Projectile projectile) {
+            gameManager.handleMobProjectileAttack(event, projectile);
+        }
     }
 }

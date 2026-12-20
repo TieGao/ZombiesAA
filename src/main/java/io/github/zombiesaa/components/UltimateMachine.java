@@ -3,6 +3,9 @@ package io.github.zombiesaa.components;
 import io.github.zombiesaa.game.GamePlayer;
 import io.github.zombiesaa.game.GameFeedbackText;
 import io.github.zombiesaa.game.GameSession;
+import io.github.zombiesaa.i18n.LocalizedText;
+import io.github.zombiesaa.i18n.TextLang;
+import io.github.zombiesaa.i18n.TextNames;
 import io.github.zombiesaa.map.ComponentDefinition;
 import io.github.zombiesaa.weapon.WeaponType;
 import net.kyori.adventure.text.Component;
@@ -23,34 +26,41 @@ public final class UltimateMachine implements MachineHandler {
                        final GameSession session, final ComponentDefinition definition) {
         final WeaponType held = host.weaponItems.weaponOf(player.getInventory().getItemInMainHand());
         if (held == null) {
-            M4Runtime.message(player, "Hold the weapon you want to upgrade, then right-click again.", NamedTextColor.RED);
+            M4Runtime.message(player, lang -> Component.text(TextLang.pick(lang,
+                    "Hold the weapon you want to upgrade, then right-click again.",
+                    "请手持要升级的武器，然后再次右键点击。"), NamedTextColor.RED));
             return;
         }
         final GameSession.UpgradeResult result = session.tryUpgradeWeapon(gp.getUuid(), held);
         switch (result.outcome()) {
             case UPGRADED -> {
                 player.getInventory().setItem(player.getInventory().getHeldItemSlot(),
-                        host.weaponItems.create(result.upgraded()));
+                        host.weaponItems.create(result.upgraded(), LocalizedText.lang(player)));
                 // 2026-12-20 in-game chat screenshot:
                 // "You have upgraded your Pistol to Ultimate!"
-                player.sendMessage(upgradeMessage(held, result.upgraded()));
+                player.sendMessage(upgradeMessage(held, result.upgraded(), LocalizedText.lang(player)));
                 // 2026-12-20 user feedback: the original Ultimate upgrade plays
                 // only the player level-up jingle, not the note-block purchase
                 // ding, so the success branch replaces playPurchaseSound here.
                 player.playSound(player.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 1.0f, 1.0f);
                 host.game.refreshHud();
             }
-            case MAX_TIER -> M4Runtime.message(player, held.getDisplayName() + " is already at its maximum tier.",
-                    NamedTextColor.YELLOW);
-            case NOT_UPGRADABLE -> M4Runtime.message(player, held.getDisplayName() + " cannot be upgraded.",
-                    NamedTextColor.YELLOW);
+            case MAX_TIER -> M4Runtime.message(player, lang -> Component.text(TextLang.fmt(lang,
+                    "{0} is already at its maximum tier.", "{0}已达到最高阶。",
+                    TextNames.weapon(held, lang)), NamedTextColor.YELLOW));
+            case NOT_UPGRADABLE -> M4Runtime.message(player, lang -> Component.text(TextLang.fmt(lang,
+                    "{0} cannot be upgraded.", "{0}无法升级。",
+                    TextNames.weapon(held, lang)), NamedTextColor.YELLOW));
             case INSUFFICIENT_GOLD -> {
                 // 2026-12-20 screenshot ④: every purchase machine now uses the
                 // same generic insufficient-gold line in red.
-                M4Runtime.message(player, GameFeedbackText.NOT_ENOUGH_GOLD, NamedTextColor.RED);
+                M4Runtime.message(player, lang -> Component.text(GameFeedbackText.notEnoughGold(lang),
+                        NamedTextColor.RED));
                 player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.7f, 1.0f);
             }
-            default -> M4Runtime.message(player, "You cannot use the Ultimate Machine now.", NamedTextColor.RED);
+            default -> M4Runtime.message(player, lang -> Component.text(TextLang.pick(lang,
+                    "You cannot use the Ultimate Machine now.",
+                    "你现在无法使用终极机器。"), NamedTextColor.RED));
         }
     }
 
@@ -71,7 +81,19 @@ public final class UltimateMachine implements MachineHandler {
      * the returned UpgradeResult are unchanged.
      */
     static Component upgradeMessage(final WeaponType current, final WeaponType upgraded) {
-        final String target = GameFeedbackText.ultimateUpgradeTarget(upgraded);
+        return upgradeMessage(current, upgraded, TextLang.EN);
+    }
+
+    /** task-49: localised Ultimate Machine success line (same colours/segments as EN). */
+    static Component upgradeMessage(final WeaponType current, final WeaponType upgraded, final String lang) {
+        final String target = GameFeedbackText.ultimateUpgradeTarget(upgraded, lang);
+        if (TextLang.isChinese(lang)) {
+            return Component.text("你已将你的", NamedTextColor.YELLOW)
+                    .append(Component.text(TextNames.weapon(current, lang), NamedTextColor.LIGHT_PURPLE))
+                    .append(Component.text("升级为", NamedTextColor.YELLOW))
+                    .append(Component.text(target, NamedTextColor.LIGHT_PURPLE, TextDecoration.BOLD))
+                    .append(Component.text("！", NamedTextColor.YELLOW));
+        }
         return Component.text("You have upgraded your ", NamedTextColor.YELLOW)
                 .append(Component.text(current.getDisplayName(), NamedTextColor.LIGHT_PURPLE))
                 .append(Component.text(" to ", NamedTextColor.YELLOW))

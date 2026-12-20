@@ -9,13 +9,18 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * Dependency-free self-test for the 27-form weapon catalog.
  *
  * <p>Covers the frozen first-four constants, all published data rows, the
  * documented {@code [remake]} assumptions, family/helper lookups, the full
- * upgrade chains, and a small integration smoke test with {@link WeaponState}.
+ * upgrade chains, a small integration smoke test with {@link WeaponState},
+ * the bbox/multi-sample shotgun cone geometry ({@link ShotgunConeRules},
+ * 2026-12-20 task-44) and the Zapper bounce rotation / kill ledger
+ * ({@link ChainLightningRules}, 2026-12-20 task-47), plus the reload
+ * feedback rules ({@link ReloadFeedbackRules}, 2026-12-20 task-50).
  * Run with plain JDK 25 against only the weapon classes; no Bukkit/Paper or
  * JUnit dependency is needed. Prints {@code WEAPON_SELFTEST_PASS=<n>} on
  * success; the first failed check throws {@link AssertionError}, making the
@@ -35,6 +40,9 @@ public final class WeaponCatalogSelfTest {
         testUpgradeChains();
         testDescriptions();
         testStateSmoke();
+        testShotgunConeRules();
+        testChainLightningRules();
+        testReloadFeedbackRules();
 
         System.out.println("WEAPON_SELFTEST_PASS=" + passed);
     }
@@ -62,6 +70,13 @@ public final class WeaponCatalogSelfTest {
 
     private static void eq(final Object expected, final Object actual, final String name) {
         if (!Objects.equals(expected, actual)) {
+            throw new AssertionError("FAIL: " + name + " (expected=" + expected + ", actual=" + actual + ")");
+        }
+        passed++;
+    }
+
+    private static void close(final double expected, final double actual, final String name) {
+        if (Math.abs(expected - actual) > 1.0e-6) {
             throw new AssertionError("FAIL: " + name + " (expected=" + expected + ", actual=" + actual + ")");
         }
         passed++;
@@ -656,5 +671,411 @@ public final class WeaponCatalogSelfTest {
         check(flamethrower.tick(3100L), "Flamethrower reload settles");
         eq(50, flamethrower.getAmmoInMagazine(), "Flamethrower reload fills to 50");
         eq(349, flamethrower.getReserveAmmo(), "Flamethrower reload moves exactly one fuel");
+    }
+
+    // ------------------------------------------------------------------
+    // 2026-12-20 task-44: Shotgun bbox / multi-sample cone geometry
+    // ------------------------------------------------------------------
+
+    private static final ShotgunConeRules.EntityBox GIANT_BOX =
+            new ShotgunConeRules.EntityBox(-1.8, 1.8, 0.0, 12.0, -1.8, 1.8);
+    private static final ShotgunConeRules.EntityBox ZOMBIE_BOX =
+            new ShotgunConeRules.EntityBox(-0.3, 0.3, 0.0, 1.95, -0.3, 0.3);
+
+    private static List<ShotgunConeRules.ConeHit> rankCone(final ShotgunConeRules.EntityBox box,
+                                                           final double eyeX, final double eyeY, final double eyeZ,
+                                                           final double targetX, final double targetY,
+                                                           final double targetZ,
+                                                           final double halfAngleDegrees,
+                                                           final boolean pointBlankRelaxed) {
+        return ShotgunConeRules.rankHits(eyeX, eyeY, eyeZ,
+                targetX - eyeX, targetY - eyeY, targetZ - eyeZ,
+                halfAngleDegrees, 24.0, pointBlankRelaxed, 3.0, 0.25, box);
+    }
+
+    private static void testShotgunConeRules() {
+        final double halfAngle = WeaponType.SHOTGUN.getSpreadDegrees();
+        close(18.0, halfAngle, "Shotgun cone half-angle stays 18 degrees (task-44 changes geometry, not spread)");
+        close(14.0, WeaponType.DOUBLE_BARREL_SHOTGUN.getSpreadDegrees(),
+                "DBSG cone half-angle stays 14 degrees");
+
+        // Giant (vanilla 12 blocks tall, 3.6 wide): the old single sample at
+        // feet + 0.55 * height (y = 6.6) missed aims at the feet / lower body.
+        final double giantEyeY = 1.62;
+        final double giantEyeZ = -6.0;
+        final double[] giantAimHeights = {0.0, 0.5, 1.5, 3.0, 5.0, 6.6, 9.0, 11.5, 12.0};
+        for (final double aimHeight : giantAimHeights) {
+            final List<ShotgunConeRules.ConeHit> hits = rankCone(GIANT_BOX,
+                    0.0, giantEyeY, giantEyeZ, 0.0, aimHeight, 0.0, halfAngle, false);
+            check(!hits.isEmpty(), "Giant hit when aiming at body height y=" + aimHeight);
+            final ShotgunConeRules.ConeHit hit = hits.get(0);
+            check(hit.directHit(), "Giant aim y=" + aimHeight + " resolves to an exact crosshair/bbox hit");
+            close(0.0, hit.angleDegrees(), "Giant direct hit y=" + aimHeight + " has zero angle");
+            close(-1.8, hit.z(), "Giant direct hit y=" + aimHeight + " lands on the front face z=-1.8");
+            final double expectedY = giantEyeY + (4.2 / 6.0) * (aimHeight - giantEyeY);
+            close(expectedY, hit.y(), "Giant direct hit y=" + aimHeight + " is the exact ray/bbox entry height");
+            check(expectedY >= 0.0 && expectedY <= 12.0, "Giant entry y=" + expectedY + " is inside the bbox");
+        }
+        // Why the old code missed: angle from aim to the 55 % point (y=6.6).
+        final double legacySampleY = 12.0 * 0.55;
+        for (final double aimHeight : new double[]{0.0, 1.5}) {
+            final double aimDy = aimHeight - giantEyeY;
+            final double aimDz = -giantEyeZ;
+            final double sampleDy = legacySampleY - giantEyeY;
+            final double sampleDz = -giantEyeZ;
+            final double cos = (aimDy * sampleDy + aimDz * sampleDz)
+                    / (Math.sqrt(aimDy * aimDy + aimDz * aimDz) * Math.sqrt(sampleDy * sampleDy + sampleDz * sampleDz));
+            final double legacyAngle = Math.toDegrees(Math.acos(cos));
+            check(legacyAngle > halfAngle,
+                    "legacy 55% single sample misses Giant aim y=" + aimHeight + " (angle " + legacyAngle + " > 18)");
+        }
+        // Giant corner / edge aim: still an exact hit inside the bbox.
+        final List<ShotgunConeRules.ConeHit> giantCorner = rankCone(GIANT_BOX,
+                0.0, giantEyeY, giantEyeZ, 1.7, 0.2, 1.7, halfAngle, false);
+        check(!giantCorner.isEmpty() && giantCorner.get(0).directHit(), "Giant foot/right-corner aim is a direct hit");
+        close(-1.8, giantCorner.get(0).z(), "Giant corner aim enters through the front face");
+        check(giantCorner.get(0).x() > 0.5 && giantCorner.get(0).y() < 2.0,
+                "Giant corner aim entry point is at the right foot side (x=" + giantCorner.get(0).x()
+                        + ", y=" + giantCorner.get(0).y() + ")");
+        // Rank order: direct hit first, then non-direct samples by angle.
+        final List<ShotgunConeRules.ConeHit> giantFeet = rankCone(GIANT_BOX,
+                0.0, giantEyeY, giantEyeZ, 0.0, 0.0, 0.0, halfAngle, false);
+        check(giantFeet.size() > 1, "Giant feet aim also yields cone-spill samples behind the direct hit");
+        for (int i = 1; i < giantFeet.size(); i++) {
+            check(giantFeet.get(i - 1).angleDegrees() <= giantFeet.get(i).angleDegrees() + 1.0e-9,
+                    "cone candidates are ranked by non-decreasing angle at index " + i);
+            if (i > 1) {
+                check(!giantFeet.get(i).directHit(), "only the first candidate can be the direct hit");
+            }
+        }
+        check(!giantFeet.get(1).directHit(), "the second Giant-feet candidate is a bbox sample, not a direct hit");
+
+        // Normal-size zombie (0.6 wide, 1.95 tall): torso / head / feet direct
+        // hits, torso regression, behind and outside-cone exclusions.
+        final double zombieEyeY = 1.62;
+        final double zombieEyeZ = -4.0;
+        final List<ShotgunConeRules.ConeHit> torso = rankCone(ZOMBIE_BOX,
+                0.0, zombieEyeY, zombieEyeZ, 0.0, 1.0, 0.0, halfAngle, false);
+        check(!torso.isEmpty() && torso.get(0).directHit(), "normal zombie torso aim still hits directly");
+        close(-0.3, torso.get(0).z(), "normal zombie torso hit lands on the front face z=-0.3");
+        close(zombieEyeY + (3.7 / 4.0) * (1.0 - zombieEyeY), torso.get(0).y(), "normal zombie torso entry height");
+        final List<ShotgunConeRules.ConeHit> head = rankCone(ZOMBIE_BOX,
+                0.0, zombieEyeY, zombieEyeZ, 0.0, 1.8, 0.0, halfAngle, false);
+        check(!head.isEmpty() && head.get(0).directHit(), "normal zombie head aim hits directly");
+        close(zombieEyeY + (3.7 / 4.0) * (1.8 - zombieEyeY), head.get(0).y(), "normal zombie head entry height");
+        final List<ShotgunConeRules.ConeHit> legs = rankCone(ZOMBIE_BOX,
+                0.0, zombieEyeY, zombieEyeZ, 0.0, 0.1, 0.0, halfAngle, false);
+        check(!legs.isEmpty() && legs.get(0).directHit(), "normal zombie leg aim hits directly");
+        close(zombieEyeY + (3.7 / 4.0) * (0.1 - zombieEyeY), legs.get(0).y(), "normal zombie leg entry height");
+        final List<ShotgunConeRules.ConeHit> legacyTorso = rankCone(ZOMBIE_BOX,
+                0.0, zombieEyeY, zombieEyeZ, 0.0, 1.95 * 0.55, 0.0, halfAngle, false);
+        check(!legacyTorso.isEmpty() && legacyTorso.get(0).directHit(),
+                "old 55%-height torso aim is still a direct hit for a normal zombie");
+        // 45 degrees off to the side at 3.7 blocks: outside the strict cone and
+        // outside the 3-block point-blank relaxation radius.
+        final List<ShotgunConeRules.ConeHit> offSide = ShotgunConeRules.rankHits(0.0, zombieEyeY, zombieEyeZ,
+                4.0, 0.0, 4.0, halfAngle, 24.0, false, 3.0, 0.25, ZOMBIE_BOX);
+        check(offSide.isEmpty(), "zombie 45 degrees off the crosshair is outside the 18-degree cone");
+        final List<ShotgunConeRules.ConeHit> offSideRelaxed = ShotgunConeRules.rankHits(0.0, zombieEyeY, zombieEyeZ,
+                4.0, 0.0, 4.0, halfAngle, 24.0, true, 3.0, 0.25, ZOMBIE_BOX);
+        check(offSideRelaxed.isEmpty(), "point-blank relaxation does not reach a zombie ~3.7 blocks away");
+        // Aiming away from a zombie behind the player / behind the aim ray.
+        final List<ShotgunConeRules.ConeHit> behind = ShotgunConeRules.rankHits(0.0, zombieEyeY, -0.5,
+                0.0, 0.0, -1.0, halfAngle, 24.0, true, 3.0, 0.25, ZOMBIE_BOX);
+        check(behind.isEmpty(), "zombie behind the aim direction is never hit, even point-blank relaxed");
+        final List<ShotgunConeRules.ConeHit> aimedAway = ShotgunConeRules.rankHits(0.0, zombieEyeY, -4.0,
+                0.0, 0.0, -1.0, halfAngle, 24.0, true, 3.0, 0.25, ZOMBIE_BOX);
+        check(aimedAway.isEmpty(), "aiming away from a zombie in front gives no hit");
+        // Point-blank relaxation preserved: 45-degree aim at ~1 block, relaxed
+        // only, and never a direct ray hit.
+        final List<ShotgunConeRules.ConeHit> pointBlankStrict = ShotgunConeRules.rankHits(0.0, zombieEyeY, -1.2,
+                1.2, 0.0, 1.2, halfAngle, 24.0, false, 3.0, 0.25, ZOMBIE_BOX);
+        check(pointBlankStrict.isEmpty(), "45-degree off-axis zombie beside the player is outside the strict cone");
+        final List<ShotgunConeRules.ConeHit> pointBlank = ShotgunConeRules.rankHits(0.0, zombieEyeY, -1.2,
+                1.2, 0.0, 1.2, halfAngle, 24.0, true, 3.0, 0.25, ZOMBIE_BOX);
+        check(!pointBlank.isEmpty(), "point-blank relaxation still catches a zombie within 3 blocks");
+        check(!pointBlank.get(0).directHit(), "point-blank catch comes from a bbox sample, not the aim ray");
+        check(pointBlank.get(0).distance() <= 3.0, "point-blank hit lies inside the relaxed radius");
+        // Range is measured to the bbox hit, not to the body centre.
+        final List<ShotgunConeRules.ConeHit> inRange = rankCone(ZOMBIE_BOX,
+                0.0, zombieEyeY, -22.0, 0.0, 1.0, 0.0, halfAngle, false);
+        check(!inRange.isEmpty() && inRange.get(0).directHit(), "normal zombie at 21.7 blocks is in range");
+        // The front face is 21.7 blocks away horizontally; the ray also drops
+        // 0.62 * (21.7 / 22) in y by then, so its length is slightly larger.
+        close(Math.sqrt(21.7 * 21.7 + Math.pow(0.62 * 21.7 / 22.0, 2)), inRange.get(0).distance(),
+                "range is measured to the bbox front-face hit point");
+        final List<ShotgunConeRules.ConeHit> outOfRange = rankCone(ZOMBIE_BOX,
+                0.0, zombieEyeY, -25.0, 0.0, 1.0, 0.0, halfAngle, false);
+        check(outOfRange.isEmpty(), "normal zombie 24.7 blocks away is beyond the 24-block blast range");
+
+        // Cone spill (non-direct) on a Giant edge: 14-degree DBSG still catches
+        // the right edge of the bbox; a 6-degree cone no longer reaches it
+        // (closest bbox sample for this aim is at ~7.14 degrees).
+        final List<ShotgunConeRules.ConeHit> dbgSplash = rankCone(GIANT_BOX,
+                0.0, giantEyeY, giantEyeZ, 2.8, 6.0, 0.0, WeaponType.DOUBLE_BARREL_SHOTGUN.getSpreadDegrees(), false);
+        check(!dbgSplash.isEmpty(), "off-centre Giant edge is caught by the 14-degree DBSG cone (bbox AOE)");
+        check(!dbgSplash.get(0).directHit(), "off-centre Giant edge is a bbox sample, not a direct aim-ray hit");
+        check(dbgSplash.get(0).x() > 0.7, "best Giant edge sample is on the aimed right side (x=" + dbgSplash.get(0).x() + ")");
+        check(dbgSplash.get(0).angleDegrees() <= 14.0 + 1.0e-9, "Giant edge sample lies inside the 14-degree cone");
+        check(rankCone(GIANT_BOX, 0.0, giantEyeY, giantEyeZ, 2.8, 6.0, 0.0, 6.0, false).isEmpty(),
+                "the same off-centre Giant edge is outside a 6-degree cone (sampling grid stays bounded)");
+
+        // firstVisible walks the ranking and keeps the first visible candidate.
+        final ShotgunConeRules.ConeHit lowVisible = ShotgunConeRules.firstVisible(giantFeet,
+                candidate -> !candidate.directHit() && candidate.y() <= 2.0);
+        check(lowVisible != null, "firstVisible finds a lower-body sample when the direct hit is blocked");
+        check(lowVisible != null && !lowVisible.directHit() && lowVisible.y() <= 2.0,
+                "firstVisible skips the blocked direct hit and chooses the first visible low sample (y="
+                        + (lowVisible == null ? null : lowVisible.y()) + ")");
+        check(ShotgunConeRules.firstVisible(giantFeet, candidate -> false) == null,
+                "firstVisible returns null when every candidate is blocked");
+        eq(giantFeet.get(0), ShotgunConeRules.firstVisible(giantFeet, candidate -> true),
+                "firstVisible returns the top-ranked candidate when it is visible");
+        check(ShotgunConeRules.firstVisible(List.of(), candidate -> true) == null, "firstVisible on an empty list is null");
+        check(ShotgunConeRules.firstVisible(null, null) == null, "firstVisible on a null list is null");
+
+        // Slab ray/bbox helper and invalid inputs.
+        close(4.7, ShotgunConeRules.rayBoxEntry(0.0, 1.0, -5.0, 0.0, 0.0, 1.0, ZOMBIE_BOX),
+                "rayBoxEntry returns the distance to the near z face");
+        check(Double.isInfinite(ShotgunConeRules.rayBoxEntry(0.0, 10.0, -5.0, 0.0, 0.0, 1.0, ZOMBIE_BOX)),
+                "rayBoxEntry reports infinity for a ray above the box");
+        close(0.0, ShotgunConeRules.rayBoxEntry(0.0, 1.0, 0.0, 0.0, 0.0, 1.0, ZOMBIE_BOX),
+                "rayBoxEntry returns 0 when the origin is inside the box");
+        check(ShotgunConeRules.rankHits(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 18.0, 24.0, true, 3.0, 0.25, GIANT_BOX).isEmpty(),
+                "zero-length aim yields no cone hits");
+        check(ShotgunConeRules.rankHits(0.0, 1.62, -6.0, 0.0, 0.0, 6.0, 18.0, 24.0, true, 3.0, 0.25, null).isEmpty(),
+                "null bbox yields no cone hits");
+        check(ShotgunConeRules.rankHits(0.0, 1.62, -6.0, 0.0, 0.0, 6.0, 18.0, 0.0, true, 3.0, 0.25, GIANT_BOX).isEmpty(),
+                "zero range yields no cone hits");
+        check(!new ShotgunConeRules.EntityBox(0.0, 0.0, 1.0, 0.0, 0.0, 0.0).valid(), "inverted bbox is invalid");
+    }
+
+    // ------------------------------------------------------------------
+    // 2026-12-20 task-47: Zapper bounce rotation / distinct kill ledger
+    // ------------------------------------------------------------------
+
+    private static List<Integer> bounceSequence(final int poolSize, final int hits, final int... diesOnFirstHit) {
+        final Set<Integer> dies = new HashSet<>();
+        for (final int index : diesOnFirstHit) {
+            dies.add(index);
+        }
+        final ChainLightningRules.BounceRotation rotation = new ChainLightningRules.BounceRotation(poolSize);
+        final List<Integer> sequence = new ArrayList<>();
+        final Set<Integer> removed = new HashSet<>();
+        for (int delivered = 0; delivered < hits; delivered++) {
+            final int index = rotation.next();
+            if (index < 0) {
+                break;
+            }
+            sequence.add(index);
+            if (dies.contains(index) && removed.add(index)) {
+                rotation.remove(index);
+            }
+        }
+        return sequence;
+    }
+
+    private static void testChainLightningRules() {
+        eq(4, ChainLightningRules.hitCount(WeaponType.ZAPPER.getSpecialTargets()),
+                "Zapper base lands 4 hits (specialTargets)");
+        eq(5, ChainLightningRules.hitCount(WeaponType.ZAPPER_ULTIMATE.getSpecialTargets()),
+                "Ultimate Zapper lands 5 hits (specialTargets)");
+        eq(1, ChainLightningRules.hitCount(0), "hitCount floors at 1 for a defensive zero");
+        eq(1, ChainLightningRules.hitCount(-7), "hitCount floors at 1 for a negative value");
+
+        // Enough living targets: each of the 4 / 5 different targets exactly once.
+        eq(List.of(0, 1, 2, 3), bounceSequence(4, 4), "4 targets -> 4 distinct hits");
+        eq(List.of(0, 1, 2, 3, 4), bounceSequence(5, 5), "5 targets -> 5 distinct hits");
+        // Fewer targets: keep bouncing over the living ones until hits are spent.
+        eq(List.of(0), bounceSequence(1, 1), "one target, 1 hit");
+        eq(List.of(0, 0, 0, 0), bounceSequence(1, 4), "single target is hit 4 times (A A A A)");
+        eq(List.of(0, 0, 0, 0, 0), bounceSequence(1, 5), "single target Ultimate is hit 5 times");
+        eq(List.of(0, 1, 0, 1), bounceSequence(2, 4), "two targets alternate A B A B for 4 hits");
+        eq(List.of(0, 1, 0, 1, 0), bounceSequence(2, 5), "two targets alternate A B A B A for 5 hits");
+        eq(List.of(0, 1, 2, 0, 1), bounceSequence(3, 5), "three targets cycle A B C A B for 5 hits");
+        // Death removal: a target dying on its hit is dropped immediately.
+        eq(List.of(0, 1, 1, 1, 1), bounceSequence(2, 5, 0),
+                "A dies on hit 1 -> the remaining 4 hits bounce only on B");
+        eq(List.of(0, 1, 2, 0, 2), bounceSequence(3, 5, 1),
+                "B dies on its hit -> rotation continues A C A C");
+        eq(List.of(0, 1, 2, 1, 1), bounceSequence(3, 5, 0, 2),
+                "A and C die -> every later hit goes to the sole survivor B");
+        eq(List.of(0, 1), bounceSequence(2, 4, 0, 1),
+                "all targets dead -> the chain stops early instead of hitting corpses");
+        eq(List.of(0, 1, 2, 3), bounceSequence(4, 4, 1),
+                "one of four targets dies after its single hit -> remaining distinct hits unchanged");
+
+        // BounceRotation edge cases.
+        final ChainLightningRules.BounceRotation empty = new ChainLightningRules.BounceRotation(0);
+        eq(0, empty.livingCount(), "empty rotation has no living targets");
+        eq(-1, empty.next(), "empty rotation has no next target");
+        empty.remove(0);
+        eq(-1, empty.next(), "removing from an empty rotation is a no-op");
+        eq(-1, new ChainLightningRules.BounceRotation(-3).next(), "negative pool size is treated as empty");
+        final ChainLightningRules.BounceRotation rotation = new ChainLightningRules.BounceRotation(3);
+        eq(3, rotation.livingCount(), "rotation starts with the full pool alive");
+        eq(0, rotation.next(), "rotation starts at the primary target");
+        rotation.remove(1);
+        rotation.remove(1);
+        rotation.remove(99);
+        eq(2, rotation.livingCount(), "double/unknown removal only drops the target once");
+        eq(2, rotation.next(), "after the primary, the next living candidate is served");
+        eq(0, rotation.next(), "rotation wraps back to the primary");
+        rotation.remove(0);
+        eq(1, rotation.livingCount(), "primary removal leaves the last survivor");
+        eq(2, rotation.next(), "sole survivor keeps being served");
+        eq(2, rotation.next(), "sole survivor repeats until the hit budget is spent");
+        rotation.remove(2);
+        eq(0, rotation.livingCount(), "last survivor removed -> rotation empty");
+        eq(-1, rotation.next(), "no next target after the last survivor dies");
+
+        // Distinct-target kill ledger: repeated reports for one target count once.
+        final ChainLightningRules.KillLedger kills = new ChainLightningRules.KillLedger();
+        final UUID first = new UUID(0L, 1L);
+        final UUID second = new UUID(0L, 2L);
+        eq(0, kills.killCount(), "kill ledger starts empty");
+        check(kills.recordKill(first), "first kill of target A is recorded");
+        check(!kills.recordKill(first), "a repeated kill report for target A is ignored");
+        eq(1, kills.killCount(), "target A counted once even after a duplicate kill report");
+        check(kills.recordKill(second), "first kill of target B is recorded");
+        check(!kills.recordKill(null), "null target is never counted");
+        eq(2, kills.killCount(), "two distinct targets -> killCount 2");
+    }
+
+    // ------------------------------------------------------------------
+    // 2026-12-20 task-50: reload feedback rules
+    // ------------------------------------------------------------------
+
+    private static void testReloadFeedbackRules() {
+        eq("RELOADING", ReloadFeedbackRules.RELOADING_TEXT, "reloading actionbar text is exactly RELOADING");
+
+        // Full-magazine left click: silent, no reload started.
+        final WeaponState full = new WeaponState(WeaponType.PISTOL);
+        check(ReloadFeedbackRules.magazineIsFull(WeaponType.PISTOL, full), "fresh Pistol magazine is full");
+        check(!full.beginReload(1_000L), "full-magazine beginReload still refuses to start");
+        check(!full.isReloading(1_000L), "full-magazine left click leaves the gun not reloading");
+        eq(WeaponType.PISTOL.getMagazineSize(), full.getAmmoInMagazine(),
+                "full-magazine left click consumes no ammo");
+        check(!ReloadFeedbackRules.magazineIsFull(WeaponType.RIFLE, full),
+                "a state of another weapon type is not 'full' for the held type");
+        check(!ReloadFeedbackRules.magazineIsFull(WeaponType.KNIFE, new WeaponState(WeaponType.KNIFE)),
+                "melee Knife is never a full-magazine firearm");
+        check(!ReloadFeedbackRules.magazineIsFull(null, full), "null type is not a full magazine");
+        check(!ReloadFeedbackRules.magazineIsFull(WeaponType.PISTOL, null), "null state is not a full magazine");
+
+        final WeaponState pistol = new WeaponState(WeaponType.PISTOL);
+        pistol.consumeAmmo(2);
+        check(!ReloadFeedbackRules.magazineIsFull(WeaponType.PISTOL, pistol),
+                "Pistol missing 2 rounds is not full");
+        final long reloadStart = 10_000L;
+        final long pistolEnd = reloadStart + WeaponType.PISTOL.getReloadMillis();
+        check(pistol.beginReload(reloadStart), "Pistol reload starts at 10000");
+        check(ReloadFeedbackRules.showsReloadingIndicator(true, false, WeaponType.PISTOL, pistol, reloadStart),
+                "held reloading gun shows RELOADING right at reload start");
+        check(ReloadFeedbackRules.showsReloadingIndicator(true, false, WeaponType.PISTOL, pistol, pistolEnd - 1L),
+                "held reloading gun still shows RELOADING 1 ms before completion");
+        check(!ReloadFeedbackRules.showsReloadingIndicator(true, false, WeaponType.PISTOL, pistol, pistolEnd),
+                "RELOADING is gone once the reload reaches its completion instant");
+        check(!ReloadFeedbackRules.showsReloadingIndicator(true, true, WeaponType.PISTOL, pistol, reloadStart + 1L),
+                "downed player never shows RELOADING");
+        check(!ReloadFeedbackRules.showsReloadingIndicator(false, false, WeaponType.PISTOL, pistol, reloadStart + 1L),
+                "non-RUNNING session never shows RELOADING");
+        check(!ReloadFeedbackRules.showsReloadingIndicator(true, false, WeaponType.RIFLE, pistol, reloadStart + 1L),
+                "holding another gun (Rifle) does not show the Pistol's reload indicator");
+        check(!ReloadFeedbackRules.showsReloadingIndicator(true, false, WeaponType.KNIFE, pistol, reloadStart + 1L),
+                "holding melee Knife does not show RELOADING even while another gun reloads");
+        check(!ReloadFeedbackRules.showsReloadingIndicator(true, false, null, pistol, reloadStart + 1L),
+                "empty hand does not show RELOADING");
+        check(!ReloadFeedbackRules.showsReloadingIndicator(true, false, WeaponType.PISTOL, null, reloadStart + 1L),
+                "missing held state does not show RELOADING");
+        check(!ReloadFeedbackRules.showsReloadingIndicator(true, false, WeaponType.ZAPPER,
+                        new WeaponState(WeaponType.ZAPPER), reloadStart + 1L),
+                "a non-reloading Zapper state never shows RELOADING");
+
+        // Reload in another gun while the player holds a different reloading gun.
+        final WeaponState rifle = new WeaponState(WeaponType.RIFLE);
+        rifle.consumeAmmo(1);
+        check(rifle.beginReload(reloadStart), "Rifle reload starts independently");
+        final long rifleEnd = reloadStart + WeaponType.RIFLE.getReloadMillis();
+        check(ReloadFeedbackRules.showsReloadingIndicator(true, false, WeaponType.RIFLE, rifle, reloadStart + 1L),
+                "switching to another gun that is itself reloading shows RELOADING for that gun");
+        check(ReloadFeedbackRules.showsReloadingIndicator(true, false, WeaponType.RIFLE, rifle, rifleEnd - 1L),
+                "Rifle keeps showing RELOADING until its own completion time");
+        check(!ReloadFeedbackRules.showsReloadingIndicator(true, false, WeaponType.RIFLE, rifle, rifleEnd),
+                "Rifle indicator is gone at the Rifle completion instant");
+        check(!ReloadFeedbackRules.showsReloadingIndicator(true, false, WeaponType.PISTOL, pistol, pistolEnd + 1L),
+                "Pistol reload indicator is gone once its own reload completed");
+        final WeaponState zapper = new WeaponState(WeaponType.ZAPPER);
+        zapper.consumeAmmo(1);
+        check(zapper.beginReload(reloadStart), "Zapper reload starts independently (2000 ms)");
+        final long zapperEnd = reloadStart + WeaponType.ZAPPER.getReloadMillis();
+        check(zapperEnd > pistolEnd, "Zapper reload is longer than the Pistol reload (test premise)");
+        check(ReloadFeedbackRules.showsReloadingIndicator(true, false, WeaponType.ZAPPER, zapper, pistolEnd + 1L),
+                "longer Zapper reload still shows RELOADING after the Pistol reload duration");
+        check(!ReloadFeedbackRules.showsReloadingIndicator(true, false, WeaponType.ZAPPER, zapper, zapperEnd),
+                "Zapper indicator is gone at its own completion instant");
+
+        // Completion: after settlement the magazine is full again and no
+        // RELOADING is shown.
+        check(pistol.tick(pistolEnd), "Pistol reload settles at its completion time");
+        check(ReloadFeedbackRules.magazineIsFull(WeaponType.PISTOL, pistol),
+                "Pistol magazine is full again after settlement");
+        check(!ReloadFeedbackRules.showsReloadingIndicator(true, false, WeaponType.PISTOL, pistol, pistolEnd + 1L),
+                "settled, full Pistol no longer shows RELOADING");
+
+        // Per-HUD-tick actionbar table.
+        eq(ReloadFeedbackRules.ActionBarAction.SHOW_RELOADING,
+                ReloadFeedbackRules.actionBarAction(true, false, false), "reload start -> SHOW_RELOADING");
+        eq(ReloadFeedbackRules.ActionBarAction.SHOW_RELOADING,
+                ReloadFeedbackRules.actionBarAction(true, true, false),
+                "still reloading -> SHOW_RELOADING refreshed every HUD tick");
+        eq(ReloadFeedbackRules.ActionBarAction.NONE,
+                ReloadFeedbackRules.actionBarAction(true, true, true),
+                "transient feedback hold wins while reloading -> NONE");
+        eq(ReloadFeedbackRules.ActionBarAction.NONE,
+                ReloadFeedbackRules.actionBarAction(true, false, true),
+                "feedback hold active before the indicator appeared -> NONE until it expires");
+        eq(ReloadFeedbackRules.ActionBarAction.CLEAR,
+                ReloadFeedbackRules.actionBarAction(false, true, false),
+                "reload completed / switched gun / downed -> CLEAR");
+        eq(ReloadFeedbackRules.ActionBarAction.NONE,
+                ReloadFeedbackRules.actionBarAction(false, true, true),
+                "indicator ended under a feedback hold -> NONE (the hold owns the bar)");
+        eq(ReloadFeedbackRules.ActionBarAction.NONE,
+                ReloadFeedbackRules.actionBarAction(false, false, false),
+                "no reload and nothing shown -> NONE");
+        eq(ReloadFeedbackRules.ActionBarAction.NONE,
+                ReloadFeedbackRules.actionBarAction(false, false, true),
+                "no reload, indicator never shown, feedback hold -> NONE");
+
+        // Timeline: Pistol reload 10000..11000, HUD ticks every 500 ms.
+        final WeaponState timeline = new WeaponState(WeaponType.PISTOL);
+        timeline.consumeAmmo(3);
+        final long start = 10_000L;
+        final long end = start + WeaponType.PISTOL.getReloadMillis();
+        check(timeline.beginReload(start), "timeline Pistol reload starts");
+        boolean shown = false;
+        final List<ReloadFeedbackRules.ActionBarAction> actions = new ArrayList<>();
+        for (long t = start; t <= end + 500L; t += 500L) {
+            final boolean show = ReloadFeedbackRules.showsReloadingIndicator(true, false, WeaponType.PISTOL, timeline, t);
+            final ReloadFeedbackRules.ActionBarAction action = ReloadFeedbackRules.actionBarAction(show, shown, false);
+            actions.add(action);
+            if (action == ReloadFeedbackRules.ActionBarAction.SHOW_RELOADING) {
+                shown = true;
+            } else if (action == ReloadFeedbackRules.ActionBarAction.CLEAR) {
+                shown = false;
+            }
+        }
+        final int expectedTicks = (int) ((end + 500L - start) / 500L) + 1;
+        eq(expectedTicks, actions.size(), "timeline covers every 500 ms HUD tick");
+        for (int i = 0; i < actions.size(); i++) {
+            final long t = start + 500L * i;
+            final ReloadFeedbackRules.ActionBarAction expected = t < end
+                    ? ReloadFeedbackRules.ActionBarAction.SHOW_RELOADING
+                    : (t == end ? ReloadFeedbackRules.ActionBarAction.CLEAR
+                            : ReloadFeedbackRules.ActionBarAction.NONE);
+            eq(expected, actions.get(i), "reload timeline action at t=" + t);
+        }
+        check(!shown, "timeline clears the RELOADING indicator once and leaves it off");
     }
 }

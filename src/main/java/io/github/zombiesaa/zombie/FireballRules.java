@@ -25,6 +25,15 @@ package io.github.zombiesaa.zombie;
  *       {@link #CREEPER_MAX_DAMAGE} at the centre falling linearly to
  *       {@link #CREEPER_MIN_DAMAGE} at the edge; no block damage, no fire, no
  *       damage to other session zombies.</li>
+ *   <li><b>Blaze fireball (task-35, PENDING_AUTHORITY).</b> tofix3 only says
+ *       "like a vanilla Blaze but attack quite high, stationary, fireball
+ *       accuracy as low as a Ghast, fire ignites the ground"; it gives no
+ *       damage / cadence / speed / spread / radius / burn numbers. The
+ *       PENDING_AUTHORITY_* constants below are compile-ready placeholders, NOT
+ *       real data. The entire Blaze fireball path is disabled by default
+ *       ({@link #PENDING_AUTHORITY_BLAZE_FIREBALL_ENABLED} = false), so no
+ *       fireball is scheduled/spawned and no ground fire is created in normal
+ *       play. Do not present these placeholders as authoritative.</li>
  * </ul>
  */
 public final class FireballRules {
@@ -70,6 +79,35 @@ public final class FireballRules {
     /** [remake] player damage at the edge of the Charged Creeper blast. */
     public static final double CREEPER_MIN_DAMAGE = 6.0;
 
+    // ============================================================ PENDING_AUTHORITY
+    // task-35 Blaze fireball: NO authoritative numeric values exist (tofix3
+    // only describes behaviour). The constants below are PLACEHOLDERS ONLY,
+    // kept so the independent fireball path can be wired later; they are NOT
+    // real AA data and the whole path is OFF by default (ENABLED = false):
+    // tickSpecialMobs does not schedule it, no fireball/ground fire is spawned
+    // and no attack runs in normal play. Replace only after user/owner supplies
+    // authoritative values. Ground-fire placeholders live in
+    // SpecialMobRules.PENDING_AUTHORITY_BLAZE_GROUND_FIRE_*.
+    // ============================================================ PENDING_AUTHORITY
+    /** PENDING AUTHORITY default OFF: Blaze fireball + ground-fire path (all numbers unknown). */
+    public static final boolean PENDING_AUTHORITY_BLAZE_FIREBALL_ENABLED = false;
+    /** PENDING AUTHORITY placeholder (NOT real): interval between Blaze fireballs ms. */
+    public static final long PENDING_AUTHORITY_BLAZE_FIREBALL_INTERVAL_MILLIS = 3_000L;
+    /** PENDING AUTHORITY placeholder (NOT real): retry delay when no visible target. */
+    public static final long PENDING_AUTHORITY_BLAZE_FIREBALL_RETRY_MILLIS = 250L;
+    /** PENDING AUTHORITY placeholder (NOT real): acquisition range blocks. */
+    public static final double PENDING_AUTHORITY_BLAZE_FIREBALL_RANGE = 24.0;
+    /** PENDING AUTHORITY placeholder (NOT real): initial fireball velocity. */
+    public static final double PENDING_AUTHORITY_BLAZE_FIREBALL_SPEED = 1.0;
+    /** PENDING AUTHORITY placeholder (NOT real): spread half-angle degrees. */
+    public static final double PENDING_AUTHORITY_BLAZE_FIREBALL_SPREAD_DEGREES = 8.0;
+    /** PENDING AUTHORITY placeholder (NOT real): impact damage radius blocks. */
+    public static final double PENDING_AUTHORITY_BLAZE_FIREBALL_EXPLOSION_RADIUS = 2.5;
+    /** PENDING AUTHORITY placeholder (NOT real): centre damage. */
+    public static final double PENDING_AUTHORITY_BLAZE_FIREBALL_MAX_DAMAGE = 10.0;
+    /** PENDING AUTHORITY placeholder (NOT real): edge damage. */
+    public static final double PENDING_AUTHORITY_BLAZE_FIREBALL_MIN_DAMAGE = 4.0;
+
     private FireballRules() {
     }
 
@@ -108,6 +146,21 @@ public final class FireballRules {
     public static double creeperExplosionDamage(final double distance) {
         return linearFalloff(distance, CREEPER_EXPLOSION_RADIUS,
                 CREEPER_MAX_DAMAGE, CREEPER_MIN_DAMAGE);
+    }
+
+    /** PENDING_AUTHORITY placeholder helper (NOT real data; Blaze path disabled by default): target range check. */
+    public static boolean isInBlazeTargetRange(final double distance) {
+        return withinRadius(distance, PENDING_AUTHORITY_BLAZE_FIREBALL_RANGE);
+    }
+
+    /**
+     * PENDING_AUTHORITY placeholder falloff helper (NOT real data; Blaze path
+     * disabled by default): linear interpolation of the placeholder centre and
+     * edge values over the placeholder radius; 0 outside and for invalid input.
+     */
+    public static double blazeFireballDamage(final double distance) {
+        return linearFalloff(distance, PENDING_AUTHORITY_BLAZE_FIREBALL_EXPLOSION_RADIUS,
+                PENDING_AUTHORITY_BLAZE_FIREBALL_MAX_DAMAGE, PENDING_AUTHORITY_BLAZE_FIREBALL_MIN_DAMAGE);
     }
 
     /** True when {@code distance} is a non-negative value inside {@code radius}. */

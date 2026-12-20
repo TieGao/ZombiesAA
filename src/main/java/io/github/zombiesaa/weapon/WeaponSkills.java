@@ -18,6 +18,9 @@ import io.github.zombiesaa.components.PerkType;
 import io.github.zombiesaa.components.PowerUpType;
 import io.github.zombiesaa.components.SkillItemFactory;
 import io.github.zombiesaa.components.SkillType;
+import io.github.zombiesaa.i18n.LocalizedText;
+import io.github.zombiesaa.i18n.TextLang;
+import io.github.zombiesaa.i18n.TextNames;
 import io.github.zombiesaa.map.BlockPos;
 import io.github.zombiesaa.map.ComponentDefinition;
 import io.github.zombiesaa.map.DoorDefinition;
@@ -132,21 +135,28 @@ public abstract class WeaponSkills extends WeaponEffects {
             return;
         }
         if (gp.getSkill() != skill) {
-            feedback(player, skill.getDisplayName() + " is not equipped in your skill slot.", NamedTextColor.RED);
+            final String lang = LocalizedText.lang(player);
+            feedback(player, TextLang.fmt(lang,
+                    "{0} is not equipped in your skill slot.",
+                    "{0}未装备在技能槽中。", TextNames.skill(skill, lang)), NamedTextColor.RED);
             return;
         }
         final long now = System.currentTimeMillis();
         final long remaining = gp.getSkillCooldownRemainingMillis(now);
         if (remaining > 0L) {
-            feedback(player, skill.getDisplayName() + " cooldown: " + ceilSeconds(remaining) + "s",
-                    NamedTextColor.YELLOW);
+            final String lang = LocalizedText.lang(player);
+            feedback(player, TextLang.fmt(lang,
+                    "{0} cooldown: {1}s", "{0}冷却中：{1} 秒",
+                    TextNames.skill(skill, lang), ceilSeconds(remaining)), NamedTextColor.YELLOW);
             player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.7f, 1.0f);
             return;
         }
         if (skill == SkillType.LIGHTNING_ROD) {
             final List<LivingEntity> targets = findLightningRodTargets(player);
             if (targets.isEmpty()) {
-                feedback(player, "Lightning Rod: no zombie in front.", NamedTextColor.YELLOW);
+                feedback(player, TextLang.pick(LocalizedText.lang(player),
+                        "Lightning Rod: no zombie in front.",
+                        "闪电棒：前方没有僵尸。"), NamedTextColor.YELLOW);
                 return;
             }
             gp.startSkillCooldown(now);
@@ -178,7 +188,8 @@ public abstract class WeaponSkills extends WeaponEffects {
                     // display name (Worm Zombie -> "Worm"), else the entity name.
                     final TrackedZombie tracked = zombies.get(target.getUniqueId());
                     struckName = GameFeedbackText.lightningRodTargetName(
-                            tracked == null ? null : tracked.kind(), target.getName());
+                            tracked == null ? null : tracked.kind(), target.getName(),
+                            LocalizedText.lang(player));
                 }
                 damageZombieFromSession(target, player, LIGHTNING_ROD_DAMAGE);
                 hit++;
@@ -197,7 +208,7 @@ public abstract class WeaponSkills extends WeaponEffects {
                 // Chat (not the actionbar): strike line first, then the cast
                 // gold "+50 Gold (Lightning Rod)" (gold, no balance tail, no
                 // critical tag). The old "80 HP x N" actionbar text is gone.
-                player.sendMessage(lightningRodStrikeMessage(hit, struckName));
+                player.sendMessage(lightningRodStrikeMessage(hit, struckName, LocalizedText.lang(player)));
                 if (castGold > 0L) {
                     sendGoldChat(player, castGold, false, GameFeedbackText.LIGHTNING_ROD_SOURCE);
                 }
@@ -222,6 +233,28 @@ public abstract class WeaponSkills extends WeaponEffects {
      * {@link GameFeedbackText#lightningRodStrikeLine(int, String)}.
      */
     static Component lightningRodStrikeMessage(final int hit, final String singleTargetName) {
+        return lightningRodStrikeMessage(hit, singleTargetName, TextLang.EN);
+    }
+
+    /** task-49: localised Lightning Rod strike chat line (same colours/segments as EN). */
+    static Component lightningRodStrikeMessage(final int hit, final String singleTargetName,
+                                               final String lang) {
+        if (TextLang.isChinese(lang)) {
+            final String skill = TextNames.skill(SkillType.LIGHTNING_ROD, lang);
+            final Component zhMessage = Component.text("你用", NamedTextColor.GREEN)
+                    .append(Component.text(skill, NamedTextColor.AQUA, TextDecoration.BOLD))
+                    .append(Component.text("技能击中了", NamedTextColor.GREEN));
+            if (hit >= 2) {
+                return zhMessage
+                        .append(Component.text(String.valueOf(hit), NamedTextColor.YELLOW))
+                        .append(Component.text("个敌人！", NamedTextColor.GREEN));
+            }
+            final String name = singleTargetName == null || singleTargetName.isBlank()
+                    ? "僵尸" : singleTargetName;
+            return zhMessage
+                    .append(Component.text(name, NamedTextColor.RED))
+                    .append(Component.text("！", NamedTextColor.GREEN));
+        }
         final Component message = Component.text("You struck ", NamedTextColor.GREEN);
         if (hit >= 2) {
             return message
@@ -317,13 +350,22 @@ public abstract class WeaponSkills extends WeaponEffects {
             ally.playSound(ally.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.55f, 1.7f);
             activeWorld.spawnParticle(Particle.HEART, ally.getLocation().clone().add(0.0, 1.8, 0.0),
                     8, 0.4, 0.3, 0.4, 0.02);
-            feedback(ally, "Heal from " + player.getName() + "  +"
-                    + formatDamage(allyAfter - allyBefore) + " HP", NamedTextColor.GREEN);
+            final String allyLang = LocalizedText.lang(ally);
+            feedback(ally, TextLang.fmt(allyLang,
+                    "Heal from {0}  +{1} HP",
+                    "来自{0}的治疗  +{1} 点生命",
+                    player.getName(), formatDamage(allyAfter - allyBefore)), NamedTextColor.GREEN);
         }
         activeWorld.spawnParticle(Particle.HEART, player.getLocation().clone().add(0.0, 1.8, 0.0),
                 12, 0.5, 0.35, 0.5, 0.02);
         player.playSound(player.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.7f, 1.55f);
-        feedback(player, "Heal: +" + formatDamage(selfAfter - selfBefore) + " HP"
-                + (alliesHealed > 0 ? "  |  " + alliesHealed + " nearby healed" : ""), NamedTextColor.GREEN);
+        final String selfLang = LocalizedText.lang(player);
+        final String selfHeal = formatDamage(selfAfter - selfBefore);
+        final String healLine = TextLang.isChinese(selfLang)
+                ? "治疗：+" + selfHeal + " 点生命"
+                        + (alliesHealed > 0 ? "  |  附近 " + alliesHealed + " 名队友获得治疗" : "")
+                : "Heal: +" + selfHeal + " HP"
+                        + (alliesHealed > 0 ? "  |  " + alliesHealed + " nearby healed" : "");
+        feedback(player, healLine, NamedTextColor.GREEN);
     }
 }

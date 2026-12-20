@@ -75,6 +75,12 @@ import java.util.random.RandomGenerator;
  * AA archive boss rounds (Mega Blob R25, Mega Magma R35, Mega Blob + Iron
  * Golems R56, Mega Magma + Iron Golems R57, World Ender R101): no power-up
  * spawns and any power-up still on the floor is despawned.
+ *
+ * <h2>Delivery (task-52)</h2>
+ * The schedule sets themselves are unchanged. {@link #dropsForRound} now feeds
+ * {@code PowerUpDropAssignments}: each scheduled power-up is assigned to a
+ * designated tracked monster of that round and only appears at that monster's
+ * death location (never on the floor at round start).
  */
 public final class PowerUpScheduleRules {
     /** First round of an AA game. */
@@ -229,10 +235,16 @@ public final class PowerUpScheduleRules {
     }
 
     /**
-     * The power-ups that spawn on the floor at the start of {@code round} for a
-     * game locked to {@code pattern}. Each of the three core power-ups is
-     * decided by its own pattern field; order: Insta Kill, Max Ammo, Shopping
-     * Spree (the AA table's item order).
+     * The power-ups scheduled for {@code round} for a game locked to
+     * {@code pattern}. Each of the three core power-ups is decided by its own
+     * pattern field; order: Insta Kill, Max Ammo, Shopping Spree (the AA
+     * table's item order).
+     *
+     * <p>Since task-52 these are no longer spawned on the floor at round
+     * start: {@code PowerUpService} assigns each returned type to a designated
+     * monster of that round (see {@code PowerUpDropAssignments}) and the
+     * power-up drops at that monster's death location. The returned list and
+     * its order are unchanged.</p>
      *
      * <p>Empty for boss rounds, for out-of-range rounds, and for rounds with no
      * scheduled item. Double Gold / Carpenter / Bonus Gold are never returned

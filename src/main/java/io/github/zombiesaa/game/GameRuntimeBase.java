@@ -18,6 +18,7 @@ import io.github.zombiesaa.components.PerkType;
 import io.github.zombiesaa.components.PowerUpType;
 import io.github.zombiesaa.components.SkillItemFactory;
 import io.github.zombiesaa.components.SkillType;
+import io.github.zombiesaa.i18n.LocalizedText;
 import io.github.zombiesaa.map.BlockPos;
 import io.github.zombiesaa.map.ComponentDefinition;
 import io.github.zombiesaa.map.DoorDefinition;
@@ -592,27 +593,35 @@ public abstract class GameRuntimeBase {
     }
 
     /**
-     * True when {@code entity} is a tracked Giant (gold / iron / diamond /
-     * rainbow) — the four kinds that are immune to gun / skill / Puncher
-     * knockback for the whole game (2026-12-20 task-29).
+     * True when {@code entity} is a tracked session monster immune to
+     * <b>gun / skill / Puncher knockback</b> (task-29 + task-38): the four
+     * Giant forms (gold / iron / diamond / rainbow) and The Old One.
+     *
+     * <p>Giants also carry {@code KNOCKBACK_RESISTANCE=1.0} at spawn. The Old
+     * One is <b>plugin-side only</b> (no resistance attribute): its velocity
+     * is protected here by the {@link #applyKnockback} early return and by the
+     * pre-hit velocity snapshot in {@link #damageZombieFromSession}, while
+     * explosions and melee knockback remain untouched. Other kinds keep their
+     * normal knockback behaviour.</p>
      */
-    protected boolean isTrackedGiant(final Entity entity) {
+    protected boolean isGunKnockbackImmune(final Entity entity) {
         if (entity == null) {
             return false;
         }
         final TrackedZombie tracked = zombies.get(entity.getUniqueId());
-        return tracked != null && ZombieRoundStats.isGiantKind(tracked.kind());
+        return tracked != null && ZombieRoundStats.isGunKnockbackImmune(tracked.kind());
     }
 
     /**
      * Pushes a struck zombie away from the attacker (Puncher multi-target
-     * knockback). Giants (gold / iron / diamond / rainbow) are immune to gun /
-     * skill / Puncher knockback for the whole game (2026-12-20 task-29), so
-     * this helper never moves them; every other zombie is pushed as before.
+     * knockback). The four Giant forms (task-29) and The Old One (task-38) are
+     * immune to gun / skill / Puncher knockback, so this helper never moves
+     * them; every other zombie is pushed as before. The Old One's immunity is
+     * plugin-side only (it keeps its normal explosion / melee knockback).
      */
     protected void applyKnockback(final Player attacker, final LivingEntity target,
                                   final double strength) {
-        if (attacker == null || target == null || !target.isValid() || isTrackedGiant(target)) {
+        if (attacker == null || target == null || !target.isValid() || isGunKnockbackImmune(target)) {
             return;
         }
         Vector direction = target.getLocation().toVector().subtract(attacker.getLocation().toVector());
@@ -790,21 +799,23 @@ public abstract class GameRuntimeBase {
         // withInstaKill below, but the bypass stays the ORIGINAL critical
         // damage (not amplified).
         final double bypass = Math.max(0.0, Math.min(armorBypassAmount, Math.max(0.0, amount)));
-        // 2026-12-20 task-29: Giants are immune to gun / skill / Puncher
-        // knockback. KNOCKBACK_RESISTANCE = 1.0 (set at spawn) should already
-        // turn the vanilla knockback of target.damage(...) into a no-op;
-        // snapshot the velocity and restore it afterwards as the authoritative
-        // guard (a pre-hit falling velocity is kept, any hit-induced push is
-        // undone before the next movement tick).
-        final boolean giant = isTrackedGiant(target);
-        final Vector velocityBeforeHit = giant ? target.getVelocity() : null;
+        // 2026-12-20 task-29 + task-38: Giants and The Old One are immune to
+        // gun / skill / Puncher knockback. For Giants, KNOCKBACK_RESISTANCE =
+        // 1.0 (set at spawn) should already turn the vanilla knockback of
+        // target.damage(...) into a no-op; The Old One has no resistance
+        // attribute (plugin-side only — explosions / melee still push it).
+        // In both cases snapshot the velocity and restore it afterwards as the
+        // authoritative guard (a pre-hit falling velocity is kept, any
+        // hit-induced push is undone before the next movement tick).
+        final boolean knockbackImmune = isGunKnockbackImmune(target);
+        final Vector velocityBeforeHit = knockbackImmune ? target.getVelocity() : null;
         internalDamageVictims.add(victimId);
         if (bypass > 0.0) {
             pendingArmorBypass.put(victimId, bypass);
         }
         try {
             target.damage(withInstaKill(target, amount, now), attacker);
-            if (giant) {
+            if (knockbackImmune) {
                 if (target.isValid()) {
                     target.setVelocity(velocityBeforeHit);
                 }
@@ -934,6 +945,16 @@ public abstract class GameRuntimeBase {
     }
 
     /**
+     * task-49: per-recipient localised feedback. Players receive the line in
+     * their own client language; console/RCON senders get English.
+     */
+    protected void send(final CommandSender sender, final LocalizedText.LocalizedLine line) {
+        if (sender != null && line != null) {
+            sender.sendMessage(line.at(LocalizedText.lang(sender)));
+        }
+    }
+
+    /**
      * Chat gold feedback matching the original server's tellraw:
      * {@code +<gold> Gold[ (Critical Hit)]} — the gain is gold and a critical
      * hit appends {@code " (Critical Hit)"} in gold. Examples:
@@ -965,7 +986,11 @@ public abstract class GameRuntimeBase {
         if (player == null || gold <= 0L) {
             return;
         }
-        player.sendMessage(goldChatMessage(gold, critical, sourceTag));
+        final String lang = LocalizedText.lang(player);
+        final String localizedSource = sourceTag == null ? null
+                : (GameFeedbackText.LIGHTNING_ROD_SOURCE.equals(sourceTag)
+                        ? GameFeedbackText.lightningRodSource(lang) : sourceTag);
+        player.sendMessage(goldChatMessage(lang, gold, critical, localizedSource));
     }
 
     /**
@@ -990,8 +1015,24 @@ public abstract class GameRuntimeBase {
         return Component.text(GameFeedbackText.goldLine(gold, critical, sourceTag), NamedTextColor.GOLD);
     }
 
+    /**
+     * task-49: localised gold-gain line. The historical no-lang overloads above
+     * stay English for existing callers/tests; this one follows the receiver's
+     * language ({@code +10 Gold} / {@code +10 金币}, {@code （暴击）}, source tag).
+     */
+    static Component goldChatMessage(final String lang, final long gold, final boolean critical,
+                                     final String sourceTag) {
+        return Component.text(GameFeedbackText.goldLine(lang, gold, critical, sourceTag),
+                NamedTextColor.GOLD);
+    }
+
     protected void broadcast(final String message, final NamedTextColor color) {
         broadcast(onlineParticipants(), message, color);
+    }
+
+    /** task-49: team broadcast rendered once per online participant in that player's language. */
+    protected void broadcast(final LocalizedText.LocalizedLine line) {
+        broadcast(onlineParticipants(), line);
     }
 
     protected static void broadcast(final List<Player> players, final String message, final NamedTextColor color) {
@@ -1002,8 +1043,27 @@ public abstract class GameRuntimeBase {
         }
     }
 
+    /** task-49: localised broadcast to {@code players}; renders once per online player. */
+    protected static void broadcast(final List<Player> players, final LocalizedText.LocalizedLine line) {
+        if (players == null || line == null) {
+            return;
+        }
+        for (final Player player : players) {
+            if (player != null && player.isOnline()) {
+                player.sendMessage(line.at(LocalizedText.lang(player)));
+            }
+        }
+    }
+
     protected static void actionBar(final Player player, final String message, final NamedTextColor color) {
         player.sendActionBar(Component.text(message, color));
+    }
+
+    /** task-49: localised actionbar for one player. */
+    protected static void actionBar(final Player player, final LocalizedText.LocalizedLine line) {
+        if (player != null && line != null) {
+            player.sendActionBar(line.at(LocalizedText.lang(player)));
+        }
     }
 
     /**
@@ -1023,6 +1083,22 @@ public abstract class GameRuntimeBase {
                 System.currentTimeMillis() + Math.max(0L, holdMillis));
     }
 
+    /** task-49: localised transient actionbar feedback with the same 900 ms hold as the EN overloads. */
+    protected void feedback(final Player player, final LocalizedText.LocalizedLine line) {
+        feedback(player, line, 900L);
+    }
+
+    /** task-49: localised transient actionbar feedback with an explicit hold duration. */
+    protected void feedback(final Player player, final LocalizedText.LocalizedLine line,
+                            final long holdMillis) {
+        if (player == null || line == null) {
+            return;
+        }
+        actionBar(player, line);
+        actionBarUntil.put(player.getUniqueId(),
+                System.currentTimeMillis() + Math.max(0L, holdMillis));
+    }
+
     protected void showTitleAll(final String title, final String subtitle,
                               final NamedTextColor titleColor, final NamedTextColor subtitleColor) {
         final Title shown = Title.title(
@@ -1031,6 +1107,44 @@ public abstract class GameRuntimeBase {
                 Title.Times.times(Duration.ofMillis(150), Duration.ofMillis(900), Duration.ofMillis(250)));
         for (final Player player : onlineParticipants()) {
             player.showTitle(shown);
+        }
+    }
+
+    /**
+     * task-49: team title rendered per online participant in that player's own
+     * language; same 150/900/250 ms timing as the historical raw overload.
+     */
+    protected void showTitleAll(final LocalizedText.LocalizedLine title,
+                                final LocalizedText.LocalizedLine subtitle,
+                                final NamedTextColor titleColor, final NamedTextColor subtitleColor) {
+        if (title == null || subtitle == null) {
+            return;
+        }
+        final Title.Times times = Title.Times.times(Duration.ofMillis(150),
+                Duration.ofMillis(900), Duration.ofMillis(250));
+        for (final Player player : onlineParticipants()) {
+            if (player != null && player.isOnline()) {
+                final String lang = LocalizedText.lang(player);
+                player.showTitle(Title.title(
+                        title.at(lang).colorIfAbsent(titleColor),
+                        subtitle.at(lang).colorIfAbsent(subtitleColor),
+                        times));
+            }
+        }
+    }
+
+    /** task-49: team title with explicit timing; title/subtitle lines already carry their colours. */
+    protected void showTitleAll(final LocalizedText.LocalizedLine title,
+                                final LocalizedText.LocalizedLine subtitle,
+                                final Title.Times times) {
+        if (title == null || subtitle == null || times == null) {
+            return;
+        }
+        for (final Player player : onlineParticipants()) {
+            if (player != null && player.isOnline()) {
+                final String lang = LocalizedText.lang(player);
+                player.showTitle(Title.title(title.at(lang), subtitle.at(lang), times));
+            }
         }
     }
 

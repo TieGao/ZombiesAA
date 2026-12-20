@@ -20,6 +20,9 @@ import io.github.zombiesaa.components.PowerUpType;
 import io.github.zombiesaa.components.SkillItemFactory;
 import io.github.zombiesaa.components.SkillType;
 import io.github.zombiesaa.components.WeaponShopRules;
+import io.github.zombiesaa.i18n.LocalizedText;
+import io.github.zombiesaa.i18n.TextLang;
+import io.github.zombiesaa.i18n.TextNames;
 import io.github.zombiesaa.map.BlockPos;
 import io.github.zombiesaa.map.ComponentDefinition;
 import io.github.zombiesaa.map.DoorDefinition;
@@ -100,6 +103,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.logging.Level;
 import io.github.zombiesaa.game.GameRuntimeBase;
 import io.github.zombiesaa.hud.HudManager;
@@ -121,6 +125,13 @@ public abstract class MapRuntime extends HudManager {
     /** Last hologram text written per label stand (avoids re-setting the name every tick). */
     private final Map<UUID, String> componentLabelTexts = new HashMap<>();
     /**
+     * task-49: last price Component written per component name-stand. Used to
+     * detect when LuckyChestClaimService has temporarily repurposed the price
+     * line ({@code <opener> is rolling...}): MapRuntime must not overwrite that
+     * roll prompt; it retries once the service restores this exact Component.
+     */
+    private final Map<UUID, Component> componentLabelPriceComponents = new HashMap<>();
+    /**
      * Last interaction target per player so the right-click / sneak prompt is
      * sent once when the target changes (2026-12-20: no per-tick actionbar
      * spam; the original shows a single yellow line while aiming at a machine).
@@ -137,6 +148,8 @@ public abstract class MapRuntime extends HudManager {
     private final Map<UUID, UUID> componentLabelPriceStands = new HashMap<>();
     /** Door id -> price-stand UUID; the name stand stays in {@code doorHolograms}. */
     private final Map<String, UUID> doorPriceHolograms = new HashMap<>();
+    /** task-49: language last rendered on each door hologram (name + price). */
+    private final Map<String, String> doorHologramLanguages = new HashMap<>();
     /**
      * Facing of the armor-shop set-preview stand: 180 degrees from the raw spawn
      * yaw (2026-12-19 feedback "把盔甲架调转180度"), so the sold set looks at
@@ -306,7 +319,9 @@ public abstract class MapRuntime extends HudManager {
     protected void handleWindowClick(final Player player, final GamePlayer gp, final WindowDefinition window) {
         final WindowRuntime runtime = windowRuntimes.get(window.id());
         if (runtime == null || runtime.totalBoards() == 0) {
-            player.sendMessage(Component.text("This window has no repairable boards.", NamedTextColor.RED));
+            player.sendMessage(Component.text(TextLang.pick(LocalizedText.lang(player),
+                    "This window has no repairable boards.",
+                    "这扇窗户没有可修复的窗板。"), NamedTextColor.RED));
             return;
         }
         final GameSession.WindowRepairResult result = session.repairWindowBoard(
@@ -329,7 +344,8 @@ public abstract class MapRuntime extends HudManager {
                 // original chat wording. Every board still pays, and the final
                 // board announces the fully repaired window.
                 if (result.brokenBoards() == 0) {
-                    player.sendMessage(Component.text(MapInterfaceText.WINDOW_FULLY_REPAIRED,
+                    player.sendMessage(Component.text(
+                            MapInterfaceText.windowFullyRepaired(LocalizedText.lang(player)),
                             NamedTextColor.GREEN));
                 }
                 // 2026-12-20 09:xx feedback ("修窗户显示的金币也应该显示在聊天栏
@@ -344,12 +360,12 @@ public abstract class MapRuntime extends HudManager {
                 }
                 updateHud();
             }
-            case NO_DAMAGE -> player.sendMessage(Component.text("This window is intact.",
-                    NamedTextColor.YELLOW));
-            case NOT_RUNNING -> player.sendMessage(Component.text("The game is not running.",
-                    NamedTextColor.RED));
-            default -> player.sendMessage(Component.text("You cannot repair that window.",
-                    NamedTextColor.RED));
+            case NO_DAMAGE -> player.sendMessage(Component.text(TextLang.pick(LocalizedText.lang(player),
+                    "This window is intact.", "这扇窗户完好无损。"), NamedTextColor.YELLOW));
+            case NOT_RUNNING -> player.sendMessage(Component.text(TextLang.pick(LocalizedText.lang(player),
+                    "The game is not running.", "游戏未在进行中。"), NamedTextColor.RED));
+            default -> player.sendMessage(Component.text(TextLang.pick(LocalizedText.lang(player),
+                    "You cannot repair that window.", "你无法修复那扇窗户。"), NamedTextColor.RED));
         }
     }
 
@@ -381,16 +397,23 @@ public abstract class MapRuntime extends HudManager {
                 removeDoorHologram(door.id());
                 updateHud();
             }
-            case ALREADY_OPEN -> feedback(player, door.name() + " is already open.", NamedTextColor.YELLOW);
+            case ALREADY_OPEN -> feedback(player, lang -> Component.text(TextLang.fmt(lang,
+                    "{0} is already open.", "{0} 已经打开了。",
+                    TextNames.area(door.name(), lang)), NamedTextColor.YELLOW));
             case INSUFFICIENT_GOLD -> {
-                feedback(player, "Need " + door.cost() + " G to open " + door.name()
-                        + " (you have " + result.remainingGold() + " G).", NamedTextColor.RED);
+                feedback(player, lang -> Component.text(TextLang.fmt(lang,
+                        "Need {0} G to open {1} (you have {2} G).",
+                        "需要 {0} 金币才能打开 {1}（你拥有 {2} 金币）。",
+                        door.cost(), TextNames.area(door.name(), lang), result.remainingGold()),
+                        NamedTextColor.RED));
                 plugin.getLogger().fine("[door] " + player.getName() + " lacked gold for " + door.id()
                         + " need=" + result.cost() + " have=" + result.remainingGold());
                 player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.8f, 1.0f);
             }
-            case NOT_RUNNING -> feedback(player, "The game is not running.", NamedTextColor.RED);
-            default -> feedback(player, "You cannot open that door.", NamedTextColor.RED);
+            case NOT_RUNNING -> feedback(player, lang -> Component.text(TextLang.pick(lang,
+                    "The game is not running.", "游戏未在进行中。"), NamedTextColor.RED));
+            default -> feedback(player, lang -> Component.text(TextLang.pick(lang,
+                    "You cannot open that door.", "你无法打开那扇门。"), NamedTextColor.RED));
         }
     }
 
@@ -401,25 +424,65 @@ public abstract class MapRuntime extends HudManager {
      * Sent to every online participant.
      */
     private void broadcastDoorOpened(final String playerName, final String doorName) {
-        final Component message = doorOpenedMessage(playerName, doorName);
         // 2026-12-20 screenshot 04_12.16.12: the same line appears twice — once
-        // as the centre-screen title and once in the bottom-left chat. User
-        // feedback 13:5x: the title stays visible for about 4 s (500/3000/500).
-        final Title banner = Title.title(message, Component.empty(),
-                Title.Times.times(Duration.ofMillis(500), Duration.ofMillis(3000), Duration.ofMillis(500)));
+        // as the centre-screen banner and once in the bottom-left chat. User
+        // feedback 13:5x: the banner stays visible for about 4 s (500/3000/500).
+        // 2026-12-20 17:2x feedback (“开门提示改子标题”): the big title line is
+        // left EMPTY and the "<player> opened <door>!" line is the SUBTITLE;
+        // duration and the chat line are unchanged.
+        // task-49: both the chat line and the subtitle are rendered per player
+        // in that player's own language; the door display name is localised too.
         for (final Player online : onlineParticipants()) {
             if (online != null && online.isOnline()) {
-                online.sendMessage(message);
-                online.showTitle(banner);
+                final String lang = LocalizedText.lang(online);
+                online.sendMessage(doorOpenedMessage(playerName, doorName, lang));
+                online.showTitle(doorOpenedTitle(playerName, doorName, lang));
             }
         }
     }
 
+    /**
+     * Builds the door-opened centre-screen banner: an empty big title, the
+     * original door line as the subtitle, and the unchanged ≈4 s timing
+     * (500 ms fade-in / 3000 ms stay / 500 ms fade-out). Exposed as a pure
+     * factory so {@code RuntimeSelfTest} can assert title/subtitle/timing.
+     */
+    public static Title doorOpenedTitle(final String playerName, final String doorName) {
+        return doorOpenedTitle(playerName, doorName, TextLang.EN);
+    }
+
+    /**
+     * task-49: localised door-opened banner (empty big title, localised door
+     * message as subtitle, unchanged 4 s timing 500/3000/500).
+     */
+    public static Title doorOpenedTitle(final String playerName, final String doorName,
+                                        final String lang) {
+        return Title.title(Component.empty(), doorOpenedMessage(playerName, doorName, lang),
+                Title.Times.times(Duration.ofMillis(500), Duration.ofMillis(3000), Duration.ofMillis(500)));
+    }
+
     /** Builds the original door line: player aqua, "opened" gray, door bold green, "!" gray. */
-    static Component doorOpenedMessage(final String playerName, final String doorName) {
+    public static Component doorOpenedMessage(final String playerName, final String doorName) {
+        return doorOpenedMessage(playerName, doorName, TextLang.EN);
+    }
+
+    /**
+     * task-49: localised door line. EN keeps the original segments; ZH renders
+     * {@code <player> 打开了 <door>！} with the same AQUA / GRAY / GREEN-bold /
+     * GRAY colour roles and a localised door display name.
+     */
+    public static Component doorOpenedMessage(final String playerName, final String doorName,
+                                              final String lang) {
+        final String displayDoor = TextNames.area(doorName, lang);
+        if (TextLang.isChinese(lang)) {
+            return Component.text(playerName, NamedTextColor.AQUA)
+                    .append(Component.text(" 打开了 ", NamedTextColor.GRAY))
+                    .append(Component.text(displayDoor, NamedTextColor.GREEN, TextDecoration.BOLD))
+                    .append(Component.text("！", NamedTextColor.GRAY));
+        }
         return Component.text(playerName, NamedTextColor.AQUA)
                 .append(Component.text(" opened ", NamedTextColor.GRAY))
-                .append(Component.text(doorName, NamedTextColor.GREEN, TextDecoration.BOLD))
+                .append(Component.text(displayDoor, NamedTextColor.GREEN, TextDecoration.BOLD))
                 .append(Component.text("!", NamedTextColor.GRAY));
     }
 
@@ -445,6 +508,38 @@ public abstract class MapRuntime extends HudManager {
             blockChanges.add(new BlockChange(pos, block.getBlockData().clone()));
         }
         block.setBlockData(data, false);
+    }
+
+    /**
+     * Task-39 UFO-only selective rollback: restores and forgets session blocks
+     * at exactly {@code positions}, leaving every other recorded change intact
+     * (broken windows, opened doors, task-45/46/48 and i18n changes must never
+     * be rolled back at a normal round boundary). Only positions previously
+     * changed through {@link #setSessionBlock(Block, BlockData)} have a record;
+     * unknown positions are ignored. Do not call {@link #restoreBlocks()} for
+     * transient UFO visuals at round end — that method intentionally restores
+     * the whole session.
+     */
+    protected void restoreSessionBlocks(final java.util.Set<BlockPos> positions) {
+        final World world = activeWorld;
+        if (world == null || positions == null || positions.isEmpty()) {
+            return;
+        }
+        for (int i = blockChanges.size() - 1; i >= 0; i--) {
+            final BlockChange change = blockChanges.get(i);
+            if (!positions.contains(change.pos())) {
+                continue;
+            }
+            try {
+                world.getBlockAt(change.pos().x(), change.pos().y(), change.pos().z())
+                        .setBlockData(change.original().clone(), false);
+            } catch (final RuntimeException ex) {
+                plugin.getLogger().log(Level.WARNING,
+                        "Could not restore UFO block at " + change.pos(), ex);
+            }
+            blockChanges.remove(i);
+            recordedChanges.remove(change.pos());
+        }
     }
 
     // ---------------------------------------------------------------- helpers
@@ -593,7 +688,8 @@ public abstract class MapRuntime extends HudManager {
                     playWorldSound(owner.getLocation(), Sound.ENTITY_ZOMBIE_ATTACK_WOODEN_DOOR, 0.9f, 1.5f);
                     // 2026-12-20 text fidelity C-4: the original tells the
                     // repairer to keep holding sneak when the 1 s repair starts.
-                    owner.sendMessage(Component.text(MapInterfaceText.REPAIRING, NamedTextColor.GREEN));
+                    owner.sendMessage(Component.text(
+                            MapInterfaceText.repairing(LocalizedText.lang(owner)), NamedTextColor.GREEN));
                 }
             }
             // The pure state machine has one generic IDLE outcome; the map layer
@@ -609,9 +705,10 @@ public abstract class MapRuntime extends HudManager {
                         final boolean stillInRange = WindowRepairRules.withinRepairRange(
                                 loc.getX(), loc.getY(), loc.getZ(),
                                 trigger.x(), trigger.y(), trigger.z());
+                        final String stoppedLang = LocalizedText.lang(stopped);
                         final String line = stopped.isSneaking() && !stillInRange
-                                ? MapInterfaceText.REPAIR_STOPPED_OUT_OF_RANGE
-                                : MapInterfaceText.REPAIR_STOPPED_SNEAK;
+                                ? MapInterfaceText.repairStoppedOutOfRange(stoppedLang)
+                                : MapInterfaceText.repairStoppedSneak(stoppedLang);
                         stopped.sendMessage(Component.text(line, NamedTextColor.RED));
                     }
                 }
@@ -620,7 +717,8 @@ public abstract class MapRuntime extends HudManager {
                 final Player target = Bukkit.getPlayer(tick.actor());
                 if (target != null) {
                     // 2026-12-20 text fidelity C-4: the original chat line.
-                    target.sendMessage(Component.text(MapInterfaceText.REPAIR_BLOCKED_BY_ENEMIES,
+                    target.sendMessage(Component.text(
+                            MapInterfaceText.repairBlockedByEnemies(LocalizedText.lang(target)),
                             NamedTextColor.RED));
                     target.playSound(target.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.8f, 1.0f);
                 }
@@ -736,20 +834,24 @@ public abstract class MapRuntime extends HudManager {
         for (final DoorDefinition door : activeMap.doors()) {
             final BlockPos t = door.trigger();
             final Location loc = new Location(activeWorld, t.centerX(), t.y() + 2.2, t.centerZ());
+            final String lang = nearestParticipantLanguage(loc);
             try {
                 // 2026-12-20 screenshot 04_11.44.18 / 11.47.41: doors use the
                 // same two-line style as machines — green door name over a gold
                 // "1,500 Gold" price — with the same plain marker ArmorStand
                 // style as the Lucky Chest floating text (no background, no
                 // TextDisplay scale).
+                // task-49: initial door holograms use the nearest participant's
+                // language (EN when nobody is nearby); refreshed on HUD ticks.
                 final org.bukkit.entity.ArmorStand priceStand = spawnHologramLine(
-                        loc.clone(), Component.text(ComponentHologramText.gold(door.cost()),
+                        loc.clone(), Component.text(ComponentHologramText.gold(door.cost(), lang),
                                 NamedTextColor.GOLD), true);
                 final org.bukkit.entity.ArmorStand nameStand = spawnHologramLine(
                         loc.clone().add(0.0, 0.25, 0.0),
-                        Component.text(door.name(), NamedTextColor.GREEN), true);
+                        Component.text(TextNames.area(door.name(), lang), NamedTextColor.GREEN), true);
                 doorHolograms.put(door.id(), nameStand.getUniqueId());
                 doorPriceHolograms.put(door.id(), priceStand.getUniqueId());
+                doorHologramLanguages.put(door.id(), lang);
             } catch (final RuntimeException ex) {
                 plugin.getLogger().log(Level.WARNING, "Could not spawn door hologram for " + door.id(), ex);
             }
@@ -773,9 +875,11 @@ public abstract class MapRuntime extends HudManager {
         }
         doorHolograms.clear();
         doorPriceHolograms.clear();
+        doorHologramLanguages.clear();
     }
 
     protected void removeDoorHologram(final String doorId) {
+        doorHologramLanguages.remove(doorId);
         final UUID id = doorHolograms.remove(doorId);
         if (id != null) {
             final org.bukkit.entity.Entity entity = Bukkit.getEntity(id);
@@ -793,6 +897,45 @@ public abstract class MapRuntime extends HudManager {
     }
 
     /**
+     * task-49: refreshes each door's name/price hologram in its nearest
+     * participant's language. Language is cached per door; the shared
+     * ArmorStand text is rewritten only when the selected language changes
+     * (no per-tick metadata churn, no flicker). EN when nobody is nearby.
+     */
+    private void updateDoorHologramTexts() {
+        if (session == null || activeMap == null) {
+            return;
+        }
+        for (final DoorDefinition door : activeMap.doors()) {
+            final UUID nameId = doorHolograms.get(door.id());
+            if (nameId == null) {
+                continue;
+            }
+            final Entity nameEntity = Bukkit.getEntity(nameId);
+            if (!(nameEntity instanceof org.bukkit.entity.ArmorStand nameStand)
+                    || !nameStand.isValid()) {
+                continue;
+            }
+            final String lang = nearestParticipantLanguage(nameStand.getLocation());
+            if (lang.equals(doorHologramLanguages.get(door.id()))) {
+                continue;
+            }
+            doorHologramLanguages.put(door.id(), lang);
+            nameStand.customName(Component.text(TextNames.area(door.name(), lang),
+                    NamedTextColor.GREEN));
+            final UUID priceId = doorPriceHolograms.get(door.id());
+            if (priceId != null) {
+                final Entity priceEntity = Bukkit.getEntity(priceId);
+                if (priceEntity instanceof org.bukkit.entity.ArmorStand priceStand
+                        && priceStand.isValid()) {
+                    priceStand.customName(Component.text(
+                            ComponentHologramText.gold(door.cost(), lang), NamedTextColor.GOLD));
+                }
+            }
+        }
+    }
+
+    /**
      * Floating icon + name/price above every purchasable machine/shop
      * (perk machine, perk vending machine, ultimate, lucky chest, team machine,
      * power switch, ammo refill point, weapon shops), mirroring the original
@@ -800,10 +943,12 @@ public abstract class MapRuntime extends HudManager {
      * the component's main and extra triggers, so a double-chest display
      * (Lucky Chest) floats midway between its two halves.
      *
-     * <p>The Armor Shop deliberately gets no floating drop Item any more:
-     * 2026-12-19 latest feedback ("把盔甲店的物品删了") removed its dropped
-     * IRON_CHESTPLATE. Its hologram label and its small armor-stand preview
-     * (gear) are kept.</p>
+     * <p>The Armor Shop (2026-12-19 “把盔甲店的物品删了”), the Lucky Chest
+     * (14:4x: its own double chest is the machine body) and — since 2026-12-20
+     * 17:2x feedback “删终极机器悬浮铁砧” — the Ultimate Machine deliberately
+     * get no floating drop Item: only their name/price hologram remains (plus
+     * the Armor Shop's small armor-stand gear preview). See
+     * {@link #componentDisplayIcon}.</p>
      */
     protected void spawnComponentDisplays() {
         clearComponentDisplays();
@@ -850,8 +995,9 @@ public abstract class MapRuntime extends HudManager {
             // 2026-12-20 15:4x user feedback: `/setblock 20 75 32` — the Ultimate
             // Machine's hologram TEXT (name + price) must sit at block (20,75,32),
             // i.e. label center (20.5, 75.0, 32.5): price line y=75.0, name line
-            // y=75.25. Only the description moves; the floating ANVIL drop icon
-            // stays at its trigger-derived spot below (displayBase untouched).
+            // y=75.25. Only the description moves; the Ultimate Machine's
+            // floating ANVIL drop icon is removed entirely (2026-12-20 17:2x
+            // feedback “删终极机器悬浮铁砧”), so it spawns no drop Item at all.
             final boolean ultimateHologram = component.type() == ComponentType.ULTIMATE_MACHINE;
             final Location labelBase = displayBase.clone();
             if (ultimateHologram) {
@@ -860,30 +1006,20 @@ public abstract class MapRuntime extends HudManager {
                 labelBase.setZ(32.5);
             }
             final boolean armorShop = component.type() == ComponentType.ARMOR_SHOP;
-            final Material icon = switch (component.type()) {
-                // 2026-12-19 latest feedback ("把盔甲店的物品删了"): the Armor Shop
-                // no longer spawns a floating drop Item (was IRON_CHESTPLATE);
-                // only its hologram label and gear stand remain. null marks that.
-                case ARMOR_SHOP -> null;
-                case PERK_MACHINE, PERK_VENDING -> Material.ENCHANTED_BOOK;
-                case ULTIMATE_MACHINE -> Material.ANVIL;
-                // 2026-12-20 14:4x: the Lucky Chest's own double chest is the
-                // machine body — remove the extra floating CHEST drop icon.
-                case LUCKY_CHEST -> null;
-                case TEAM_MACHINE -> Material.COMPARATOR;
-                case POWER_SWITCH -> Material.LEVER;
-                case AMMO_REFILL -> Material.ARROW;
-                case WEAPON_SHOP -> {
-                    final WeaponType shopWeapon = WeaponType.byId(component.weaponId());
-                    yield shopWeapon == null ? Material.CHEST : WeaponItemFactory.materialFor(shopWeapon);
-                }
-            };
+            // Floating drop-item icon for this component type; null = no drop
+            // Item at all (Armor Shop, Lucky Chest, Ultimate Machine). The
+            // type -> icon table lives in the pure ComponentDisplayRules.
+            final Material icon = componentDisplayIcon(component.type(), component.weaponId());
             // Live text: the Ammo Refill price follows the current round and the
             // armor ladder / weapon ownership follow the nearest player, so the
             // hologram is refreshed every HUD tick (see
             // updateComponentLabelVisibility).
+            // task-49: the shared two-line label uses the nearest participant's
+            // language at spawn (EN if none); updateComponentLabelVisibility
+            // re-renders it per tick and includes the language in its cache key.
+            final String labelLang = nearestParticipantLanguage(labelBase);
             final ComponentHologramText.Hologram hologram = componentHologram(component, null,
-                    session == null ? 0 : session.getRound(), false);
+                    session == null ? 0 : session.getRound(), false, labelLang);
             // 2026-12-19 20:0x user feedback ("悬浮物品仍然高一格"): put the
             // dropped item in the air block the trigger sits in (directly above
             // the machine's top face) instead of one block higher. When the
@@ -933,9 +1069,9 @@ public abstract class MapRuntime extends HudManager {
                 // one plain line each (name above price), no background and the
                 // default name-tag font size. The distance-based "only the
                 // nearest machine is visible" rule still toggles both stands.
+                final Component priceComponent = Component.text(hologram.price(), NamedTextColor.GOLD);
                 final org.bukkit.entity.ArmorStand priceStand = spawnHologramLine(
-                        labelBase.clone().add(0.0, labelOffset, 0.0),
-                        Component.text(hologram.price(), NamedTextColor.GOLD), false);
+                        labelBase.clone().add(0.0, labelOffset, 0.0), priceComponent, false);
                 final org.bukkit.entity.ArmorStand nameStand = spawnHologramLine(
                         labelBase.clone().add(0.0, labelOffset + 0.25, 0.0),
                         Component.text(hologram.name(), nameColor(hologram)), false);
@@ -943,14 +1079,17 @@ public abstract class MapRuntime extends HudManager {
                 componentDisplays.add(priceStand.getUniqueId());
                 componentLabels.add(new ComponentLabel(index, labelBase.clone(), nameStand.getUniqueId()));
                 componentLabelPriceStands.put(nameStand.getUniqueId(), priceStand.getUniqueId());
-                componentLabelTexts.put(nameStand.getUniqueId(), hologram.plainText());
+                componentLabelPriceComponents.put(nameStand.getUniqueId(), priceComponent);
+                componentLabelTexts.put(nameStand.getUniqueId(),
+                        componentLabelCacheKey(labelLang, hologram));
                 // 2026-12-19 19:2x 用户反馈：悬浮图标应该是"掉落的物品"实体停在
                 // 石英倒台阶上方，而不是一个顶着物品的隐形盔甲架。物品实体用
                 // 无重力/不可拾取/不老化，全息字仍由上面的 marker 盔甲架显示。
                 // 2026-12-20: 两行文字分别由上面的两个 marker 盔甲架显示。
-                // 2026-12-19 latest feedback ("把盔甲店的物品删了"): the Armor Shop
-                // skips this drop Item entirely (icon == null), so nothing is
-                // dropped or registered; every other machine still gets one.
+                // Components without a floating drop Item (icon == null: Armor
+                // Shop, Lucky Chest, Ultimate Machine) skip this drop Item
+                // entirely, so nothing is dropped or registered; every other
+                // machine still gets one.
                 if (icon != null) {
                     final org.bukkit.entity.Item drop = activeWorld.dropItem(
                             displayBase.clone().add(0.0, itemOffset, 0.0), new ItemStack(icon));
@@ -1026,10 +1165,18 @@ public abstract class MapRuntime extends HudManager {
      */
     private static ComponentHologramText.Hologram componentHologram(final ComponentDefinition component,
                                                                      final GamePlayer gp, final int round,
-                                                                     final boolean ownsWeapon) {
+                                                                     final boolean ownsWeapon,
+                                                                     final String lang) {
         final ArmorTier armorTier = gp == null ? null : gp.getArmorTier();
         final int extraHealthTier = gp == null ? 0 : gp.getExtraHealthTier();
-        return ComponentHologramText.hologram(component, armorTier, extraHealthTier, round, ownsWeapon);
+        return ComponentHologramText.hologram(component, armorTier, extraHealthTier, round, ownsWeapon,
+                lang);
+    }
+
+    /** task-49: cache key for one shared label: normalised language + rendered text. */
+    private static String componentLabelCacheKey(final String lang,
+                                                 final ComponentHologramText.Hologram hologram) {
+        return TextLang.normalize(lang) + "\n" + hologram.plainText();
     }
 
     /**
@@ -1060,6 +1207,30 @@ public abstract class MapRuntime extends HudManager {
         return hologram.purpleName() ? NamedTextColor.DARK_PURPLE : NamedTextColor.GREEN;
     }
 
+    /**
+     * Material of the floating drop-item icon spawned above a component;
+     * {@code null} means no drop Item at all. 2026-12-20 17:2x feedback
+     * “删终极机器悬浮铁砧”: the Ultimate Machine joins the Armor Shop and the
+     * Lucky Chest in spawning no floating drop Item; its name/price hologram
+     * and right-click interaction are untouched. The type table lives in the
+     * pure {@link ComponentDisplayRules} so the offline self-tests can assert
+     * it; only a Weapon Shop resolves its icon dynamically from the sold base
+     * gun (a missing/unknown weaponId falls back to a CHEST).
+     */
+    public static Material componentDisplayIcon(final ComponentType type, final String weaponId) {
+        return switch (ComponentDisplayRules.iconKind(type)) {
+            case NONE -> null;
+            case ENCHANTED_BOOK -> Material.ENCHANTED_BOOK;
+            case COMPARATOR -> Material.COMPARATOR;
+            case LEVER -> Material.LEVER;
+            case ARROW -> Material.ARROW;
+            case WEAPON -> {
+                final WeaponType shopWeapon = WeaponType.byId(weaponId);
+                yield shopWeapon == null ? Material.CHEST : WeaponItemFactory.materialFor(shopWeapon);
+            }
+        };
+    }
+
     protected void clearComponentDisplays() {
         for (final UUID id : componentDisplays) {
             final org.bukkit.entity.Entity entity = Bukkit.getEntity(id);
@@ -1070,6 +1241,7 @@ public abstract class MapRuntime extends HudManager {
         componentDisplays.clear();
         componentLabels.clear();
         componentLabelTexts.clear();
+        componentLabelPriceComponents.clear();
         componentLabelPriceStands.clear();
         armorDisplays.clear();
     }
@@ -1143,6 +1315,65 @@ public abstract class MapRuntime extends HudManager {
         }));
     }
 
+    // ------------------------------------------------- task-49 language helpers
+
+    /** Stable tie-break key for equidistant/near-equidistant participants. */
+    private static String nearestTieKey(final Player player) {
+        return player == null ? "" : player.getUniqueId().toString();
+    }
+
+    /**
+     * True when {@code candidate} should replace {@code current} as the
+     * nearest participant: strictly nearer, or within 1e-6 of a tie and
+     * lexicographically smaller by UUID (deterministic, so two co-located
+     * players never flap the shared label's language from tick to tick).
+     */
+    private static boolean isPreferredNearest(final Player candidate, final double candidateDistSq,
+                                              final Player current, final double currentDistSq) {
+        if (current == null) {
+            return true;
+        }
+        if (candidateDistSq < currentDistSq - 1.0e-6) {
+            return true;
+        }
+        if (Math.abs(candidateDistSq - currentDistSq) <= 1.0e-6) {
+            return nearestTieKey(candidate).compareTo(nearestTieKey(current)) < 0;
+        }
+        return false;
+    }
+
+    /**
+     * task-49: language of the nearest online session participant to {@code at};
+     * English when there is no session/player or no one is in the same world.
+     * Used for shared world displays (door/component holograms) whose single
+     * entity cannot be rendered per-player.
+     */
+    private String nearestParticipantLanguage(final Location at) {
+        if (session == null || at == null || at.getWorld() == null) {
+            return TextLang.EN;
+        }
+        Player nearest = null;
+        double bestDistSq = Double.MAX_VALUE;
+        for (final GamePlayer gp : session.getPlayers()) {
+            final Player candidate = Bukkit.getPlayer(gp.getUuid());
+            if (candidate == null || !candidate.isOnline()
+                    || candidate.getWorld() != at.getWorld()) {
+                continue;
+            }
+            final double distSq;
+            try {
+                distSq = candidate.getLocation().distanceSquared(at);
+            } catch (final RuntimeException ignored) {
+                continue;
+            }
+            if (isPreferredNearest(candidate, distSq, nearest, bestDistSq)) {
+                nearest = candidate;
+                bestDistSq = distSq;
+            }
+        }
+        return nearest == null ? TextLang.EN : LocalizedText.lang(nearest);
+    }
+
     /** Keeps each armor-shop display showing the set the nearest player would buy. */
     protected void updateArmorDisplays() {
         if (armorDisplays.isEmpty() || session == null) {
@@ -1188,6 +1419,9 @@ public abstract class MapRuntime extends HudManager {
      * changed, so this does not churn entity metadata.</p>
      */
     protected void updateComponentLabelVisibility() {
+        // task-49: refresh door holograms in the same HUD pass (doors exist
+        // independently of the component-label list).
+        updateDoorHologramTexts();
         if (componentLabels.isEmpty() || session == null || activeMap == null) {
             return;
         }
@@ -1213,7 +1447,8 @@ public abstract class MapRuntime extends HudManager {
                 // The nearest player to a hologram drives its live price, exactly
                 // like the armor-stand preview in updateArmorDisplays.
                 final Double previous = nearestDistances.get(label.componentIndex());
-                if (previous == null || d < previous) {
+                final Player previousPlayer = nearestPlayerEntities.get(label.componentIndex());
+                if (previous == null || isPreferredNearest(p, d, previousPlayer, previous)) {
                     nearestDistances.put(label.componentIndex(), d);
                     nearestPlayers.put(label.componentIndex(), gp);
                     nearestPlayerEntities.put(label.componentIndex(), p);
@@ -1253,14 +1488,31 @@ public abstract class MapRuntime extends HudManager {
             final ComponentDefinition component = components.get(index);
             final Player owner = nearestPlayerEntities.get(index);
             final boolean ownsWeapon = ownsShopWeapon(owner, component);
+            // task-49: language follows the same nearest participant that drives
+            // the live price/ownership; ties are broken deterministically (UUID)
+            // so co-located players cannot make the shared label flap.
+            final String lang = owner == null ? TextLang.EN : LocalizedText.lang(owner);
             final ComponentHologramText.Hologram hologram = componentHologram(component,
-                    nearestPlayers.get(index), round, ownsWeapon);
-            final String text = hologram.plainText();
-            if (!text.equals(componentLabelTexts.get(label.standId()))) {
-                componentLabelTexts.put(label.standId(), text);
+                    nearestPlayers.get(index), round, ownsWeapon, lang);
+            final String cacheKey = componentLabelCacheKey(lang, hologram);
+            if (!cacheKey.equals(componentLabelTexts.get(label.standId()))) {
+                // task-49: LuckyChestClaimService temporarily rewrites the Lucky
+                // Chest price stand to "<opener> is rolling..." while a roll runs.
+                // If the current customName is not the exact Component MapRuntime
+                // last wrote, an external system owns the line: leave this label
+                // untouched (name + roll status stay coherent) and retry after the
+                // service restores the original price Component.
+                final Component expectedPrice = componentLabelPriceComponents.get(label.standId());
+                if (priceStand != null && expectedPrice != null
+                        && !Objects.equals(priceStand.customName(), expectedPrice)) {
+                    continue;
+                }
+                componentLabelTexts.put(label.standId(), cacheKey);
                 nameStand.customName(Component.text(hologram.name(), nameColor(hologram)));
                 if (priceStand != null) {
-                    priceStand.customName(Component.text(hologram.price(), NamedTextColor.GOLD));
+                    final Component priceComponent = Component.text(hologram.price(), NamedTextColor.GOLD);
+                    priceStand.customName(priceComponent);
+                    componentLabelPriceComponents.put(label.standId(), priceComponent);
                 }
             }
         }
@@ -1289,8 +1541,12 @@ public abstract class MapRuntime extends HudManager {
         return WeaponShopRules.ownsFamily(base, inventoryTypes);
     }
 
-    /** One actionbar prompt target: a stable key and the yellow line to show. */
-    private record InteractionHint(String key, String text) {
+    /**
+     * One actionbar prompt target: a language-independent target {@code key}
+     * (used for change detection/caching) and a renderer that produces the
+     * yellow line in the receiving player's language at send time.
+     */
+    private record InteractionHint(String key, Function<String, String> text) {
     }
 
     @Override
@@ -1348,7 +1604,8 @@ public abstract class MapRuntime extends HudManager {
                 player.sendActionBar(Component.empty());
             } else {
                 interactionHintTargets.put(gp.getUuid(), key);
-                player.sendActionBar(Component.text(hint.text(), NamedTextColor.YELLOW));
+                player.sendActionBar(Component.text(
+                        hint.text().apply(LocalizedText.lang(player)), NamedTextColor.YELLOW));
             }
         }
         interactionHintTargets.keySet().removeIf(id -> !online.contains(id));
@@ -1364,7 +1621,28 @@ public abstract class MapRuntime extends HudManager {
         }
     }
 
-    /** Resolves the single highest-priority interaction prompt for one player. */
+    /** Key + language-independent renderer for a component interaction prompt. */
+    private static InteractionHint componentInteraction(final ComponentDefinition component) {
+        return new InteractionHint("component:" + component.id(),
+                lang -> MapInterfaceText.componentHint(component.type(), lang));
+    }
+
+    /** Key + renderer for an unopened door prompt. */
+    private static InteractionHint doorInteraction(final DoorDefinition door) {
+        return new InteractionHint("door:" + door.id(), MapInterfaceText::doorPrompt);
+    }
+
+    /** Key + renderer for a damaged-window prompt. */
+    private static InteractionHint windowInteraction(final WindowDefinition window) {
+        return new InteractionHint("window:" + window.id(), MapInterfaceText::windowPrompt);
+    }
+
+    /**
+     * Resolves the single highest-priority interaction prompt target for one
+     * player. The returned hint carries a language-independent key and a
+     * renderer; {@link #tickInteractionHints()} applies the player's own
+     * language at send time (and only when the target key changed).
+     */
     private InteractionHint interactionHintFor(final Player player) {
         // "Looking at" first: a 5-block block ray trace, exact trigger or the
         // component's configured interaction radius.
@@ -1375,32 +1653,30 @@ public abstract class MapRuntime extends HudManager {
                     hit.getHitBlock().getY(), hit.getHitBlock().getZ());
             final ComponentDefinition component = componentFor(pos);
             if (component != null && canInteractWithComponent(player, component)) {
-                return new InteractionHint("component:" + component.id(),
-                        MapInterfaceText.componentHint(component.type()));
+                return componentInteraction(component);
             }
             final DoorDefinition door = doorForBlock(pos);
             if (door != null && (session == null || !session.isDoorOpen(door.id()))) {
-                return new InteractionHint("door:" + door.id(), MapInterfaceText.RIGHT_CLICK_DOOR_OPEN);
+                return doorInteraction(door);
             }
             final WindowDefinition window = windowForBlock(pos);
             if (window != null && isWindowDamaged(window.id())) {
-                return new InteractionHint("window:" + window.id(), MapInterfaceText.SNEAK_TO_REPAIR);
+                return windowInteraction(window);
             }
         }
         // "Standing close" fallback, nearest-first. Components win over doors
         // (same priority order as the click handler), doors over windows.
         final ComponentDefinition component = nearestComponent(player);
         if (component != null) {
-            return new InteractionHint("component:" + component.id(),
-                    MapInterfaceText.componentHint(component.type()));
+            return componentInteraction(component);
         }
         final DoorDefinition door = nearestDoor(player);
         if (door != null && (session == null || !session.isDoorOpen(door.id()))) {
-            return new InteractionHint("door:" + door.id(), MapInterfaceText.RIGHT_CLICK_DOOR_OPEN);
+            return doorInteraction(door);
         }
         final WindowDefinition window = nearestDamagedWindow(player);
         if (window != null) {
-            return new InteractionHint("window:" + window.id(), MapInterfaceText.SNEAK_TO_REPAIR);
+            return windowInteraction(window);
         }
         return null;
     }
@@ -1418,11 +1694,12 @@ public abstract class MapRuntime extends HudManager {
     /**
      * Nearest confirmed component within its own interaction radius (or 2.5
      * blocks for the ordinary area machines). The Perk Vending Machine is the
-     * exception: it only counts while the player is standing in front of the
-     * machine body (see {@link VendingInteractionRules}; the whole body is
-     * marked as exact triggers) and never falls back to the generic 2.5-block
-     * proximity halo — the old behaviour kept the “Right-click to open!”
-     * prompt alive from the side / corner.
+     * exception: it only counts while the player is touching / right next to
+     * any one of the 29 marked trigger blocks (see
+     * {@link VendingInteractionRules}; 2026-12-20 17:2x feedback “售卖机碰到
+     * 方块就能买”) and never falls back to the generic 2.5-block proximity
+     * halo — the old behaviour kept the “Right-click to open!” prompt alive
+     * from far away.
      */
     private ComponentDefinition nearestComponent(final Player player) {
         ComponentDefinition best = null;
@@ -1455,9 +1732,11 @@ public abstract class MapRuntime extends HudManager {
 
     /**
      * 2026-12-20 user feedback: the Perk Vending Machine prompt must only show
-     * when the player actually stands in front of the machine body. Shared
-     * with the click handler's rule ({@link VendingInteractionRules}, body-box
-     * over all 29 marked trigger blocks) so hint and action always agree;
+     * when the player is touching / right next to the machine body.
+     * 2026-12-20 17:2x feedback “售卖机碰到方块就能买” replaced the front-only
+     * box with a touch test over all 29 marked trigger blocks, so front,
+     * sides, back, corners and top all count. Shared with the click handler's
+     * rule ({@link VendingInteractionRules}) so hint and action always agree;
      * every other component type is unaffected.
      */
     private static boolean canInteractWithComponent(final Player player, final ComponentDefinition component) {

@@ -1,5 +1,8 @@
 package io.github.zombiesaa.zombie;
 
+import io.github.zombiesaa.i18n.TextLang;
+import io.github.zombiesaa.i18n.TextNames;
+
 import java.util.Locale;
 
 /**
@@ -121,6 +124,79 @@ public final class EndgameRules {
         return round >= FINAL_ROUND;
     }
 
+    // ------------------------------------------------------------------
+    // task-49: localised endgame text. Every historical constant/method above
+    // stays the exact English contract; these helpers select EN/ZH (and are
+    // wired into ZombieManager in 阶段 B-2).
+    // ------------------------------------------------------------------
+
+    /** Display / killer name: {@code World Ender} / {@code 灭世者}. */
+    public static String worldEnderName(final String lang) {
+        return TextNames.zombie(ZombieKind.WORLD_ENDER, lang);
+    }
+
+    /** R101 spawn banner subtitle. */
+    public static String worldEnderSpawnSubtitle(final String lang) {
+        return TextLang.pick(lang, WORLD_ENDER_SPAWN_SUBTITLE,
+                "在 5 秒内击杀它，否则全队将被团灭！");
+    }
+
+    /** R101 wipe banner subtitle. */
+    public static String worldEnderWipeSubtitle(final String lang) {
+        return TextLang.pick(lang, WORLD_ENDER_WIPE_SUBTITLE,
+                "闪电消灭了你的队伍！");
+    }
+
+    /** R101 wipe chat broadcast. */
+    public static String worldEnderWipeBroadcast(final String lang) {
+        return TextLang.pick(lang, WORLD_ENDER_WIPE_BROADCAST,
+                "灭世者的闪电消灭了全队！");
+    }
+
+    /** R102 paper Old One defeat ammo-refill broadcast. */
+    public static String ammoRefillMessage(final String lang) {
+        return TextLang.pick(lang, AMMO_REFILL_MESSAGE, "弹药已补满！");
+    }
+
+    /** R105 victory banner title: {@code You Win!} / {@code 你赢了！}. */
+    public static String victoryTitle(final String lang) {
+        return TextLang.pick(lang, VICTORY_TITLE, "你赢了！");
+    }
+
+    /** R105 victory banner subtitle: {@code All N rounds cleared} / {@code 全部 N 回合已清除}. */
+    public static String victorySubtitle(final int rounds, final String lang) {
+        return TextLang.pick(lang, victorySubtitle(rounds), "全部 " + rounds + " 回合已清除");
+    }
+
+    /** R105 victory chat broadcast in {@code lang}. */
+    public static String victoryBroadcast(final int rounds, final String lang) {
+        return TextLang.fmt(lang,
+                "VICTORY: all {0} rounds cleared! Returning to the lobby.",
+                "胜利：全部 {0} 回合已清除！即将返回大厅。", rounds);
+    }
+
+    /** Non-victory game-over chat broadcast in {@code lang}. */
+    public static String gameOverBroadcast(final int round, final String lang) {
+        final int reached = Math.max(0, round);
+        return TextLang.fmt(lang,
+                "GAME OVER! You survived to round {0}!",
+                "游戏结束！你坚持到了第 {0} 回合！", reached);
+    }
+
+    /** Round self-revive chat line at round start in {@code lang}. */
+    public static String roundAutoRevivedBroadcast(final int round, final int revivedCount,
+                                                   final String lang) {
+        return TextLang.fmt(lang,
+                "Round {0}: {1} downed teammate(s) auto-revived at the spawn.",
+                "第 {0} 回合：{1} 名倒地队友已在出生点自动复活。",
+                round, revivedCount);
+    }
+
+    /** R101 wipe countdown actionbar line: {@code World Ender — 4.2s} / {@code 灭世者 — 4.2秒}. */
+    public static String worldEnderCountdownLine(final long remainingMillis, final String lang) {
+        return worldEnderName(lang) + " — " + wipeCountdownLabel(remainingMillis, lang);
+    }
+
     /**
      * Victory subtitle kept from the previous title: {@code "All <rounds>
      * rounds cleared"} (e.g. "All 105 rounds cleared").
@@ -137,6 +213,13 @@ public final class EndgameRules {
     public static String wipeCountdownLabel(final long remainingMillis) {
         final long clamped = Math.max(0L, remainingMillis);
         return String.format(Locale.ROOT, "%.1fs", clamped / 1000.0);
+    }
+
+    /** task-49: localised wipe countdown label ({@code 4.2s} / {@code 4.2秒}). */
+    public static String wipeCountdownLabel(final long remainingMillis, final String lang) {
+        final long clamped = Math.max(0L, remainingMillis);
+        return String.format(Locale.ROOT, TextLang.isChinese(lang) ? "%.1f秒" : "%.1fs",
+                clamped / 1000.0);
     }
 
     /** Remaining wipe time clamped at 0; NaN-safe (non-positive -> 0). */

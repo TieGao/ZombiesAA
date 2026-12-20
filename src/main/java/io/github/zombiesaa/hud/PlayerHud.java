@@ -1,6 +1,7 @@
 package io.github.zombiesaa.hud;
 
 import io.github.zombiesaa.game.CombatRules;
+import io.github.zombiesaa.game.GameIntroText;
 import io.github.zombiesaa.game.GamePhase;
 import io.github.zombiesaa.game.GamePlayer;
 import io.github.zombiesaa.game.GameRules;
@@ -8,6 +9,7 @@ import io.github.zombiesaa.game.GameSession;
 import io.github.zombiesaa.game.HotbarLayout;
 import io.github.zombiesaa.components.M4Runtime;
 import io.github.zombiesaa.game.PlayerSnapshot;
+import io.github.zombiesaa.i18n.TextLang;
 
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -30,8 +32,13 @@ public final class PlayerHud {
 
     public PlayerHud(final Player player) {
         this.board = Bukkit.getScoreboardManager().getNewScoreboard();
+        // task-49: no hard-coded English "ALIEN ARCARIUM" flash before the
+        // first HUD tick; the objective starts in the player's own language,
+        // matching what HudManager.updateHud() then keeps in sync.
+        final String language = player == null ? TextLang.EN
+                : GameIntroText.languageFor(player.locale());
         this.objective = board.registerNewObjective("zombiesaa",
-                Criteria.DUMMY, Component.text("ALIEN ARCARIUM", NamedTextColor.GOLD));
+                Criteria.DUMMY, Component.text(GameIntroText.lobbyHeader(language), NamedTextColor.GOLD));
         this.objective.setDisplaySlot(DisplaySlot.SIDEBAR);
         this.objective.numberFormat(NumberFormat.blank());
         player.setScoreboard(board);

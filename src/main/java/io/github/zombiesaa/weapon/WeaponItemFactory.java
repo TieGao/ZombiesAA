@@ -1,6 +1,8 @@
 package io.github.zombiesaa.weapon;
 
 import io.github.zombiesaa.game.ItemLore;
+import io.github.zombiesaa.i18n.TextLang;
+import io.github.zombiesaa.i18n.TextNames;
 import io.papermc.paper.datacomponent.DataComponentTypes;
 import io.papermc.paper.datacomponent.item.Consumable;
 import io.papermc.paper.datacomponent.item.UseEffects;
@@ -112,13 +114,24 @@ public final class WeaponItemFactory {
      * e.g. {@code "Upgrade tier: III"} or {@code "Upgrade tier: V (MAX)"}.
      */
     public ItemStack create(final WeaponType type) {
+        return create(type, TextLang.EN);
+    }
+
+    /**
+     * task-49: per-player localised weapon item. The PDC id, materials,
+     * max stack size, glint, durability-bar contract and consumable data are
+     * identical to {@link #create(WeaponType)}; only display name and lore
+     * text follow {@code lang}. Callers pass the receiving player's language
+     * because weapon stacks belong to one player's hotbar.
+     */
+    public ItemStack create(final WeaponType type, final String lang) {
         final ItemStack item = new ItemStack(materialFor(type));
         final ItemMeta meta = item.getItemMeta();
         if (meta == null) {
             return item;
         }
-        meta.displayName(Component.text(type.getDisplayName(), NamedTextColor.GOLD));
-        meta.lore(lore(type));
+        meta.displayName(Component.text(TextNames.weapon(type, lang), NamedTextColor.GOLD));
+        meta.lore(lore(type, lang));
         // Magazine ammo is rendered as the item stack count on the hotbar
         // (Flamethrower 50, Rainbow III 42, ...). Vanilla tools normally cap
         // at 1, so allow a 64 stack for our tagged weapon items.
@@ -176,26 +189,28 @@ public final class WeaponItemFactory {
      * line, then the existing "Alien Arcadium" label and upgrade tier.
      * Upgraded forms get a {@code (MAX)} suffix when no further tier exists.
      */
-    private static List<Component> lore(final WeaponType type) {
-        final String tier = type.isMaxUpgrade()
-                ? "Upgrade tier: " + type.getUpgradeTierLabel() + " (MAX)"
-                : "Upgrade tier: " + type.getUpgradeTierLabel();
+    private static List<Component> lore(final WeaponType type, final String lang) {
+        final boolean zh = TextLang.isChinese(lang);
+        final String tierName = TextNames.upgradeTierLabel(type.getUpgradeTierLabel(), lang);
+        final String tier = zh
+                ? "升级阶数：" + tierName + (type.isMaxUpgrade() ? "（满级）" : "")
+                : "Upgrade tier: " + tierName + (type.isMaxUpgrade() ? " (MAX)" : "");
         final NamedTextColor tierColor = type.getUpgradeLevel() == 0
                 ? NamedTextColor.GRAY : NamedTextColor.YELLOW;
         final List<Component> lines = new ArrayList<>(14);
-        for (final String line : WeaponDescriptions.forType(type)) {
+        for (final String line : WeaponDescriptions.forType(type, lang)) {
             lines.add(Component.text(line, NamedTextColor.WHITE));
         }
         lines.add(Component.empty());
-        for (final String line : WeaponDescriptions.statLines(type)) {
+        for (final String line : WeaponDescriptions.statLines(type, lang)) {
             lines.add(Component.text(line, NamedTextColor.GRAY));
         }
         lines.add(Component.empty());
-        for (final String line : WeaponDescriptions.controlLines(type)) {
+        for (final String line : WeaponDescriptions.controlLines(type, lang)) {
             lines.add(Component.text(line, NamedTextColor.YELLOW));
         }
         lines.add(Component.empty());
-        lines.add(Component.text("Alien Arcadium", NamedTextColor.GRAY));
+        lines.add(Component.text(zh ? "外星游乐园" : "Alien Arcadium", NamedTextColor.GRAY));
         lines.add(Component.text(tier, tierColor));
         // 2026-12-20 feedback ("把lore的斜体属性都删了 换成正常的"): vanilla
         // renders lore italic by default, so every tooltip line is marked

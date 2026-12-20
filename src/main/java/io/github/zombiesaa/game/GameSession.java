@@ -1340,9 +1340,11 @@ public final class GameSession {
 
     /**
      * Buys and resolves a Team Machine service. Ammo Supply refills every
-     * firearm of every player; Full Revive revives all downed players and
-     * returns their UUIDs; Dragon's Wrath charges 3000 + 1000 per previous use
-     * and increments the counter (the runtime kills zombies in range).
+     * firearm of every player; Full Revive revives all downed (not DEAD)
+     * players, clears every revived player's perks / Extra Health tiers
+     * (task-41) and returns their UUIDs; Dragon's Wrath charges 3000 + 1000
+     * per previous use and increments the counter (the runtime kills zombies
+     * in range).
      */
     public TeamServiceResult tryUseTeamService(final UUID playerUuid, final TeamService service) {
         final GamePlayer player = getPlayer(playerUuid);
@@ -1373,6 +1375,15 @@ public final class GameSession {
             case FULL_REVIVE -> {
                 for (final GamePlayer member : players) {
                     if (member.revive()) {
+                        // task-41: a Team Machine Full Revive is a paid
+                        // "clean" revive — it wipes every perk and Extra
+                        // Health tier of each teammate it brings back (unlike
+                        // a hold-Shift rescue or the next-round auto revive,
+                        // which keep the perks). This runs BEFORE the runtime
+                        // applies reviveRuntime(), so the revived player's
+                        // MAX_HEALTH is back to the base 20 HP and the
+                        // half-health rule (task-34) settles at 10 HP.
+                        member.clearPerks();
                         revived.add(member.getUuid());
                     }
                 }

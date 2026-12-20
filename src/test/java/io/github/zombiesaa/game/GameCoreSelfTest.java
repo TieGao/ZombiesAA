@@ -1,6 +1,11 @@
 package io.github.zombiesaa.game;
 
 import io.github.zombiesaa.components.ArmorTier;
+import io.github.zombiesaa.components.PerkType;
+import io.github.zombiesaa.components.SkillType;
+import io.github.zombiesaa.components.TeamService;
+import io.github.zombiesaa.hud.SidebarPlayerStatus;
+import io.github.zombiesaa.hud.TabDisplayName;
 import io.github.zombiesaa.weapon.WeaponState;
 import io.github.zombiesaa.weapon.WeaponState.FireResult;
 import io.github.zombiesaa.weapon.WeaponType;
@@ -78,6 +83,10 @@ public final class GameCoreSelfTest {
         testDeadAndRoundStartRevive();
         testGameOverFreezesGameplay();
         testArmorLadderAndDisplay();
+        testReviveRules();
+        testPerkRetentionRules();
+        testTabDisplayNameRules();
+        testHungerLockRules();
 
         System.out.println("GAME_SELFTEST_PASS=" + passed);
     }
@@ -1538,5 +1547,270 @@ public final class GameCoreSelfTest {
         eq(standId, display.standId(), "ArmorDisplay keeps the stand uuid");
         eq("real_armor_shop_parkentrance", display.componentId(), "ArmorDisplay keeps the component id");
         check(display.pos() == null, "ArmorDisplay accepts a null Location for pure checks");
+    }
+
+    // ------------------------------------------------------------------
+    // task-34: revive at half health (all three revive paths)
+    // ------------------------------------------------------------------
+
+    /**
+     * Pins {@link ReviveRules#reviveHealth(double)}: 50% of max health, at
+     * least 1.0 HP. Base 20 -> 10; Extra Health tiers 24 -> 12, 32 -> 16,
+     * 40 -> 20, 60 -> 30. Edge inputs fall back to the 1.0 floor instead of
+     * producing 0 / negative / NaN health.
+     */
+    private static void testReviveRules() {
+        eq(10.0, ReviveRules.reviveHealth(20.0), "reviveHealth: base 20 HP -> 10");
+        eq(12.0, ReviveRules.reviveHealth(24.0), "reviveHealth: Extra Health tier 1 (24) -> 12");
+        eq(16.0, ReviveRules.reviveHealth(32.0), "reviveHealth: Extra Health tier 3 (32) -> 16");
+        eq(20.0, ReviveRules.reviveHealth(40.0), "reviveHealth: Extra Health tier 5 (40) -> 20");
+        eq(30.0, ReviveRules.reviveHealth(60.0), "reviveHealth: max Extra Health tier 10 (60) -> 30");
+        eq(2.0, ReviveRules.reviveHealth(4.0), "reviveHealth: 4 max -> 2");
+        eq(1.0, ReviveRules.reviveHealth(2.0), "reviveHealth: 2 max -> 1 (exact floor)");
+        eq(1.0, ReviveRules.reviveHealth(1.0), "reviveHealth: 1 max -> floor 1, never 0.5");
+        eq(1.0, ReviveRules.reviveHealth(0.0), "reviveHealth: 0 max -> floor 1");
+        eq(1.0, ReviveRules.reviveHealth(-8.0), "reviveHealth: negative max -> floor 1");
+        eq(1.0, ReviveRules.reviveHealth(Double.NaN), "reviveHealth: NaN max -> floor 1");
+        check(Double.isFinite(ReviveRules.reviveHealth(Double.POSITIVE_INFINITY)),
+                "reviveHealth: infinite max never yields a non-finite health value");
+        check(ReviveRules.reviveHealth(20.0) < 20.0, "reviveHealth is strictly below full health for base 20");
+        check(ReviveRules.reviveHealth(60.0) < 60.0,
+                "reviveHealth is strictly below full health for the highest Extra Health tier");
+        eq(1.0, ReviveRules.MIN_HEALTH, "ReviveRules.MIN_HEALTH is 1.0");
+    }
+
+    // ------------------------------------------------------------------
+    // task-41: perk retention rules + sidebar status text
+    // ------------------------------------------------------------------
+
+    /**
+     * Pins the task-41 rules at the pure {@link GamePlayer}/{@link GameSession}
+     * level: going down keeps every Perk and Extra Health tier; a hold-Shift
+     * revive and the next-round auto revive keep them too; running out of the
+     * revive window (DEAD) wipes Perk + Extra Health; Team Machine Full Revive
+     * wipes them as well; weapons, upgrades, armor and skill survive even a
+     * full death; the sidebar labels are yellow "等待救援" / "Waiting for
+     * revive" while downed and red "已死亡" / "DEAD" when dead.
+     */
+    private static void testPerkRetentionRules() {
+        // --- pure GamePlayer: markDowned keeps everything; markDead wipes
+        //     only perks / Extra Health and keeps weapon, upgrade, armor, skill.
+        final GamePlayer p = new GamePlayer(id(101), "Perk");
+        check(p.grantPerk(PerkType.SPEED), "setup: grant Speed");
+        check(p.grantPerk(PerkType.QUICK_FIRE), "setup: grant Quick Fire");
+        check(p.grantPerk(PerkType.QUICK_REVIVE), "setup: grant Quick Revive");
+        for (int i = 0; i < 3; i++) {
+            check(p.grantPerk(PerkType.EXTRA_HEALTH), "setup: grant Extra Health tier " + (i + 1));
+        }
+        eq(3, p.getExtraHealthTier(), "setup: Extra Health tier 3");
+        eq(32.0, p.getMaxHealth(), "setup: max health 32 at tier 3");
+        p.setArmorTier(ArmorTier.DIAMOND_BOOTS);
+        p.setSkill(SkillType.LIGHTNING_ROD);
+        p.startSkillCooldown(1_000L);
+        check(p.getPistol().tryFire(0L) == WeaponState.FireResult.FIRED, "setup: fire one pistol round");
+        final int magAfterShot = p.getPistol().getAmmoInMagazine();
+        final int reserveAfterShot = p.getPistol().getReserveAmmo();
+        eq(WeaponType.PISTOL.getMagazineSize() - 1, magAfterShot, "setup: pistol magazine 10 -> 9");
+        final WeaponType upgraded = p.upgradeWeapon(WeaponType.PISTOL);
+        check(upgraded != null && upgraded != WeaponType.PISTOL, "setup: pistol upgrades to another form");
+        check(p.getWeapon(upgraded) != null, "setup: upgraded weapon state exists");
+
+        check(p.markDowned(), "task-41: a living player goes down");
+        check(p.isDowned() && !p.isDead(), "downed player is downed, not DEAD");
+        check(p.hasPerk(PerkType.SPEED) && p.hasPerk(PerkType.QUICK_FIRE)
+                && p.hasPerk(PerkType.QUICK_REVIVE), "task-41: going down keeps every non-tiered perk");
+        eq(3, p.getExtraHealthTier(), "task-41: going down keeps Extra Health tiers");
+        eq(32.0, p.getMaxHealth(), "task-41: going down keeps the Extra Health max health");
+        eq(300L, p.getReviveDurationMillis(), "task-41: Quick Revive still applies while downed");
+        eq(400L, p.getFireIntervalMillis(WeaponType.PISTOL), "task-41: Quick Fire still applies while downed");
+        eq(ArmorTier.DIAMOND_BOOTS, p.getArmorTier(), "task-41: going down keeps armor");
+        eq(SkillType.LIGHTNING_ROD, p.getSkill(), "task-41: going down keeps the skill");
+        eq(magAfterShot, p.getPistol().getAmmoInMagazine(), "task-41: going down keeps pistol magazine");
+        eq(reserveAfterShot, p.getPistol().getReserveAmmo(), "task-41: going down keeps pistol reserve");
+        check(p.getWeapon(upgraded) != null, "task-41: going down keeps the upgraded weapon form");
+        check(!p.markDowned(), "second markDowned is still a no-op");
+        check(p.hasPerk(PerkType.SPEED) && p.getExtraHealthTier() == 3,
+                "repeated markDowned still keeps perks and Extra Health");
+
+        check(p.markDead(), "task-41: downed -> DEAD when the revive window expires");
+        check(p.getPerks().isEmpty(), "task-41: DEAD wipes every perk");
+        eq(0, p.getExtraHealthTier(), "task-41: DEAD wipes Extra Health tiers");
+        eq(20.0, p.getMaxHealth(), "task-41: DEAD returns max health to base 20");
+        eq(500L, p.getFireIntervalMillis(WeaponType.PISTOL), "task-41: DEAD removes Quick Fire");
+        eq(1_500L, p.getReviveDurationMillis(), "task-41: DEAD removes Quick Revive");
+        eq(ArmorTier.DIAMOND_BOOTS, p.getArmorTier(), "task-41: DEAD keeps armor");
+        eq(SkillType.LIGHTNING_ROD, p.getSkill(), "task-41: DEAD keeps the skill");
+        eq(magAfterShot, p.getPistol().getAmmoInMagazine(), "task-41: DEAD keeps pistol magazine ammo");
+        eq(reserveAfterShot, p.getPistol().getReserveAmmo(), "task-41: DEAD keeps pistol reserve ammo");
+        check(p.getWeapon(upgraded) != null, "task-41: DEAD keeps the upgraded weapon form");
+        check(!p.markDead(), "repeated markDead is a no-op");
+        check(p.reviveAtRoundStart(), "task-41: DEAD comes back at next round start");
+        check(p.getPerks().isEmpty() && p.getExtraHealthTier() == 0,
+                "task-41: the next-round auto revive does not return the wiped perks");
+        check(!p.isDowned() && !p.isDead(), "round-start revive clears downed + DEAD");
+
+        // --- session markPlayerDowned / teammate revive / next-round revive
+        //     keep perks; DEAD is reached through session.markPlayerDead.
+        final GamePlayer d = new GamePlayer(id(102), "Down");
+        final GamePlayer mate = new GamePlayer(id(103), "Mate");
+        check(d.grantPerk(PerkType.SPEED), "setup: downed player Speed");
+        for (int i = 0; i < 2; i++) {
+            check(d.grantPerk(PerkType.EXTRA_HEALTH), "setup: downed Extra Health tier " + (i + 1));
+        }
+        final GameSession s = new GameSession("aa", List.of(mate, d));
+        check(s.markRunning(), "session RUNNING");
+        check(s.beginRound(1, 2), "session round 1");
+        check(s.markPlayerDowned(d.getUuid()).justDowned(), "session: down d");
+        check(d.hasPerk(PerkType.SPEED) && d.getExtraHealthTier() == 2,
+                "task-41: session.markPlayerDowned keeps d's perks / Extra Health");
+        check(s.revivePlayer(d.getUuid()), "hold-Shift-style session revive succeeds");
+        check(!d.isDowned() && d.isDead() == false, "d is alive after the teammate revive");
+        check(d.hasPerk(PerkType.SPEED) && d.getExtraHealthTier() == 2,
+                "task-41: teammate revive keeps d's perks / Extra Health");
+        eq(28.0, d.getMaxHealth(), "d still has 28 max health after the teammate revive");
+        check(s.markPlayerDowned(d.getUuid()).justDowned(), "down d again");
+        final List<UUID> roundStart = s.reviveAllAtRoundStart();
+        eq(List.of(d.getUuid()), roundStart, "round-start revive reports d");
+        check(d.hasPerk(PerkType.SPEED) && d.getExtraHealthTier() == 2,
+                "task-41: next-round auto revive keeps d's perks / Extra Health");
+        eq(28.0, d.getMaxHealth(), "d still has 28 max health after the round-start revive");
+
+        check(s.markPlayerDowned(d.getUuid()).justDowned(), "down d a third time");
+        check(d.hasPerk(PerkType.SPEED), "d still has Speed right after this down");
+        check(s.markPlayerDead(d.getUuid()), "session: d's window expires -> DEAD");
+        check(d.getPerks().isEmpty(), "task-41: session.markPlayerDead wipes d's perks");
+        eq(0, d.getExtraHealthTier(), "task-41: session.markPlayerDead wipes d's Extra Health");
+        eq(20.0, d.getMaxHealth(), "task-41: DEAD d returns to 20 max health");
+
+        // --- Team Machine Full Revive wipes the revived teammate's perks but
+        //     leaves the payer's own perks alone.
+        final GamePlayer payer = new GamePlayer(id(104), "Payer");
+        final GamePlayer q = new GamePlayer(id(105), "Quin");
+        check(payer.grantPerk(PerkType.SPEED), "setup: payer Speed");
+        check(q.grantPerk(PerkType.QUICK_FIRE), "setup: q Quick Fire");
+        check(q.grantPerk(PerkType.EXTRA_HEALTH), "setup: q Extra Health tier 1");
+        check(q.grantPerk(PerkType.EXTRA_HEALTH), "setup: q Extra Health tier 2");
+        final GameSession s2 = new GameSession("aa", List.of(payer, q));
+        check(s2.markRunning(), "team session RUNNING");
+        check(s2.beginRound(1, 2), "team session round 1");
+        payer.addGold(2_500L);
+        check(s2.markPlayerDowned(q.getUuid()).justDowned(), "down q (keeps perks now)");
+        check(q.hasPerk(PerkType.QUICK_FIRE) && q.getExtraHealthTier() == 2,
+                "downed q kept its perks before the Full Revive");
+        final GameSession.TeamServiceResult full =
+                s2.tryUseTeamService(payer.getUuid(), TeamService.FULL_REVIVE);
+        eq(GameSession.TeamServiceOutcome.SUCCESS, full.outcome(), "Full Revive succeeds");
+        eq(List.of(q.getUuid()), full.revivedPlayers(), "Full Revive reports q");
+        check(!q.isDowned() && !q.isDead(), "Full Revive brings q back");
+        check(q.getPerks().isEmpty(), "task-41: Team Machine Full Revive wipes q's perks");
+        eq(0, q.getExtraHealthTier(), "task-41: Team Machine Full Revive wipes q's Extra Health tiers");
+        eq(20.0, q.getMaxHealth(), "Full Revive returns q to base max health");
+        check(payer.hasPerk(PerkType.SPEED), "Full Revive leaves the payer's own perks untouched");
+        eq(500L, payer.getGold(), "Full Revive charged 2000 from 2500");
+
+        // --- task-41 rejoin regression: with markDowned() keeping perks, a
+        //     quitter still owns their Extra Health tiers, so re-granting the
+        //     saved tier count on top of them would double it (tier 5 -> 10,
+        //     max HP 40 -> 60). restoreRejoiningPlayer() now clears first and
+        //     then re-grants the saved state, which must land on the same tier.
+        final GamePlayer rj = new GamePlayer(id(106), "Rejoin");
+        for (int i = 0; i < 5; i++) {
+            check(rj.grantPerk(PerkType.EXTRA_HEALTH), "rejoin setup: Extra Health tier " + (i + 1));
+        }
+        rj.grantPerk(PerkType.SPEED);
+        eq(5, rj.getExtraHealthTier(), "rejoin setup: tier 5 before quitting");
+        eq(40.0, rj.getMaxHealth(), "rejoin setup: max health 40 at tier 5");
+        // Downed on quit: perks and tiers are still there (task-41).
+        check(rj.markDowned(), "rejoin: going down keeps the tiers");
+        eq(5, rj.getExtraHealthTier(), "rejoin: downed quitter still has tier 5");
+        // Exact restore = clear then re-grant the saved snapshot (not stacking).
+        check(rj.clearPerks(), "rejoin restore clears the retained state first");
+        rj.grantPerk(PerkType.SPEED);
+        for (int i = 0; i < 5; i++) {
+            check(rj.grantPerk(PerkType.EXTRA_HEALTH), "rejoin restore re-grants tier " + (i + 1));
+        }
+        eq(5, rj.getExtraHealthTier(), "rejoin: exact restore stays at tier 5 (not 10)");
+        eq(40.0, rj.getMaxHealth(), "rejoin: exact restore keeps max health 40 (not 60)");
+        check(rj.hasPerk(PerkType.SPEED), "rejoin: exact restore keeps the saved Speed perk");
+
+        // --- sidebar status labels (task-41)
+        eq("\u00a7e等待救援", SidebarPlayerStatus.label(true, false, true),
+                "ZH downed -> yellow 等待救援");
+        eq("\u00a7eWaiting for revive", SidebarPlayerStatus.label(false, false, true),
+                "EN downed -> yellow Waiting for revive");
+        eq("\u00a7c已死亡", SidebarPlayerStatus.label(true, true, true), "ZH DEAD -> red 已死亡");
+        eq("\u00a7cDEAD", SidebarPlayerStatus.label(false, true, true), "EN DEAD -> red DEAD");
+        eq("\u00a7c已死亡", SidebarPlayerStatus.label(true, true, false),
+                "ZH dead flag alone -> red 已死亡");
+        eq("\u00a7cDEAD", SidebarPlayerStatus.label(false, true, false), "EN dead flag alone -> red DEAD");
+        eq(null, SidebarPlayerStatus.label(true, false, false), "alive ZH -> no status label (gold row)");
+        eq(null, SidebarPlayerStatus.label(false, false, false), "alive EN -> no status label (gold row)");
+        check(!SidebarPlayerStatus.label(false, false, true).contains("REVIVE"),
+                "EN downed label no longer uses the old red REVIVE text");
+        check(SidebarPlayerStatus.label(true, false, true).startsWith("\u00a7e"),
+                "ZH downed label uses yellow (§e)");
+        check(SidebarPlayerStatus.label(false, false, true).startsWith("\u00a7e"),
+                "EN downed label uses yellow (§e)");
+        check(SidebarPlayerStatus.label(true, true, true).startsWith("\u00a7c"),
+                "ZH DEAD label stays red (§c)");
+        check(SidebarPlayerStatus.label(false, true, true).startsWith("\u00a7c"),
+                "EN DEAD label stays red (§c)");
+    }
+
+    // ------------------------------------------------------------------
+    // task-42: Tab list kill count helper
+    // ------------------------------------------------------------------
+
+    /**
+     * Pins the pure Tab-row text rule: {@code "<name> <kills>"} with zero
+     * kills shown, negative counts clamped, CJK names kept intact, and the
+     * plain-name form used when the kill count is removed again (GAME_OVER /
+     * cleanup). Colour and delivery are exercised by the runtime HUD.
+     */
+    private static void testTabDisplayNameRules() {
+        eq("Ice_Axe 12", TabDisplayName.tabDisplayName("Ice_Axe", 12),
+                "tab: player name followed by the kill count");
+        eq("Ice_Axe 0", TabDisplayName.tabDisplayName("Ice_Axe", 0),
+                "tab: zero kills are still shown");
+        eq("Ice_Axe 1", TabDisplayName.tabDisplayName("Ice_Axe", 1), "tab: one kill");
+        eq("Ice_Axe 99999", TabDisplayName.tabDisplayName("Ice_Axe", 99999), "tab: large kill count");
+        eq("冰斧 7", TabDisplayName.tabDisplayName("冰斧", 7), "tab: CJK player names stay intact");
+        eq("Ice_Axe 0", TabDisplayName.tabDisplayName("Ice_Axe", -5), "tab: negative kills clamp to 0");
+        eq(0, TabDisplayName.clampedKills(-1), "tab: clampedKills(-1) = 0");
+        eq(Integer.MAX_VALUE, TabDisplayName.clampedKills(Integer.MAX_VALUE),
+                "tab: clampedKills keeps Integer.MAX_VALUE");
+        eq(" 0", TabDisplayName.tabDisplayName(null, 0), "tab: null name is treated as empty");
+        eq(" 3", TabDisplayName.tabDisplayName("", 3), "tab: empty name still gets the kill suffix");
+        check(TabDisplayName.tabDisplayName("Ice_Axe", 0).endsWith(" 0"),
+                "tab: zero-kill suffix is exactly ' 0'");
+        eq("Ice_Axe", TabDisplayName.plainName("Ice_Axe"), "plain restore: name unchanged");
+        eq("", TabDisplayName.plainName(null), "plain restore: null-safe");
+        check(!TabDisplayName.tabDisplayName("Ice_Axe", 0).isBlank(),
+                "tab: a zero-kill participant never gets a blank row");
+    }
+
+    // ------------------------------------------------------------------
+    // task-43: hunger lock constants + drift predicate
+    // ------------------------------------------------------------------
+
+    /**
+     * Pins the pure hunger-lock rule ({@link HungerLock}): full food 20 and
+     * full saturation 20.0; anything that drifted (food 19, saturation 19.5,
+     * NaN, infinity) must be recognised as unlocked so the HUD / revive /
+     * rejoin paths write the locked values again.
+     */
+    private static void testHungerLockRules() {
+        eq(20, HungerLock.FOOD_LEVEL, "HungerLock.FOOD_LEVEL is 20");
+        check(Math.abs(HungerLock.SATURATION - 20.0f) < 0.0001f, "HungerLock.SATURATION is 20.0");
+        check(HungerLock.isLocked(20, 20.0f), "20 food + 20 saturation is locked");
+        check(HungerLock.isLocked(20, 19.99995f), "a sub-epsilon float rounding still counts as locked");
+        check(HungerLock.isLocked(20, 20.00005f), "a sub-epsilon float overshoot still counts as locked");
+        check(!HungerLock.isLocked(19, 20.0f), "food 19 is not locked");
+        check(!HungerLock.isLocked(20, 19.5f), "saturation 19.5 is not locked");
+        check(!HungerLock.isLocked(20, 0.0f), "saturation 0 is not locked");
+        check(!HungerLock.isLocked(0, 0.0f), "empty hunger is not locked");
+        check(!HungerLock.isLocked(20, Float.NaN), "NaN saturation is never locked");
+        check(!HungerLock.isLocked(20, Float.POSITIVE_INFINITY),
+                "infinite saturation is never locked");
     }
 }

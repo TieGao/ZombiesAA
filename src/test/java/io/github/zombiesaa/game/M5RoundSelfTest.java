@@ -8,11 +8,14 @@ import io.github.zombiesaa.zombie.CubeSplitRules;
 import io.github.zombiesaa.zombie.CubeSpawnSafety;
 import io.github.zombiesaa.zombie.DamageReductionRules;
 import io.github.zombiesaa.zombie.EndgameRules;
-import io.github.zombiesaa.zombie.GiantWarningSequence;
+import io.github.zombiesaa.zombie.ElderGuardianWarningSequence;
+import io.github.zombiesaa.zombie.HeavyMobRules;
+import io.github.zombiesaa.zombie.InstaKillRules;
 import io.github.zombiesaa.zombie.RainbowArmorPalette;
 import io.github.zombiesaa.zombie.RangedVolleyRules;
 import io.github.zombiesaa.zombie.SpaceBlasterRules;
 import io.github.zombiesaa.zombie.UfoDropRules;
+import io.github.zombiesaa.zombie.UfoVisualRules;
 import io.github.zombiesaa.zombie.ZombieRoundStats;
 import io.github.zombiesaa.zombie.ZombieKind;
 import io.github.zombiesaa.weapon.WeaponState;
@@ -353,9 +356,14 @@ public final class M5RoundSelfTest {
         testAddRemainingZombies();
         testBundledGhastSpawnPoints();
         testGiantWarningSequence();
+        testUfoVisualRules();
         testRainbowArmorPalette();
         testSpaceBlasterRules();
+        testTask35RangedRules();
         testZombieRoundStats();
+        testMovementSpeedRules();
+        testTask36Rules();
+        testTask38HeavyMobRules();
         testEndgameRules();
         testMapMirrorsMatch();
         System.out.println("M5_SELFTEST_PASS=" + passed);
@@ -404,7 +412,8 @@ public final class M5RoundSelfTest {
         eq(0.38, ZombieKind.ALIEN.movementSpeed(), "Zombie (alien) speed 0.38 (xAlign)");
         eq(20.0, ZombieKind.EYE_HUNTER.maxHealth(), "Eye Hunter keeps 20 HP");
         eq(2.0, ZombieKind.EYE_HUNTER.attackDamage(), "Eye Hunter Attack Power 2.0");
-        eq(0.25, ZombieKind.EYE_HUNTER.movementSpeed(), "Eye Hunter keeps 0.25 speed");
+        eq(0.37, ZombieKind.EYE_HUNTER.movementSpeed(),
+                "Eye Hunter late speed default 0.37 (task-51 table; R1 0.33 via ZombieRoundStats)");
         check(ZombieKind.EYE_HUNTER.ranged(), "Eye Hunter is ranged (skeleton bow)");
         // R61-R105 additions: ids parse and the xAlign stats stay pinned.
         eq(ZombieKind.ZOMBIE_WOLF, ZombieKind.byId("Zombie Wolf"), "byId 'Zombie Wolf' -> zombie_wolf");
@@ -1162,6 +1171,66 @@ public final class M5RoundSelfTest {
         eq(90.0, CubeSplitRules.megaMagmaArmor(23), "Mega Magma stage-1 armour 90");
         eq(48.0, CubeSplitRules.megaMagmaArmor(15), "stage-2 armour (15+1)*3 = 48");
         eq(3.0, CubeSplitRules.megaMagmaArmor(0), "stage-7 armour (0+1)*3 = 3");
+        // ---- task-40 authority: the complete 7-stage tables (size / HP / armor).
+        // Armor 90 / 48 / 36 / 24 / 12 / 6 / 3: stage 1 is the extra 90; every
+        // smaller stage is (Size+1)*3 (old 54 retired). GameManager.
+        // applySessionArmorRules feeds megaMagmaArmor(size) into the flat 1.8
+        // layer, so assert the resulting 6-damage numbers for every stage too.
+        final double[] stageArmor = {90.0, 48.0, 36.0, 24.0, 12.0, 6.0, 3.0};
+        final double[] stageSixDamage = {1.2, 1.2, 1.2, 1.2, 3.12, 4.56, 5.28};
+        eq(7L, (long) CubeSplitRules.SPLIT_CHAIN_MEGA_MAGMA_ARMOR.length,
+                "Mega Magma armor table has one row per stage");
+        for (int stage = 0; stage < CubeSplitRules.SPLIT_CHAIN_SIZES.length; stage++) {
+            final int size = CubeSplitRules.SPLIT_CHAIN_SIZES[stage];
+            eq(stage, CubeSplitRules.chainStageIndex(size), "chainStageIndex(" + size + ") = stage " + (stage + 1));
+            eq(stageArmor[stage], CubeSplitRules.SPLIT_CHAIN_MEGA_MAGMA_ARMOR[stage],
+                    "Mega Magma armor table row " + (stage + 1));
+            eq(stageArmor[stage], CubeSplitRules.megaMagmaArmor(size),
+                    "Mega Magma stage " + (stage + 1) + " (size " + size + ") armor " + stageArmor[stage]);
+            if (stage > 0) {
+                eq((size + 1) * 3.0, CubeSplitRules.megaMagmaArmor(size),
+                        "non-king stage " + (stage + 1) + " armor is (size+1)*3");
+            }
+            eq(stageArmor[stage], DamageReductionRules.megaMagmaArmor(size),
+                    "DamageReductionRules delegates stage " + (stage + 1) + " armor");
+            final double factor = Math.min(20.0, stageArmor[stage]) / 25.0;
+            check(Math.abs(factor - DamageReductionRules.armorReductionFactor(stageArmor[stage], 6.0, 0.0)) < 1e-9,
+                    "stage " + (stage + 1) + " flat 1.8 armor factor");
+            check(Math.abs(stageSixDamage[stage] - DamageReductionRules.applyArmor(stageArmor[stage], 6.0, 0.0)) < 1e-9,
+                    "stage " + (stage + 1) + " 6 damage after armor");
+            check(Math.abs(DamageReductionRules.applyArmorWithBypass(stageArmor[stage], 9.0, 0.0, 9.0) - 9.0) < 1e-9,
+                    "stage " + (stage + 1) + " critical 9 ignores the Mega Magma layer");
+        }
+        eq(-1, CubeSplitRules.chainStageIndex(24), "size 24 is not a chain stage");
+        eq(-1, CubeSplitRules.chainStageIndex(4), "size 4 is not a chain stage");
+        eq(-1, CubeSplitRules.chainStageIndex(-1), "negative size is not a chain stage");
+        eq(90.0, CubeSplitRules.megaMagmaArmor(30), "any size >= 23 keeps the king's 90 armor");
+        eq(57.0, CubeSplitRules.megaMagmaArmor(18), "non-chain size 18 keeps the (18+1)*3 = 57 formula");
+        eq(3.0, CubeSplitRules.megaMagmaArmor(-5), "negative size clamps to 3 armor");
+        // Walk every adjacent pair of the chain exactly once (stage 1..6 -> next),
+        // and confirm the next stage's HP row is what a child gets. Non-chain
+        // ("越过一级/跳级") sizes and terminal Size 0 never split.
+        for (int stage = 0; stage < CubeSplitRules.SPLIT_CHAIN_SIZES.length - 1; stage++) {
+            final int size = CubeSplitRules.SPLIT_CHAIN_SIZES[stage];
+            final int next = CubeSplitRules.SPLIT_CHAIN_SIZES[stage + 1];
+            eq(next, CubeSplitRules.nextSplitSize(size), "chain walk " + size + " -> " + next);
+            check(CubeSplitRules.splits(size) && CubeSplitRules.isChainSize(size),
+                    "chain stage " + size + " splits");
+            eq(CubeSplitRules.SPLIT_CHAIN_HEALTH[stage + 1], CubeSplitRules.splitHealth(next),
+                    "child HP after size " + size + " is the next stage row");
+        }
+        final int[] offChainSizes = {24, 22, 16, 14, 12, 10, 8, 6, 4, 2, -1};
+        for (final int off : offChainSizes) {
+            eq(-1, CubeSplitRules.nextSplitSize(off), "off-chain size " + off + " has no next stage");
+            check(!CubeSplitRules.splits(off), "off-chain size " + off + " never splits");
+            check(!CubeSplitRules.isChainSize(off), "off-chain size " + off + " is not a chain stage");
+        }
+        eq(-1, CubeSplitRules.nextSplitSize(CubeSplitRules.TERMINAL_SIZE),
+                "size 0 -> no next stage (final kill spawns nothing)");
+        check(!CubeSplitRules.splits(CubeSplitRules.TERMINAL_SIZE),
+                "terminal Size 0 is never split again");
+        eq(1.0, CubeSplitRules.splitHealth(CubeSplitRules.TERMINAL_SIZE), "terminal Size 0 HP is 1");
+        eq(25.0, CubeSplitRules.splitHealth(4), "off-chain splitHealth fallback (4+1)^2 = 25");
         // 16:0x correction: ONLY the cube kings split; their children are ordinary
         // blobs, and small blob / magma_blob do NOT split — they spawn tiny and grow.
         check(CubeSplitRules.splitsOnDeath(ZombieKind.MEGA_BLOB), "Mega Blob (slime king) splits on death");
@@ -1176,58 +1245,178 @@ public final class M5RoundSelfTest {
                 "Mega Magma children are magma family");
         eq(null, CubeSplitRules.splitChildKind(ZombieKind.BLOB), "blob has no split-child kind");
         eq(null, CubeSplitRules.splitChildKind(ZombieKind.MAGMA_BLOB), "magma_blob has no split-child kind");
-        // Growth (2026-12-20 user capture): blob + magma_blob spawn at size 1
-        // and grow 1 -> 2 -> 4 -> 9. Full NBT Size 9 and 140/206 HP are
-        // anchored to the capture (two Size-9 magma cubes, max_health
-        // 206.0/140.0, movement_speed 0.30); the tier-to-species split is
-        // [remake] and stages 1/2/4 keep old placeholders.
+        // Task-37 growth authority: blob + magma_blob spawn at NBT Size 0 and
+        // climb one size per stage in ~25 s; Slime caps at Size 8, Magma at 9.
         check(CubeSplitRules.grows(ZombieKind.BLOB), "blob grows");
         check(CubeSplitRules.grows(ZombieKind.MAGMA_BLOB), "magma_blob grows");
         check(!CubeSplitRules.grows(ZombieKind.MEGA_BLOB), "Mega Blob king does not grow");
         check(!CubeSplitRules.grows(ZombieKind.MEGA_MAGMA), "Mega Magma king does not grow");
         check(!CubeSplitRules.grows(ZombieKind.ALIEN), "Alien does not grow");
-        eq(1, CubeSplitRules.INITIAL_GROWTH_SIZE, "growing blobs spawn at size 1");
-        eq(9, CubeSplitRules.FULL_SIZE, "fully grown blob NBT Size 9 (captured)");
-        eq(4, CubeSplitRules.GROWTH_SIZES.length, "growth stages 1/2/4/9");
-        eq(2, CubeSplitRules.nextGrowthSize(1), "size 1 -> 2");
-        eq(4, CubeSplitRules.nextGrowthSize(2), "size 2 -> 4");
-        eq(9, CubeSplitRules.nextGrowthSize(4), "size 4 -> 9 (captured full size)");
-        eq(-1, CubeSplitRules.nextGrowthSize(9), "size 9 is already full grown");
-        eq(-1, CubeSplitRules.nextGrowthSize(8), "size 8 is not a growth stage");
-        check(CubeSplitRules.GROW_INTERVAL_MILLIS > 0L, "growth interval is positive");
-        eq(140.0, ZombieKind.BLOB.maxHealth(), "Slime Blob full-size HP 140 (capture lower tier [remake])");
-        eq(206.0, ZombieKind.MAGMA_BLOB.maxHealth(), "Magma Blob full-size HP 206 (captured max_health base)");
-        eq(0.30, ZombieKind.BLOB.movementSpeed(), "Slime Blob speed 0.30 (captured cube family)");
-        eq(0.30, ZombieKind.MAGMA_BLOB.movementSpeed(), "Magma Blob speed 0.30 (captured movement_speed)");
+        eq(0, CubeSplitRules.INITIAL_GROWTH_SIZE, "growing blobs spawn at NBT Size 0 (task-37)");
+        eq(8, CubeSplitRules.BLOB_FULL_SIZE, "Slime Blob cap Size 8");
+        eq(9, CubeSplitRules.MAGMA_BLOB_FULL_SIZE, "Magma Blob cap Size 9 (distinct from Slime 8)");
+        eq(8, CubeSplitRules.maxGrowthSize(ZombieKind.BLOB), "maxGrowthSize(blob) = 8");
+        eq(9, CubeSplitRules.maxGrowthSize(ZombieKind.MAGMA_BLOB), "maxGrowthSize(magma_blob) = 9");
+        eq(9, CubeSplitRules.FULL_SIZE, "legacy FULL_SIZE remains the larger Magma cap 9");
+        eq(9, CubeSplitRules.BLOB_GROWTH_SIZES.length, "Slime stages Size 0..8 = 9 stages");
+        eq(10, CubeSplitRules.MAGMA_BLOB_GROWTH_SIZES.length, "Magma stages Size 0..9 = 10 stages");
+        check(CubeSplitRules.isGrowthSize(ZombieKind.BLOB, 0)
+                        && CubeSplitRules.isGrowthSize(ZombieKind.BLOB, 8),
+                "Slime stages include Size 0 and Size 8");
+        check(!CubeSplitRules.isGrowthSize(ZombieKind.BLOB, 9), "Size 9 is outside Slime cap 8");
+        check(CubeSplitRules.isGrowthSize(ZombieKind.MAGMA_BLOB, 9), "Magma stages include Size 9");
+        check(!CubeSplitRules.isGrowthSize(ZombieKind.MAGMA_BLOB, 10), "Size 10 is outside Magma cap 9");
+        for (int s = 0; s < CubeSplitRules.BLOB_FULL_SIZE; s++) {
+            eq(s + 1, CubeSplitRules.nextGrowthSize(ZombieKind.BLOB, s), "Slime stage " + s + " -> " + (s + 1));
+        }
+        eq(-1, CubeSplitRules.nextGrowthSize(ZombieKind.BLOB, CubeSplitRules.BLOB_FULL_SIZE),
+                "Slime stops growing at Size 8");
+        for (int s = 0; s < CubeSplitRules.MAGMA_BLOB_FULL_SIZE; s++) {
+            eq(s + 1, CubeSplitRules.nextGrowthSize(ZombieKind.MAGMA_BLOB, s),
+                    "Magma stage " + s + " -> " + (s + 1));
+        }
+        eq(-1, CubeSplitRules.nextGrowthSize(ZombieKind.MAGMA_BLOB, CubeSplitRules.MAGMA_BLOB_FULL_SIZE),
+                "Magma stops growing at Size 9");
+        eq(25_000L, CubeSplitRules.GROW_TOTAL_MILLIS, "growth window ~25 s = 25,000 ms");
+        long slimeGrowthTotal = 0L;
+        for (int s = 0; s < CubeSplitRules.BLOB_FULL_SIZE; s++) {
+            final long delay = CubeSplitRules.growthDelayMillis(ZombieKind.BLOB, s);
+            check(delay > 0L, "Slime step " + s + " growth delay positive");
+            slimeGrowthTotal += delay;
+        }
+        eq(25_000L, slimeGrowthTotal, "Slime growth delays sum to 25 s");
+        long magmaGrowthTotal = 0L;
+        for (int s = 0; s < CubeSplitRules.MAGMA_BLOB_FULL_SIZE; s++) {
+            final long delay = CubeSplitRules.growthDelayMillis(ZombieKind.MAGMA_BLOB, s);
+            check(delay > 0L, "Magma step " + s + " growth delay positive");
+            magmaGrowthTotal += delay;
+        }
+        eq(25_000L, magmaGrowthTotal, "Magma growth delays sum to 25 s");
+        eq(0L, CubeSplitRules.growthDelayMillis(ZombieKind.BLOB, CubeSplitRules.BLOB_FULL_SIZE),
+                "no growth delay after Slime cap 8");
+        eq(0L, CubeSplitRules.growthDelayMillis(ZombieKind.MAGMA_BLOB, CubeSplitRules.MAGMA_BLOB_FULL_SIZE),
+                "no growth delay after Magma cap 9");
+        eq(150.0, ZombieKind.BLOB.maxHealth(), "Slime Blob full HP default 150 (xAlign R47; task-37)");
+        eq(250.0, ZombieKind.MAGMA_BLOB.maxHealth(), "Magma Blob full HP default 250 (xAlign R47; task-37)");
+        eq(0.30, ZombieKind.BLOB.movementSpeed(), "Slime Blob default speed 0.30 (full stage)");
+        eq(0.30, ZombieKind.MAGMA_BLOB.movementSpeed(), "Magma Blob default speed 0.30 (full stage)");
         eq(0.0, ZombieKind.BLOB.attackDamage(), "Slime Blob Attack Power 0.0 (xAlign; manual melee keeps 2.0)");
         eq(0.0, ZombieKind.MAGMA_BLOB.attackDamage(), "Magma Blob Attack Power 0.0 (xAlign; manual melee keeps 3.0)");
         eq(2.0, CubeSplitRules.meleeAttackDamage(ZombieKind.BLOB), "Slime Blob manual melee 2.0 [remake]");
         eq(3.0, CubeSplitRules.meleeAttackDamage(ZombieKind.MAGMA_BLOB), "Magma Blob manual melee 3.0 [remake]");
         eq(0.0, CubeSplitRules.meleeAttackDamage(ZombieKind.MEGA_BLOB), "Mega Blob manual melee 0.0 (xAlign attack 0)");
         eq(0.0, CubeSplitRules.meleeAttackDamage(ZombieKind.MEGA_MAGMA), "Mega Magma manual melee 0.0 (xAlign attack 0)");
-        // [remake] growth attack = independent full-size melee * size / 9.
-        eq(2.0 * 1 / 9, CubeSplitRules.growthAttackDamage(ZombieKind.BLOB, 1), "blob size 1 attack 2/9");
-        eq(2.0 * 2 / 9, CubeSplitRules.growthAttackDamage(ZombieKind.BLOB, 2), "blob size 2 attack 4/9");
-        eq(2.0 * 4 / 9, CubeSplitRules.growthAttackDamage(ZombieKind.BLOB, 4), "blob size 4 attack 8/9");
-        eq(2.0, CubeSplitRules.growthAttackDamage(ZombieKind.BLOB, 9), "blob size 9 attack 2.0 (full)");
-        eq(3.0 * 1 / 9, CubeSplitRules.growthAttackDamage(ZombieKind.MAGMA_BLOB, 1), "magma_blob size 1 attack 1/3");
-        eq(3.0 * 2 / 9, CubeSplitRules.growthAttackDamage(ZombieKind.MAGMA_BLOB, 2), "magma_blob size 2 attack 2/3");
-        eq(3.0 * 4 / 9, CubeSplitRules.growthAttackDamage(ZombieKind.MAGMA_BLOB, 4), "magma_blob size 4 attack 4/3");
-        eq(3.0, CubeSplitRules.growthAttackDamage(ZombieKind.MAGMA_BLOB, 9), "magma_blob size 9 attack 3.0 (full)");
+        // Task-37 stage stats: HP/base anchors, defense, and strictly rising
+        // HP / hitbox / speed / melee / knockback at every stage.
+        eq(25.0, CubeSplitRules.BLOB_BASE_HEALTH, "Slime Blob base HP 25 at Size 0 [remake]");
+        eq(150.0, CubeSplitRules.BLOB_FULL_HEALTH, "Slime Blob full HP 150 at Size 8 (xAlign R47)");
+        eq(50.0, CubeSplitRules.MAGMA_BLOB_BASE_HEALTH, "Magma Blob base HP 50 at Size 0 (R26+ authority)");
+        eq(250.0, CubeSplitRules.MAGMA_BLOB_FULL_HEALTH, "Magma Blob full HP 250 at Size 9 (xAlign R47)");
+        eq(25.0, CubeSplitRules.growthHealth(ZombieKind.BLOB, 0), "Slime Size 0 HP 25");
+        eq(150.0, CubeSplitRules.growthHealth(ZombieKind.BLOB, 8), "Slime Size 8 HP 150");
+        eq(50.0, CubeSplitRules.growthHealth(ZombieKind.MAGMA_BLOB, 0), "Magma Size 0 HP 50");
+        eq(250.0, CubeSplitRules.growthHealth(ZombieKind.MAGMA_BLOB, 9), "Magma Size 9 HP 250");
+        eq(150.0, CubeSplitRules.growthHealth(ZombieKind.BLOB, 99), "Slime oversize HP clamps to 150");
+        eq(250.0, CubeSplitRules.growthHealth(ZombieKind.MAGMA_BLOB, 99), "Magma oversize HP clamps to 250");
+        eq(0.0, CubeSplitRules.growthDefensePoints(ZombieKind.BLOB, 0), "Slime Size 0 defense 0");
+        eq(0.0, CubeSplitRules.growthDefensePoints(ZombieKind.BLOB, 8), "Slime Size 8 defense 0");
+        eq(3.0, CubeSplitRules.growthDefensePoints(ZombieKind.MAGMA_BLOB, 0), "Magma Size 0 defense 3");
+        eq(30.0, CubeSplitRules.growthDefensePoints(ZombieKind.MAGMA_BLOB, 9), "Magma Size 9 defense 30");
+        eq(15.0, CubeSplitRules.growthDefensePoints(ZombieKind.MAGMA_BLOB, 4), "Magma Size 4 defense 3+3*4=15");
+        eq(0.5, CubeSplitRules.growthAttackDamage(ZombieKind.BLOB, 0), "Slime Size 0 melee 0.5 [remake]");
+        eq(2.0, CubeSplitRules.growthAttackDamage(ZombieKind.BLOB, 8), "Slime Size 8 melee 2.0");
+        eq(0.75, CubeSplitRules.growthAttackDamage(ZombieKind.MAGMA_BLOB, 0), "Magma Size 0 melee 0.75 [remake]");
+        eq(3.0, CubeSplitRules.growthAttackDamage(ZombieKind.MAGMA_BLOB, 9), "Magma Size 9 melee 3.0");
+        eq(0.15, CubeSplitRules.growthSpeed(ZombieKind.BLOB, 0), "Slime Size 0 speed 0.15 [remake]");
+        eq(0.30, CubeSplitRules.growthSpeed(ZombieKind.BLOB, 8), "Slime Size 8 speed 0.30");
+        eq(0.15, CubeSplitRules.growthSpeed(ZombieKind.MAGMA_BLOB, 0), "Magma Size 0 speed 0.15 [remake]");
+        eq(0.30, CubeSplitRules.growthSpeed(ZombieKind.MAGMA_BLOB, 9), "Magma Size 9 speed 0.30");
+        eq(0.10, CubeSplitRules.growthKnockback(ZombieKind.BLOB, 0), "Slime Size 0 knockback 0.10 [remake]");
+        eq(0.55, CubeSplitRules.growthKnockback(ZombieKind.BLOB, 8), "Slime Size 8 knockback 0.55");
+        eq(0.15, CubeSplitRules.growthKnockback(ZombieKind.MAGMA_BLOB, 0), "Magma Size 0 knockback 0.15 [remake]");
+        eq(0.70, CubeSplitRules.growthKnockback(ZombieKind.MAGMA_BLOB, 9), "Magma Size 9 knockback 0.70");
+        eq(5, CubeSpawnSafety.edgeBlocks(CubeSplitRules.BLOB_FULL_SIZE), "Slime cap Size 8 hitbox = 5 blocks");
+        eq(6, CubeSpawnSafety.edgeBlocks(CubeSplitRules.MAGMA_BLOB_FULL_SIZE), "Magma cap Size 9 hitbox = 6 blocks");
+        eq(1, CubeSpawnSafety.edgeBlocks(CubeSplitRules.INITIAL_GROWTH_SIZE), "spawn Size 0 hitbox = 1 block");
+        for (final ZombieKind growing : new ZombieKind[] {ZombieKind.BLOB, ZombieKind.MAGMA_BLOB}) {
+            final int cap = CubeSplitRules.maxGrowthSize(growing);
+            double prevHp = -1.0;
+            double prevHitbox = -1.0;
+            double prevSpeed = -1.0;
+            double prevAttack = -1.0;
+            double prevKnockback = -1.0;
+            double prevDefense = -1.0;
+            for (int s = 0; s <= cap; s++) {
+                final double hp = CubeSplitRules.growthHealth(growing, s);
+                final double hitbox = CubeSpawnSafety.HITBOX_PER_SIZE * (s + 1);
+                final double speed = CubeSplitRules.growthSpeed(growing, s);
+                final double attack = CubeSplitRules.growthAttackDamage(growing, s);
+                final double knockback = CubeSplitRules.growthKnockback(growing, s);
+                final double defense = CubeSplitRules.growthDefensePoints(growing, s);
+                check(hp > prevHp, growing.id() + " stage " + s + " HP rises");
+                check(hitbox > prevHitbox, growing.id() + " stage " + s + " hitbox rises");
+                check(speed > prevSpeed, growing.id() + " stage " + s + " speed rises");
+                check(attack > prevAttack, growing.id() + " stage " + s + " melee rises");
+                check(knockback > prevKnockback, growing.id() + " stage " + s + " knockback rises");
+                if (growing == ZombieKind.BLOB) {
+                    eq(0.0, defense, "Slime stage " + s + " defense stays 0");
+                } else {
+                    check(defense > prevDefense, "Magma stage " + s + " defense rises");
+                    eq(3.0 + 3.0 * s, defense, "Magma stage " + s + " defense = 3+3*size");
+                }
+                prevHp = hp;
+                prevHitbox = hitbox;
+                prevSpeed = speed;
+                prevAttack = attack;
+                prevKnockback = knockback;
+                prevDefense = defense;
+            }
+        }
+        // Fixed small Magma Cube (Molten summon): 60 HP / defense 6 / fast.
+        eq(60.0, CubeSplitRules.MAGMA_CUBE_HEALTH, "fixed Magma Cube HP 60");
+        eq(6.0, CubeSplitRules.MAGMA_CUBE_DEFENSE, "fixed Magma Cube defense 6");
+        check(CubeSplitRules.MAGMA_CUBE_SPEED > CubeSplitRules.MAGMA_BLOB_FULL_SPEED,
+                "fixed Magma Cube is fast (0.42 > full Magma 0.30) [remake]");
+        eq(2.0 / 3.0, CubeSplitRules.MAGMA_CUBE_MELEE_DAMAGE, "fixed Magma Cube melee 2/3 [remake]");
+        eq(0.45, CubeSplitRules.MAGMA_CUBE_KNOCKBACK, "fixed Magma Cube knockback 0.45 [remake]");
+        check(!CubeSplitRules.grows(ZombieKind.MEGA_BLOB) && !CubeSplitRules.grows(ZombieKind.MEGA_MAGMA),
+                "Mega kings stay outside the ordinary growth curves");
         // Earthworm: the Worm Zombie death summon kind exists and is not a round kind.
         eq(ZombieKind.EARTHWORM, ZombieKind.byId("earthworm"), "earthworm kind exists");
         check(!CubeSplitRules.grows(ZombieKind.EARTHWORM), "earthworm is not a growing cube");
-        // 16:0x UFO airdrop rule: from round 12 on, the FIRST wave of the round
-        // is dropped from the sky (slow falling); other rounds/waves unchanged.
-        check(!UfoDropRules.isDropRound(11), "round 11 has no UFO drop");
-        check(UfoDropRules.isDropRound(12), "round 12 has a UFO drop");
-        check(UfoDropRules.isDropRound(30), "round 30 has a UFO drop");
-        check(UfoDropRules.isAirdropKind(ZombieKind.SENTINEL), "only Sentinel is UFO-airdropped (tofix3)");
-        check(!UfoDropRules.isAirdropKind(ZombieKind.ALIEN), "Alien spawns normally");
-        check(!UfoDropRules.isAirdropKind(ZombieKind.GIANT_DIAMOND), "R30 diamond giant is NOT airdropped (street point)");
-        check(!UfoDropRules.isAirdropKind(ZombieKind.WORM_ZOMBIE), "Worm Zombie spawns normally");
-        check(!UfoDropRules.isAirdropKind(ZombieKind.BLOB), "blob spawns normally");
-        eq(12, UfoDropRules.FROM_ROUND, "UFO airdrop starts at round 12");
+        // task-39 / lead-confirmed route: R10+ central UFO; wave0 of every
+        // R10+ round is a whole-wave ordinary airdrop with the existing wave
+        // kinds/counts unchanged; other waves are normal; Sentinel is always
+        // UFO-only and never window-spawned.
+        eq(10, UfoDropRules.FROM_ROUND, "UFO airdrop starts at R10 (task-39)");
+        check(!UfoDropRules.isDropRound(9), "round 9 has no UFO airdrop");
+        check(UfoDropRules.isDropRound(10), "round 10 has a UFO airdrop");
+        check(UfoDropRules.isDropRound(30), "round 30 has a UFO airdrop");
+        check(!UfoDropRules.isDropWave(9, 0), "R9 wave0 is not a UFO drop wave");
+        check(UfoDropRules.isDropWave(10, 0), "R10 wave0 is the whole-wave UFO drop");
+        check(!UfoDropRules.isDropWave(10, 1), "R10 wave1 is normal");
+        check(!UfoDropRules.isDropWave(30, 1), "R30 wave1 is normal");
+        check(UfoDropRules.isAirdropKind(ZombieKind.SENTINEL),
+                "Sentinel is the always-UFO kind (tofix3: never window-spawned)");
+        check(!UfoDropRules.isAirdropKind(ZombieKind.ALIEN), "Alien is not itself an always-airdrop kind");
+        check(UfoDropRules.shouldAirdrop(10, 0, ZombieKind.ALIEN),
+                "R10 wave0 ordinary Alien is dropped from the UFO");
+        check(UfoDropRules.shouldAirdrop(10, 0, ZombieKind.GIANT_DIAMOND)
+                        && UfoDropRules.shouldAirdrop(10, 0, ZombieKind.WORM_ZOMBIE)
+                        && UfoDropRules.shouldAirdrop(10, 0, ZombieKind.BLOB),
+                "whole R10+ wave0 composition is airdropped using existing wave counts");
+        check(!UfoDropRules.shouldAirdrop(10, 1, ZombieKind.ALIEN)
+                        && !UfoDropRules.shouldAirdrop(9, 0, ZombieKind.ALIEN),
+                "later waves and R<10 ordinary kinds spawn normally");
+        check(!UfoDropRules.shouldAirdrop(18, 0, ZombieKind.GHAST)
+                        && !UfoDropRules.shouldAirdrop(25, 0, ZombieKind.MEGA_BLOB)
+                        && !UfoDropRules.shouldAirdrop(35, 0, ZombieKind.MEGA_MAGMA)
+                        && !UfoDropRules.shouldAirdrop(101, 0, ZombieKind.WORLD_ENDER),
+                "stationary/fixed-spawn kinds keep existing paths (Ghast / Mega kings / R101 World Ender)");
+        check(UfoDropRules.shouldAirdrop(10, 0, ZombieKind.SENTINEL)
+                        && UfoDropRules.shouldAirdrop(10, 3, ZombieKind.SENTINEL)
+                        && UfoDropRules.shouldAirdrop(30, 2, ZombieKind.SENTINEL),
+                "Sentinel is airdropped in any wave/round and never window-spawned");
         // Vanilla 2 + rand(3) children: roll 0/1/2 -> 2/3/4.
         eq(2, CubeSplitRules.childCount(0), "roll 0 -> 2 children");
         eq(3, CubeSplitRules.childCount(1), "roll 1 -> 3 children");
@@ -1236,18 +1425,8 @@ public final class M5RoundSelfTest {
                 "roll 3 is out of range");
         expectThrows(IllegalArgumentException.class, () -> CubeSplitRules.childCount(-1),
                 "negative roll is out of range");
-        // Growth health: captured Size 9 = 140 (blob) / 206 (magma_blob);
-        // earlier stages 1/2/4 keep the old vanilla size² placeholders [remake].
-        // Split-chain health is separate (splitHealth, unchanged).
-        eq(140.0, CubeSplitRules.growthHealth(ZombieKind.BLOB, 9), "Size 9 blob hp 140 (capture lower tier [remake])");
-        eq(206.0, CubeSplitRules.growthHealth(ZombieKind.MAGMA_BLOB, 9), "Size 9 magma_blob hp 206 (capture)");
-        eq(16.0, CubeSplitRules.growthHealth(ZombieKind.BLOB, 4), "size 4 blob hp 16 (old size² placeholder)");
-        eq(16.0, CubeSplitRules.growthHealth(ZombieKind.MAGMA_BLOB, 4), "size 4 magma_blob hp 16 (old size² placeholder)");
-        eq(4.0, CubeSplitRules.growthHealth(ZombieKind.BLOB, 2), "size 2 hp 4");
-        eq(1.0, CubeSplitRules.growthHealth(ZombieKind.MAGMA_BLOB, 1), "size 1 hp 1");
-        eq(140.0, CubeSplitRules.BLOB_FULL_HEALTH, "blob full-health constant 140");
-        eq(206.0, CubeSplitRules.MAGMA_BLOB_FULL_HEALTH, "magma_blob full-health constant 206");
-        // Attack damage scales down with the child size (placeholder base never exceeded).
+        // Split-chain health remains separate (splitHealth, unchanged); the
+        // legacy scaledAttackDamage helper still serves Mega split children.
         eq(4.0, CubeSplitRules.scaledAttackDamage(8.0, 8, 4), "mega 8 dmg -> size 4 child 4.0");
         eq(2.0, CubeSplitRules.scaledAttackDamage(8.0, 8, 2), "mega 8 dmg -> size 2 child 2.0");
         eq(1.0, CubeSplitRules.scaledAttackDamage(8.0, 8, 1), "mega 8 dmg -> size 1 child 1.0");
@@ -1341,24 +1520,138 @@ public final class M5RoundSelfTest {
         }
     }
 
-    // ------------------------------------ 17:5x Giant spawn warning sounds
+    // ------------------------- task-39 shared UFO / Giant warning sounds
 
     private static void testGiantWarningSequence() {
-        eq(180, GiantWarningSequence.WARNING_LEAD_TICKS, "warning lead = 180 ticks (9.0 s)");
-        eq(6, GiantWarningSequence.convertedCount(), "six converted plays");
-        eq(List.of(0, 20, 40, 80, 100, 120), java.util.Arrays.stream(GiantWarningSequence.convertedOffsets())
-                .boxed().toList(), "converted offsets 0/20/40/80/100/120 ticks");
-        eq(180, GiantWarningSequence.CURE_OFFSET_TICKS, "cure at +180 ticks (= spawn)");
-        eq(2.0f, GiantWarningSequence.CONVERTED_PITCH, "converted pitch 2.0");
-        eq(0.5f, GiantWarningSequence.CURE_PITCH, "cure pitch 0.5");
-        eq(20, GiantWarningSequence.startDelayTicks(200), "wave at 10 s -> warning starts 1 s after round start");
-        eq(-80, GiantWarningSequence.startDelayTicks(100), "wave at 5 s cannot carry the full warning");
-        check(GiantWarningSequence.fits(200), "10 s wave fits the 9 s warning");
-        check(!GiantWarningSequence.fits(100), "5 s wave does not fit");
-        // round-trip: last converted + 60 ticks of silence == cure == wave moment
-        final int[] offs = GiantWarningSequence.convertedOffsets();
-        eq(GiantWarningSequence.CURE_OFFSET_TICKS, offs[offs.length - 1] + 60,
-                "60 ticks of silence between the last converted and the cure");
+        // Exact values from verify/2026-12-20_ufo_giant_warning_audio_analysis.md.
+        eq("minecraft:entity.elder_guardian.curse", ElderGuardianWarningSequence.SOUND_ID,
+                "shared warning sound id entity.elder_guardian.curse");
+        eq(1.4f, ElderGuardianWarningSequence.PITCH, "warning pitch 1.4");
+        eq(1.0f, ElderGuardianWarningSequence.VOLUME, "warning volume 1.0");
+        eq(170, ElderGuardianWarningSequence.LEAD_TICKS, "15-sound sequence lead = 170 ticks (8.5 s)");
+        eq(15, ElderGuardianWarningSequence.TOTAL_SOUNDS, "5 groups × 3 sounds = 15 sounds");
+        eq(15, ElderGuardianWarningSequence.soundCount(), "soundCount = 15");
+        eq(List.of(0, 5, 10, 40, 45, 50, 80, 85, 90, 120, 125, 130, 160, 165, 170),
+                java.util.Arrays.stream(ElderGuardianWarningSequence.offsets()).boxed().toList(),
+                "exact 15 tick list 0,5,10,40,45,50,80,85,90,120,125,130,160,165,170");
+        eq(List.of(0, 40, 80, 120, 160),
+                java.util.Arrays.stream(ElderGuardianWarningSequence.groupStartTicks()).boxed().toList(),
+                "five group starts 0/40/80/120/160");
+        eq(List.of(0, 5, 10),
+                java.util.Arrays.stream(ElderGuardianWarningSequence.subOffsets()).boxed().toList(),
+                "three sub-offsets 0/5/10 inside each group");
+        eq(30, ElderGuardianWarningSequence.UFO_SILENCE_BEFORE_WAVE_TICKS,
+                "R10 wave0 at 200 ticks leaves 30 ticks of silence after tick 170");
+        final int[] offsets = ElderGuardianWarningSequence.offsets();
+        eq(ElderGuardianWarningSequence.LEAD_TICKS, offsets[offsets.length - 1],
+                "last sound tick equals lead 170");
+        for (int i = 1; i < offsets.length; i++) {
+            check(offsets[i] > offsets[i - 1], "sound offsets are strictly ascending");
+            final int delta = offsets[i] - offsets[i - 1];
+            if (i % 3 != 0) {
+                eq(5, delta, "within-group spacing is 5 ticks");
+            }
+        }
+        eq(30, offsets[3] - offsets[2], "gap between group 1 last (10) and group 2 first (40) = 30 ticks");
+        eq(30, offsets[12] - offsets[11],
+                "gap between last sound of group 4 (130) and first of group 5 (160) = 30 ticks");
+
+        // Giant: startDelay = max(0, waveAtTicks - 170); last sound lands at wave when >=170.
+        eq(30, ElderGuardianWarningSequence.giantStartDelayTicks(200),
+                "Giant wave at 200t -> warning starts 30t (last at 200t)");
+        eq(170, ElderGuardianWarningSequence.giantStartDelayTicks(340),
+                "Giant wave at 340t -> warning starts 170t (last at 340t)");
+        eq(0, ElderGuardianWarningSequence.giantStartDelayTicks(100),
+                "Giant wave before 170t clamps start to 0 (never negative)");
+        eq(0, ElderGuardianWarningSequence.giantStartDelayTicks(170),
+                "Giant wave exactly 170t starts at 0 (last at 170t)");
+        eq(0, ElderGuardianWarningSequence.giantStartDelayTicks(-20),
+                "negative waveAt clamps start to 0");
+        eq(0, ElderGuardianWarningSequence.UFO_START_TICK, "UFO warning starts at round tick 0");
+        eq(List.of(0), ElderGuardianWarningSequence.planWarningStarts(true),
+                "R10+ round with no Giant plays the UFO warning once at tick 0");
+        eq(List.of(0), ElderGuardianWarningSequence.planWarningStarts(true, 200),
+                "R30 wave0 Giant warning (would start 30) is deduped against UFO 0..170");
+        eq(List.of(0), ElderGuardianWarningSequence.planWarningStarts(true, 100),
+                "early Giant warning (clamped 0) is deduped against UFO warning");
+        eq(List.of(0, 230), ElderGuardianWarningSequence.planWarningStarts(true, 200, 400),
+                "R10+ keeps UFO at 0, skips overlapping wave0 Giant, keeps non-overlapping 400t Giant at 230");
+        eq(List.of(0, 230), ElderGuardianWarningSequence.planWarningStarts(true, 400),
+                "R10+ UFO at 0 does not overlap Giant at 400t -> start 230");
+        eq(List.of(30, 230), ElderGuardianWarningSequence.planWarningStarts(false, 200, 400),
+                "non-UFO Giant round: starts 30 and 230 (non-overlapping windows)");
+        eq(List.of(30), ElderGuardianWarningSequence.planWarningStarts(false, 200, 250),
+                "non-UFO Giant round: overlapping second Giant warning is skipped");
+        eq(List.of(0), ElderGuardianWarningSequence.planWarningStarts(false, 100, 200),
+                "non-UFO Giant round: early clamp start 0 dedups overlapping wave at 200t");
+        eq(List.of(), ElderGuardianWarningSequence.planWarningStarts(false),
+                "no UFO and no Giant -> no warnings");
+        eq(java.util.List.of(0, 5, 10), java.util.Arrays.stream(offsets, 0, 3).boxed().toList(),
+                "first group ticks 0/5/10");
+        eq(java.util.List.of(160, 165, 170), java.util.Arrays.stream(offsets, 12, 15).boxed().toList(),
+                "last group ticks 160/165/170");
+    }
+
+    // ------------------------- task-39 UFO visual geometry / density
+
+    private static void testUfoVisualRules() {
+        eq(8, UfoVisualRules.BEAM_HEIGHT_DEFAULT, "beam_height constant default = 8 (lead-confirmed)");
+        eq(0, UfoVisualRules.CENTER_X, "UFO centre x=0");
+        eq(103, UfoVisualRules.CENTER_Y, "UFO centre y=103");
+        eq(12, UfoVisualRules.CENTER_Z, "UFO centre z=12");
+        eq(104, UfoVisualRules.BEAM_START_Y, "beam starts at y=104");
+        eq(8, UfoVisualRules.columnCount(), "eight anchor/curtain columns");
+        eq(1.0, UfoVisualRules.TOP_DENSITY, "top density 100% from user spec");
+        eq(0.6, UfoVisualRules.MIDDLE_DENSITY, "middle density ~60% from user spec");
+        eq(0.3, UfoVisualRules.BOTTOM_DENSITY, "bottom density ~30% from user spec");
+        eq(0x00FF00, UfoVisualRules.PARTICLE_COLOR_RGB, "pure green particle default (source gives no RGB)");
+
+        final java.util.Set<String> stones = new java.util.HashSet<>();
+        for (final UfoVisualRules.Point p : UfoVisualRules.smoothStonePositions()) {
+            eq(104, p.y(), "smooth_stone anchor is at y=104");
+            check(stones.add(p.x() + "," + p.y() + "," + p.z()), "stone anchor is unique");
+        }
+        eq(8, stones.size(), "exactly eight smooth_stone anchors");
+        for (final String expected : List.of(
+                "-3,104,9", "3,104,9", "-3,104,15", "3,104,15",
+                "-4,104,12", "4,104,12", "0,104,8", "0,104,16")) {
+            check(stones.contains(expected), "smooth_stone anchor present: " + expected);
+        }
+
+        eq(1.0, UfoVisualRules.densityAtLayer(0, 8), "layer0 top density 1.0");
+        eq(1.0, UfoVisualRules.densityAtLayer(2, 8), "layer2 still top third 1.0");
+        eq(0.6, UfoVisualRules.densityAtLayer(3, 8), "layer3 middle third density 0.6");
+        eq(0.6, UfoVisualRules.densityAtLayer(5, 8), "layer5 middle third density 0.6");
+        eq(0.3, UfoVisualRules.densityAtLayer(6, 8), "layer6 bottom third density 0.3");
+        eq(0.3, UfoVisualRules.densityAtLayer(7, 8), "layer7 bottom density 0.3");
+        eq(0.0, UfoVisualRules.densityAtLayer(0, 0), "zero beam height has no panes");
+        eq(8, UfoVisualRules.paneCountAtLayer(0, 8), "top layer = 8 panes (100% of 8 columns)");
+        eq(5, UfoVisualRules.paneCountAtLayer(3, 8), "middle layer = round(0.6×8) = 5 panes");
+        eq(2, UfoVisualRules.paneCountAtLayer(6, 8), "bottom layer = round(0.3×8) = 2 panes");
+        eq(43, UfoVisualRules.defaultPanePositions().size(),
+                "default height 8 curtain = 3×8 top + 3×5 middle + 2×2 bottom = 43 panes");
+        eq(103, UfoVisualRules.paneY(0), "top pane layer y=103 (anchors occupy y=104; beam downwards)");
+        eq(96, UfoVisualRules.bottomPaneY(8), "height 8 lowest pane y=96");
+
+        final java.util.Set<String> columns = new java.util.HashSet<>();
+        for (final int[] xz : UfoVisualRules.anchorColumns()) {
+            columns.add(xz[0] + "," + xz[1]);
+        }
+        final java.util.Set<String> panes = new java.util.HashSet<>();
+        for (final UfoVisualRules.Pane p : UfoVisualRules.defaultPanePositions()) {
+            check(columns.contains(p.x() + "," + p.z()),
+                    "pane is on one of the eight named anchor columns");
+            check(p.y() >= 96 && p.y() <= 103, "default pane y stays in 96..103 below anchors");
+            check(panes.add(p.x() + "," + p.y() + "," + p.z()), "pane position is unique");
+        }
+        eq(43, panes.size(), "all 43 default panes are distinct");
+        final List<UfoVisualRules.Pane> taller = UfoVisualRules.panePositions(10);
+        check(!taller.isEmpty() && UfoVisualRules.bottomPaneY(10) == 94,
+                "beam_height is adjustable: height 10 extends panes down to y=94");
+        check(UfoVisualRules.panePositions(10).stream().anyMatch(p -> p.y() == 94),
+                "height 10 includes a pane at y=94");
+        check(UfoVisualRules.panePositions(0).size() == UfoVisualRules.panePositions(1).size(),
+                "beam_height <=0 clamps to one layer for safe placement");
     }
 
     // -------------------------------------- 16:59 tofix3 / rainbow armour
@@ -1541,6 +1834,212 @@ public final class M5RoundSelfTest {
         eq("GOLDEN_SWORD", ZombieRoundStats.mainHandForRound(ZombieKind.RAINBOW_GIANT, 95, 3, 22), "R95 first rainbow Giant (22 s) golden sword");
         eq("DIAMOND_SWORD", ZombieRoundStats.mainHandForRound(ZombieKind.RAINBOW_GIANT, 95, 4, 26), "R95 second rainbow Giant (26 s) diamond sword");
         eq("DIAMOND_SWORD", ZombieRoundStats.mainHandForRound(ZombieKind.RAINBOW_GIANT, 95, 5, 30), "R95 third rainbow Giant (30 s) diamond sword");
+    }
+
+    // ------------------------------------ task-51 movement speed staircase
+
+    /**
+     * 2026-12-20 task-51: xAlign per-round Speed table. Values are held until
+     * the next step and never interpolated. Rows with endpoint-only handoff
+     * data use documented [remake] transition rounds; unanchored kinds keep
+     * their ZombieKind base speed. Also pins the stationary-kind set used by
+     * {@code ZombieManager} for Ghast / Blaze / Mega Blob / World Ender.
+     */
+    private static void testMovementSpeedRules() {
+        // Alien: exact R1 / R50 anchors; staircase, not linear interpolation.
+        eq(0.25, ZombieRoundStats.movementSpeed(ZombieKind.ALIEN, 0),
+                "Alien R0 clamps to R1 speed 0.25");
+        eq(0.25, ZombieRoundStats.movementSpeed(ZombieKind.ALIEN, 1), "Alien R1 speed 0.25");
+        eq(0.25, ZombieRoundStats.movementSpeed(ZombieKind.ALIEN, 25),
+                "Alien R25 still 0.25 (held, NOT interpolated toward 0.38)");
+        eq(0.25, ZombieRoundStats.movementSpeed(ZombieKind.ALIEN, 49),
+                "Alien R49 still 0.25 (before R50 step)");
+        eq(0.38, ZombieRoundStats.movementSpeed(ZombieKind.ALIEN, 50), "Alien R50 steps to 0.38");
+        eq(0.38, ZombieRoundStats.movementSpeed(ZombieKind.ALIEN, 51), "Alien R51 holds 0.38");
+        eq(0.38, ZombieRoundStats.movementSpeed(ZombieKind.ALIEN, 105), "Alien R105 holds 0.38");
+        eq(0.25, ZombieRoundStats.movementSpeed(ZombieKind.ALIEN, 1, 0, 10),
+                "Alien R1 wave context leaves the round staircase at 0.25");
+        eq(0.38, ZombieRoundStats.movementSpeed(ZombieKind.ALIEN, 50, 0, 10),
+                "Alien R50 wave context leaves the round staircase at 0.38");
+
+        // Eye Hunter: endpoints 0.33 -> 0.37; step round 50 is [remake].
+        eq(0.33, ZombieRoundStats.movementSpeed(ZombieKind.EYE_HUNTER, 1), "Eye Hunter R1 0.33");
+        eq(0.33, ZombieRoundStats.movementSpeed(ZombieKind.EYE_HUNTER, 25), "Eye Hunter R25 holds 0.33");
+        eq(0.33, ZombieRoundStats.movementSpeed(ZombieKind.EYE_HUNTER, 49), "Eye Hunter R49 holds 0.33");
+        eq(0.37, ZombieRoundStats.movementSpeed(ZombieKind.EYE_HUNTER, 50),
+                "Eye Hunter R50 steps to 0.37 [remake step]");
+        eq(0.37, ZombieRoundStats.movementSpeed(ZombieKind.EYE_HUNTER, 79), "Eye Hunter R79 0.37");
+        eq(0.37, ZombieRoundStats.movementSpeed(ZombieKind.EYE_HUNTER, 105), "Eye Hunter R105 holds 0.37");
+
+        // Pig Zombie: R16 waves alternate 0.32 / 0.33 (even waveIndex -> 0.32).
+        for (int wave = 0; wave < 6; wave++) {
+            eq((wave & 1) == 0 ? 0.32 : 0.33,
+                    ZombieRoundStats.movementSpeed(ZombieKind.PIG_ZOMBIE, 16, wave, -1),
+                    "Pig Zombie R16 waveIndex " + wave + " alternates 0.32/0.33");
+        }
+        eq(0.32, ZombieRoundStats.movementSpeed(ZombieKind.PIG_ZOMBIE, 16),
+                "Pig Zombie R16 without wave context defaults to wave 0 0.32");
+        eq(0.32, ZombieRoundStats.movementSpeed(ZombieKind.PIG_ZOMBIE, 16, -1, 10),
+                "Pig R16 waveAt 10s -> 0.32");
+        eq(0.33, ZombieRoundStats.movementSpeed(ZombieKind.PIG_ZOMBIE, 16, -1, 16),
+                "Pig R16 waveAt 16s -> 0.33");
+        eq(0.32, ZombieRoundStats.movementSpeed(ZombieKind.PIG_ZOMBIE, 16, -1, 22),
+                "Pig R16 waveAt 22s -> 0.32");
+        eq(0.33, ZombieRoundStats.movementSpeed(ZombieKind.PIG_ZOMBIE, 16, -1, 27),
+                "Pig R16 waveAt 27s -> 0.33");
+        eq(0.32, ZombieRoundStats.movementSpeed(ZombieKind.PIG_ZOMBIE, 16, -1, 33),
+                "Pig R16 waveAt 33s -> 0.32");
+        eq(0.33, ZombieRoundStats.movementSpeed(ZombieKind.PIG_ZOMBIE, 16, -1, 38),
+                "Pig R16 waveAt 38s -> 0.33");
+        eq(0.33, ZombieRoundStats.movementSpeed(ZombieKind.PIG_ZOMBIE, 15),
+                "Pig Zombie R15 falls back to kind base 0.33 [remake/pending]");
+
+        // Giants (all four kinds): 0.41 -> 0.46; R50 step is [remake].
+        for (final ZombieKind giant : new ZombieKind[] {ZombieKind.GIANT, ZombieKind.GIANT_IRON,
+                ZombieKind.GIANT_DIAMOND, ZombieKind.RAINBOW_GIANT}) {
+            eq(0.41, ZombieRoundStats.movementSpeed(giant, 15), giant.id() + " R15 speed 0.41");
+            eq(0.41, ZombieRoundStats.movementSpeed(giant, 49), giant.id() + " R49 holds 0.41");
+            eq(0.46, ZombieRoundStats.movementSpeed(giant, 50),
+                    giant.id() + " R50 steps to 0.46 [remake step]");
+            eq(0.46, ZombieRoundStats.movementSpeed(giant, 100), giant.id() + " R100 holds 0.46");
+        }
+
+        // Constant speed anchors.
+        eq(0.70, ZombieRoundStats.movementSpeed(ZombieKind.GHAST, 1), "Ghast constant 0.70");
+        eq(0.70, ZombieRoundStats.movementSpeed(ZombieKind.GHAST, 45), "Ghast R45 still 0.70");
+        eq(0.495, ZombieRoundStats.movementSpeed(ZombieKind.THE_OLD_ONE, 40), "The Old One R40 0.495");
+        eq(0.495, ZombieRoundStats.movementSpeed(ZombieKind.THE_OLD_ONE, 102),
+                "The Old One R102 (paper variant) still 0.495");
+        eq(0.70, ZombieRoundStats.movementSpeed(ZombieKind.MEGA_BLOB, 25), "Mega Blob R25 0.70");
+        eq(0.70, ZombieRoundStats.movementSpeed(ZombieKind.MEGA_BLOB, 56), "Mega Blob R56 0.70");
+        eq(0.42, ZombieRoundStats.movementSpeed(ZombieKind.MEGA_MAGMA, 35), "Mega Magma R35 0.42");
+        eq(0.42, ZombieRoundStats.movementSpeed(ZombieKind.MEGA_MAGMA, 57), "Mega Magma R57 0.42");
+        eq(0.25, ZombieRoundStats.movementSpeed(ZombieKind.WORLD_ENDER, 101), "World Ender R101 0.25");
+        // Task-37 cross-check: Worm / Earthworm speed rules are intentionally
+        // unchanged. Earthworm base stays 0.465; vanilla baby adds +0.05
+        // (~0.515 effective) at runtime per the §43.8 discrepancy note, not
+        // baked into this base value.
+        eq(0.36, ZombieRoundStats.movementSpeed(ZombieKind.WORM_ZOMBIE, 64),
+                "Worm Zombie speed stays 0.36 (no task-37 change)");
+        eq(0.465, ZombieRoundStats.movementSpeed(ZombieKind.EARTHWORM, 64),
+                "Earthworm base speed stays 0.465 (vanilla baby +0.05 remains runtime-only)");
+
+        // Da Bomb: 0.45 -> 0.495; R86 step is [remake].
+        eq(0.45, ZombieRoundStats.movementSpeed(ZombieKind.DA_BOMB, 66), "Da Bomb R66 0.45");
+        eq(0.45, ZombieRoundStats.movementSpeed(ZombieKind.DA_BOMB, 85), "Da Bomb R85 holds 0.45");
+        eq(0.495, ZombieRoundStats.movementSpeed(ZombieKind.DA_BOMB, 86),
+                "Da Bomb R86 steps to 0.495 [remake step]");
+        eq(0.495, ZombieRoundStats.movementSpeed(ZombieKind.DA_BOMB, 96), "Da Bomb R96 holds 0.495");
+
+        // Iron Golem: handoff lists R20W2 / R31W2 / R41 / R41W2 contexts but
+        // no numeric speed values -> base 0.25 pending the authoritative table.
+        eq(0.25, ZombieRoundStats.movementSpeed(ZombieKind.IRON_GOLEM, 20, 1, 15),
+                "Iron Golem R20W2 fallback 0.25 [pending]");
+        eq(0.25, ZombieRoundStats.movementSpeed(ZombieKind.IRON_GOLEM, 31, 1, 22),
+                "Iron Golem R31W2 fallback 0.25 [pending]");
+        eq(0.25, ZombieRoundStats.movementSpeed(ZombieKind.IRON_GOLEM, 41, 0, 10),
+                "Iron Golem R41 fallback 0.25 [pending]");
+        eq(0.25, ZombieRoundStats.movementSpeed(ZombieKind.IRON_GOLEM, 41, 1, 21),
+                "Iron Golem R41W2 fallback 0.25 [pending]");
+
+        // Every unanchored kind keeps its current ZombieKind base speed.
+        final EnumSet<ZombieKind> tabulated = EnumSet.of(ZombieKind.ALIEN, ZombieKind.EYE_HUNTER,
+                ZombieKind.PIG_ZOMBIE, ZombieKind.GHAST, ZombieKind.GIANT, ZombieKind.GIANT_IRON,
+                ZombieKind.GIANT_DIAMOND, ZombieKind.RAINBOW_GIANT, ZombieKind.THE_OLD_ONE,
+                ZombieKind.DA_BOMB, ZombieKind.MEGA_BLOB, ZombieKind.MEGA_MAGMA,
+                ZombieKind.WORLD_ENDER, ZombieKind.IRON_GOLEM);
+        for (final ZombieKind kind : ZombieKind.values()) {
+            if (tabulated.contains(kind)) {
+                continue;
+            }
+            eq(kind.movementSpeed(), ZombieRoundStats.movementSpeed(kind, 1),
+                    kind.id() + " R1 keeps base speed [remake/pending]");
+            eq(kind.movementSpeed(), ZombieRoundStats.movementSpeed(kind, 99, 1, 16),
+                    kind.id() + " R99 keeps base speed [remake/pending]");
+        }
+        for (final ZombieKind kind : tabulated) {
+            eq(kind.movementSpeed(), ZombieRoundStats.movementSpeed(kind, 105),
+                    kind.id() + " enum default equals late speed anchor");
+        }
+
+        // Task-51 stationary classification used by ZombieManager.
+        final EnumSet<ZombieKind> stationary = EnumSet.of(ZombieKind.GHAST,
+                ZombieKind.BLAZE, ZombieKind.MEGA_BLOB, ZombieKind.WORLD_ENDER);
+        for (final ZombieKind kind : ZombieKind.values()) {
+            eq(stationary.contains(kind), ZombieRoundStats.isStationaryKind(kind),
+                    kind.id() + " stationary classification");
+        }
+    }
+
+    // ------------------------------------ task-36 fire immunity / defense check
+
+    /**
+     * 2026-12-20 task-36: Pig Zombie + ordinary Magma Blob fire immunity
+     * classification; ordinary Magma Blob defense 3–30 mapped through the flat
+     * 1.8 armor rule; Molten Zombie existing attack/HP anchors confirmed.
+     * Mega Magma's defense table belongs to task-40 and is deliberately not
+     * reimplemented here.
+     */
+    private static void testTask36Rules() {
+        check(ZombieRoundStats.isFireImmune(ZombieKind.PIG_ZOMBIE),
+                "Pig Zombie is permanently fire-immune");
+        check(ZombieRoundStats.isFireImmune(ZombieKind.MAGMA_BLOB),
+                "ordinary Magma Blob kind is fire-immune (covers fixed Magma Cube and chain children sharing this kind)");
+        check(!ZombieRoundStats.isFireImmune(ZombieKind.ALIEN), "Alien is not fire-immune");
+        check(!ZombieRoundStats.isFireImmune(ZombieKind.BLOB), "Slime Blob is not fire-immune");
+        check(!ZombieRoundStats.isFireImmune(ZombieKind.MEGA_BLOB), "Mega Blob is not fire-immune");
+        check(!ZombieRoundStats.isFireImmune(ZombieKind.MEGA_MAGMA),
+                "MEGA_MAGMA king is outside task-36's ordinary Magma scope");
+        check(!ZombieRoundStats.isFireImmune(null), "null kind is not fire-immune");
+        for (final ZombieKind kind : ZombieKind.values()) {
+            eq(kind == ZombieKind.PIG_ZOMBIE || kind == ZombieKind.MAGMA_BLOB,
+                    ZombieRoundStats.isFireImmune(kind),
+                    kind.id() + " fire-immunity classification");
+        }
+
+        // Ordinary Magma Blob defense 3–30 per growth Size (task-37 apply /
+        // task-36 authority): Slime stays 0; Magma = 3 + 3×Size.
+        for (final ZombieKind kind : new ZombieKind[] {ZombieKind.BLOB, ZombieKind.MAGMA_BLOB}) {
+            final int cap = CubeSplitRules.maxGrowthSize(kind);
+            double prevDefense = -1.0;
+            double prevFactor = -1.0;
+            for (int size = 0; size <= cap; size++) {
+                final double defense = CubeSplitRules.growthDefensePoints(kind, size);
+                final double factor = DamageReductionRules.armorReductionFactor(defense, 6.0, 0.0);
+                if (kind == ZombieKind.BLOB) {
+                    eq(0.0, defense, "Slime Size " + size + " defense 0");
+                    eq(0.0, factor, "Slime Size " + size + " takes no flat armor reduction");
+                } else {
+                    eq(3.0 + 3.0 * size, defense, "Magma Size " + size + " defense = 3 + 3×Size");
+                    check(defense > prevDefense, "Magma Size " + size + " defense rises");
+                    check(factor >= prevFactor, "Magma Size " + size + " armor factor non-decreasing");
+                }
+                prevDefense = defense;
+                prevFactor = factor;
+            }
+        }
+        check(Math.abs(DamageReductionRules.armorReductionFactor(
+                CubeSplitRules.growthDefensePoints(ZombieKind.MAGMA_BLOB, 0), 6.0, 0.0) - 0.12) < 1e-9,
+                "ordinary Magma Size 0 defense 3 -> 12% flat reduction");
+        check(Math.abs(DamageReductionRules.armorReductionFactor(
+                CubeSplitRules.growthDefensePoints(ZombieKind.MAGMA_BLOB, 5), 6.0, 0.0) - 0.72) < 1e-9,
+                "ordinary Magma Size 5 defense 18 -> 72% flat reduction");
+        check(Math.abs(DamageReductionRules.armorReductionFactor(
+                CubeSplitRules.growthDefensePoints(ZombieKind.MAGMA_BLOB, 6), 6.0, 0.0) - 0.80) < 1e-9,
+                "ordinary Magma Size 6 defense 21 -> capped 80% flat reduction");
+        check(Math.abs(DamageReductionRules.armorReductionFactor(
+                CubeSplitRules.growthDefensePoints(ZombieKind.MAGMA_BLOB, 9), 6.0, 0.0) - 0.80) < 1e-9,
+                "ordinary Magma Size 9 defense 30 -> capped 80% flat reduction");
+        check(Math.abs(DamageReductionRules.applyArmor(
+                CubeSplitRules.growthDefensePoints(ZombieKind.MAGMA_BLOB, 9), 10.0, 0.0) - 2.0) < 1e-9,
+                "ordinary Magma Size 9: 10 raw -> 2.0 after flat 80% armor");
+
+        // Molten Zombie existing implementation verification: xAlign attack/HP
+        // anchors stay untouched; its 3 fixed Magma Cubes are task-37 sibling
+        // behavior covered by M5/SpecialMobRulesSelfTest.
+        eq(3.0, ZombieKind.MOLTEN_ZOMBIE.attackDamage(), "Molten Zombie attack stays xAlign 3.0");
+        eq(120.0, ZombieRoundStats.maxHealth(ZombieKind.MOLTEN_ZOMBIE, 65), "Molten Zombie R65 HP 120");
+        eq(160.0, ZombieRoundStats.maxHealth(ZombieKind.MOLTEN_ZOMBIE, 95), "Molten Zombie R95 HP 160");
     }
 
     // ------------------------------------------- remaining counter for splits
@@ -1766,6 +2265,170 @@ public final class M5RoundSelfTest {
         eq(3.0, RangedVolleyRules.SHOT_DAMAGE, "space blaster rules: Rainbow bolt stays 3.0 damage");
         eq(2.0, RangedVolleyRules.SPREAD_DEGREES, "space blaster rules: Rainbow spread stays 2 deg");
         eq(12.0, RangedVolleyRules.MAX_TARGET_DISTANCE, "space blaster rules: Rainbow range stays 12 blocks");
+    }
+
+    /**
+     * Task-35: Eye Hunter active bow rules in RangedVolleyRules, from the real
+     * 1.8 EntityAIArrowAttack source: 15-block range, 20-tick continuous sight,
+     * 20..60 tick distance-scaled cooldown, charge factor
+     * clamp(distance/15, 0.1, 1.0), vanilla 1.8 skeleton arrow base damage
+     * 2.0 * charge and launch speed 1.6. The server resolves the actual arrow
+     * hit and the existing flat armor formula applies normally; there is NO
+     * special diamond/netherite reduction and no player-description target.
+     */
+    private static void testTask35RangedRules() {
+        eq(15.0, RangedVolleyRules.EYE_HUNTER_RANGE, "eye hunter: 15 block bow range");
+        eq(20L, (long) RangedVolleyRules.EYE_HUNTER_SEE_TICKS, "eye hunter: 1 s (20 ticks) continuous sight before shooting");
+        eq(20L, (long) RangedVolleyRules.EYE_HUNTER_MIN_COOLDOWN_TICKS, "eye hunter: minimum 20-tick cooldown");
+        eq(60L, (long) RangedVolleyRules.EYE_HUNTER_MAX_COOLDOWN_TICKS, "eye hunter: maximum 60-tick cooldown");
+        eq(2.0, RangedVolleyRules.EYE_HUNTER_ARROW_DAMAGE,
+                "eye hunter: vanilla 1.8 skeleton base arrow damage multiplier 2.0");
+        eq(1.6, RangedVolleyRules.EYE_HUNTER_ARROW_SPEED,
+                "eye hunter: vanilla 1.8 skeleton arrow launch speed 1.6");
+        eq(0.05, RangedVolleyRules.EYE_HUNTER_ARROW_GRAVITY,
+                "vanilla arrow gravity 0.05/tick (geometry only)");
+        check(Math.abs(RangedVolleyRules.eyeHunterArrowBaseDamage() - 2.0) < 1.0E-9,
+                "eye hunter: full-charge Arrow#setDamage = vanilla 2.0 * 1.0 = 2.0");
+        check(Math.abs(RangedVolleyRules.eyeHunterArrowBaseDamage(7.5) - 1.0) < 1.0E-9,
+                "eye hunter: half-range charge 0.5 -> base damage 2.0 * 0.5 = 1.0");
+        check(Math.abs(RangedVolleyRules.eyeHunterArrowBaseDamage(0.0) - 0.2) < 1.0E-9,
+                "eye hunter: point-blank minimum charge 0.1 -> base damage 2.0 * 0.1 = 0.2");
+        check(RangedVolleyRules.eyeHunterArrowBaseDamage(3.75)
+                        < RangedVolleyRules.eyeHunterArrowBaseDamage(7.5)
+                        && RangedVolleyRules.eyeHunterArrowBaseDamage(7.5)
+                        < RangedVolleyRules.eyeHunterArrowBaseDamage(15.0),
+                "eye hunter: vanilla 1.8 charge scaling grows with distance");
+        check(RangedVolleyRules.eyeHunterInRange(0.0)
+                        && RangedVolleyRules.eyeHunterInRange(225.0)
+                        && !RangedVolleyRules.eyeHunterInRange(225.0001)
+                        && !RangedVolleyRules.eyeHunterInRange(-0.1)
+                        && !RangedVolleyRules.eyeHunterInRange(Double.NaN),
+                "eye hunter: inRange is inclusive at 15 blocks (225 sq) and rejects invalid distances");
+        eq(20L, (long) RangedVolleyRules.eyeHunterCooldownTicks(0.0), "eye hunter: cooldown 20 ticks at point blank");
+        eq(30L, (long) RangedVolleyRules.eyeHunterCooldownTicks(3.75), "eye hunter: cooldown linear (quarter range = 30 ticks)");
+        eq(40L, (long) RangedVolleyRules.eyeHunterCooldownTicks(7.5), "eye hunter: cooldown 40 ticks at half range");
+        eq(60L, (long) RangedVolleyRules.eyeHunterCooldownTicks(15.0), "eye hunter: cooldown 60 ticks at 15 blocks");
+        eq(60L, (long) RangedVolleyRules.eyeHunterCooldownTicks(99.0), "eye hunter: cooldown clamps above range");
+        eq(20L, (long) RangedVolleyRules.eyeHunterCooldownTicks(-5.0), "eye hunter: cooldown clamps below zero");
+        eq(20L, (long) RangedVolleyRules.eyeHunterCooldownTicks(Double.NaN), "eye hunter: NaN distance uses minimum cooldown");
+        eq(1_000L, RangedVolleyRules.eyeHunterCooldownMillis(0.0), "eye hunter: 20 ticks = 1000 ms");
+        eq(3_000L, RangedVolleyRules.eyeHunterCooldownMillis(15.0), "eye hunter: 60 ticks = 3000 ms");
+        eq(0.1, RangedVolleyRules.eyeHunterChargeFactor(0.0), "eye hunter: charge factor lower clamp 0.1");
+        eq(0.1, RangedVolleyRules.eyeHunterChargeFactor(-1.0), "eye hunter: negative distance charge lower clamp");
+        eq(0.1, RangedVolleyRules.eyeHunterChargeFactor(Double.NaN), "eye hunter: NaN charge lower clamp");
+        eq(0.5, RangedVolleyRules.eyeHunterChargeFactor(7.5), "eye hunter: charge factor = distance / 15");
+        eq(1.0, RangedVolleyRules.eyeHunterChargeFactor(15.0), "eye hunter: charge factor upper clamp 1.0");
+        eq(1.0, RangedVolleyRules.eyeHunterChargeFactor(99.0), "eye hunter: above-range charge clamps 1.0");
+        eq(0.0, RangedVolleyRules.eyeHunterAimLift(0.0), "eye hunter: zero aim lift at point blank");
+        eq(0.0, RangedVolleyRules.eyeHunterAimLift(Double.NaN), "eye hunter: NaN aim lift safe");
+        check(RangedVolleyRules.eyeHunterAimLift(15.0) > 2.0
+                        && RangedVolleyRules.eyeHunterAimLift(15.0) < 2.5,
+                "eye hunter: aim lift compensates vanilla gravity at 15 blocks (~2.2)");
+        check(RangedVolleyRules.eyeHunterAimLift(10.0)
+                        < RangedVolleyRules.eyeHunterAimLift(15.0),
+                "eye hunter: aim lift grows with distance");
+    }
+
+    /**
+     * Task-38 Boss / elite pure rules: Old One gun/Puncher knockback immunity
+     * predicate (4 Giants + The Old One only; Old One stays outside
+     * isGiantKind), Giant multi-target candidate filter (every living,
+     * in-range, unobstructed player is hit — not only the nearest; walls /
+     * dead / out-of-range are excluded; nobody eligible -> none), the
+     * pending-authority Iron Golem knockback path (disabled by default,
+     * placeholder strength 0.0, no invented value), and regression pins for
+     * unchanged elite values (18.0 Giant melee, 8.0/0.0 Iron Golem, Rainbow
+     * Giant defence 7, Blaze/World Ender stationary, 5.0 s World Ender wipe,
+     * R102 paper Old One, Sentinel airdrop kind).
+     */
+    private static void testTask38HeavyMobRules() {
+        // --- Old One gun / Puncher knockback immunity (plugin-side only) ---
+        check(ZombieRoundStats.isGunKnockbackImmune(ZombieKind.GIANT)
+                        && ZombieRoundStats.isGunKnockbackImmune(ZombieKind.GIANT_IRON)
+                        && ZombieRoundStats.isGunKnockbackImmune(ZombieKind.GIANT_DIAMOND)
+                        && ZombieRoundStats.isGunKnockbackImmune(ZombieKind.RAINBOW_GIANT),
+                "task-38: four Giant kinds stay gun-knockback immune (task-29)");
+        check(ZombieRoundStats.isGunKnockbackImmune(ZombieKind.THE_OLD_ONE),
+                "task-38: The Old One is gun-knockback immune (plugin-side)");
+        check(!ZombieRoundStats.isGiantKind(ZombieKind.THE_OLD_ONE),
+                "task-38: The Old One is NOT added to isGiantKind (Giant-only rules unchanged)");
+        for (final ZombieKind kind : ZombieKind.values()) {
+            eq(ZombieRoundStats.isGiantKind(kind) || kind == ZombieKind.THE_OLD_ONE,
+                    ZombieRoundStats.isGunKnockbackImmune(kind),
+                    "task-38: gun-knockback immunity == 4 Giants + Old One for " + kind.id());
+        }
+        check(!ZombieRoundStats.isGunKnockbackImmune(ZombieKind.ALIEN)
+                        && !ZombieRoundStats.isGunKnockbackImmune(ZombieKind.SENTINEL)
+                        && !ZombieRoundStats.isGunKnockbackImmune(ZombieKind.IRON_GOLEM)
+                        && !ZombieRoundStats.isGunKnockbackImmune(ZombieKind.WORLD_ENDER),
+                "task-38: other kinds keep normal gun knockback");
+        check(!InstaKillRules.isImmune(ZombieKind.THE_OLD_ONE),
+                "task-38: Insta Kill semantics unchanged (Old One not immune)");
+        eq(ZombieRoundStats.NO_GIANT_DEFENSE_TABLE, ZombieRoundStats.defensePoints(ZombieKind.THE_OLD_ONE),
+                "task-38: Old One does not inherit Giant defence points");
+        eq(0.495, ZombieRoundStats.movementSpeed(ZombieKind.THE_OLD_ONE, 59),
+                "task-38: Old One speed stays task-51's 0.495");
+
+        // --- Giant multi-target candidate selection ---
+        final double range = 4.5;
+        check(HeavyMobRules.withinGiantMeleeRange(3.0, 4.0, 5.0),
+                "task-38: Giant reach boundary inclusive");
+        check(!HeavyMobRules.withinGiantMeleeRange(4.51, 0.0, range),
+                "task-38: 4.51 blocks is outside the 4.5 Giant reach");
+        final List<HeavyMobRules.GiantMeleeCandidate> candidates = List.of(
+                new HeavyMobRules.GiantMeleeCandidate(0, 1.0, 0.0, true, true),
+                new HeavyMobRules.GiantMeleeCandidate(1, -3.0, 3.0, true, true),
+                new HeavyMobRules.GiantMeleeCandidate(2, 0.0, 4.0, true, false),
+                new HeavyMobRules.GiantMeleeCandidate(3, 4.51, 0.0, true, true),
+                new HeavyMobRules.GiantMeleeCandidate(4, 0.0, 0.0, false, true),
+                new HeavyMobRules.GiantMeleeCandidate(5, 4.5, 0.0, true, true));
+        eq(List.of(0, 1, 5), HeavyMobRules.giantMeleeTargets(range, candidates),
+                "task-38: Giant sweep hits every living, in-range, unobstructed player (not only the nearest)");
+        eq(List.of(), HeavyMobRules.giantMeleeTargets(range, List.of(
+                        new HeavyMobRules.GiantMeleeCandidate(0, 0.0, 4.0, true, false),
+                        new HeavyMobRules.GiantMeleeCandidate(1, 4.6, 0.0, true, true),
+                        new HeavyMobRules.GiantMeleeCandidate(2, 0.0, 0.0, false, true))),
+                "task-38: wall / out-of-range / dead candidates are never hit (no eligible -> no damage)");
+        eq(List.of(), HeavyMobRules.giantMeleeTargets(range, List.of()),
+                "task-38: empty candidate list -> no targets");
+        check(HeavyMobRules.giantMeleeTargets(Double.NaN, candidates).isEmpty()
+                        && HeavyMobRules.giantMeleeTargets(-1.0, candidates).isEmpty(),
+                "task-38: invalid range -> no targets");
+
+        // --- Iron Golem knockback: pending authority, disabled by default ---
+        check(!HeavyMobRules.PENDING_AUTHORITY_IRON_GOLEM_KNOCKBACK_ENABLED,
+                "task-38: Iron Golem knockback path is disabled pending an authoritative strength");
+        eq(0.0, HeavyMobRules.PENDING_AUTHORITY_IRON_GOLEM_KNOCKBACK_STRENGTH,
+                "task-38: Iron Golem knockback placeholder strength is 0.0 (no invented number)");
+        final HeavyMobRules.Velocity pending = HeavyMobRules.ironGolemKnockbackVelocity(
+                0.1, 0.2, 0.3, 4.0, 0.0, HeavyMobRules.PENDING_AUTHORITY_IRON_GOLEM_KNOCKBACK_STRENGTH);
+        check(Math.abs(pending.x() - 0.1) < 1e-9 && Math.abs(pending.z() - 0.3) < 1e-9 && pending.y() == 0.0,
+                "task-38: pending strength 0.0 leaves horizontal velocity unchanged and y clamped <= 0");
+        final HeavyMobRules.Velocity synthetic = HeavyMobRules.ironGolemKnockbackVelocity(0.0, 0.3, 0.0, 3.0, 4.0, 1.0);
+        check(Math.abs(synthetic.x() - 0.6) < 1e-9 && Math.abs(synthetic.z() - 0.8) < 1e-9 && synthetic.y() == 0.0,
+                "task-38: Iron Golem push math is horizontal-only (synthetic strength never launches upward)");
+        final HeavyMobRules.Velocity still = HeavyMobRules.ironGolemKnockbackVelocity(0.0, -0.2, 0.0, 0.0, 0.0, 5.0);
+        check(still.x() == 0.0 && still.z() == 0.0 && still.y() == -0.2,
+                "task-38: zero-length direction does not push and keeps negative y (falling) velocity");
+
+        // --- unchanged values / regression pins ---
+        eq(18.0, ZombieRoundStats.GIANT_MELEE_DAMAGE, "task-38: Giant melee stays 18.0");
+        eq(0.0, ZombieKind.IRON_GOLEM.attackDamage(), "task-38: Iron Golem xAlign table attack stays 0.0");
+        eq(8.0, ZombieRoundStats.effectiveAttackDamage(ZombieKind.IRON_GOLEM),
+                "task-38: Iron Golem effective melee stays 8.0 (unchanged)");
+        eq(7.0, ZombieRoundStats.defensePoints(ZombieKind.RAINBOW_GIANT),
+                "task-38: Rainbow Giant defence stays 7.0");
+        check(Math.abs(DamageReductionRules.armorReductionFactor(7.0, 6.0, 0.0) - 0.28) < 1e-9,
+                "task-38: Rainbow Giant defence 7 -> 28% flat 1.8 reduction");
+        check(ZombieRoundStats.isStationaryKind(ZombieKind.BLAZE)
+                        && ZombieRoundStats.isStationaryKind(ZombieKind.WORLD_ENDER),
+                "task-38: Blaze and World Ender remain stationary kinds (task-51)");
+        eq(5_000L, EndgameRules.WORLD_ENDER_WIPE_DELAY_MILLIS, "task-38: World Ender wipe stays 5.0 s");
+        eq(100L, EndgameRules.WORLD_ENDER_WIPE_DELAY_TICKS, "task-38: World Ender wipe stays 100 ticks");
+        check(EndgameRules.isPaperOldOneRound(102) && !EndgameRules.isPaperOldOneRound(101),
+                "task-38: R102 paper Old One boundary unchanged");
+        check(UfoDropRules.isAirdropKind(ZombieKind.SENTINEL),
+                "task-38: Sentinel remains an airdrop kind");
     }
 
     /** Sum of {@code kind} across all waves of {@code round} (0 when absent). */

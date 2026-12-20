@@ -17,6 +17,8 @@ import io.github.zombiesaa.components.PerkType;
 import io.github.zombiesaa.components.PowerUpType;
 import io.github.zombiesaa.components.SkillItemFactory;
 import io.github.zombiesaa.components.SkillType;
+import io.github.zombiesaa.i18n.LocalizedText;
+import io.github.zombiesaa.i18n.TextLang;
 import io.github.zombiesaa.map.BlockPos;
 import io.github.zombiesaa.map.ComponentDefinition;
 import io.github.zombiesaa.map.DoorDefinition;
@@ -35,6 +37,7 @@ import io.github.zombiesaa.weapon.ShotBehavior;
 import io.github.zombiesaa.zombie.ZombieKind;
 import io.github.zombiesaa.zombie.CubeSplitRules;
 import io.github.zombiesaa.zombie.DamageReductionRules;
+import io.github.zombiesaa.zombie.HeavyMobRules;
 import io.github.zombiesaa.zombie.ZombieRoundStats;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -139,8 +142,7 @@ public final class GameManager extends DebugCommands {
      * In-game state of a participant who quit during RUNNING, keyed by UUID,
      * so {@code /rejoin} (or {@code /forcejoin} for a quitter) can put the
      * exact loadout back. Captured in {@link #handlePlayerQuit} BEFORE the
-     * lobby snapshot overwrites the inventory and before
-     * {@code markPlayerDowned} clears perks; consumed on rejoin; cleared when
+     * lobby snapshot overwrites the inventory; consumed on rejoin; cleared when
      * the session ends ({@link #cleanupSession} / {@link #abortSetup}) and at
      * the start of every new game.
      */
@@ -150,14 +152,28 @@ public final class GameManager extends DebugCommands {
      * What a RUNNING quitter takes out of the game: the deep-cloned inventory
      * (armor pieces and off-hand included, since they are part of
      * {@code PlayerInventory.getContents()}), the held hotbar slot, and the
-     * perk state that quitting would otherwise wipe via
-     * {@code GamePlayer.markDowned()} → {@code clearPerks()}.
+     * perk state at the moment of quitting (task-41 keeps perks on the
+     * downed/dead state, so the saved copy is simply restored exactly).
      */
     private record RejoinState(ItemStack[] contents, int heldSlot, Set<PerkType> perks, int extraHealthTier) {
     }
 
     public GameManager(final ZombiesAAPlugin plugin, final WorldManager worldManager) {
         super(plugin, worldManager);
+    }
+
+    // ------------------------------------------------- task-49 i18n helpers
+
+    /** Single-language reply for the sender's own locale (players: client locale, console: EN). */
+    private static void reply(final CommandSender sender, final NamedTextColor color,
+                              final String en, final String zh) {
+        LocalizedText.send(sender, lang -> Component.text(TextLang.pick(lang, en, zh), color));
+    }
+
+    /** Formatted bilingual reply; placeholders are {@code {0}}, {@code {1}}, ... */
+    private static void replyf(final CommandSender sender, final NamedTextColor color,
+                               final String en, final String zh, final Object... args) {
+        LocalizedText.send(sender, lang -> Component.text(TextLang.fmt(lang, en, zh, args), color));
     }
 
 
@@ -252,18 +268,23 @@ public final class GameManager extends DebugCommands {
      */
     public boolean startGame(final CommandSender sender, final String rawKey, final List<UUID> requested) {
         if (session != null) {
-            send(sender, "A game is already running (" + session.getMapId() + ", round "
-                    + session.getRound() + "). Use /zombies stop first.", NamedTextColor.RED);
+            replyf(sender, NamedTextColor.RED,
+                    "A game is already running ({0}, round {1}). Use /zombies stop first.",
+                    "已有对局正在进行（{0}，第 {1} 回合）。请先使用 /zombies stop。",
+                    session.getMapId(), session.getRound());
             return false;
         }
         final String key = rawKey == null ? "" : rawKey.trim().toLowerCase(Locale.ROOT);
         final MapDefinition definition = maps.get(key);
         if (definition == null) {
-            send(sender, "Unknown game map '" + rawKey + "' (AA gameplay config is not loaded).", NamedTextColor.RED);
+            replyf(sender, NamedTextColor.RED,
+                    "Unknown game map '{0}' (AA gameplay config is not loaded).",
+                    "未知游戏地图“{0}”（AA 玩法配置未加载）。", rawKey);
             return false;
         }
         if (requested == null || requested.isEmpty()) {
-            send(sender, "No players to start the game with.", NamedTextColor.RED);
+            reply(sender, NamedTextColor.RED,
+                    "No players to start the game with.", "没有可用于开局的玩家。");
             return false;
         }
         final List<Player> players = new ArrayList<>();
@@ -274,26 +295,34 @@ public final class GameManager extends DebugCommands {
             }
             final Player online = Bukkit.getPlayer(id);
             if (online == null || !online.isOnline()) {
-                send(sender, "Player is not online: " + id, NamedTextColor.RED);
+                replyf(sender, NamedTextColor.RED,
+                        "Player is not online: {0}", "玩家不在线：{0}", id);
                 return false;
             }
             players.add(online);
         }
         if (players.isEmpty()) {
-            send(sender, "No players to start the game with.", NamedTextColor.RED);
+            reply(sender, NamedTextColor.RED,
+                    "No players to start the game with.", "没有可用于开局的玩家。");
             return false;
         }
         if (players.size() > definition.maxPlayers()) {
-            send(sender, "Too many players: " + players.size() + " > max " + definition.maxPlayers() + ".", NamedTextColor.RED);
+            replyf(sender, NamedTextColor.RED,
+                    "Too many players: {0} > max {1}.",
+                    "玩家过多：{0} > 上限 {1}。", players.size(), definition.maxPlayers());
             return false;
         }
         if (definition.spawnPoints().isEmpty()) {
-            send(sender, "Map '" + key + "' has no zombie spawn points configured; refusing to start.", NamedTextColor.RED);
+            replyf(sender, NamedTextColor.RED,
+                    "Map '{0}' has no zombie spawn points configured; refusing to start.",
+                    "地图“{0}”没有配置僵尸出生点，拒绝开局。", key);
             return false;
         }
         final World world = Bukkit.getWorld(definition.world());
         if (world == null) {
-            send(sender, "Map '" + key + "' world is not loaded: " + definition.world(), NamedTextColor.RED);
+            replyf(sender, NamedTextColor.RED,
+                    "Map '{0}' world is not loaded: {1}",
+                    "地图“{0}”的世界未加载：{1}", key, definition.world());
             return false;
         }
         final SpawnPos spawnPos = definition.spawn();
@@ -332,8 +361,12 @@ public final class GameManager extends DebugCommands {
             initWindowRuntimes();
             cleanupArenaDecor();
             startHudTask();
-            broadcast(players, "Alien Arcadium: " + corePlayers.size() + " player(s) starting at "
-                    + definition.displayName() + ".", NamedTextColor.GOLD);
+            broadcast(players, lang -> Component.text(TextLang.fmt(lang,
+                    "Alien Arcadium: {0} player(s) starting at {1}.",
+                    "外星游乐园：{0} 名玩家正在开始游戏（地图：{1}）。",
+                    corePlayers.size(),
+                    GameIntroText.mapNameFor(lang, key, definition.displayName())),
+                    NamedTextColor.GOLD));
             if (countdownSeconds <= 0) {
                 beginRunningRoundOne();
             } else {
@@ -343,7 +376,9 @@ public final class GameManager extends DebugCommands {
         } catch (final RuntimeException ex) {
             plugin.getLogger().log(Level.SEVERE, "Failed to start AA session; rolling back", ex);
             abortSetup();
-            send(sender, "Failed to start the game (see server log).", NamedTextColor.RED);
+            reply(sender, NamedTextColor.RED,
+                    "Failed to start the game (see server log).",
+                    "游戏启动失败（请查看服务器日志）。");
             return false;
         }
     }
@@ -351,13 +386,17 @@ public final class GameManager extends DebugCommands {
     /** Admin stop: cleanup immediately. */
     public void stopGame(final CommandSender sender) {
         if (session == null) {
-            send(sender, "No active game to stop.", NamedTextColor.YELLOW);
+            reply(sender, NamedTextColor.YELLOW,
+                    "No active game to stop.", "当前没有可停止的对局。");
             return;
         }
         final List<Player> online = onlineParticipants();
-        broadcast(online, "Game stopped by an admin. Returning everyone to the lobby.", NamedTextColor.YELLOW);
+        broadcast(online, lang -> Component.text(TextLang.pick(lang,
+                "Game stopped by an admin. Returning everyone to the lobby.",
+                "管理员已停止游戏。正在将所有人送回大厅。"), NamedTextColor.YELLOW));
         cleanupSession("admin stop");
-        send(sender, "Stopped the active game and cleaned up.", NamedTextColor.GREEN);
+        reply(sender, NamedTextColor.GREEN,
+                "Stopped the active game and cleaned up.", "已停止当前对局并完成清理。");
     }
 
     /** Called from onDisable: restore blocks/inventories, cancel tasks, remove zombies. */
@@ -396,6 +435,11 @@ public final class GameManager extends DebugCommands {
     @Override
     protected void cleanupSession(final String reason) {
         rejoinInventories.clear();
+        // task-42: give every participant their plain Tab name back before the
+        // superclass restores snapshots and drops the session (covers game
+        // over end, /zombies stop, plugin disable, last-player quit and the
+        // countdown-cancel path).
+        restoreTabNames();
         super.cleanupSession(reason);
     }
 
@@ -403,6 +447,8 @@ public final class GameManager extends DebugCommands {
     @Override
     protected void abortSetup() {
         rejoinInventories.clear();
+        // task-42: also undo any Tab names written before the rollback.
+        restoreTabNames();
         super.abortSetup();
     }
 
@@ -518,17 +564,21 @@ public final class GameManager extends DebugCommands {
      */
     public boolean runRuntimeSelfTest(final CommandSender sender) {
         if (session != null) {
-            send(sender, "Stop the active game before running /zombies selftest.", NamedTextColor.RED);
+            reply(sender, NamedTextColor.RED,
+                    "Stop the active game before running /zombies selftest.",
+                    "请先停止当前对局，再运行 /zombies selftest。");
             return false;
         }
         final MapDefinition definition = maps.get("aa");
         if (definition == null) {
-            send(sender, "AA map config is not loaded.", NamedTextColor.RED);
+            reply(sender, NamedTextColor.RED,
+                    "AA map config is not loaded.", "AA 地图配置未加载。");
             return false;
         }
         final World world = Bukkit.getWorld(definition.world());
         if (world == null) {
-            send(sender, "AA world is not loaded: " + definition.world(), NamedTextColor.RED);
+            replyf(sender, NamedTextColor.RED,
+                    "AA world is not loaded: {0}", "AA 世界未加载：{0}", definition.world());
             return false;
         }
         final List<String> lines;
@@ -713,11 +763,14 @@ public final class GameManager extends DebugCommands {
     public boolean forceStart(final CommandSender sender) {
         final String name = sender == null ? "Server" : sender.getName();
         if (session == null) {
-            send(sender, "No active game to force start.", NamedTextColor.RED);
+            reply(sender, NamedTextColor.RED,
+                    "No active game to force start.", "当前没有可强制开始的对局。");
             return false;
         }
         if (session.getPhase() != GamePhase.COUNTDOWN) {
-            send(sender, "The game is not in the intro/countdown phase.", NamedTextColor.RED);
+            reply(sender, NamedTextColor.RED,
+                    "The game is not in the intro/countdown phase.",
+                    "当前对局不在开场倒计时阶段。");
             return false;
         }
         // Cancel the countdown task FIRST so none of its remaining ticks can
@@ -727,12 +780,11 @@ public final class GameManager extends DebugCommands {
         countdownTask = null;
         countdownLeft = 0;
         plugin.getLogger().info("[game] forcestart by " + name);
-        final Component broadcastLine = Component.text(name, NamedTextColor.AQUA)
-                .append(Component.text(" force-started the game!", NamedTextColor.YELLOW));
-        for (final Player player : onlineParticipants()) {
-            player.sendMessage(broadcastLine);
-        }
-        send(sender, "Force-started the game.", NamedTextColor.GREEN);
+        broadcast(lang -> Component.text(name, NamedTextColor.AQUA)
+                .append(Component.text(TextLang.pick(lang,
+                        " force-started the game!", " 强制开始了游戏！"), NamedTextColor.YELLOW)));
+        reply(sender, NamedTextColor.GREEN,
+                "Force-started the game.", "已强制开始游戏。");
         beginRunningRoundOne();
         return true;
     }
@@ -754,34 +806,48 @@ public final class GameManager extends DebugCommands {
      */
     public boolean rejoin(final CommandSender sender) {
         if (!(sender instanceof final Player player)) {
-            send(sender, "Only players can use /rejoin.", NamedTextColor.RED);
+            reply(sender, NamedTextColor.RED,
+                    "Only players can use /rejoin.", "只有玩家可以使用 /rejoin。");
             return false;
         }
         if (session == null) {
-            send(sender, "There is no active game to rejoin.", NamedTextColor.RED);
+            reply(sender, NamedTextColor.RED,
+                    "There is no active game to rejoin.", "当前没有可重新加入的对局。");
             return false;
         }
         final GamePlayer gp = session.getPlayer(player.getUniqueId());
         if (gp == null) {
-            send(sender, "You are not a player in the current game.", NamedTextColor.RED);
+            reply(sender, NamedTextColor.RED,
+                    "You are not a player in the current game.",
+                    "你不是当前对局中的玩家。");
             return false;
         }
         if (snapshots.containsKey(player.getUniqueId())) {
-            send(sender, "You are already in the game.", NamedTextColor.YELLOW);
+            reply(sender, NamedTextColor.YELLOW,
+                    "You are already in the game.", "你已经在游戏中了。");
             return false;
         }
         if (session.getPhase() != GamePhase.RUNNING) {
-            send(sender, session.getPhase() == GamePhase.GAME_OVER
-                    ? "The game is already over; you can no longer rejoin."
-                    : "You can only rejoin while the game is running.", NamedTextColor.RED);
+            if (session.getPhase() == GamePhase.GAME_OVER) {
+                reply(sender, NamedTextColor.RED,
+                        "The game is already over; you can no longer rejoin.",
+                        "游戏已经结束，无法再重新加入。");
+            } else {
+                reply(sender, NamedTextColor.RED,
+                        "You can only rejoin while the game is running.",
+                        "只能在游戏进行中重新加入。");
+            }
             return false;
         }
         if (activeSpawn == null) {
-            send(sender, "The game arena is not ready yet.", NamedTextColor.RED);
+            reply(sender, NamedTextColor.RED,
+                    "The game arena is not ready yet.", "游戏场地尚未就绪。");
             return false;
         }
         restoreRejoiningPlayer(player, gp);
-        broadcast(gp.getName() + " rejoined the game!", NamedTextColor.GOLD);
+        broadcast(lang -> Component.text(TextLang.fmt(lang,
+                "{0} rejoined the game!", "{0} 重新加入了游戏！", gp.getName()),
+                NamedTextColor.GOLD));
         return true;
     }
 
@@ -804,63 +870,82 @@ public final class GameManager extends DebugCommands {
         final Player target;
         if (rawTarget == null || rawTarget.isBlank()) {
             if (!(sender instanceof final Player self)) {
-                send(sender, "Usage: /forcejoin <player>", NamedTextColor.YELLOW);
+                reply(sender, NamedTextColor.YELLOW,
+                        "Usage: /forcejoin <player>", "用法：/forcejoin <玩家>");
                 return false;
             }
             target = self;
         } else {
             final Player named = Bukkit.getPlayerExact(rawTarget.trim());
             if (named == null || !named.isOnline()) {
-                send(sender, "Player not online: " + rawTarget, NamedTextColor.RED);
+                replyf(sender, NamedTextColor.RED,
+                        "Player not online: {0}", "玩家不在线：{0}", rawTarget);
                 return false;
             }
             if (sender instanceof final Player self && !self.getUniqueId().equals(named.getUniqueId())
                     && !sender.hasPermission("zombies.admin")) {
-                send(sender, "You can only use /forcejoin on yourself.", NamedTextColor.RED);
+                reply(sender, NamedTextColor.RED,
+                        "You can only use /forcejoin on yourself.",
+                        "你只能对自己使用 /forcejoin。");
                 return false;
             }
             target = named;
         }
         if (session == null) {
-            send(sender, "There is no active game to join.", NamedTextColor.RED);
+            reply(sender, NamedTextColor.RED,
+                    "There is no active game to join.", "当前没有可加入的对局。");
             return false;
         }
         final UUID id = target.getUniqueId();
         final GamePlayer gp = session.getPlayer(id);
         if (gp != null) {
             if (snapshots.containsKey(id)) {
-                send(sender, target.getName() + " is already in the game.", NamedTextColor.YELLOW);
+                replyf(sender, NamedTextColor.YELLOW,
+                        "{0} is already in the game.", "{0} 已经在游戏中了。", target.getName());
                 return false;
             }
             // Quit earlier in this session: same restore path as /rejoin.
             if (session.getPhase() != GamePhase.RUNNING) {
-                send(sender, session.getPhase() == GamePhase.GAME_OVER
-                        ? "The game is over; " + target.getName() + " can no longer rejoin."
-                        : "Rejoining is only possible while the game is running.", NamedTextColor.RED);
+                if (session.getPhase() == GamePhase.GAME_OVER) {
+                    replyf(sender, NamedTextColor.RED,
+                            "The game is over; {0} can no longer rejoin.",
+                            "游戏已经结束，{0} 无法再重新加入。", target.getName());
+                } else {
+                    reply(sender, NamedTextColor.RED,
+                            "Rejoining is only possible while the game is running.",
+                            "只能在游戏进行中重新加入。");
+                }
                 return false;
             }
             if (activeSpawn == null) {
-                send(sender, "The game arena is not ready yet.", NamedTextColor.RED);
+                reply(sender, NamedTextColor.RED,
+                        "The game arena is not ready yet.", "游戏场地尚未就绪。");
                 return false;
             }
             restoreRejoiningPlayer(target, gp);
-            broadcast(gp.getName() + " rejoined the game!", NamedTextColor.GOLD);
+            broadcast(lang -> Component.text(TextLang.fmt(lang,
+                    "{0} rejoined the game!", "{0} 重新加入了游戏！", gp.getName()),
+                    NamedTextColor.GOLD));
             if (sender != target) {
-                send(sender, gp.getName() + " rejoined the game.", NamedTextColor.GREEN);
+                replyf(sender, NamedTextColor.GREEN,
+                        "{0} rejoined the game.", "{0} 重新加入了游戏。", gp.getName());
             }
             return true;
         }
         // A brand-new participant.
         if (session.getPhase() == GamePhase.GAME_OVER) {
-            send(sender, "The game is over; you can no longer join.", NamedTextColor.RED);
+            reply(sender, NamedTextColor.RED,
+                    "The game is over; you can no longer join.",
+                    "游戏已经结束，你无法再加入。");
             return false;
         }
         if (activeMap == null || activeSpawn == null) {
-            send(sender, "The game arena is not ready yet.", NamedTextColor.RED);
+            reply(sender, NamedTextColor.RED,
+                    "The game arena is not ready yet.", "游戏场地尚未就绪。");
             return false;
         }
         if (session.getPlayers().size() >= activeMap.maxPlayers()) {
-            send(sender, "The game is full.", NamedTextColor.RED);
+            reply(sender, NamedTextColor.RED, "The game is full.", "游戏人数已满。");
             return false;
         }
         snapshots.put(id, PlayerSnapshot.capture(target));
@@ -872,23 +957,26 @@ public final class GameManager extends DebugCommands {
             if (rollback != null) {
                 rollback.restore(target, null);
             }
-            send(sender, target.getName() + " could not be added to the game.", NamedTextColor.RED);
+            replyf(sender, NamedTextColor.RED,
+                    "{0} could not be added to the game.",
+                    "无法将 {0} 加入游戏。", target.getName());
             return false;
         }
         syncPerkEffects(target, joined);
         updateHud();
-        broadcast(joined.getName() + " joined the game!", NamedTextColor.GOLD);
+        broadcast(lang -> Component.text(TextLang.fmt(lang,
+                "{0} joined the game!", "{0} 加入了游戏！", joined.getName()), NamedTextColor.GOLD));
         if (sender != target) {
-            send(sender, joined.getName() + " joined the game.", NamedTextColor.GREEN);
+            replyf(sender, NamedTextColor.GREEN,
+                    "{0} joined the game.", "{0} 加入了游戏。", joined.getName());
         }
         return true;
     }
 
     /**
      * Saves the RUNNING quitter's in-game loadout + perk state before the lobby
-     * snapshot restore overwrites the inventory and before
-     * {@code markPlayerDowned} wipes perks. Only a player who is actually in
-     * the game (has a snapshot) is saved: a player who already quit, then
+     * snapshot restore overwrites the inventory. Only a player who is actually
+     * in the game (has a snapshot) is saved: a player who already quit, then
      * logged back into the lobby and quits again, keeps the earlier game
      * save. Quitting again after a rejoin saves the new state.
      */
@@ -920,8 +1008,12 @@ public final class GameManager extends DebugCommands {
         final RejoinState saved = rejoinInventories.remove(id);
         gp.reviveAtRoundStart();
         if (saved != null) {
-            // markPlayerDowned -> GamePlayer.markDowned() cleared the perks when
-            // the player quit; a rejoin restores the state they left with.
+            // task-41: markDowned() no longer wipes perks, so a quitter may
+            // still own the same perks / Extra Health tiers that were saved.
+            // Restore the saved state EXACTLY: clear first, then re-grant, or
+            // grantPerk(EXTRA_HEALTH) would stack the saved tiers on top of
+            // the retained ones and double the quitter's max health.
+            gp.clearPerks();
             for (final PerkType perk : saved.perks()) {
                 if (perk != PerkType.EXTRA_HEALTH) {
                     gp.grantPerk(perk);
@@ -944,6 +1036,9 @@ public final class GameManager extends DebugCommands {
         syncPerkEffects(player, gp);
         player.setHealth(gp.getMaxHealth());
         m4Runtime.applyArmor(player, gp);
+        // task-43: /rejoin and /forcejoin (existing participant) re-pin hunger
+        // after preparePlayer + inventory restore, before the HUD refresh.
+        lockHunger(player);
         updateHud();
     }
 
@@ -974,13 +1069,17 @@ public final class GameManager extends DebugCommands {
      */
     public void skipRound(final CommandSender sender, final Integer targetRound) {
         if (session == null || session.getPhase() != GamePhase.RUNNING) {
-            send(sender, "There is no running game to skip a round in.", NamedTextColor.RED);
+            reply(sender, NamedTextColor.RED,
+                    "There is no running game to skip a round in.",
+                    "当前没有进行中的对局，无法跳过回合。");
             return;
         }
         if (sender instanceof final Player player
                 && session.getPlayer(player.getUniqueId()) == null
                 && !sender.hasPermission("zombies.admin")) {
-            send(sender, "Only players in the current game can skip rounds.", NamedTextColor.RED);
+            reply(sender, NamedTextColor.RED,
+                    "Only players in the current game can skip rounds.",
+                    "只有当前对局中的玩家可以跳过回合。");
             return;
         }
         final int current = session.getRound();
@@ -991,28 +1090,34 @@ public final class GameManager extends DebugCommands {
             target = current + 1;
             if (activeMap == null || activeMap.round(target).isEmpty()) {
                 if (activeMap != null && current >= activeMap.maxRound()) {
-                    send(sender, "Round " + current + " is the last round; there is no round to skip to.",
-                            NamedTextColor.RED);
+                    replyf(sender, NamedTextColor.RED,
+                            "Round {0} is the last round; there is no round to skip to.",
+                            "第 {0} 回合已是最后一回合，没有可跳过的后续回合。", current);
                 } else {
-                    send(sender, "No such round: " + target + " (configured 1.." + max + ").",
-                            NamedTextColor.RED);
+                    replyf(sender, NamedTextColor.RED,
+                            "No such round: {0} (configured 1..{1}).",
+                            "不存在该回合：{0}（已配置 1..{1}）。", target, max);
                 }
                 return;
             }
         } else {
             target = targetRound;
             if (activeMap == null || activeMap.round(target).isEmpty()) {
-                send(sender, "No such round: " + target + " (configured 1.." + max + ").",
-                        NamedTextColor.RED);
+                replyf(sender, NamedTextColor.RED,
+                        "No such round: {0} (configured 1..{1}).",
+                        "不存在该回合：{0}（已配置 1..{1}）。", target, max);
                 return;
             }
             if (target == current) {
-                send(sender, "Already on round " + current + "; nothing to skip.", NamedTextColor.YELLOW);
+                replyf(sender, NamedTextColor.YELLOW,
+                        "Already on round {0}; nothing to skip.",
+                        "当前已经是第 {0} 回合，无需跳过。", current);
                 return;
             }
         }
         if (!jumpToRound(target)) {
-            send(sender, "Could not skip to round " + target + ".", NamedTextColor.RED);
+            replyf(sender, NamedTextColor.RED,
+                    "Could not skip to round {0}.", "无法跳过至第 {0} 回合。", target);
             return;
         }
         // spawnRound inside jumpToRound has already shown the normal red ROUND
@@ -1029,7 +1134,9 @@ public final class GameManager extends DebugCommands {
         final boolean senderIsParticipant = sender instanceof final Player player
                 && session.getPlayer(player.getUniqueId()) != null;
         if (!senderIsParticipant) {
-            send(sender, "Skipped from round " + current + " to round " + target + ".", NamedTextColor.GREEN);
+            replyf(sender, NamedTextColor.GREEN,
+                    "Skipped from round {0} to round {1}.",
+                    "已从第 {0} 回合跳过至第 {1} 回合。", current, target);
         }
     }
 
@@ -1084,7 +1191,6 @@ public final class GameManager extends DebugCommands {
                     continue;
                 }
                 syncPerkEffects(player, gp);
-                final WeaponType heldNow = weaponItems.weaponOf(player.getInventory().getItemInMainHand());
                 for (final WeaponState state : gp.getOwnedWeaponStates()) {
                     final WeaponType type = state.getType();
                     if (type.isMelee() || !state.tick(now)) {
@@ -1092,14 +1198,13 @@ public final class GameManager extends DebugCommands {
                     }
                     // A reload keeps ticking while the player swaps guns, so
                     // entering another weapon's cooldown never freezes it.
+                    // 2026-12-20 task-50: reload completion keeps only the
+                    // crossbow loading-end sound. The BLOCK_NOTE_BLOCK_PLING
+                    // pling and the "<Weapon> reloaded (...)" actionbar are
+                    // intentionally removed; updateHud() below clears the
+                    // persistent red bold RELOADING indicator on the same tick.
                     player.playSound(player.getLocation(), Sound.ITEM_CROSSBOW_LOADING_END,
                             0.55f, reloadPitch(type));
-                    player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 0.55f, 1.4f);
-                    if (heldNow == type) {
-                        feedback(player, type.getDisplayName() + " reloaded ("
-                                + state.getAmmoInMagazine() + "/" + state.getReserveAmmo() + ").",
-                                NamedTextColor.GREEN);
-                    }
                 }
             }
             maintainZombies(now);
@@ -1126,6 +1231,43 @@ public final class GameManager extends DebugCommands {
             return;
         }
         super.handleEntityDamageByEntity(event);
+        // Task-36: direct Knife / Puncher primary melee never enters
+        // damageZombieFromSession. After WeaponCombat has resolved its hit
+        // rewards, a player-caused hit on a live tracked Charged Creeper
+        // cancels the ordinary damage and self-detonates immediately (the
+        // chain is settled inside detonateChargedCreeper).
+        if (event != null && !event.isCancelled() && session != null && !cleaningUp
+                && session.getPhase() == GamePhase.RUNNING
+                && event.getEntity() instanceof LivingEntity living
+                && isPlayerCausedDamage(event)
+                && isTrackedChargedCreeper(living)) {
+            event.setCancelled(true);
+            detonateChargedCreeperOnPlayerHit(living);
+        }
+    }
+
+    /**
+     * Task-36 fire immunity: Flamethrower / flame attacks ignite through this
+     * hook ({@code WeaponCombat.applyBurn}, called both by FlameStreamBehavior
+     * and {@code applyBulletEffects}). Pig Zombie and ordinary Magma Blob
+     * (incl. fixed Magma Cubes and chain children sharing kind MAGMA_BLOB)
+     * refuse ignition and shed any pre-existing fire immediately; direct
+     * non-fire hit damage in damageZombieFromSession is unaffected. Does not
+     * alter Mega Magma defence values owned by task-40.
+     */
+    @Override
+    public void applyBurn(final LivingEntity target, final long now) {
+        if (target == null) {
+            return;
+        }
+        if (isFireImmuneTarget(target)) {
+            if (target.getFireTicks() > 0) {
+                target.setFireTicks(0);
+            }
+            burnUntil.remove(target.getUniqueId());
+            return;
+        }
+        super.applyBurn(target, now);
     }
 
     /**
@@ -1161,7 +1303,18 @@ public final class GameManager extends DebugCommands {
 
     /** Called at HIGHEST priority for all damage: intercept lethal damage before death. */
     public void handleEntityDamage(final EntityDamageEvent event) {
-        if (session == null || cleaningUp) {
+        if (event == null || event.isCancelled() || session == null || cleaningUp) {
+            return;
+        }
+        // Task-36 fallback for any player-caused damage that does not settle
+        // through damageZombieFromSession / the direct-melee hook above
+        // (e.g. a player-owned arrow): immediate Charged Creeper detonation.
+        if (session.getPhase() == GamePhase.RUNNING
+                && event.getEntity() instanceof LivingEntity living
+                && isPlayerCausedDamage(event)
+                && isTrackedChargedCreeper(living)) {
+            event.setCancelled(true);
+            detonateChargedCreeperOnPlayerHit(living);
             return;
         }
         if (handleSessionMonsterDamage(event)) {
@@ -1178,6 +1331,12 @@ public final class GameManager extends DebugCommands {
             event.setCancelled(true);
             return;
         }
+        // Task-38: Iron Golem high knockback. The mechanism is an independent
+        // path gated by HeavyMobRules.PENDING_AUTHORITY_IRON_GOLEM_KNOCKBACK_ENABLED
+        // (false by default — no authoritative strength exists, so nothing
+        // runs in combat). Damage itself is untouched (effective melee 8.0;
+        // xAlign Attack Power 0.0).
+        applyIronGolemKnockback(player, event);
         if (event.getFinalDamage() >= player.getHealth()) {
             event.setCancelled(true);
             // 2026-12-20 chat restore: attribute the down to the actual
@@ -1189,6 +1348,48 @@ public final class GameManager extends DebugCommands {
             final Entity direct = event.getDamageSource().getDirectEntity();
             downPlayer(player, killerDisplayName(causing != null ? causing : direct));
         }
+    }
+
+    /**
+     * Task-38 Iron Golem high knockback — independent path, <b>disabled by
+     * default pending an authoritative strength value</b>.
+     *
+     * <p>The archive only says qualitatively that the Iron Golem "mostly deals
+     * knockback" / launches players; there is no real strength number. Per the
+     * strict-real-numbers rule this path returns immediately while
+     * {@link HeavyMobRules#PENDING_AUTHORITY_IRON_GOLEM_KNOCKBACK_ENABLED} is
+     * {@code false} (the placeholder strength is {@code 0.0}), so combat is
+     * unchanged. When enabled with an authoritative value, a player hit by a
+     * tracked Iron Golem receives a flat horizontal push away from the golem
+     * (never upward); the damage value is not modified (effective melee 8.0;
+     * xAlign Attack Power 0.0), and no other monster kind triggers it.</p>
+     */
+    private void applyIronGolemKnockback(final Player player, final EntityDamageEvent event) {
+        if (!HeavyMobRules.PENDING_AUTHORITY_IRON_GOLEM_KNOCKBACK_ENABLED) {
+            return;
+        }
+        if (player == null || event == null || !player.isOnline() || player.isDead()) {
+            return;
+        }
+        final Entity attacker = sessionMonsterDamager(event);
+        if (attacker == null) {
+            return;
+        }
+        final TrackedZombie tracked = zombies.get(attacker.getUniqueId());
+        if (tracked == null || tracked.kind() != ZombieKind.IRON_GOLEM) {
+            return;
+        }
+        final Location from = attacker.getLocation();
+        final Location to = player.getLocation();
+        if (from.getWorld() == null || to.getWorld() == null || from.getWorld() != to.getWorld()) {
+            return;
+        }
+        final Vector current = player.getVelocity();
+        final HeavyMobRules.Velocity pushed = HeavyMobRules.ironGolemKnockbackVelocity(
+                current.getX(), current.getY(), current.getZ(),
+                to.getX() - from.getX(), to.getZ() - from.getZ(),
+                HeavyMobRules.PENDING_AUTHORITY_IRON_GOLEM_KNOCKBACK_STRENGTH);
+        player.setVelocity(new Vector(pushed.x(), pushed.y(), pushed.z()));
     }
 
     /**
@@ -1230,6 +1431,22 @@ public final class GameManager extends DebugCommands {
             event.setCancelled(true);
             return true;
         }
+        // Task-36 permanent fire immunity: Pig Zombie and ordinary Magma Blob
+        // (incl. fixed Magma Cubes / chain children of kind MAGMA_BLOB) take
+        // no fire-type damage even if a stale burnUntil window exists; clear
+        // any ignited state immediately instead of letting it tick.
+        if (victim instanceof LivingEntity livingVictim) {
+            final TrackedZombie trackedVictim = zombies.get(livingVictim.getUniqueId());
+            if (trackedVictim != null && ZombieRoundStats.isFireImmune(trackedVictim.kind())
+                    && isFireDamageCause(event.getCause())) {
+                if (livingVictim.getFireTicks() > 0) {
+                    livingVictim.setFireTicks(0);
+                }
+                burnUntil.remove(livingVictim.getUniqueId());
+                event.setCancelled(true);
+                return true;
+            }
+        }
         if ((event.getCause() == EntityDamageEvent.DamageCause.FIRE_TICK
                 || event.getCause() == EntityDamageEvent.DamageCause.FIRE)
                 && !burnUntil.containsKey(victim.getUniqueId())) {
@@ -1237,6 +1454,66 @@ public final class GameManager extends DebugCommands {
             return true;
         }
         return false;
+    }
+
+    /** True when {@code entity} is a currently tracked Charged Creeper. */
+    private boolean isTrackedChargedCreeper(final Entity entity) {
+        if (entity == null) {
+            return false;
+        }
+        final TrackedZombie tracked = zombies.get(entity.getUniqueId());
+        return tracked != null && tracked.kind() == ZombieKind.CHARGED_CREEPER;
+    }
+
+    /** True when {@code entity} is a tracked zombie kind with task-36 fire immunity. */
+    private boolean isFireImmuneTarget(final Entity entity) {
+        if (entity == null) {
+            return false;
+        }
+        final TrackedZombie tracked = zombies.get(entity.getUniqueId());
+        return tracked != null && ZombieRoundStats.isFireImmune(tracked.kind());
+    }
+
+    /**
+     * True when the event originates from a participant player: direct player
+     * melee/projectile damager or a player as the damage source's causing /
+     * direct entity. Environmental and other-monster damage returns false.
+     */
+    private static boolean isPlayerCausedDamage(final EntityDamageEvent event) {
+        if (event == null) {
+            return false;
+        }
+        if (event instanceof EntityDamageByEntityEvent byEntity
+                && byEntity.getDamager() instanceof Player) {
+            return true;
+        }
+        final org.bukkit.damage.DamageSource source = event.getDamageSource();
+        if (source == null) {
+            return false;
+        }
+        return source.getCausingEntity() instanceof Player
+                || source.getDirectEntity() instanceof Player;
+    }
+
+    /**
+     * Fire-family damage causes refused by fire-immune zombies: direct burning,
+     * fire ticks, lava, magma blocks (hot floor), campfires and melting.
+     */
+    private static boolean isFireDamageCause(final EntityDamageEvent.DamageCause cause) {
+        if (cause == null) {
+            return false;
+        }
+        switch (cause) {
+            case FIRE:
+            case FIRE_TICK:
+            case LAVA:
+            case HOT_FLOOR:
+            case CAMPFIRE:
+            case MELTING:
+                return true;
+            default:
+                return false;
+        }
     }
 
     /**
@@ -1483,7 +1760,7 @@ public final class GameManager extends DebugCommands {
         }
         // RUNNING quitters keep their in-game loadout + perks so /rejoin (or
         // /forcejoin) can restore them. Must happen before the lobby snapshot
-        // overwrites the inventory and before markPlayerDowned clears perks.
+        // overwrites the inventory.
         if (session.getPhase() == GamePhase.RUNNING) {
             saveRejoinState(player, gp);
         }
@@ -1499,7 +1776,10 @@ public final class GameManager extends DebugCommands {
         huds.remove(id);
         clearPowerUpBars(id);
         if (session.getPhase() == GamePhase.COUNTDOWN) {
-            broadcast(gp.getName() + " disconnected during countdown; session cancelled.", NamedTextColor.YELLOW);
+            broadcast(lang -> Component.text(TextLang.fmt(lang,
+                    "{0} disconnected during countdown; session cancelled.",
+                    "{0} 在倒计时期间断开连接，对局已取消。", gp.getName()),
+                    NamedTextColor.YELLOW));
             cleanupSession("player quit during countdown");
             return;
         }
@@ -1507,7 +1787,10 @@ public final class GameManager extends DebugCommands {
             if (!gp.isDowned()) {
                 final GameSession.DownResult result = session.markPlayerDowned(id);
                 if (result.justDowned()) {
-                    broadcast(gp.getName() + " disconnected and is out of the game.", NamedTextColor.YELLOW);
+                    broadcast(lang -> Component.text(TextLang.fmt(lang,
+                            "{0} disconnected and is out of the game.",
+                            "{0} 已断开连接并退出游戏。", gp.getName()),
+                            NamedTextColor.YELLOW));
                 }
                 if (result.allDown()) {
                     handleGameOverAfterState(false);
@@ -1538,8 +1821,10 @@ public final class GameManager extends DebugCommands {
             maxHealth.setBaseValue(20.0);
         }
         player.setHealth(20.0);
-        player.setFoodLevel(20);
-        player.setSaturation(20.0f);
+        // task-43: same hunger lock as the per-HUD-tick enforcement (the
+        // constants live in HungerLock); preparePlayer runs for start, new
+        // forcejoin and rejoin.
+        lockHunger(player);
         player.setExp(0.0f);
         player.setLevel(0);
         player.setFireTicks(0);
@@ -1548,23 +1833,24 @@ public final class GameManager extends DebugCommands {
         // starts with the Knife + Pistol only; the remaining gun slots show the
         // captured "Gun #2" placeholder (bought at the Park Entrance shops) and
         // the last three slots are the Perk #1-3 display placeholders.
+        final String language = LocalizedText.lang(player);
         player.getInventory().setItem(HotbarLayout.MELEE_SLOT,
-                weaponItems.create(WeaponType.KNIFE));
+                weaponItems.create(WeaponType.KNIFE, language));
         player.getInventory().setItem(HotbarLayout.FIRST_GUN_SLOT,
-                weaponItems.create(WeaponType.PISTOL));
+                weaponItems.create(WeaponType.PISTOL, language));
         // AA starts with THREE gun slots: the Pistol plus two empty slots that
         // show the "Gun #2" / "Gun #3" placeholders until bought.
         player.getInventory().setItem(HotbarLayout.FIRST_GUN_SLOT + 1,
-                HotbarPlaceholders.gunSlot(2));
+                HotbarPlaceholders.gunSlot(2, language));
         player.getInventory().setItem(HotbarLayout.FIRST_GUN_SLOT + 2,
-                HotbarPlaceholders.gunSlot(3));
+                HotbarPlaceholders.gunSlot(3, language));
         // Slot 5 is the skill slot; its placeholder uses the same gray dye as
         // the perk placeholders (2026-12-19 feedback: the skill slot was missing).
         player.getInventory().setItem(HotbarLayout.SKILL_SLOT,
-                HotbarPlaceholders.skillSlot());
+                HotbarPlaceholders.skillSlot(language));
         for (int i = 0; i < HotbarLayout.PERK_DISPLAY_SLOT_COUNT; i++) {
             player.getInventory().setItem(HotbarLayout.FIRST_PERK_SLOT + i,
-                    HotbarPlaceholders.perkSlot(i + 1));
+                    HotbarPlaceholders.perkSlot(i + 1, language));
         }
         player.getInventory().setHeldItemSlot(HotbarLayout.FIRST_GUN_SLOT);
     }

@@ -1,5 +1,7 @@
 package io.github.zombiesaa.game;
 
+import io.github.zombiesaa.i18n.TextLang;
+import io.github.zombiesaa.i18n.TextNames;
 import io.github.zombiesaa.weapon.WeaponFamily;
 import io.github.zombiesaa.weapon.WeaponType;
 import io.github.zombiesaa.zombie.ZombieKind;
@@ -16,6 +18,12 @@ import io.github.zombiesaa.zombie.ZombieKind;
  * runtime layers ({@code GameRuntimeBase}, {@code WeaponCombat},
  * {@code WeaponSkills}, the component machines) use these strings/segments as
  * the single source of truth and only add the colour spans around them.</p>
+ *
+ * <p><b>task-49 (2026-12-21, 阶段 A):</b> every method keeps its historical
+ * no-{@code lang} signature as the English default; {@code (..., lang)}
+ * overloads render the Simplified-Chinese counterpart selected through
+ * {@link TextLang}. Colour segmentation, placeholders and numeric formats stay
+ * owned by the callers.</p>
  */
 public final class GameFeedbackText {
     private GameFeedbackText() {
@@ -35,6 +43,16 @@ public final class GameFeedbackText {
     /** Fallback when a struck entity has no tracked kind and no entity name. */
     public static final String UNKNOWN_TARGET_NAME = "Zombie";
 
+    /** Generic insufficient-gold line in {@code lang}. */
+    public static String notEnoughGold(final String lang) {
+        return TextLang.isChinese(lang) ? "你的金币不足！" : NOT_ENOUGH_GOLD;
+    }
+
+    /** Localised source label used in the Lightning Rod cast gold line. */
+    public static String lightningRodSource(final String lang) {
+        return TextLang.isChinese(lang) ? "闪电棒" : LIGHTNING_ROD_SOURCE;
+    }
+
     /**
      * Name shown for a single Lightning Rod target: the tracked kind's display
      * name, except {@link ZombieKind#WORM_ZOMBIE} (display name "Worm Zombie")
@@ -42,13 +60,23 @@ public final class GameFeedbackText {
      * the entity's own name, then {@link #UNKNOWN_TARGET_NAME}.
      */
     public static String lightningRodTargetName(final ZombieKind kind, final String fallbackName) {
+        return lightningRodTargetName(kind, fallbackName, TextLang.EN);
+    }
+
+    /** Localised variant of {@link #lightningRodTargetName(ZombieKind, String)}. */
+    public static String lightningRodTargetName(final ZombieKind kind, final String fallbackName,
+                                                final String lang) {
+        final boolean zh = TextLang.isChinese(lang);
         if (kind == ZombieKind.WORM_ZOMBIE) {
-            return WORM_SHORT_NAME;
+            return zh ? "蠕虫" : WORM_SHORT_NAME;
         }
         if (kind != null) {
-            return kind.displayName();
+            return TextNames.zombie(kind, lang);
         }
-        return fallbackName == null || fallbackName.isBlank() ? UNKNOWN_TARGET_NAME : fallbackName;
+        if (fallbackName != null && !fallbackName.isBlank()) {
+            return fallbackName;
+        }
+        return zh ? "僵尸" : UNKNOWN_TARGET_NAME;
     }
 
     /**
@@ -58,6 +86,20 @@ public final class GameFeedbackText {
      * Skill!} for exactly one.
      */
     public static String lightningRodStrikeLine(final int hit, final String singleTargetName) {
+        return lightningRodStrikeLine(hit, singleTargetName, TextLang.EN);
+    }
+
+    /** Localised variant of {@link #lightningRodStrikeLine(int, String)}. */
+    public static String lightningRodStrikeLine(final int hit, final String singleTargetName,
+                                                final String lang) {
+        if (TextLang.isChinese(lang)) {
+            if (hit >= 2) {
+                return "你用闪电棒技能击中了" + hit + "个敌人！";
+            }
+            final String name = singleTargetName == null || singleTargetName.isBlank()
+                    ? "僵尸" : singleTargetName;
+            return "你用闪电棒技能击中了" + name + "！";
+        }
         if (hit >= 2) {
             return "You struck " + hit + " enemies with your " + LIGHTNING_ROD_SOURCE + " Skill!";
         }
@@ -88,6 +130,40 @@ public final class GameFeedbackText {
     public static final String OUT_OF_AMMO_FULL = OUT_OF_AMMO_PREFIX + MAX_AMMO_LABEL + " " + POWER_UP_LABEL
             + OUT_OF_AMMO_MIDDLE + REFILL_AMMO_WALL_SHOP_LABEL + ".";
 
+    /**
+     * Plain coloured segments of the empty-ammo hint for one language. The
+     * runtime builds the Adventure Component from these segments so the colour
+     * breakdown (red / bold blue keywords / red wall-shop) is identical in
+     * both languages.
+     */
+    public record OutOfAmmoParts(String prefix, String maxAmmo, String powerUp,
+                                 String middle, String wallShop, String suffix) {
+    }
+
+    /** Empty-ammo hint segments for {@code lang}. */
+    public static OutOfAmmoParts outOfAmmoParts(final String lang) {
+        if (TextLang.isChinese(lang)) {
+            return new OutOfAmmoParts(
+                    "这把武器没有弹药了！你可以在购买该武器的地方，使用",
+                    "弹药全满",
+                    "道具",
+                    "，或在",
+                    "弹药补给墙店",
+                    "。");
+        }
+        return new OutOfAmmoParts(OUT_OF_AMMO_PREFIX, MAX_AMMO_LABEL, POWER_UP_LABEL,
+                OUT_OF_AMMO_MIDDLE, REFILL_AMMO_WALL_SHOP_LABEL, ".");
+    }
+
+    /** Full empty-ammo chat line (plain text) in {@code lang}. */
+    public static String outOfAmmoFull(final String lang) {
+        if (!TextLang.isChinese(lang)) {
+            return OUT_OF_AMMO_FULL;
+        }
+        final OutOfAmmoParts p = outOfAmmoParts(lang);
+        return p.prefix() + p.maxAmmo() + p.powerUp() + p.middle() + p.wallShop() + p.suffix();
+    }
+
     // -------------------------------------------------------- gold gain lines
 
     /**
@@ -98,8 +174,26 @@ public final class GameFeedbackText {
      * preserved).
      */
     public static String goldLine(final long gold, final boolean critical, final String sourceTag) {
+        return goldLine(TextLang.EN, gold, critical, sourceTag);
+    }
+
+    /** Localised variant of {@link #goldLine(long, boolean, String)}. */
+    public static String goldLine(final String lang, final long gold, final boolean critical,
+                                  final String sourceTag) {
+        final long amount = Math.max(0L, gold);
+        if (TextLang.isChinese(lang)) {
+            final StringBuilder line = new StringBuilder();
+            line.append('+').append(amount).append(" 金币");
+            if (critical) {
+                line.append("（暴击）");
+            }
+            if (sourceTag != null && !sourceTag.isBlank()) {
+                line.append("（").append(sourceTag).append("）");
+            }
+            return line.toString();
+        }
         final StringBuilder line = new StringBuilder();
-        line.append('+').append(Math.max(0L, gold)).append(" Gold");
+        line.append('+').append(amount).append(" Gold");
         if (critical) {
             line.append(" (Critical Hit)");
         }
@@ -111,24 +205,50 @@ public final class GameFeedbackText {
 
     /** Convenience: plain gold-gain line without a source tag. */
     public static String goldLine(final long gold, final boolean critical) {
-        return goldLine(gold, critical, null);
+        return goldLine(TextLang.EN, gold, critical, null);
+    }
+
+    /** Convenience: localised plain gold-gain line without a source tag. */
+    public static String goldLine(final String lang, final long gold, final boolean critical) {
+        return goldLine(lang, gold, critical, null);
     }
 
     // ------------------------------------------------------- purchase machine lines
 
     /** Plain text of a weapon-shop purchase success line: {@code You purchased <Weapon>!}. */
     public static String weaponPurchaseLine(final String weaponName) {
-        return "You purchased " + weaponName + "!";
+        return weaponPurchaseLine(weaponName, TextLang.EN);
+    }
+
+    /** Localised weapon-shop purchase success line. */
+    public static String weaponPurchaseLine(final String weaponName, final String lang) {
+        return TextLang.isChinese(lang)
+                ? "你购买了" + weaponName + "！"
+                : "You purchased " + weaponName + "!";
     }
 
     /** Plain text of an ammo-refill success line: {@code You refilled your <Weapon>!}. */
     public static String ammoRefillLine(final String weaponName) {
-        return "You refilled your " + weaponName + "!";
+        return ammoRefillLine(weaponName, TextLang.EN);
+    }
+
+    /** Localised ammo-refill success line. */
+    public static String ammoRefillLine(final String weaponName, final String lang) {
+        return TextLang.isChinese(lang)
+                ? "你补满了" + weaponName + "的弹药！"
+                : "You refilled your " + weaponName + "!";
     }
 
     /** Plain text of an armor-shop purchase success line: {@code You purchased <Armor>!}. */
     public static String armorPurchaseLine(final String armorName) {
-        return "You purchased " + armorName + "!";
+        return armorPurchaseLine(armorName, TextLang.EN);
+    }
+
+    /** Localised armor-shop purchase success line. */
+    public static String armorPurchaseLine(final String armorName, final String lang) {
+        return TextLang.isChinese(lang)
+                ? "你购买了" + armorName + "！"
+                : "You purchased " + armorName + "!";
     }
 
     // --------------------------------------------------------- Ultimate Machine
@@ -147,19 +267,26 @@ public final class GameFeedbackText {
      * Rainbow Rifle {@code I..III}, and {@code Upgraded Puncher}.
      */
     public static String ultimateUpgradeTarget(final WeaponType upgraded) {
+        return ultimateUpgradeTarget(upgraded, TextLang.EN);
+    }
+
+    /** Localised variant of {@link #ultimateUpgradeTarget(WeaponType)}. */
+    public static String ultimateUpgradeTarget(final WeaponType upgraded, final String lang) {
+        final boolean zh = TextLang.isChinese(lang);
         if (upgraded == null) {
-            return "Ultimate";
+            return zh ? "终极" : "Ultimate";
         }
         // Single-form Ultimate families advertise their own tier label.
         if ("Ultimate".equals(upgraded.getUpgradeTierLabel())) {
-            return "Ultimate";
+            return zh ? "终极" : "Ultimate";
         }
         // DBSG is multi-tier: "Ultimate I" / "Ultimate II" / "Ultimate III".
         if (upgraded.getFamily() == WeaponFamily.DOUBLE_BARREL_SHOTGUN) {
             final String tier = upgraded.getUpgradeTierLabel();
-            return tier == null || tier.isBlank() || "Base".equals(tier) ? "Ultimate" : "Ultimate " + tier;
+            final String prefix = zh ? "终极" : "Ultimate";
+            return tier == null || tier.isBlank() || "Base".equals(tier) ? prefix : prefix + " " + tier;
         }
-        return upgraded.getDisplayName();
+        return TextNames.weapon(upgraded, lang);
     }
 
     /**
@@ -167,7 +294,16 @@ public final class GameFeedbackText {
      * {@code You have upgraded your <current> to <target>!}
      */
     public static String ultimateUpgradeLine(final WeaponType current, final WeaponType upgraded) {
-        final String held = current == null ? "" : current.getDisplayName();
-        return "You have upgraded your " + held + " to " + ultimateUpgradeTarget(upgraded) + "!";
+        return ultimateUpgradeLine(current, upgraded, TextLang.EN);
+    }
+
+    /** Localised Ultimate Machine success line. */
+    public static String ultimateUpgradeLine(final WeaponType current, final WeaponType upgraded,
+                                             final String lang) {
+        final String held = current == null ? "" : TextNames.weapon(current, lang);
+        if (TextLang.isChinese(lang)) {
+            return "你已将你的" + held + "升级为" + ultimateUpgradeTarget(upgraded, lang) + "！";
+        }
+        return "You have upgraded your " + held + " to " + ultimateUpgradeTarget(upgraded, lang) + "!";
     }
 }

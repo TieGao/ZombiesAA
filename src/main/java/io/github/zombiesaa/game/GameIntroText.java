@@ -1,5 +1,7 @@
 package io.github.zombiesaa.game;
 
+import io.github.zombiesaa.i18n.TextLang;
+
 import java.util.List;
 import java.util.Locale;
 
@@ -177,12 +179,14 @@ public final class GameIntroText {
 
     /** Whether {@code lang} selects the Simplified-Chinese texts. */
     public static boolean isChinese(final String lang) {
-        return lang != null && lang.toLowerCase(Locale.ROOT).startsWith("zh");
+        // task-49: single language rule lives in TextLang (tolerant of zh_CN,
+        // zh_TW, case and whitespace); this historical helper delegates.
+        return TextLang.isChinese(lang);
     }
 
     /** Normalises any language key to {@link #EN} or {@link #ZH}. */
     public static String normalizeLanguage(final String lang) {
-        return isChinese(lang) ? ZH : EN;
+        return TextLang.normalize(lang);
     }
 
     /**
@@ -191,11 +195,7 @@ public final class GameIntroText {
      * {@code Player.locale().getLanguage().startsWith("zh")}.
      */
     public static String languageFor(final Locale locale) {
-        if (locale == null) {
-            return EN;
-        }
-        final String code = locale.getLanguage();
-        return code != null && code.toLowerCase(Locale.ROOT).startsWith("zh") ? ZH : EN;
+        return TextLang.languageFor(locale);
     }
 
     /** Intro /title main line: {@code Zombies} (en) or {@code 僵尸末日} (zh). */

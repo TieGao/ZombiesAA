@@ -79,6 +79,7 @@ import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.projectiles.ProjectileSource;
 import org.bukkit.scheduler.BukkitTask;
+import org.bukkit.util.BoundingBox;
 import org.bukkit.util.RayTraceResult;
 import org.bukkit.util.Vector;
 
@@ -327,55 +328,113 @@ public abstract class WeaponEffects extends ZombieManager {
         }
     }
 
-    /** Every live tracked zombie inside a frontal cone with line of sight, nearest the aim first. */
+    /**
+     * Every live tracked zombie inside a frontal cone / point-blank blast with
+     * line of sight, nearest the aim first.
+     *
+     * <p><b>2026-12-20 task-44 (shotgun whiffs on a Giant's feet):</b> the old
+     * query sampled ONE point per entity at {@code feet + height * 0.55}. A
+     * Giant is 12 blocks tall, so that point was ~6.6 blocks above the ground:
+     * aiming at its feet / lower body / hips points steeply DOWN while the
+     * sample sat far ABOVE the eye, outside the 18° (Shotgun) / 14° (DBSG) cone
+     * and beyond point-blank range. The whole bounding box is now tested via
+     * {@link ShotgunConeRules}: a direct crosshair-ray / bbox entry gives the
+     * exact hit point, otherwise the best-aligned bbox sample (feet … head,
+     * across width/depth) inside the cone is used. The same bbox multi-sampling
+     * also lets normal-size zombies be hit at the legs or head, not just at
+     * 55 % of their height.</p>
+     *
+     * <p>The returned {@link ShotgunTarget#center()} is the <b>resolved actual
+     * hit point</b> (not the body centre): {@link ShotgunBehavior} draws its
+     * tracers and impact particles there, and {@code distance}/{@code angleDegrees}
+     * are measured to that point. Line of sight is traced from the eye to each
+     * ranked candidate in order (same occluder rules and 0.75-block margin as
+     * before); the first visible candidate wins.</p>
+     */
     public List<ShotgunTarget> findConeTargets(final Location eye, final Vector aim,
                                                 final double halfAngleDegrees, final double range,
                                                 final boolean pointBlankRelaxed) {
-        final double coneCos = Math.cos(Math.toRadians(halfAngleDegrees));
         final List<ShotgunTarget> result = new ArrayList<>();
         for (final TrackedZombie tracked : zombies.values()) {
             final LivingEntity entity = tracked.entity();
             if (!entity.isValid() || entity.isDead() || entity.getHealth() <= 0.0) {
                 continue;
             }
-            final Location center = entity.getLocation().clone().add(0.0, entity.getHeight() * 0.55, 0.0);
-            final Vector to = center.toVector().subtract(eye.toVector());
-            final double distance = to.length();
-            if (distance < 0.1 || distance > range) {
+            final List<ShotgunConeRules.ConeHit> ranked = ShotgunConeRules.rankHits(
+                    eye.getX(), eye.getY(), eye.getZ(),
+                    aim.getX(), aim.getY(), aim.getZ(),
+                    halfAngleDegrees, range, pointBlankRelaxed,
+                    SHOTGUN_POINT_BLANK_RADIUS, SHOTGUN_POINT_BLANK_MIN_DOT,
+                    entityBox(entity));
+            if (ranked.isEmpty()) {
                 continue;
             }
-            final Vector toUnit = to.clone().normalize();
-            final double dot = aim.dot(toUnit);
-            final boolean inCone = dot >= coneCos;
-            final boolean pointBlank = pointBlankRelaxed
-                    && distance <= SHOTGUN_POINT_BLANK_RADIUS
-                    && dot >= SHOTGUN_POINT_BLANK_MIN_DOT;
-            if (!inCone && !pointBlank) {
+            final ShotgunConeRules.ConeHit hit = ShotgunConeRules.firstVisible(ranked,
+                    candidate -> coneHitVisible(eye, candidate));
+            if (hit == null) {
                 continue;
             }
-            final BlockTrace blockTrace = traceOccludingBlock(eye, toUnit, distance);
-            if (blockTrace.budgetExhausted()) {
-                // 2026-12-19 audit fix: the penetration budget ran out before
-                // the target. That is "no line of sight", never "clear path" --
-                // the opaque wall behind the skipped blocks must still hide
-                // the zombie from a Shotgun blast.
-                continue;
-            }
-            final RayTraceResult blockHit = blockTrace.hit();
-            if (blockHit != null && blockHit.getHitPosition() != null) {
-                final double blockDistance = blockHit.getHitPosition().distance(eye.toVector());
-                if (blockDistance < distance - SHOTGUN_LINE_OF_SIGHT_MARGIN) {
-                    continue;
-                }
-            }
-            final double angle = Math.toDegrees(Math.acos(Math.max(-1.0, Math.min(1.0, dot))));
-            result.add(new ShotgunTarget(entity, tracked.kind().displayName(), distance, angle, center));
+            final Location hitPoint = new Location(entity.getWorld(), hit.x(), hit.y(), hit.z());
+            result.add(new ShotgunTarget(entity, tracked.kind().displayName(),
+                    hit.distance(), hit.angleDegrees(), hitPoint));
         }
         result.sort((a, b) -> {
             final int byAngle = Double.compare(a.angleDegrees(), b.angleDegrees());
             return byAngle != 0 ? byAngle : Double.compare(a.distance(), b.distance());
         });
         return result;
+    }
+
+    /**
+     * Entity bounding box for the cone query (2026-12-20 task-44). Paper's
+     * {@link LivingEntity#getBoundingBox()} already carries the real Giant
+     * dimensions (12 x 3.6); the {@code getHeight()/getWidth()} fallback only
+     * covers an entity without a usable box.
+     */
+    private static ShotgunConeRules.EntityBox entityBox(final LivingEntity entity) {
+        final BoundingBox box = entity.getBoundingBox();
+        if (box != null && box.getMaxY() - box.getMinY() > 1.0e-4) {
+            return new ShotgunConeRules.EntityBox(box.getMinX(), box.getMaxX(),
+                    box.getMinY(), box.getMaxY(), box.getMinZ(), box.getMaxZ());
+        }
+        final Location feet = entity.getLocation();
+        final double half = Math.max(0.15, entity.getWidth() * 0.5);
+        final double height = Math.max(0.1, entity.getHeight());
+        return new ShotgunConeRules.EntityBox(feet.getX() - half, feet.getX() + half,
+                feet.getY(), feet.getY() + height, feet.getZ() - half, feet.getZ() + half);
+    }
+
+    /**
+     * Line of sight from the eye to one ranked cone candidate (eye → actual
+     * candidate point). Keeps the pre-task-44 rules unchanged: a budget-exhausted
+     * block trace is "no line of sight" (2026-12-19 audit fix), and a real
+     * blocking hit closer than {@code distance - SHOTGUN_LINE_OF_SIGHT_MARGIN}
+     * hides the target.
+     */
+    private boolean coneHitVisible(final Location eye, final ShotgunConeRules.ConeHit candidate) {
+        final Vector to = new Vector(candidate.x() - eye.getX(),
+                candidate.y() - eye.getY(), candidate.z() - eye.getZ());
+        final double distance = to.length();
+        if (distance < 1.0e-6) {
+            return true;
+        }
+        final Vector toUnit = to.clone().multiply(1.0 / distance);
+        final BlockTrace blockTrace = traceOccludingBlock(eye, toUnit, distance);
+        if (blockTrace.budgetExhausted()) {
+            // 2026-12-19 audit fix: the penetration budget ran out before
+            // the target. That is "no line of sight", never "clear path" --
+            // the opaque wall behind the skipped blocks must still hide
+            // the zombie from a Shotgun blast.
+            return false;
+        }
+        final RayTraceResult blockHit = blockTrace.hit();
+        if (blockHit != null && blockHit.getHitPosition() != null) {
+            final double blockDistance = blockHit.getHitPosition().distance(eye.toVector());
+            if (blockDistance < distance - SHOTGUN_LINE_OF_SIGHT_MARGIN) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**

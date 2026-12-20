@@ -3,8 +3,10 @@ package io.github.zombiesaa.components;
 import io.github.zombiesaa.game.GamePlayer;
 import io.github.zombiesaa.game.GameFeedbackText;
 import io.github.zombiesaa.game.GameSession;
+import io.github.zombiesaa.i18n.TextLang;
 import io.github.zombiesaa.map.ComponentDefinition;
 import io.github.zombiesaa.map.MapDefinition;
+import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.entity.Player;
 
@@ -50,17 +52,22 @@ public final class LuckyChestMachine implements MachineHandler {
                 final List<String> pool = map == null ? List.of() : map.luckyChestPool();
                 final LuckyReward reward = rollReward(pool);
                 if (reward == null) {
-                    M4Runtime.message(player, "The Lucky Chest has no available reward.", NamedTextColor.RED);
+                    M4Runtime.message(player, lang -> Component.text(TextLang.pick(lang,
+                            "The Lucky Chest has no available reward.",
+                            "幸运箱没有可用奖励。"), NamedTextColor.RED));
                     host.game.refreshHud();
                     return;
                 }
                 host.luckyClaims.begin(player, gp, session, definition, reward, result);
             }
-            case EMPTY -> M4Runtime.message(player, "This Lucky Chest is empty.", NamedTextColor.YELLOW);
+            case EMPTY -> M4Runtime.message(player, lang -> Component.text(TextLang.pick(lang,
+                    "This Lucky Chest is empty.", "这个幸运箱已经空了。"), NamedTextColor.YELLOW));
             // 2026-12-20 screenshot ④: generic insufficient-gold line.
-            case INSUFFICIENT_GOLD -> M4Runtime.message(player, GameFeedbackText.NOT_ENOUGH_GOLD,
-                    NamedTextColor.RED);
-            default -> M4Runtime.message(player, "You cannot open that Lucky Chest now.", NamedTextColor.RED);
+            case INSUFFICIENT_GOLD -> M4Runtime.message(player,
+                    lang -> Component.text(GameFeedbackText.notEnoughGold(lang), NamedTextColor.RED));
+            default -> M4Runtime.message(player, lang -> Component.text(TextLang.pick(lang,
+                    "You cannot open that Lucky Chest now.",
+                    "你现在无法打开这个幸运箱。"), NamedTextColor.RED));
         }
     }
 

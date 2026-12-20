@@ -18,7 +18,10 @@ import java.util.Locale;
  * is the per-round table actually used at spawn. {@link #attackDamage()} is
  * the constant Attack Power from that table; Giants additionally carry the
  * Weakness 8 status effect, applied as an effective-melee reduction in
- * {@link ZombieRoundStats#effectiveAttackDamage(ZombieKind)}.</p>
+ * {@link ZombieRoundStats#effectiveAttackDamage(ZombieKind)}. Likewise,
+ * {@link #movementSpeed()} is the no-context / fallback default (the late
+ * xAlign anchor for tabulated kinds), while spawns use the held staircase in
+ * {@link ZombieRoundStats#movementSpeed(ZombieKind, int, int, int)}.</p>
  *
  * <p>R61-R105 additions (2026-12-20): {@link #ZOMBIE_WOLF}, {@link #BLAZE},
  * {@link #FIRE_LORD}, {@link #MOLTEN_ZOMBIE}, {@link #RAINBOW_GIANT},
@@ -34,28 +37,28 @@ import java.util.Locale;
  */
 public enum ZombieKind {
     ALIEN("alien", "Alien", 20.0, 3.0, 0.38, false),
-    EYE_HUNTER("eye_hunter", "Eye Hunter", 20.0, 2.0, 0.25, true),
-    PIG_ZOMBIE("pig_zombie", "Pig Zombie", 20.0, 5.0, 0.23, false),
+    EYE_HUNTER("eye_hunter", "Eye Hunter", 20.0, 2.0, 0.37, true),
+    PIG_ZOMBIE("pig_zombie", "Pig Zombie", 20.0, 5.0, 0.33, false),
     SPACE_GRUNT("space_grunt", "Space Grunt", 25.0, 4.0, 0.25, false),
     WORM_ZOMBIE("worm_zombie", "Worm Zombie", 20.0, 3.0, 0.36, false),
     SPACE_BLASTER("space_blaster", "Space Blaster", 28.0, 3.0, 0.22, true),
     RAINBOW_ZOMBIE("rainbow_zombie", "Rainbow Zombie", 30.0, 3.0, 0.25, true),
     /**
-     * Slime Blob (WINDOW/SLIME spawn class, R10-96). Spawns at Size 1 and grows
-     * 1→2→4→9 (no death split; see {@link CubeSplitRules}). Full Size 9 and
-     * the 140.0 max health are anchored to the user's 2026-12-20 WorldTools
-     * capture of two Size-9 cubes (max_health 140.0 / 206.0); assigning the
-     * lower 140.0 tier to the slime blob is a documented [remake] because both
-     * captured entities were magma cubes. movement_speed 0.30 matches the
-     * captured cube speed. Attack Power is 0.0 in the 2026-12-20 xAlign
-     * table; the manual slime melee keeps its own independent 2.0 damage in
-     * {@link CubeSplitRules#meleeAttackDamage(ZombieKind)} so it does not
-     * become harmless.
+     * Slime Blob (WINDOW/SLIME spawn class, R10-96). Task-37 growth authority:
+     * spawns at NBT Size 0 and grows one size per stage to its own cap Size 8
+     * within ~25 s (Magma Blob caps at 9; see {@link CubeSplitRules}). Each
+     * stage raises HP, speed, melee and knockback via
+     * {@link CubeSplitRules#growthHealth}/{@link CubeSplitRules#growthSpeed}/
+     * {@link CubeSplitRules#growthAttackDamage}/{@link CubeSplitRules#growthKnockback};
+     * defense is 0 at every stage. Full Size 8 max health is 150 (xAlign R47
+     * anchor; replaces the old capture 140); base Size 0 is 25 [remake].
+     * Attack Power is 0.0 in xAlign; manual melee is 0.5→2.0 [remake]. Grown
+     * blobs never split on death.
      */
-    BLOB("blob", "Slime Blob", 140.0, 0.0, 0.30, false),
+    BLOB("blob", "Slime Blob", 150.0, 0.0, 0.30, false),
     SENTINEL("sentinel", "Sentinel", 28.0, 3.0, 0.28, false),
     CLOWN("clown", "Clown", 28.0, 3.0, 0.23, true),
-    GHAST("ghast", "Ghast", 24.0, 0.0, 0.10, true),
+    GHAST("ghast", "Ghast", 24.0, 0.0, 0.70, true),
     CHAGLUGLU("chagluglu", "Chagluglu", 16.0, 3.0, 0.23, false),
     IRON_GOLEM("iron_golem", "Iron Golem", 100.0, 0.0, 0.25, false),
     /**
@@ -65,40 +68,42 @@ public enum ZombieKind {
      * gold-Giant default; {@link ZombieRoundStats#maxHealth(ZombieKind, int)}
      * is the per-round entry actually used at spawn.
      */
-    GIANT("giant", "Giant", 105.0, 50.0, 0.26, false),
+    GIANT("giant", "Giant", 105.0, 50.0, 0.46, false),
     /**
      * Giant (full iron armour; R22/R24). Base health 130, defence points 15
      * (flat 1.8 rule → 60%), empty-handed.
      */
-    GIANT_IRON("giant_iron", "Giant (Iron)", 130.0, 50.0, 0.26, false),
+    GIANT_IRON("giant_iron", "Giant (Iron)", 130.0, 50.0, 0.46, false),
     /**
      * Giant (full diamond armour; R30–53). Base health is per-round
      * (R30 170 / R36 210 / R38 260 / R42 400 / R47 420, see
      * {@link ZombieRoundStats#maxHealth(ZombieKind, int)}; 170 is the R30
      * default), defence points 20 (flat 1.8 rule → 80%), empty-handed.
      */
-    GIANT_DIAMOND("giant_diamond", "Giant (Diamond)", 170.0, 50.0, 0.26, false),
+    GIANT_DIAMOND("giant_diamond", "Giant (Diamond)", 170.0, 50.0, 0.46, false),
     /**
-     * Magma Blob (WINDOW/SLIME spawn class, R26-97). Spawns at Size 1 and grows
-     * 1→2→4→9 (no death split). The user's 2026-12-20 WorldTools capture shows
-     * two {@code minecraft:magma_cube} with NBT Size 9, max_health base 206.0
-     * and 140.0, movement_speed 0.30, jump_strength 0.42 (vanilla). The higher
-     * 206.0 tier is assigned to Magma Blob and the captured Size 9 is its full
-     * size. Attack Power is 0.0 in the xAlign table; the manual magma melee
-     * keeps its own independent 3.0 damage in
-     * {@link CubeSplitRules#meleeAttackDamage(ZombieKind)}. See
-     * {@code CubeSplitRules} and
-     * {@code verify/2026-12-20_slime_cube_size.md}.
+     * Magma Blob (WINDOW/SLIME spawn class, R26-97). Task-37 growth authority:
+     * spawns at NBT Size 0 and grows through Size 9 within ~25 s; base HP 50
+     * (R26+) and full HP 250 (xAlign R47 anchor; replaces old capture 206).
+     * Defense grows 3→30 ({@code 3 + 3×Size}) and is applied through ARMOR;
+     * movement speed, melee damage and hit knockback rise per stage [remake
+     * intermediate curves]. Attack Power stays 0.0 in xAlign; full manual
+     * melee is 3.0. Grown blobs never split on death. Fixed small Magma Cubes
+     * summoned by Molten use the same kind flag in {@code ZombieManager} but
+     * do not follow this growth table (60 HP / defense 6 / no growth).
      */
-    MAGMA_BLOB("magma_blob", "Magma Blob", 206.0, 0.0, 0.30, false),
+    MAGMA_BLOB("magma_blob", "Magma Blob", 250.0, 0.0, 0.30, false),
     /**
      * Mega Blob (BOSS, R25/R56). Stage 1 of the user's 7-stage split chain
      * ({@code docs/AA_MegaBlob分裂7阶段.md}): NBT Size 23 / 12.24 blocks /
      * 900 HP. Splits 23→15→11→7→3→1→0 (see {@link CubeSplitRules}). Attack
-     * Power 0.0 per the xAlign table (the split children carry the damage);
-     * speed 0.20 is the old [remake] placeholder.
+     * Power 0.0 per the xAlign table (the split children carry the damage).
+     * Speed 0.70 is the task-51 xAlign anchor (enum default / late step); the
+     * arena-centre king is stationary in {@code ZombieManager} (task-51), so
+     * the speed attribute does not make it walk. Threshold/step details live in
+     * {@link ZombieRoundStats#movementSpeed(ZombieKind, int, int, int)}.
      */
-    MEGA_BLOB("mega_blob", "Mega Blob", 900.0, 0.0, 0.20, false),
+    MEGA_BLOB("mega_blob", "Mega Blob", 900.0, 0.0, 0.70, false),
     /**
      * The Old One ("o1", OLD_ONE spawn class, R40+). HP 250 is the archived
      * xAlign table: R40 250, R64 650, R102 900 (paper variant), attack 3.0.
@@ -110,17 +115,19 @@ public enum ZombieKind {
      * {@code Material.PAPER} in its main hand instead of the diamond sword
      * ({@link EndgameRules#isPaperOldOneRound(int)}; applied at spawn in
      * {@code ZombieManager.spawnZombieAt}). Every other round keeps this
-     * 250 HP / 3.0 attack normal kind.</p>
+     * 250 HP / 3.0 attack normal kind. Movement speed is the constant
+     * task-51 xAlign value 0.495.</p>
      */
-    THE_OLD_ONE("the_old_one", "The Old One", 250.0, 3.0, 0.32, false),
+    THE_OLD_ONE("the_old_one", "The Old One", 250.0, 3.0, 0.495, false),
     /**
      * Mega Magma (BOSS of R35/R57, magma-cube king). Stage 1 of the archived
      * 7-stage split table ({@code docs/AA_MegaBlob分裂7阶段.md}): NBT Size 23 /
      * 900 HP / 90 armour. Splits 23→15→11→7→3→1→0 with the documented
      * {@code (Size+1)×3} armour on the smaller stages. Attack Power 0.0 per
-     * the xAlign table; speed [remake] (same as Mega Blob).
+     * the xAlign table; movement speed is the constant task-51 xAlign value
+     * 0.42 ({@link ZombieRoundStats#movementSpeed(ZombieKind, int, int, int)}).
      */
-    MEGA_MAGMA("mega_magma", "Mega Magma", 900.0, 0.0, 0.20, false),
+    MEGA_MAGMA("mega_magma", "Mega Magma", 900.0, 0.0, 0.42, false),
     /**
      * Mini Space Blaster (baby Space Blaster, WINDOW spawn class, R60+). HP
      * 250 is the xAlign R60 anchor; attack 3.0 per the same table.
@@ -149,9 +156,10 @@ public enum ZombieKind {
      * Blaze (BLAZE spawn class, R64-95; 20+6 per cycle round). Wiki: vanilla
      * Blaze that cannot move and has no melee AI (its fireball is the threat);
      * the AA R64+ variant has more health/damage
-     * than Dead End's. xAlign: R64 80 HP, Attack Power 6.0; speed 0.20 is the
-     * old [remake] placeholder. Vanilla blaze AI is kept — its fireball is the
-     * real threat and the no-melee detail is not modelled.
+     * than Dead End's. xAlign: R64 80 HP, Attack Power 6.0; speed 0.20 remains
+     * the fallback [remake/pending] (no task-51 numeric anchor). Task-51 makes
+     * Blaze stationary: AI/gravity/target/navigation/board-breaking are off in
+     * {@code ZombieManager}; a custom high-damage fireball is task-35 pending.
      */
     BLAZE("blaze", "Blaze", 80.0, 6.0, 0.20, true),
     /**
@@ -185,19 +193,21 @@ public enum ZombieKind {
      * {@link ZombieRoundStats#mainHandForRound(ZombieKind, int, int, int)}):
      * golden sword by default; diamond sword for R85's last Giant (30 s),
      * R95's last two Giants (26 s, 30 s) and every R90 / R100 Rainbow Giant.
-     * Speed 0.26 stays as before. Included in
-     * {@code ZombieManager.isGiantKind} so it uses the Giant street points and
-     * the 9 s Giant warning.</p>
+     * Movement speed follows the Giant task-51 staircase 0.41 → 0.46
+     * ({@link ZombieRoundStats#movementSpeed(ZombieKind, int, int, int)};
+     * enum default 0.46). Included in {@code ZombieManager.isGiantKind} so it
+     * uses the Giant street points and the 9 s Giant warning.</p>
      */
-    RAINBOW_GIANT("rainbow_giant", "Rainbow Giant", 650.0, 50.0, 0.26, false),
+    RAINBOW_GIANT("rainbow_giant", "Rainbow Giant", 650.0, 50.0, 0.46, false),
     /**
      * Da Bomb / Boom (WINDOW spawn class, R66-98). Wiki: a baby zombie with a
      * black bomb on its head that explodes on death; appearance da_bomb =
      * baby zombie + Bob-Omb player head. xAlign: R66 50 / R86 75 / R96 100 HP,
-     * attack 3.0; speed 0.28 is [remake]. The death explosion is modelled in
-     * {@code SpecialMobRules}.
+     * attack 3.0; task-51 movement speed 0.45 → 0.495 (enum default 0.495;
+     * R86 step is [remake] pending the full table). The death explosion is
+     * modelled in {@code SpecialMobRules}.
      */
-    DA_BOMB("da_bomb", "Da Bomb", 50.0, 3.0, 0.28, false),
+    DA_BOMB("da_bomb", "Da Bomb", 50.0, 3.0, 0.495, false),
     /**
      * Guardian Zombie (WINDOW spawn class, R89/99; replaces Eye Hunter in the
      * X9b variant). Wiki: the second most dangerous zombie, periodically fires
@@ -212,8 +222,11 @@ public enum ZombieKind {
      * cross-check: 500 HP, 20 armour, spawns on the midfield red carpet and
      * wipes the whole team with lightning after 5 seconds unless killed.
      * Appearance world_ender = wither skeleton + enchanted diamond armour +
-     * diamond sword. HP 500 is archived; xAlign attack 2.0; speed 0.20 is the
-     * old [remake] placeholder (its vanilla AI walks at that slow speed).
+     * diamond sword. HP 500 is archived; xAlign attack 2.0; task-51 movement
+     * speed is 0.25 (the enum default and table value). Task-51 also makes the
+     * boss stationary: AI, awareness, target, navigation, window breaking and
+     * knockback are disabled/handled in {@code ZombieManager}, while hit-taking,
+     * armour, HP and the 5 s wipe / R102 transition are unchanged.
      *
      * <p>2026-12-20 endgame G-01 (implemented in {@code ZombieManager}, numbers
      * in {@link EndgameRules}): spawns only at the fixed midfield point
@@ -224,7 +237,7 @@ public enum ZombieKind {
      * all-down -> GAME_OVER flow); killing it within 5.0 s cancels the wipe and
      * clears R101 to the paper Old One of R102.</p>
      */
-    WORLD_ENDER("world_ender", "World Ender", 500.0, 2.0, 0.20, true),
+    WORLD_ENDER("world_ender", "World Ender", 500.0, 2.0, 0.25, true),
     /**
      * Summoned small variant of Worm Zombie (not in the round tables): when a
      * {@link #WORM_ZOMBIE} dies it turns into this baby zombie with the

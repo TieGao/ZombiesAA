@@ -7,6 +7,10 @@ import io.github.zombiesaa.game.GameRules;
 import io.github.zombiesaa.game.GameSession;
 import io.github.zombiesaa.game.HotbarLayout;
 import io.github.zombiesaa.game.GameIntroText;
+import io.github.zombiesaa.game.HungerLock;
+import io.github.zombiesaa.i18n.LocalizedText;
+import io.github.zombiesaa.i18n.TextLang;
+import io.github.zombiesaa.i18n.TextNames;
 import io.github.zombiesaa.components.M4Runtime;
 import io.github.zombiesaa.game.PlayerSnapshot;
 
@@ -28,6 +32,7 @@ import io.github.zombiesaa.map.SpawnPointDefinition;
 import io.github.zombiesaa.map.SpawnPos;
 import io.github.zombiesaa.map.WindowDefinition;
 import io.github.zombiesaa.weapon.HeldFireCadence;
+import io.github.zombiesaa.weapon.ReloadFeedbackRules;
 import io.github.zombiesaa.weapon.WeaponItemFactory;
 import io.github.zombiesaa.weapon.WeaponFamily;
 import io.github.zombiesaa.weapon.WeaponState;
@@ -194,9 +199,33 @@ public abstract class HudManager extends GameRuntimeBase {
     protected HudManager(final ZombiesAAPlugin plugin, final WorldManager worldManager) {
         super(plugin, worldManager);
     }
+
+    /**
+     * UUIDs of participants whose {@code player.playerListName} this HUD has
+     * rewritten for the current session (task-42). Only these are restored on
+     * cleanup, so a non-participant's Tab name is never touched.
+     */
+    private final Set<UUID> tabNameUsers = new LinkedHashSet<>();
+
+    /**
+     * 2026-12-20 task-50: participants whose actionbar is currently owned by
+     * the persistent red bold {@code RELOADING} indicator (holding a gun that
+     * is reloading). A player leaves the set on reload completion, on switching
+     * to a gun that is not reloading, and when going down.
+     */
+    private final Set<UUID> reloadingIndicatorPlayers = new HashSet<>();
+    /** Session the reload-indicator bookkeeping belongs to; a new session resets it. */
+    private GameSession reloadIndicatorSession;
+
     protected void updateHud() {
         if (session == null) {
+            reloadingIndicatorPlayers.clear();
+            reloadIndicatorSession = null;
             return;
+        }
+        if (reloadIndicatorSession != session) {
+            reloadingIndicatorPlayers.clear();
+            reloadIndicatorSession = session;
         }
         final List<GamePlayer> players = session.getPlayers();
         for (final GamePlayer gp : players) {
@@ -215,6 +244,11 @@ public abstract class HudManager extends GameRuntimeBase {
             if (gp.isDowned() && player.getGameMode() != GameMode.SPECTATOR) {
                 player.setGameMode(GameMode.SPECTATOR);
             }
+            // task-43: participants never go hungry during the match; every
+            // 0.5 s HUD tick re-pins foodLevel=20 / saturation=20. Lobby players
+            // are not in a session, so updateHud() returns above and never
+            // reaches this line.
+            lockHunger(player);
             final long now = System.currentTimeMillis();
             final List<String> lines = new ArrayList<>();
             final boolean introPhase = session.getPhase() == GamePhase.COUNTDOWN;
@@ -299,23 +333,24 @@ public abstract class HudManager extends GameRuntimeBase {
                 // keys and render no glyphs (no zero-width spaces).
                 lines.add(SIDEBAR_BLANK_ROW_1);
                 for (final GamePlayer row : players) {
-                    if (row.isDead()) {
-                        // 25 s revive window expired: no longer revivable this round.
-                        lines.add("\u00a7f" + row.getName() + ": "
-                                + (zh ? "\u00a7c已死亡" : "\u00a7cDEAD"));
-                    } else if (row.isDowned()) {
-                        lines.add("\u00a7f" + row.getName() + ": \u00a7cREVIVE");
+                    // task-41: downed (still revivable) = yellow "Waiting for
+                    // revive" / "等待救援"; DEAD (window expired) stays red
+                    // "DEAD" / "已死亡"; alive = the gold amount row.
+                    final String status = SidebarPlayerStatus.label(zh, row.isDead(), row.isDowned());
+                    if (status != null) {
+                        lines.add("\u00a7f" + row.getName() + ": " + status);
                     } else {
                         lines.add("\u00a7f" + row.getName() + ": \u00a76" + formatGold(row.getGold()));
                     }
                 }
                 lines.add(SIDEBAR_BLANK_ROW_2);
-                lines.add(zh ? "\u00a7fDifficulty: \u00a7a普通模式" : "\u00a7fDifficulty: \u00a7aNormal");
+                lines.add(zh ? "\u00a7f难度: \u00a7a普通模式" : "\u00a7fDifficulty: \u00a7aNormal");
                 lines.add((zh ? "\u00a7f时间: " : "\u00a7fTime: ")
                         + "\u00a7a" + formatClock(session.getElapsedMillis(now))
-                        + "\u00a7f Kills: \u00a7a" + gp.getKills());
+                        + (zh ? "\u00a7f 击杀: \u00a7a" : "\u00a7f Kills: \u00a7a") + gp.getKills());
                 lines.add((zh ? "\u00a7f区域: " : "\u00a7fArea: ") + "\u00a7a"
-                        + AARegions.areaAt(player.getLocation().getX(), player.getLocation().getZ()));
+                        + AARegions.areaAt(player.getLocation().getX(), player.getLocation().getZ(),
+                                language));
             }
             // Sidebar header = the objective's display name: gold bold
             // ZOMBIES / 僵尸末日 in both COUNTDOWN and the match (per client
@@ -344,7 +379,152 @@ public abstract class HudManager extends GameRuntimeBase {
                     player.sendActionBar(Component.empty());
                 }
             }
+            // 2026-12-20 task-50: holding a gun that is reloading keeps red
+            // bold "RELOADING" (§c§l) in the actionbar until that reload
+            // completes. It is refreshed every HUD tick (0.5 s) so the client
+            // never lets it expire, and is cleared on the same tick the reload
+            // completes, the player switches to a gun that is not reloading,
+            // or the player goes down. Transient feedback (e.g. "Already
+            // reloading..." after another left click) owns the actionbar for
+            // its hold window; RELOADING resumes right after it expires.
+            final WeaponType heldNow = weaponItems.weaponOf(player.getInventory().getItemInMainHand());
+            final WeaponState heldState = heldNow == null ? null : gp.getWeapon(heldNow);
+            final boolean showReloading = ReloadFeedbackRules.showsReloadingIndicator(
+                    session.getPhase() == GamePhase.RUNNING, gp.isDowned(), heldNow, heldState, now);
+            final boolean feedbackHold = actionBarUntil.getOrDefault(gp.getUuid(), 0L) > now;
+            final boolean wasShowingReloading = reloadingIndicatorPlayers.contains(gp.getUuid());
+            switch (ReloadFeedbackRules.actionBarAction(showReloading, wasShowingReloading, feedbackHold)) {
+                case SHOW_RELOADING -> {
+                    reloadingIndicatorPlayers.add(gp.getUuid());
+                    player.sendActionBar(reloadingActionBar());
+                }
+                case CLEAR -> {
+                    reloadingIndicatorPlayers.remove(gp.getUuid());
+                    player.sendActionBar(Component.empty());
+                }
+                case NONE -> {
+                    if (!showReloading) {
+                        // The indicator ended while a transient feedback message
+                        // was still on screen: forget it so that the existing
+                        // hold-expiry logic above clears the message later.
+                        reloadingIndicatorPlayers.remove(gp.getUuid());
+                    }
+                }
+            }
         }
+        // task-42: participants' Tab rows carry their kill count; refreshed by
+        // the same 0.5 s HUD tick (and immediately on join / rejoin / game over).
+        updateTabNames();
+    }
+
+    /**
+     * Actionbar shown while the held gun is reloading (2026-12-20 task-50):
+     * red bold {@code RELOADING} (§c§l), the exact text in
+     * {@link ReloadFeedbackRules#RELOADING_TEXT}. Built fresh per send; no
+     * state is mutated here.
+     */
+    public static Component reloadingActionBar() {
+        return Component.text(ReloadFeedbackRules.RELOADING_TEXT, NamedTextColor.RED, TextDecoration.BOLD);
+    }
+
+    // ------------------------------------------------------------------
+    // task-43: hunger lock (foodLevel=20, saturation=20)
+    // ------------------------------------------------------------------
+
+    /**
+     * Pins one participant's hunger to the task-43 lock values:
+     * {@code foodLevel = 20}, {@code saturation = 20.0}. Called for every
+     * online participant on each HUD tick (inside {@link #updateHud()}) and
+     * explicitly on the revive / rejoin / forcejoin / round-start paths.
+     * Values are only written when they actually drifted, so the lock does not
+     * spam packets while the player is already full. Nothing else (health,
+     * potions, speed, exhaustion) is touched.
+     */
+    public static void lockHunger(final Player player) {
+        if (player == null) {
+            return;
+        }
+        if (!HungerLock.isLocked(player.getFoodLevel(), player.getSaturation())) {
+            player.setFoodLevel(HungerLock.FOOD_LEVEL);
+            player.setSaturation(HungerLock.SATURATION);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // task-42: Tab list kill count
+    // ------------------------------------------------------------------
+
+    /**
+     * Tab-list component for one participant: white player name, a space, then
+     * the kill count in gray (e.g. {@code Ice_Axe 12}; {@code 0} is shown).
+     * Pure formatting; the string rule lives in {@link TabDisplayName}.
+     */
+    public static Component tabNameComponent(final String name, final int kills) {
+        final String safeName = name == null ? "" : name;
+        return Component.text(safeName, NamedTextColor.WHITE)
+                .append(Component.text(" ", NamedTextColor.WHITE))
+                .append(Component.text(String.valueOf(TabDisplayName.clampedKills(kills)),
+                        NamedTextColor.GRAY));
+    }
+
+    /** Plain Tab row (no kill count) used for GAME_OVER / restored participants. */
+    private static Component plainTabName(final String name) {
+        return Component.text(name == null ? "" : name);
+    }
+
+    /**
+     * Rewrites {@code player.playerListName} for every online participant of
+     * the current session (task-42). COUNTDOWN and RUNNING show
+     * {@code <name> <kills>} (kills gray, 0 included); GAME_OVER restores the
+     * plain player name. Runs at the end of {@link #updateHud()} so the 0.5 s
+     * HUD tick refreshes the kills, and joins / forcejoins / rejoins pick it
+     * up immediately because they call {@code updateHud()}. Non-participants
+     * are never visited.
+     */
+    protected void updateTabNames() {
+        if (session == null) {
+            return;
+        }
+        final boolean showKills = session.getPhase() != GamePhase.GAME_OVER;
+        for (final GamePlayer gp : session.getPlayers()) {
+            final Player player = Bukkit.getPlayer(gp.getUuid());
+            if (player == null || !player.isOnline()) {
+                continue;
+            }
+            final Component desired = showKills
+                    ? tabNameComponent(gp.getName(), gp.getKills())
+                    : plainTabName(player.getName());
+            if (!desired.equals(player.playerListName())) {
+                player.playerListName(desired);
+            }
+            if (showKills) {
+                tabNameUsers.add(gp.getUuid());
+            } else {
+                tabNameUsers.remove(gp.getUuid());
+            }
+        }
+    }
+
+    /**
+     * Restores the plain player name on every participant whose Tab row this
+     * HUD rewrote. Called from {@code GameManager.cleanupSession()} (which
+     * covers GAME_OVER end, admin stop, plugin disable, last-player quit and
+     * countdown cancellation) and {@code GameManager.abortSetup()} (failed
+     * start rollback). Only {@link #tabNameUsers} is touched, so
+     * non-participants keep whatever Tab name they had.
+     */
+    protected void restoreTabNames() {
+        for (final UUID id : tabNameUsers) {
+            final Player player = Bukkit.getPlayer(id);
+            if (player == null || !player.isOnline()) {
+                continue;
+            }
+            final Component plain = plainTabName(player.getName());
+            if (!plain.equals(player.playerListName())) {
+                player.playerListName(plain);
+            }
+        }
+        tabNameUsers.clear();
     }
 
     /**
@@ -398,6 +578,15 @@ public abstract class HudManager extends GameRuntimeBase {
      * {@code RuntimeSelfTest} can assert exactly what the HUD renders.
      */
     public static PowerUpBarView powerUpBarView(final GameSession session, final long now) {
+        return powerUpBarView(TextLang.EN, session, now);
+    }
+
+    /**
+     * task-49: localised snapshot of the merged power-up bossbar. The legacy
+     * two-argument overload stays the exact English self-test contract.
+     */
+    public static PowerUpBarView powerUpBarView(final String lang, final GameSession session,
+                                                final long now) {
         if (session == null) {
             return null;
         }
@@ -423,7 +612,8 @@ public abstract class HudManager extends GameRuntimeBase {
         }
         final float progress = Math.max(0.0f, Math.min(1.0f,
                 (float) ((double) longestRemaining / (double) longest.getDurationMillis())));
-        return new PowerUpBarView(List.copyOf(active), powerUpBarTitle(active, longestRemaining), progress);
+        return new PowerUpBarView(List.copyOf(active), powerUpBarTitle(lang, active, longestRemaining),
+                progress);
     }
 
     /**
@@ -433,6 +623,16 @@ public abstract class HudManager extends GameRuntimeBase {
      * are ignored.
      */
     public static Component powerUpBarTitle(final List<PowerUpType> active, final long displayRemainingMillis) {
+        return powerUpBarTitle(TextLang.EN, active, displayRemainingMillis);
+    }
+
+    /**
+     * task-49: localised merged title. Order/theme colours are unchanged; the
+     * EN output equals the legacy two-argument overload byte for byte, while
+     * ZH renders localised names and a {@code 秒} suffix.
+     */
+    public static Component powerUpBarTitle(final String lang, final List<PowerUpType> active,
+                                            final long displayRemainingMillis) {
         final List<PowerUpType> ordered = new ArrayList<>();
         if (active != null) {
             for (final PowerUpType type : active) {
@@ -448,9 +648,10 @@ public abstract class HudManager extends GameRuntimeBase {
                 title = title.append(Component.text(", "));
             }
             final PowerUpType type = ordered.get(i);
-            title = title.append(Component.text(type.getDisplayName(), powerUpBarNameColor(type)));
+            title = title.append(Component.text(TextNames.powerUp(type, lang), powerUpBarNameColor(type)));
         }
-        return title.append(Component.text(" - " + formatPowerUpSeconds(displayRemainingMillis) + "s",
+        return title.append(Component.text(" - " + formatPowerUpSeconds(displayRemainingMillis)
+                        + (TextLang.isChinese(lang) ? "秒" : "s"),
                 NamedTextColor.GREEN));
     }
 
@@ -484,7 +685,7 @@ public abstract class HudManager extends GameRuntimeBase {
      * hidden/removed as soon as no timed power-up is active.
      */
     private void updatePowerUpBar(final Player player, final GameSession session, final long now) {
-        final PowerUpBarView view = powerUpBarView(session, now);
+        final PowerUpBarView view = powerUpBarView(LocalizedText.lang(player), session, now);
         final UUID id = player.getUniqueId();
         final PowerUpBarState state = powerUpBars.get(id);
         if (view == null) {
@@ -756,6 +957,9 @@ public abstract class HudManager extends GameRuntimeBase {
      * mirrors its remaining cooldown seconds (2026-12-20 14:0x feedback).
      */
     protected void renderHotbarPlaceholders(final Player player, final GamePlayer gp) {
+        // task-49: placeholders / perk icons belong to this player's hotbar only,
+        // so they render in that player's own client language.
+        final String language = LocalizedText.lang(player);
         // Every empty gun slot shows "Gun #N": AA has three gun slots from the
         // start (Pistol + Gun #2 + Gun #3 placeholders until bought).
         for (int slot = HotbarLayout.FIRST_GUN_SLOT; slot <= HotbarLayout.LAST_GUN_SLOT; slot++) {
@@ -763,7 +967,7 @@ public abstract class HudManager extends GameRuntimeBase {
             if (weaponItems.weaponOf(current) != null) {
                 continue;
             }
-            final ItemStack desired = HotbarPlaceholders.gunSlot(slot);
+            final ItemStack desired = HotbarPlaceholders.gunSlot(slot, language);
             if (!desired.equals(current)) {
                 player.getInventory().setItem(slot, desired);
             }
@@ -786,7 +990,7 @@ public abstract class HudManager extends GameRuntimeBase {
                 player.getInventory().setItem(HotbarLayout.SKILL_SLOT, updated);
             }
         } else if (itemSkill == null) {
-            final ItemStack desiredSkill = HotbarPlaceholders.skillSlot();
+            final ItemStack desiredSkill = HotbarPlaceholders.skillSlot(language);
             if (!desiredSkill.equals(skillItem)) {
                 player.getInventory().setItem(HotbarLayout.SKILL_SLOT, desiredSkill);
             }
@@ -800,8 +1004,8 @@ public abstract class HudManager extends GameRuntimeBase {
         for (int i = 0; i < HotbarLayout.PERK_DISPLAY_SLOT_COUNT; i++) {
             final int slot = HotbarLayout.FIRST_PERK_SLOT + i;
             final ItemStack desired = i < owned.size()
-                    ? HotbarPlaceholders.perkIcon(owned.get(i))
-                    : HotbarPlaceholders.perkSlot(i + 1);
+                    ? HotbarPlaceholders.perkIcon(owned.get(i), language)
+                    : HotbarPlaceholders.perkSlot(i + 1, language);
             if (!desired.equals(player.getInventory().getItem(slot))) {
                 player.getInventory().setItem(slot, desired);
             }

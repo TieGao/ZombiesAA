@@ -3,6 +3,9 @@ package io.github.zombiesaa.components;
 import io.github.zombiesaa.game.GamePlayer;
 import io.github.zombiesaa.game.GameFeedbackText;
 import io.github.zombiesaa.game.GameSession;
+import io.github.zombiesaa.i18n.LocalizedText;
+import io.github.zombiesaa.i18n.TextLang;
+import io.github.zombiesaa.i18n.TextNames;
 import io.github.zombiesaa.map.ComponentDefinition;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -20,11 +23,15 @@ public final class PerkMachine implements MachineHandler {
                        final GameSession session, final ComponentDefinition definition) {
         final PerkType perk = PerkType.byId(definition.perkId());
         if (perk == null) {
-            M4Runtime.message(player, "This Perk machine is misconfigured.", NamedTextColor.RED);
+            M4Runtime.message(player, lang -> Component.text(TextLang.pick(lang,
+                    "This Perk machine is misconfigured.",
+                    "这台增益机器配置有误。"), NamedTextColor.RED));
             return;
         }
         if (definition.requiresPower() && !session.isPowerOn()) {
-            M4Runtime.message(player, "Power is off — activate the Power Switch first.", NamedTextColor.RED);
+            M4Runtime.message(player, lang -> Component.text(TextLang.pick(lang,
+                    "Power is off — activate the Power Switch first.",
+                    "电源未开启——请先激活电源开关。"), NamedTextColor.RED));
             player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.7f, 1.0f);
             return;
         }
@@ -37,16 +44,22 @@ public final class PerkMachine implements MachineHandler {
                 M4Runtime.playPurchaseSound(player);
                 host.game.refreshHud();
             }
-            case ALREADY_OWNED -> M4Runtime.message(player, perk.getDisplayName() + " is already owned.",
-                    NamedTextColor.YELLOW);
-            case MAX_TIER -> M4Runtime.message(player, "Extra Health is already at tier "
-                    + PerkType.MAX_EXTRA_HEALTH_TIER + ".", NamedTextColor.YELLOW);
+            case ALREADY_OWNED -> M4Runtime.message(player, lang -> Component.text(TextLang.fmt(lang,
+                    "{0} is already owned.", "你已拥有{0}。", TextNames.perk(perk, lang)),
+                    NamedTextColor.YELLOW));
+            case MAX_TIER -> M4Runtime.message(player, lang -> Component.text(TextLang.isChinese(lang)
+                    ? "额外生命已达到第 " + PerkType.MAX_EXTRA_HEALTH_TIER + " 阶。"
+                    : "Extra Health is already at tier " + PerkType.MAX_EXTRA_HEALTH_TIER + ".",
+                    NamedTextColor.YELLOW));
             case INSUFFICIENT_GOLD -> {
                 // 2026-12-20 screenshot ④: generic insufficient-gold line.
-                M4Runtime.message(player, GameFeedbackText.NOT_ENOUGH_GOLD, NamedTextColor.RED);
+                M4Runtime.message(player, lang -> Component.text(GameFeedbackText.notEnoughGold(lang),
+                        NamedTextColor.RED));
                 player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.7f, 1.0f);
             }
-            default -> M4Runtime.message(player, "You cannot buy that perk now.", NamedTextColor.RED);
+            default -> M4Runtime.message(player, lang -> Component.text(TextLang.pick(lang,
+                    "You cannot buy that perk now.",
+                    "你现在无法购买该增益。"), NamedTextColor.RED));
         }
     }
 
@@ -57,6 +70,17 @@ public final class PerkMachine implements MachineHandler {
      * machine and the Perk Vending Machine menu.
      */
     static Component activatedMessage(final PerkType perk) {
+        return activatedMessage(perk, TextLang.EN);
+    }
+
+    /** task-49: localised success line; colours/structure mirror the EN original. */
+    static Component activatedMessage(final PerkType perk, final String lang) {
+        if (TextLang.isChinese(lang)) {
+            return Component.text("你激活了", NamedTextColor.YELLOW)
+                    .append(Component.text(TextNames.perk(perk, lang) + "增益", NamedTextColor.BLUE,
+                            TextDecoration.BOLD))
+                    .append(Component.text("！", NamedTextColor.YELLOW));
+        }
         return Component.text("You activated ", NamedTextColor.YELLOW)
                 .append(Component.text(perk.getDisplayName() + " Perk", NamedTextColor.BLUE,
                         TextDecoration.BOLD))
@@ -72,10 +96,13 @@ public final class PerkMachine implements MachineHandler {
         if (player == null) {
             return;
         }
-        player.sendMessage(activatedMessage(perk));
+        final String lang = LocalizedText.lang(player);
+        player.sendMessage(activatedMessage(perk, lang));
         if (perk == PerkType.EXTRA_HEALTH && tier > 0) {
-            player.sendMessage(Component.text("Extra Health is now tier " + tier + "/"
-                    + PerkType.MAX_EXTRA_HEALTH_TIER + ".", NamedTextColor.GRAY));
+            player.sendMessage(Component.text(TextLang.isChinese(lang)
+                    ? "额外生命现在为第 " + tier + "/" + PerkType.MAX_EXTRA_HEALTH_TIER + " 阶。"
+                    : "Extra Health is now tier " + tier + "/"
+                            + PerkType.MAX_EXTRA_HEALTH_TIER + ".", NamedTextColor.GRAY));
         }
     }
 }

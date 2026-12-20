@@ -8,7 +8,6 @@ import io.github.zombiesaa.game.GameRuntimeBase.PelletTrace;
 import io.github.zombiesaa.game.GameRuntimeBase.TrackedZombie;
 import org.bukkit.Location;
 import org.bukkit.Particle;
-import org.bukkit.Sound;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
@@ -25,8 +24,20 @@ import java.util.UUID;
  * crosshair ray actually hits (same hitscan rule as Pistol/Rifle -- no cone
  * auto-lock). Once a primary is hit, the nearest live zombies within
  * {@code getChainRadius()} blocks chain from it, up to
- * {@code getSpecialTargets()} total (4 base / 5 ultimate). Each chained target
- * takes the full weapon damage and pays its own hit gold.
+ * {@code getSpecialTargets()} total (4 base / 5 ultimate).
+ *
+ * <p><b>2026-12-20 task-47 (bounces always fill to 4 / 5 hits):</b> the
+ * trigger pull always lands {@code specialTargets} hits. With enough living
+ * candidates in range that is one full-damage hit on each of 4 / 5 different
+ * targets (primary, then nearest first). With fewer candidates the chain no
+ * longer fizzles out: it keeps bouncing round-robin over only the living
+ * candidates (A→B→A→B…, or A→A→A→A for a lone zombie) until the hit count is
+ * spent. A target killed by a bounce is removed from the rotation at once and
+ * is never hit again; the remaining hits keep cycling over the survivors, and
+ * the chain only stops early when no living candidate is left. Every bounce
+ * deals the full weapon damage (critical: 1.5x bypassing armor) and pays the
+ * full hit gold; kills are counted once per distinct target. The rotation and
+ * kill ledger live in pure {@link ChainLightningRules}.</p>
  *
  * <p><b>Critical (2026-12-20):</b> the Zombie Zapper has no spread, so the
  * projectile's own direction equals the aim vector; the critical roll keeps
@@ -53,8 +64,13 @@ public final class ChainLightningBehavior implements WeaponBehavior {
             return;
         }
 
-        final List<LivingEntity> targets = new ArrayList<>();
-        targets.add(primary);
+        // 2026-12-20 task-47: pool = primary + nearest living zombies inside the
+        // chain radius, capped at the Zapper's total hit count (4 base / 5
+        // ultimate). The loop below keeps bouncing over this pool until that
+        // many hits have landed or every candidate is dead.
+        final int totalHits = ChainLightningRules.hitCount(type.getSpecialTargets());
+        final List<LivingEntity> pool = new ArrayList<>();
+        pool.add(primary);
         final Location primaryLocation = primary.getLocation().clone();
         final List<Map.Entry<Double, LivingEntity>> nearby = new ArrayList<>();
         for (final TrackedZombie tracked : ctx.zombies().values()) {
@@ -69,10 +85,10 @@ public final class ChainLightningBehavior implements WeaponBehavior {
         }
         nearby.sort((a, b) -> Double.compare(a.getKey(), b.getKey()));
         for (final Map.Entry<Double, LivingEntity> entry : nearby) {
-            if (targets.size() >= Math.max(1, type.getSpecialTargets())) {
+            if (pool.size() >= totalHits) {
                 break;
             }
-            targets.add(entry.getValue());
+            pool.add(entry.getValue());
         }
 
         // Zero-spread weapon: direction == aim, so aim.getY() IS the projectile
@@ -85,13 +101,27 @@ public final class ChainLightningBehavior implements WeaponBehavior {
         final double damage = critical ? CombatRules.criticalDamage(type.getDamage()) : type.getDamage();
         final long perGold = CombatRules.hitGold(type.getHitGold(), critical, false);
         final Map<UUID, HitAccumulator> hits = new LinkedHashMap<>();
+        // 2026-12-20 task-47: round-robin rotation over the living candidates
+        // plus a distinct-target kill ledger (a target dying on a bounce is
+        // removed from the rotation and counted once).
+        final ChainLightningRules.BounceRotation rotation = new ChainLightningRules.BounceRotation(pool.size());
+        final ChainLightningRules.KillLedger kills = new ChainLightningRules.KillLedger();
         long totalGold = 0L;
-        int killCount = 0;
         boolean anyInstaKill = false;
         Location previous = eye.clone();
-        for (final LivingEntity target : targets) {
-            if (!target.isValid() || target.isDead() || target.getHealth() <= 0.0
-                    || ctx.session() == null || ctx.session().getPhase() != GamePhase.RUNNING) {
+        int delivered = 0;
+        while (delivered < totalHits) {
+            if (ctx.session() == null || ctx.session().getPhase() != GamePhase.RUNNING) {
+                break;
+            }
+            final int poolIndex = rotation.next();
+            if (poolIndex < 0) {
+                break; // no living candidate left to bounce to
+            }
+            final LivingEntity target = pool.get(poolIndex);
+            if (!target.isValid() || target.isDead() || target.getHealth() <= 0.0) {
+                // Died before its turn: strike it from the rotation and try the next one.
+                rotation.remove(poolIndex);
                 continue;
             }
             final TrackedZombie tracked = ctx.zombies().get(target.getUniqueId());
@@ -114,7 +144,12 @@ public final class ChainLightningBehavior implements WeaponBehavior {
             ctx.damageZombieFromSession(target, player, damage,
                     CombatRules.armorBypassDamage(damage, critical));
             final boolean killed = !target.isValid() || target.isDead() || target.getHealth() <= 0.0;
-            if (!killed) {
+            if (killed) {
+                // Dead targets leave the rotation immediately: later bounces go
+                // to the remaining living candidates (or stop when none is left).
+                rotation.remove(poolIndex);
+                kills.recordKill(target.getUniqueId());
+            } else {
                 ctx.applyBulletEffects(target, gp, type, now);
             }
             final HitAccumulator acc = hits.computeIfAbsent(target.getUniqueId(),
@@ -125,15 +160,18 @@ public final class ChainLightningBehavior implements WeaponBehavior {
             acc.killed |= killed;
             acc.critical |= critical;
             totalGold += gold;
-            if (killed) {
-                killCount++;
-            }
             ctx.drawParticleLine(previous, center, 0.42, Particle.ENCHANTED_HIT);
             ctx.spawnImpactParticles(type, center, true);
             previous = center;
+            delivered++;
         }
+        // Distinct targets killed by this trigger pull (each target dies at most
+        // once, so repeated bounces never count the same kill twice).
+        final int killCount = kills.killCount();
         if (!hits.isEmpty()) {
-            ctx.activeWorld().playSound(primaryLocation, Sound.ENTITY_LIGHTNING_BOLT_IMPACT, 0.55f, 1.35f);
+            // 2026-12-20 task-47: same ENTITY_LIGHTNING_BOLT_IMPACT (0.55 / 1.35)
+            // through the context so the behavior stays pure-test friendly.
+            ctx.playChainLightningSound(primaryLocation);
             // Insta Kill kills already printed their own "+50 Gold" lines; the
             // aggregated hit-gold line is suppressed for them (no "+0 Gold", no
             // "(Critical Hit)"). A mixed volley with a non-Insta-Kill target
