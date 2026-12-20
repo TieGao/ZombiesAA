@@ -1627,6 +1627,11 @@ final class RuntimeSelfTest {
         // moves the reward item down to the chest mouth (y=71 -> 71.9). The
         // legacy lucky.display.layout above still covers the retained old
         // helpers; this check locks the actual merged runtime geometry.
+        // Vertical order bottom-to-top (chest block y=71):
+        //   item name line 71.72 < floating item 71.9 < rolling-state price
+        //   line 72.0 < static name 72.25 < claim text 72.53.
+        // So the hovered item sits between the rolling state line (72.0) and
+        // the item-name line (71.72), not above the item-name line.
         final double mergedRollingItemY = io.github.zombiesaa.components.LuckyChestDisplayRules
                 .rollingItemY(71.0);
         final double mergedRollItemLineY = io.github.zombiesaa.components.LuckyChestDisplayRules
@@ -1646,8 +1651,8 @@ final class RuntimeSelfTest {
                         && Math.abs((mergedStaticPriceY - mergedRollItemLineY) - 0.28) < 1e-9
                         && Math.abs((mergedStaticNameY - mergedStaticPriceY) - 0.25) < 1e-9
                         && Math.abs((mergedClaimTextY - mergedStaticNameY) - 0.28) < 1e-9
-                        && mergedRollingItemY < mergedRollItemLineY
-                        && mergedRollItemLineY < mergedStaticPriceY
+                        && mergedRollItemLineY < mergedRollingItemY
+                        && mergedRollingItemY < mergedStaticPriceY
                         && mergedStaticPriceY < mergedStaticNameY
                         && mergedStaticNameY < mergedClaimTextY
                         && Math.abs(mergedRollingItemY
