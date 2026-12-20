@@ -16,6 +16,10 @@ import java.util.List;
  * Tagged hotbar items for the two AA Lucky-Chest skills (slot 5 / inventory
  * index 4). Heal uses a golden apple and Lightning Rod a blaze rod, matching
  * the original vanilla-item icons recorded in the M4 source notes.
+ *
+ * <p>The hotbar stack count is reserved for the skill cooldown display: a
+ * freshly created item starts at {@code amount=1}, and {@code HudManager}
+ * raises it to the remaining whole seconds while the skill cools down.</p>
  */
 public final class SkillItemFactory {
     private final NamespacedKey skillKey;
@@ -30,7 +34,7 @@ public final class SkillItemFactory {
 
     public ItemStack create(final SkillType type) {
         final Material material = type == SkillType.HEAL ? Material.GOLDEN_APPLE : Material.BLAZE_ROD;
-        final ItemStack item = new ItemStack(material);
+        final ItemStack item = new ItemStack(material); // fresh stack: amount starts at 1
         final ItemMeta meta = item.getItemMeta();
         if (meta == null) {
             return item;
@@ -46,6 +50,20 @@ public final class SkillItemFactory {
         meta.getPersistentDataContainer().set(skillKey, PersistentDataType.STRING, type.getId());
         item.setItemMeta(meta);
         return item;
+    }
+
+    /**
+     * Hotbar stack count for a skill's remaining cooldown: whole seconds
+     * rounded <b>up</b>, because the first visible tick of a 30 s cooldown must
+     * read 30 (not 29). Clamped to {@code 1..64}; a ready/negative cooldown
+     * maps back to 1. Pure arithmetic, no Bukkit calls.
+     */
+    public static int cooldownStackAmount(final long remainingMillis) {
+        if (remainingMillis <= 0L) {
+            return 1;
+        }
+        final long seconds = (remainingMillis + 999L) / 1000L;
+        return (int) Math.max(1L, Math.min(64L, seconds));
     }
 
     /** Returns the tagged skill of an item, or {@code null} for non-skill items. */

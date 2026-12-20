@@ -28,6 +28,13 @@ public final class PowerUpDisplayRules {
     /** The floating title sits 0.8 blocks above the item centre (spec: 0.6–1.0). */
     public static final double TITLE_ABOVE_ITEM = 0.8;
 
+    /**
+     * Uniform scale of the floating {@code TextDisplay} title. The display
+     * entity default is 1.0; 2026-12-20 user feedback ("所有悬浮字要缩小一些")
+     * shrinks the power-up title to 0.85 without making it hard to read.
+     */
+    public static final double TITLE_TEXT_SCALE = 0.85;
+
     /** Horizontal pickup radius around the display (blocks). */
     public static final double PICKUP_RADIUS_XZ = 1.75;
 

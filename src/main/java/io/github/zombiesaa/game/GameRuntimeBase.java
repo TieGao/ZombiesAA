@@ -442,6 +442,14 @@ public abstract class GameRuntimeBase {
     /** Wall-clock ms when the next pending wave is due; 0 when no wave is pending. */
     protected long nextWaveAtMillis;
 
+    /**
+     * Wall-clock ms when the current round started (set by
+     * {@code ZombieManager.spawnRound}). Used for the every-10-rounds
+     * "clear time" chat line; 0 means no round is in progress. Reset by
+     * {@link #resetWaveState()} on game over / session cleanup.
+     */
+    protected long roundStartedAtMillis;
+
     /** True while the current round still has waves waiting to be released. */
     protected boolean hasPendingWaves() {
         return wavesSpawned < wavesTotal;
@@ -478,6 +486,12 @@ public abstract class GameRuntimeBase {
     /** Default matches config game.countdown-seconds=30; readTimingConfig overrides per session. */
     protected int countdownSeconds = 30;
 
+    /**
+     * Legacy {@code game.round-gap-seconds} value. Since the 2026-12-20
+     * feedback rounds chain directly on the next tick, so this is no longer
+     * used to delay the round transition; it is kept only for config
+     * compatibility and the GAME_TIMING status line.
+     */
     protected int roundGapSeconds = 3;
 
     protected int gameOverDelaySeconds = 3;
@@ -914,5 +928,6 @@ public abstract class GameRuntimeBase {
         wavesSpawned = 0;
         wavesTotal = 0;
         wavesReleased = new boolean[0];
+        roundStartedAtMillis = 0L;
     }
 }

@@ -222,21 +222,29 @@ public abstract class HudManager extends GameRuntimeBase {
                         activeMap == null ? players.size() : activeMap.maxPlayers(),
                         Math.max(0, countdownLeft)));
             } else {
-                sidebarHeader = Component.text("ALIEN ARCARIUM", NamedTextColor.GOLD);
-                // 2026-12-19 newest client evidence (`右侧面板显示内容.md` §一 + §六,
-                // updated 22:23): the original in-game sidebar order is
-                // date (server id omitted per user request) / Round (+ wave
-                // progress as text) / Zombies Left / one row per participant /
-                // Time / Kills / Area. Ammo stays on the EXP bar and timed power-ups
-                // on the top bossbar, so none of the old remake rows stay here.
+                // 2026-12-20 13:49 user feedback ("游戏内右侧面板 UI 还是不符合
+                // 预期，排布太紧凑了"): the original in-game sidebar is grouped
+                // with two blank rows, not one tight column. Order:
+                // date / Round (+ wave progress) / Zombies Left / blank /
+                // player rows / blank / Difficulty / Time + Kills on one line /
+                // Area. Labels follow each player's own client language, like
+                // the intro sidebar. The old "ALIEN ARCARIUM" header is replaced
+                // with the original ZOMBIES / 僵尸末日 title.
+                final String language = GameIntroText.languageFor(player.locale());
+                final boolean zh = GameIntroText.isChinese(language);
+                sidebarHeader = Component.text(GameIntroText.lobbyHeader(language), NamedTextColor.GOLD)
+                        .decorate(TextDecoration.BOLD);
                 lines.add("\u00a77" + LocalDate.now().format(SIDEBAR_DATE));
                 switch (session.getPhase()) {
                     case RUNNING -> {
                         if (roundTransitionPending) {
-                            lines.add("\u00a7fRound \u00a7a" + session.getRound() + " \u00a77cleared");
+                            lines.add(zh
+                                    ? "\u00a7f第" + session.getRound() + "回合 \u00a77已清场"
+                                    : "\u00a7fRound \u00a7a" + session.getRound() + " \u00a77cleared");
                         } else {
-                            final StringBuilder roundLine = new StringBuilder("\u00a7fRound \u00a7e")
-                                    .append(session.getRound());
+                            final StringBuilder roundLine = new StringBuilder(zh
+                                    ? "\u00a7f第" + session.getRound() + "回合"
+                                    : "\u00a7fRound \u00a7e" + session.getRound());
                             if (wavesTotal > 0) {
                                 // Round progress stays TEXT in the scoreboard (the
                                 // original never used a bossbar for it).
@@ -244,33 +252,51 @@ public abstract class HudManager extends GameRuntimeBase {
                                         .append(wavesTotal).append(")");
                             }
                             lines.add(roundLine.toString());
-                            lines.add("\u00a7fZombies Left: \u00a7c" + session.getRemainingZombies());
+                            lines.add(zh
+                                    ? "\u00a7f剩余僵尸：\u00a7c" + session.getRemainingZombies()
+                                    : "\u00a7fZombies Left: \u00a7c" + session.getRemainingZombies());
                         }
                     }
-                    case GAME_OVER -> lines.add("\u00a7fStatus: "
-                            + (session.isVictory() ? "\u00a7aVICTORY" : "\u00a7cGAME OVER"));
+                    case GAME_OVER -> {
+                        lines.add(zh
+                                ? "\u00a7f状态: " + (session.isVictory() ? "\u00a7a胜利" : "\u00a7c游戏结束")
+                                : "\u00a7fStatus: "
+                                + (session.isVictory() ? "\u00a7aVICTORY" : "\u00a7cGAME OVER"));
+                        // Keep the remaining-zombie count that the old GAME_OVER
+                        // sidebar already carried via the session state.
+                        lines.add(zh
+                                ? "\u00a7f剩余僵尸：\u00a7c" + session.getRemainingZombies()
+                                : "\u00a7fZombies Left: \u00a7c" + session.getRemainingZombies());
+                    }
                     default -> {
                         // COUNTDOWN is handled in the introPhase branch above.
                     }
                 }
+                // Distinct invisible spacers: a scoreboard keys rows by their
+                // exact string, so BLANK_ROW_1 / BLANK_ROW_2 stay separate.
+                lines.add(GameIntroText.BLANK_ROW_1);
                 for (final GamePlayer row : players) {
                     if (row.isDead()) {
                         // 25 s revive window expired: no longer revivable this round.
-                        lines.add("\u00a7f" + row.getName() + ": \u00a7cDEAD");
+                        lines.add("\u00a7f" + row.getName() + ": "
+                                + (zh ? "\u00a7c已死亡" : "\u00a7cDEAD"));
                     } else if (row.isDowned()) {
                         lines.add("\u00a7f" + row.getName() + ": \u00a7cREVIVE");
                     } else {
                         lines.add("\u00a7f" + row.getName() + ": \u00a7e" + formatGold(row.getGold()));
                     }
                 }
-                lines.add("\u00a7fTime: \u00a7e" + formatClock(session.getElapsedMillis(now)));
-                lines.add("\u00a7fKills: \u00a7e" + gp.getKills());
-                lines.add("\u00a7fArea: \u00a7f" + AARegions.areaAt(
-                        player.getLocation().getX(), player.getLocation().getZ()));
+                lines.add(GameIntroText.BLANK_ROW_2);
+                lines.add(zh ? "\u00a7fDifficulty: \u00a7f普通模式" : "\u00a7fDifficulty: \u00a7fNormal");
+                lines.add((zh ? "\u00a7f时间: " : "\u00a7fTime: ")
+                        + "\u00a7e" + formatClock(session.getElapsedMillis(now))
+                        + "\u00a7f Kills: \u00a7e" + gp.getKills());
+                lines.add((zh ? "\u00a7f区域: " : "\u00a7fArea: ") + "\u00a7f"
+                        + AARegions.areaAt(player.getLocation().getX(), player.getLocation().getZ()));
             }
-            // Sidebar header = the objective's display name: gold bold "ZOMBIES"
-            // in the COUNTDOWN waiting lobby, the usual gold "ALIEN ARCARIUM"
-            // during the match. Only touched when it actually changes.
+            // Sidebar header = the objective's display name: gold bold
+            // ZOMBIES / 僵尸末日 in both COUNTDOWN and the match (per client
+            // language). Only touched when it actually changes.
             final org.bukkit.scoreboard.Objective sidebarObjective =
                     hud.board().getObjective("zombiesaa");
             if (sidebarObjective != null && !sidebarHeader.equals(sidebarObjective.displayName())) {
@@ -703,7 +729,8 @@ public abstract class HudManager extends GameRuntimeBase {
      * gun slot shows the captured "Gun #2" placeholder, the remaining empty gun
      * slots stay air, and the three Perk display slots show owned perk icons
      * (in acquisition order) or the "Perk #1-3" placeholders. A bought gun /
-     * perk naturally replaces its placeholder.
+     * perk naturally replaces its placeholder. The equipped skill's stack count
+     * mirrors its remaining cooldown seconds (2026-12-20 14:0x feedback).
      */
     protected void renderHotbarPlaceholders(final Player player, final GamePlayer gp) {
         // Every empty gun slot shows "Gun #N": AA has three gun slots from the
@@ -719,8 +746,23 @@ public abstract class HudManager extends GameRuntimeBase {
             }
         }
         // Skill slot: keep the equipped skill, otherwise the gray-dye placeholder.
+        // 2026-12-20 14:0x user feedback ("技能倒计时会以技能物品堆叠慢慢减少的形式
+        // 呈现"): the equipped skill's stack count is the remaining cooldown in
+        // whole seconds (ceil, 1..64); once ready it returns to 1.
         final ItemStack skillItem = player.getInventory().getItem(HotbarLayout.SKILL_SLOT);
-        if (skillItems.skillOf(skillItem) == null) {
+        final SkillType itemSkill = skillItems.skillOf(skillItem);
+        final SkillType equippedSkill = gp.getSkill();
+        if (equippedSkill != null && itemSkill == equippedSkill) {
+            final int stackAmount = SkillItemFactory.cooldownStackAmount(
+                    gp.getSkillCooldownRemainingMillis(System.currentTimeMillis()));
+            if (skillItem.getAmount() != stackAmount) {
+                // clone() deep-copies the ItemMeta (customName/lore/PDC); only
+                // the amount field is changed, then the slot is replaced.
+                final ItemStack updated = skillItem.clone();
+                updated.setAmount(stackAmount);
+                player.getInventory().setItem(HotbarLayout.SKILL_SLOT, updated);
+            }
+        } else if (itemSkill == null) {
             final ItemStack desiredSkill = HotbarPlaceholders.skillSlot();
             if (!desiredSkill.equals(skillItem)) {
                 player.getInventory().setItem(HotbarLayout.SKILL_SLOT, desiredSkill);

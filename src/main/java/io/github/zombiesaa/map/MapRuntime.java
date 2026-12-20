@@ -40,12 +40,10 @@ import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.title.Title;
 import org.bukkit.Bukkit;
-import org.bukkit.Color;
 import org.bukkit.FluidCollisionMode;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
-import org.bukkit.NamespacedKey;
 import org.bukkit.Particle;
 import org.bukkit.Sound;
 import org.bukkit.World;
@@ -61,8 +59,6 @@ import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Mob;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
-import org.bukkit.entity.Display;
-import org.bukkit.entity.TextDisplay;
 import org.bukkit.entity.Zombie;
 import org.bukkit.event.Event;
 import org.bukkit.event.block.Action;
@@ -79,16 +75,12 @@ import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.Damageable;
-import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.projectiles.ProjectileSource;
 import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.util.RayTraceResult;
-import org.bukkit.util.Transformation;
 import org.bukkit.util.Vector;
-import org.joml.AxisAngle4f;
-import org.joml.Vector3f;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -137,15 +129,14 @@ public abstract class MapRuntime extends HudManager {
     /** Session that {@link #interactionHintTargets} belongs to; reset on a new game. */
     private GameSession interactionHintSession;
     /**
-     * ARGB background behind every two-line machine hologram: dark, ~47 %
-     * opaque, matching the 2026-12-20 client screenshots. {@link TextDisplay}
-     * draws one box behind both centred lines.
+     * Name-stand UUID -> price-stand UUID for the two-line component holograms.
+     * The name stand is the one tracked in {@code componentLabels}; the price
+     * stand is its twin 0.25 blocks lower (same two-ArmorStand style as the
+     * Lucky Chest claim text / the original map entity dumps).
      */
-    private static final Color HOLOGRAM_BACKGROUND = Color.fromARGB(120, 0, 0, 0);
-    /** TextDisplay scale: clearly larger than the old armor-stand name tag. */
-    private static final float HOLOGRAM_TEXT_SCALE = 1.5f;
-    /** PDC tag marking our own hologram TextDisplays for stale-entity cleanup. */
-    private NamespacedKey componentDisplayKey;
+    private final Map<UUID, UUID> componentLabelPriceStands = new HashMap<>();
+    /** Door id -> price-stand UUID; the name stand stays in {@code doorHolograms}. */
+    private final Map<String, UUID> doorPriceHolograms = new HashMap<>();
     /**
      * Facing of the armor-shop set-preview stand: 180 degrees from the raw spawn
      * yaw (2026-12-19 feedback "把盔甲架调转180度"), so the sold set looks at
@@ -401,9 +392,10 @@ public abstract class MapRuntime extends HudManager {
     private void broadcastDoorOpened(final String playerName, final String doorName) {
         final Component message = doorOpenedMessage(playerName, doorName);
         // 2026-12-20 screenshot 04_12.16.12: the same line appears twice — once
-        // as the centre-screen title and once in the bottom-left chat.
+        // as the centre-screen title and once in the bottom-left chat. User
+        // feedback 13:5x: the title stays visible for about 4 s (500/3000/500).
         final Title banner = Title.title(message, Component.empty(),
-                Title.Times.times(Duration.ofMillis(150), Duration.ofMillis(900), Duration.ofMillis(250)));
+                Title.Times.times(Duration.ofMillis(500), Duration.ofMillis(3000), Duration.ofMillis(500)));
         for (final Player online : onlineParticipants()) {
             if (online != null && online.isOnline()) {
                 online.sendMessage(message);
@@ -734,11 +726,17 @@ public abstract class MapRuntime extends HudManager {
             try {
                 // 2026-12-20 screenshot 04_11.44.18 / 11.47.41: doors use the
                 // same two-line style as machines — green door name over a gold
-                // "1,500 Gold" price on a dark translucent background.
-                final TextDisplay display = spawnComponentTextDisplay(loc,
-                        new ComponentHologramText.Hologram(door.name(),
-                                ComponentHologramText.gold(door.cost()), false));
-                doorHolograms.put(door.id(), display.getUniqueId());
+                // "1,500 Gold" price — with the same plain marker ArmorStand
+                // style as the Lucky Chest floating text (no background, no
+                // TextDisplay scale).
+                final org.bukkit.entity.ArmorStand priceStand = spawnHologramLine(
+                        loc.clone(), Component.text(ComponentHologramText.gold(door.cost()),
+                                NamedTextColor.GOLD), true);
+                final org.bukkit.entity.ArmorStand nameStand = spawnHologramLine(
+                        loc.clone().add(0.0, 0.25, 0.0),
+                        Component.text(door.name(), NamedTextColor.GREEN), true);
+                doorHolograms.put(door.id(), nameStand.getUniqueId());
+                doorPriceHolograms.put(door.id(), priceStand.getUniqueId());
             } catch (final RuntimeException ex) {
                 plugin.getLogger().log(Level.WARNING, "Could not spawn door hologram for " + door.id(), ex);
             }
@@ -753,14 +751,28 @@ public abstract class MapRuntime extends HudManager {
                     entity.remove();
                 }
             }
+            for (final UUID id : doorPriceHolograms.values()) {
+                final org.bukkit.entity.Entity entity = Bukkit.getEntity(id);
+                if (entity != null) {
+                    entity.remove();
+                }
+            }
         }
         doorHolograms.clear();
+        doorPriceHolograms.clear();
     }
 
     protected void removeDoorHologram(final String doorId) {
         final UUID id = doorHolograms.remove(doorId);
         if (id != null) {
             final org.bukkit.entity.Entity entity = Bukkit.getEntity(id);
+            if (entity != null) {
+                entity.remove();
+            }
+        }
+        final UUID priceId = doorPriceHolograms.remove(doorId);
+        if (priceId != null) {
+            final org.bukkit.entity.Entity entity = Bukkit.getEntity(priceId);
             if (entity != null) {
                 entity.remove();
             }
@@ -812,6 +824,15 @@ public abstract class MapRuntime extends HudManager {
             // the X/Z exactly at the trigger centroid — only the Y offset was
             // wrong. Do NOT re-anchor horizontally.
             final Location displayBase = loc.clone();
+            // 2026-12-20 13:5x feedback: the Bumper Cars vending machine's
+            // trigger is the oak_button at (14,72,-7), one block in front of the
+            // machine body (x13..16, z-9..-8, top ~y75). Its hologram must sit
+            // above the machine head, not at the button's y72. Scan a 3x3 column
+            // around the trigger for the machine top and put the display one
+            // block above it (about y76 in the current map).
+            if (component.type() == ComponentType.PERK_VENDING) {
+                displayBase.setY(vendingHologramY(displayBase));
+            }
             final boolean armorShop = component.type() == ComponentType.ARMOR_SHOP;
             final Material icon = switch (component.type()) {
                 // 2026-12-19 latest feedback ("把盔甲店的物品删了"): the Armor Shop
@@ -867,19 +888,26 @@ public abstract class MapRuntime extends HudManager {
             final double labelOffset = (solidTrigger ? 1.0 : 0.0)
                     + (armorShop ? ARMOR_LABEL_LIFT : 0.0);
             try {
-                // 2026-12-20 screenshot fidelity: two centred lines on a dark
-                // translucent background in a TextDisplay, instead of the old
-                // single aqua armor-stand name tag. The distance-based
-                // "only the nearest machine is visible" rule is unchanged.
-                final TextDisplay label = spawnComponentTextDisplay(
-                        displayBase.clone().add(0.0, labelOffset, 0.0), hologram);
-                componentDisplays.add(label.getUniqueId());
-                componentLabels.add(new ComponentLabel(index, displayBase.clone(), label.getUniqueId()));
-                componentLabelTexts.put(label.getUniqueId(), hologram.plainText());
+                // 2026-12-20 13:5x feedback: use the exact Lucky Chest floating
+                // text style — two independent invisible marker ArmorStands with
+                // one plain line each (name above price), no background and the
+                // default name-tag font size. The distance-based "only the
+                // nearest machine is visible" rule still toggles both stands.
+                final org.bukkit.entity.ArmorStand priceStand = spawnHologramLine(
+                        displayBase.clone().add(0.0, labelOffset, 0.0),
+                        Component.text(hologram.price(), NamedTextColor.GOLD), false);
+                final org.bukkit.entity.ArmorStand nameStand = spawnHologramLine(
+                        displayBase.clone().add(0.0, labelOffset + 0.25, 0.0),
+                        Component.text(hologram.name(), nameColor(hologram)), false);
+                componentDisplays.add(nameStand.getUniqueId());
+                componentDisplays.add(priceStand.getUniqueId());
+                componentLabels.add(new ComponentLabel(index, displayBase.clone(), nameStand.getUniqueId()));
+                componentLabelPriceStands.put(nameStand.getUniqueId(), priceStand.getUniqueId());
+                componentLabelTexts.put(nameStand.getUniqueId(), hologram.plainText());
                 // 2026-12-19 19:2x 用户反馈：悬浮图标应该是"掉落的物品"实体停在
                 // 石英倒台阶上方，而不是一个顶着物品的隐形盔甲架。物品实体用
                 // 无重力/不可拾取/不老化，全息字仍由上面的 marker 盔甲架显示。
-                // 2026-12-20: 全息字改由上面的 TextDisplay 两行显示（见上）。
+                // 2026-12-20: 两行文字分别由上面的两个 marker 盔甲架显示。
                 // 2026-12-19 latest feedback ("把盔甲店的物品删了"): the Armor Shop
                 // skips this drop Item entirely (icon == null), so nothing is
                 // dropped or registered; every other machine still gets one.
@@ -965,45 +993,58 @@ public abstract class MapRuntime extends HudManager {
     }
 
     /**
-     * Spawns one {@link TextDisplay} hologram: two centred lines, dark
-     * translucent background, always facing the player, never visible through
-     * solid blocks. Tagged in its PDC so {@link #cleanupArenaDecor()} can sweep
-     * leftovers from a crashed previous session.
+     * Spawns one plain floating-text line exactly like
+     * {@code LuckyChestClaimService.spawnTextLine}: invisible marker ArmorStand,
+     * no background, default name-tag font size. The caller spawns two of these
+     * per machine/door (name above price) and toggles visibility by distance.
      */
-    private TextDisplay spawnComponentTextDisplay(final Location location,
-                                                  final ComponentHologramText.Hologram hologram) {
-        final TextDisplay display = activeWorld.spawn(location, TextDisplay.class, d -> {
-            d.text(messageFor(hologram));
-            d.setAlignment(TextDisplay.TextAlignment.CENTER);
-            d.setBillboard(Display.Billboard.CENTER);
-            d.setDefaultBackground(false);
-            d.setBackgroundColor(HOLOGRAM_BACKGROUND);
-            d.setSeeThrough(false);
-            d.setShadowed(true);
-            d.setLineWidth(200);
-            d.setGravity(false);
-            d.setInvulnerable(true);
-            d.setSilent(true);
-            // Transient: a server restart must never leave orphan holograms.
-            d.setPersistent(false);
-            d.setTransformation(new Transformation(new Vector3f(),
-                    new AxisAngle4f(), new Vector3f(HOLOGRAM_TEXT_SCALE, HOLOGRAM_TEXT_SCALE,
-                    HOLOGRAM_TEXT_SCALE), new AxisAngle4f()));
+    private org.bukkit.entity.ArmorStand spawnHologramLine(final Location location,
+                                                            final Component name,
+                                                            final boolean visible) {
+        return activeWorld.spawn(location, org.bukkit.entity.ArmorStand.class, s -> {
+            s.setInvisible(true);
+            s.setMarker(true);
+            s.setSmall(true);
+            s.setGravity(false);
+            s.setInvulnerable(true);
+            s.setSilent(true);
+            s.setBasePlate(false);
+            s.setCustomNameVisible(visible);
+            s.setRemoveWhenFarAway(false);
+            s.customName(name);
         });
-        if (componentDisplayKey == null) {
-            componentDisplayKey = new NamespacedKey(plugin, "component_hologram");
-        }
-        display.getPersistentDataContainer().set(componentDisplayKey, PersistentDataType.BYTE, (byte) 1);
-        return display;
     }
 
-    /** Renders one two-line hologram: name line coloured by kind, gold price below. */
-    private static Component messageFor(final ComponentHologramText.Hologram hologram) {
-        final NamedTextColor nameColor = hologram.purpleName()
-                ? NamedTextColor.DARK_PURPLE : NamedTextColor.GREEN;
-        return Component.text(hologram.name(), nameColor)
-                .append(Component.newline())
-                .append(Component.text(hologram.price(), NamedTextColor.GOLD));
+    /** Name-line colour: dark purple for Vending / Lucky / Carpenter-class machines, green otherwise. */
+    private static NamedTextColor nameColor(final ComponentHologramText.Hologram hologram) {
+        return hologram.purpleName() ? NamedTextColor.DARK_PURPLE : NamedTextColor.GREEN;
+    }
+
+    /**
+     * Y of the vending machine's hologram: scan a 3x3 column around its button
+     * trigger for the highest machine block and return one block above it.
+     * Current Bumper Cars body (x13..16, z-9..-8) tops out at y75 → y76.
+     */
+    private double vendingHologramY(final Location base) {
+        final int bx = base.getBlockX();
+        final int bz = base.getBlockZ();
+        final int bottom = base.getBlockY();
+        int top = bottom;
+        boolean found = false;
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                for (int y = bottom + 5; y >= bottom; y--) {
+                    if (!activeWorld.getBlockAt(bx + dx, y, bz + dz).getType().isAir()) {
+                        if (y > top) {
+                            top = y;
+                            found = true;
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        return found ? top + 1.0 : base.getY() + 4.0;
     }
 
     protected void clearComponentDisplays() {
@@ -1016,6 +1057,7 @@ public abstract class MapRuntime extends HudManager {
         componentDisplays.clear();
         componentLabels.clear();
         componentLabelTexts.clear();
+        componentLabelPriceStands.clear();
         armorDisplays.clear();
     }
 
@@ -1170,20 +1212,29 @@ public abstract class MapRuntime extends HudManager {
         }
         for (final ComponentLabel label : componentLabels) {
             final Entity entity = Bukkit.getEntity(label.standId());
-            if (!(entity instanceof TextDisplay display)) {
+            if (!(entity instanceof org.bukkit.entity.ArmorStand nameStand)) {
                 continue;
+            }
+            org.bukkit.entity.ArmorStand priceStand = null;
+            final UUID priceId = componentLabelPriceStands.get(label.standId());
+            if (priceId != null) {
+                final Entity priceEntity = Bukkit.getEntity(priceId);
+                if (priceEntity instanceof org.bukkit.entity.ArmorStand stand) {
+                    priceStand = stand;
+                }
             }
             final boolean show = visible.contains(label.componentIndex());
             final int index = label.componentIndex();
             if (index < 0 || index >= components.size()) {
                 continue;
             }
+            if (nameStand.isCustomNameVisible() != show) {
+                nameStand.setCustomNameVisible(show);
+            }
+            if (priceStand != null && priceStand.isCustomNameVisible() != show) {
+                priceStand.setCustomNameVisible(show);
+            }
             if (!show) {
-                final String previous = componentLabelTexts.get(label.standId());
-                if (previous != null && !previous.isEmpty()) {
-                    componentLabelTexts.put(label.standId(), "");
-                    display.text(Component.empty());
-                }
                 continue;
             }
             final ComponentDefinition component = components.get(index);
@@ -1194,7 +1245,10 @@ public abstract class MapRuntime extends HudManager {
             final String text = hologram.plainText();
             if (!text.equals(componentLabelTexts.get(label.standId()))) {
                 componentLabelTexts.put(label.standId(), text);
-                display.text(messageFor(hologram));
+                nameStand.customName(Component.text(hologram.name(), nameColor(hologram)));
+                if (priceStand != null) {
+                    priceStand.customName(Component.text(hologram.price(), NamedTextColor.GOLD));
+                }
             }
         }
     }
@@ -1497,24 +1551,6 @@ public abstract class MapRuntime extends HudManager {
         }
         if (wolves > 0) {
             plugin.getLogger().info("Arena decor cleanup: removed " + wolves + " stray wolf/wolves.");
-        }
-        // TextDisplay holograms are not registered across a server restart, so
-        // sweep every hologram we tagged in a previous (crashed) session before
-        // spawning the fresh set.
-        if (componentDisplayKey == null) {
-            componentDisplayKey = new NamespacedKey(plugin, "component_hologram");
-        }
-        int staleHolograms = 0;
-        for (final org.bukkit.entity.Entity entity : activeWorld.getEntities()) {
-            if (entity instanceof TextDisplay
-                    && entity.getPersistentDataContainer().has(componentDisplayKey, PersistentDataType.BYTE)) {
-                entity.remove();
-                staleHolograms++;
-            }
-        }
-        if (staleHolograms > 0) {
-            plugin.getLogger().info("Arena decor cleanup: removed " + staleHolograms
-                    + " stale hologram TextDisplay(s).");
         }
         int removed = 0;
         for (final org.bukkit.entity.Entity entity : activeWorld.getEntities()) {

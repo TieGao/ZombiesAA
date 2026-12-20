@@ -339,7 +339,8 @@ public abstract class ZombieManager extends MapRuntime {
         wavesReleased = new boolean[round.waveCount()];
         roundSpawnIndex = 0;
         final int generation = waveGeneration;
-        final long roundStartMillis = System.currentTimeMillis();
+        roundStartedAtMillis = System.currentTimeMillis();
+        final long roundStartMillis = roundStartedAtMillis;
         // ETA of the first wave for the HUD (all current rounds start at
         // at=10s, so without this the HUD would show "next in 1s" for 10s).
         nextWaveAtMillis = round.waves().get(0).atSeconds() > 0
@@ -359,8 +360,6 @@ public abstract class ZombieManager extends MapRuntime {
         // Giant spawn warning: 6x converted (pitch 2.0) then cure (pitch 0.5)
         // ending exactly at the Giant wave (see GiantWarningSequence).
         scheduleGiantWarnings(round);
-        broadcast("Round " + round.number() + " started: " + round.totalZombies() + " zombies in "
-                + round.waveCount() + (round.waveCount() == 1 ? " wave." : " waves."), NamedTextColor.GOLD);
         updateHud();
         if (session != null && session.getPhase() == GamePhase.RUNNING && session.isRoundClear()
                 && !hasPendingWaves()) {
@@ -1110,15 +1109,40 @@ public abstract class ZombieManager extends MapRuntime {
             }
             return;
         }
-        final int gap = roundGapSeconds;
-        showTitleAll("ROUND " + current + " CLEAR", "Next round in " + gap + "s", NamedTextColor.GREEN, NamedTextColor.GRAY);
-        broadcast("Round " + current + " cleared. Next round in " + gap + "s.", NamedTextColor.GREEN);
-        if (gap <= 0) {
-            roundTask = Bukkit.getScheduler().runTask(plugin, this::startNextRound);
-        } else {
-            roundTask = Bukkit.getScheduler().runTaskLater(plugin, this::startNextRound, gap * 20L);
-        }
+        // 2026-12-20 user feedback: rounds now chain directly — the old
+        // "ROUND N CLEAR / Next round in Ns" title and chat were removed and
+        // the next round starts on the next tick. roundGapSeconds is kept for
+        // config compatibility only and no longer delays the transition.
+        broadcastRoundClearTime(current);
+        roundTask = Bukkit.getScheduler().runTask(plugin, this::startNextRound);
         updateHud();
+    }
+
+    /**
+     * Every 10th cleared round (10, 20, ... — never the final victory round,
+     * which returns from {@link #onRoundCleared()} before this is reached)
+     * announces how long the round took. Chat is used instead of a title
+     * because the next round's red ROUND banner shows one tick later and
+     * would overwrite a title immediately.
+     */
+    private void broadcastRoundClearTime(final int round) {
+        if (round <= 0 || round % 10 != 0 || roundStartedAtMillis <= 0L) {
+            return;
+        }
+        final String time = formatRoundClearTime(System.currentTimeMillis() - roundStartedAtMillis);
+        for (final Player player : onlineParticipants()) {
+            final String language = GameIntroText.languageFor(player.locale());
+            final String message = GameIntroText.isChinese(language)
+                    ? "第" + round + "回合用时: " + time
+                    : "Round " + round + " clear time: " + time;
+            player.sendMessage(Component.text(message, NamedTextColor.GOLD));
+        }
+    }
+
+    /** Formats an elapsed duration as {@code M:SS} or {@code MM:SS} (e.g. {@code 6:28}). */
+    private static String formatRoundClearTime(final long elapsedMillis) {
+        final long totalSeconds = Math.max(0L, elapsedMillis) / 1000L;
+        return String.format(Locale.ROOT, "%d:%02d", totalSeconds / 60L, totalSeconds % 60L);
     }
 
     protected void startNextRound() {
@@ -3060,7 +3084,7 @@ public abstract class ZombieManager extends MapRuntime {
     /**
      * R101 World Ender killed before the 5.0 s deadline: cancel the pending
      * wipe and log it. The normal {@link #handleEntityDeath} round-clear path
-     * then runs ROUND 101 CLEAR and moves to R102 (paper Old One).
+     * then runs the normal round-clear path and moves to R102 (paper Old One).
      */
     private void onWorldEnderSlain() {
         final long remaining = EndgameRules.remainingWipeMillis(worldEnderDeadlineAt, System.currentTimeMillis());

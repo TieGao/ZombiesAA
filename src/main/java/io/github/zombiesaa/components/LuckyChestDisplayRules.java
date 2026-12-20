@@ -11,28 +11,38 @@ import java.util.List;
  * {@code RuntimeSelfTest#lucky.display.layout} without a server. The runtime
  * ({@link LuckyChestClaimService}) turns these numbers into actual entities.</p>
  *
- * <p>2026-12-20 user feedback ("幸运箱的也没有悬浮的箱子本体" / "物品是正悬浮在
- * 两个抽奖箱中间"): the Lucky Chest now shows</p>
+ * <p>2026-12-20 user feedback: the Lucky Chest shows</p>
  * <ul>
- *   <li>a floating <b>chest body model</b> ({@code BlockDisplay}, chest block)
- *       centred above the double chest, slowly spinning;</li>
  *   <li>the rolled / exhibited <b>reward item</b> as a no-gravity drop Item
- *       floating {@link #ITEM_ABOVE_FLOATING_CHEST} above that body;</li>
+ *       floating {@link #ITEM_ABOVE_FLOATING_CHEST} above the virtual anchor
+ *       where the old chest body used to be;</li>
  *   <li>three <b>separate</b> single-line marker ArmorStands above the item
  *       (one per line, {@link #ROLL_LINE_SPACING} apart) instead of one
  *       multi-line custom name whose {@code Component.newline()} the client
  *       collapsed into a single line.</li>
  * </ul>
  *
+ * <p>2026-12-20 later feedback: the floating {@code BlockDisplay} chest body
+ * and its per-tick spin animation were removed — the original Lucky Chest has
+ * no rotating chest model. {@link #FLOATING_CHEST_ABOVE_CHEST} therefore only
+ * survives as a stable vertical anchor for {@link #floatingItemY(double)} and
+ * the pure-geometry self-test; no entity is spawned at that Y any more.</p>
+ *
  * <p>All offsets are relative to the <em>chest block Y</em> (the trigger block
  * row, e.g. 71 for the bundled Alien Arcadium double chest). For y=71 the
- * layout is: chest body 72.15, item 72.90, text lines 73.80 / 74.08 / 74.36.</p>
+ * layout is: item 72.90, text lines 73.80 / 74.08 / 74.36 (the old chest body
+ * anchor 72.15 is unused).</p>
  */
 public final class LuckyChestDisplayRules {
-    /** Offset from the trigger (chest) block Y to the centre of the floating chest body. */
+    /**
+     * Legacy vertical anchor of the removed floating chest body, relative to
+     * the trigger (chest) block Y. No entity is spawned here any more; the
+     * constant is kept so {@link #floatingItemY(double)} and the pure-layout
+     * self-test retain their stable item height.
+     */
     public static final double FLOATING_CHEST_ABOVE_CHEST = 1.15;
 
-    /** Offset from the floating chest body centre to the floating reward item. */
+    /** Offset from the (virtual) chest-body anchor to the floating reward item. */
     public static final double ITEM_ABOVE_FLOATING_CHEST = 0.75;
 
     /** Offset from the floating reward item to the bottom-most roll text line. */
@@ -41,8 +51,14 @@ public final class LuckyChestDisplayRules {
     /** Vertical gap between two consecutive roll text lines (separate ArmorStands). */
     public static final double ROLL_LINE_SPACING = 0.28;
 
-    /** Yaw (degrees) added to the floating chest body every tick for its slow spin. */
-    public static final double CHEST_SPIN_DEGREES_PER_TICK = 6.0;
+    /**
+     * Legacy spin step, now always {@code 0}: the rotating chest animation was
+     * removed on 2026-12-20 together with the {@code BlockDisplay} chest body.
+     * No runtime code reads this value; it is retained (at 0, i.e. no spin) so
+     * older pure self-test code still compiles.
+     */
+    @Deprecated
+    public static final double CHEST_SPIN_DEGREES_PER_TICK = 0.0;
 
     /** Offset from the floating reward item to the "right-click to claim" text line. */
     public static final double CLAIM_TEXT_ABOVE_ITEM = 0.5;
@@ -56,12 +72,12 @@ public final class LuckyChestDisplayRules {
     private LuckyChestDisplayRules() {
     }
 
-    /** Y of the centre of the floating chest body above a chest block row. */
+    /** Y of the removed floating chest body's anchor (kept for item layout math). */
     public static double floatingChestY(final double chestBlockY) {
         return chestBlockY + FLOATING_CHEST_ABOVE_CHEST;
     }
 
-    /** Y of the floating reward item (above the floating chest body). */
+    /** Y of the floating reward item (above the removed chest body's anchor). */
     public static double floatingItemY(final double chestBlockY) {
         return floatingChestY(chestBlockY) + ITEM_ABOVE_FLOATING_CHEST;
     }

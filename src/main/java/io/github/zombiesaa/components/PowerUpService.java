@@ -12,6 +12,7 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.Bukkit;
+import org.bukkit.Color;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -33,7 +34,10 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.inventory.meta.SkullMeta;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.util.BoundingBox;
+import org.bukkit.util.Transformation;
 import org.bukkit.util.Vector;
+import org.joml.AxisAngle4f;
+import org.joml.Vector3f;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -479,7 +483,12 @@ public final class PowerUpService {
                 t.setSeeThrough(false);
                 t.setShadowed(true);
                 t.setDefaultBackground(false);
+                // Fully transparent ARGB: no visible box behind the title.
+                t.setBackgroundColor(Color.fromARGB(0));
                 t.setLineWidth(DROP_TITLE_LINE_WIDTH);
+                final float titleScale = (float) PowerUpDisplayRules.TITLE_TEXT_SCALE;
+                t.setTransformation(new Transformation(new Vector3f(), new AxisAngle4f(),
+                        new Vector3f(titleScale, titleScale, titleScale), new AxisAngle4f()));
                 t.setGravity(false);
                 t.setPersistent(true);
                 t.setInvulnerable(true);

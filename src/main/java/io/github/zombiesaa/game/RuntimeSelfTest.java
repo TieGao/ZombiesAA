@@ -1471,6 +1471,18 @@ final class RuntimeSelfTest {
                                 == Material.GRAY_DYE,
                 "skill=" + io.github.zombiesaa.hud.HotbarPlaceholders.skillSlot().getType()
                         + " perk=" + io.github.zombiesaa.hud.HotbarPlaceholders.perkSlot(1).getType());
+        // 2026-12-20 14:0x feedback: the equipped skill's hotbar stack count
+        // mirrors the remaining cooldown in whole seconds (ceil, clamped 1..64;
+        // a ready/negative cooldown shows 1). Pure arithmetic, no Bukkit.
+        check(lines, counts, "skill.cooldown_stack_amount",
+                io.github.zombiesaa.components.SkillItemFactory.cooldownStackAmount(30_000L) == 30
+                        && io.github.zombiesaa.components.SkillItemFactory.cooldownStackAmount(29_999L) == 30
+                        && io.github.zombiesaa.components.SkillItemFactory.cooldownStackAmount(21_001L) == 22
+                        && io.github.zombiesaa.components.SkillItemFactory.cooldownStackAmount(1_000L) == 1
+                        && io.github.zombiesaa.components.SkillItemFactory.cooldownStackAmount(0L) == 1
+                        && io.github.zombiesaa.components.SkillItemFactory.cooldownStackAmount(-1L) == 1
+                        && io.github.zombiesaa.components.SkillItemFactory.cooldownStackAmount(64_000L) == 64,
+                "30000->30 29999->30 21001->22 1000->1 0->1 -1->1 64000->64");
         int validPool = 0;
         for (final String token : map.luckyChestPool()) {
             try {
@@ -1484,8 +1496,10 @@ final class RuntimeSelfTest {
                 !map.luckyChestPool().isEmpty() && validPool == map.luckyChestPool().size(),
                 "valid=" + validPool + "/" + map.luckyChestPool().size());
         // 2026-12-20 task-43: Lucky Chest floating display geometry (pure, no
-        // Bukkit entities). Chest body 72.15, item 72.9, three text lines
-        // 73.8 / 74.08 / 74.36 for a y=71 double chest; double-chest centre
+        // Bukkit entities). The chest body anchor 72.15 is legacy/virtual only
+        // (2026-12-20 14:0x removed the BlockDisplay body and its spin); the
+        // reward item stays at 72.9 with three text lines 73.8 / 74.08 / 74.36
+        // for a y=71 double chest; double-chest centre
         // (-24,71,32)+(-23,71,32) -> x=-23.0, z=32.5.
         final List<BlockPos> luckyTriggers = List.of(
                 new BlockPos(-24, 71, 32), new BlockPos(-23, 71, 32));
@@ -1509,9 +1523,7 @@ final class RuntimeSelfTest {
                         && Math.abs(io.github.zombiesaa.components.LuckyChestDisplayRules
                                 .ITEM_ABOVE_FLOATING_CHEST - 0.75) < 1e-9
                         && io.github.zombiesaa.components.LuckyChestDisplayRules
-                                .CHEST_SPIN_DEGREES_PER_TICK > 1.0
-                        && io.github.zombiesaa.components.LuckyChestDisplayRules
-                                .CHEST_SPIN_DEGREES_PER_TICK <= 15.0
+                                .CHEST_SPIN_DEGREES_PER_TICK == 0.0
                         && io.github.zombiesaa.components.LuckyChestDisplayRules
                                 .EXPIRY_CLOSE_PITCH > 0.5f
                         && io.github.zombiesaa.components.LuckyChestDisplayRules
@@ -1529,7 +1541,8 @@ final class RuntimeSelfTest {
                         + " center=" + io.github.zombiesaa.components.LuckyChestDisplayRules
                                 .averageCenterX(luckyTriggers)
                         + "," + io.github.zombiesaa.components.LuckyChestDisplayRules
-                                .averageCenterZ(luckyTriggers));
+                                .averageCenterZ(luckyTriggers)
+                        + " (no chest body, no spin)");
         // 2026-12-20 user ruling: PowerUps hover two blocks above the collision
         // surface with a separate title line 0.8 blocks above the item, not a
         // ground drop. Pure geometry / proximity assertions only.
