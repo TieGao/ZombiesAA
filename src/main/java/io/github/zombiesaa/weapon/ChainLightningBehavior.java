@@ -31,8 +31,8 @@ import java.util.UUID;
  * <p><b>Critical (2026-12-20):</b> the Zombie Zapper has no spread, so the
  * projectile's own direction equals the aim vector; the critical roll keeps
  * using {@code aim.getY()} (== {@code direction.getY()}) and applies the same
- * critical outcome to every chained target: full base damage ignoring armor
- * (2026-12-20 task-39: critical no longer multiplies damage) and 1.5x gold.</p>
+ * critical outcome to every chained target: 1.5x damage (base × 1.5) that
+ * ignores armor, and 1.5x gold (2026-12-20 10:42 task-40).</p>
  */
 public final class ChainLightningBehavior implements WeaponBehavior {
     @Override
@@ -79,9 +79,10 @@ public final class ChainLightningBehavior implements WeaponBehavior {
         // direction's y (2026-12-20 critical follows the projectile's own
         // launch direction; identical to the previous aim-based result here).
         final boolean critical = CombatRules.isCriticalShot(aim.getY());
-        // 2026-12-20 task-39: critical = full base damage ignoring armor (no
-        // 1.5x damage); the 1.5x multiplier applies to gold only.
-        final double damage = type.getDamage();
+        // 2026-12-20 10:42 task-40: critical = 1.5x base damage, and that full
+        // 1.5x damage ignores armor for every chained target; non-critical =
+        // base damage with flat 1.8 armor. Gold is 1.5x too.
+        final double damage = critical ? CombatRules.criticalDamage(type.getDamage()) : type.getDamage();
         final long perGold = CombatRules.hitGold(type.getHitGold(), critical, false);
         final Map<UUID, HitAccumulator> hits = new LinkedHashMap<>();
         long totalGold = 0L;
@@ -108,7 +109,8 @@ public final class ChainLightningBehavior implements WeaponBehavior {
             final long gold = ctx.awardHitGold(player, target, perGold, now);
             anyInstaKill |= instaKill;
             // Every chained target shares the primary's critical flag (zero
-            // spread): critical -> full damage bypasses armor; normal -> bypass 0.
+            // spread): critical -> the full 1.5x damage bypasses armor; normal
+            // -> bypass 0.
             ctx.damageZombieFromSession(target, player, damage,
                     CombatRules.armorBypassDamage(damage, critical));
             final boolean killed = !target.isValid() || target.isDead() || target.getHealth() <= 0.0;

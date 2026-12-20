@@ -56,23 +56,28 @@ public final class GameListener implements Listener {
     }
 
     /**
-     * Session zombie armor rules (2026-12-20): G-07 Mega Magma 90-armor custom
-     * mitigation + task-39 critical hits = full damage ignoring armor.
+     * Session armor rules (2026-12-20, task-40): flat Minecraft-1.8 armor
+     * ({@code min(20, armor)/25} = 4% per point, cap 80%) for session players
+     * and tracked session zombies (including the G-07 Mega Magma 90-armor
+     * custom layer), plus the 10:42 critical rule: 1.5x damage that ignores
+     * armor.
      *
      * <p>MONITOR + ignoreCancelled so it runs after every HIGHEST handler has
      * set the base damage of this event (the melee damage override, the base
-     * damage passed to {@code damageZombieFromSession} by every gun/skill,
-     * and the Insta Kill boost for the zombies that are not immune) and only
-     * for events that will actually apply damage. At that point vanilla has
-     * already computed the negative {@code DamageModifier.ARMOR}; GameManager
-     * either applies the Mega Magma custom formula (with the critical bypass
-     * share) or shrinks the vanilla ARMOR correction to the non-critical share
-     * for tracked zombies. Players, non-tracked entities and non-Mega Magma
-     * zombies without an armor-bypassing share are left untouched.</p>
+     * damage passed to {@code damageZombieFromSession} by every gun/skill —
+     * already ×1.5 for critical hits — and the Insta Kill boost for zombies
+     * that are not immune) and only for events that will actually apply
+     * damage. At that point the server has already computed its modern
+     * negative {@code DamageModifier.ARMOR}; {@code GameManager.applySessionArmorRules}
+     * overwrites that modifier with the flat 1.8 correction for players and
+     * ordinary tracked zombies (critical share left at full 1.5x damage) and
+     * applies the flat formula to the Mega Magma custom layer. Non-participant
+     * players, non-tracked entities and damage types without an applicable
+     * ARMOR modifier are left untouched.</p>
      */
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onEntityDamageMonitor(final EntityDamageEvent event) {
-        gameManager.applySessionZombieArmorRules(event);
+        gameManager.applySessionArmorRules(event);
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)

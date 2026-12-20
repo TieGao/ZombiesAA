@@ -687,9 +687,10 @@ final class RuntimeSelfTest {
                 // G-07 (2026-12-20): the vanilla ARMOR attribute stays 0 for
                 // Mega Magma (it would otherwise stack with the custom layer);
                 // the documented 90 armor is applied once by
-                // GameManager.applySessionZombieArmorRules via DamageReductionRules
-                // (90 -> effective 20 -> 80%). The probe asserts ARMOR == 0 and
-                // the "mega.magma.reduction" check below asserts the numbers.
+                // GameManager.applySessionArmorRules via DamageReductionRules
+                // under the flat 1.8 rule (90 -> capped 80%). The probe asserts
+                // ARMOR == 0 and the "mega.magma.reduction" check below asserts
+                // the numbers.
                 final double expectedMegaArmor = 0.0;
                 if (megaKind == ZombieKind.MEGA_MAGMA && armor != null) {
                     armor.setBaseValue(expectedMegaArmor);
@@ -719,14 +720,16 @@ final class RuntimeSelfTest {
                         + (megaProblems.length() == 0 ? "" : " problems=" + megaProblems));
 
         // G-07 (2026-12-20): Mega Magma real armor mitigation numbers + G-06
-        // Insta Kill immunity (Ghast / Giants / Bosses) sanity.
+        // Insta Kill immunity (Ghast / Giants / Bosses) sanity. Under the flat
+        // 1.8 rule (task-40): 1 armor point = 4%, cap 80%, no toughness/damage
+        // scaling — king armor 90 -> 80% (6 dmg -> 1.2); Size 0 armor 3 -> 12%.
         final boolean megaReductionOk =
                 Math.abs(DamageReductionRules.armorReductionFactor(CubeSplitRules.MEGA_MAGMA_KING_ARMOR, 6.0, 0.0) - 0.8)
                         < 1e-9
                 && Math.abs(DamageReductionRules.applyArmor(CubeSplitRules.MEGA_MAGMA_KING_ARMOR, 6.0, 0.0) - 1.2)
                         < 1e-9
                 && Math.abs(DamageReductionRules.armorReductionFactor(CubeSplitRules.megaMagmaArmor(0), 6.0, 0.0)
-                        - 0.024) < 1e-9
+                        - 0.12) < 1e-9
                 && Math.abs(DamageReductionRules.armorReductionFactor(20.0, 0.0, 0.0) - 0.8) < 1e-9
                 && InstaKillRules.isImmune(ZombieKind.GHAST)
                 && InstaKillRules.isImmune(ZombieKind.MEGA_MAGMA)
@@ -734,25 +737,47 @@ final class RuntimeSelfTest {
                 && !InstaKillRules.isImmune(ZombieKind.ALIEN)
                 && !InstaKillRules.isImmune(ZombieKind.THE_OLD_ONE);
         check(lines, counts, "mega.magma.reduction", megaReductionOk,
-                "king armor 90 -> effective 20 -> 80% (6 dmg -> 1.2); size0 armor 3 -> 2.4%; "
+                "flat 1.8: king armor 90 -> capped 80% (6 dmg -> 1.2); size0 armor 3 -> 12%; "
                         + "Insta Kill immune = Ghast/Giants/Bosses");
 
-        // 2026-12-20 10:16 task-39: critical hit = full base damage ignoring
-        // armor (no 1.5x damage); gold stays 1.5x; the vanilla negative ARMOR
-        // modifier is shrunk to the non-critical share; Mega Magma 90 armor uses
-        // applyArmorWithBypass. Pure assertions only (no server state).
+        // 2026-12-20 10:42 task-40: flat 1.8 armor (1 point = 4%, cap 80%,
+        // factor = min(20, armor)/25, independent of damage/toughness) for
+        // players and zombies alike; ordinary pistol 6 -> leather 4.08 / chain
+        // 2.64 / iron 1.92; armor 20 -> 80%, 17 -> 68%, 14 -> 56%, 8 -> 32%.
+        final boolean flatArmorOk =
+                Math.abs(DamageReductionRules.armorReductionFactor(7.0, 6.0, 0.0) - 0.28) < 1e-9
+                && Math.abs(DamageReductionRules.armorReductionFactor(11.0, 6.0, 0.0) - 0.44) < 1e-9
+                && Math.abs(DamageReductionRules.armorReductionFactor(12.0, 6.0, 0.0) - 0.48) < 1e-9
+                && Math.abs(DamageReductionRules.armorReductionFactor(15.0, 6.0, 0.0) - 0.60) < 1e-9
+                && Math.abs(DamageReductionRules.armorReductionFactor(20.0, 6.0, 0.0) - 0.80) < 1e-9
+                && Math.abs(DamageReductionRules.armorReductionFactor(8.0, 6.0, 0.0) - 0.32) < 1e-9
+                && Math.abs(DamageReductionRules.armorReductionFactor(14.0, 6.0, 0.0) - 0.56) < 1e-9
+                && Math.abs(DamageReductionRules.armorReductionFactor(17.0, 6.0, 0.0) - 0.68) < 1e-9
+                && Math.abs(DamageReductionRules.applyArmor(8.0, 6.0, 0.0) - 4.08) < 1e-9
+                && Math.abs(DamageReductionRules.applyArmor(17.0, 6.0, 0.0) - 1.92) < 1e-9
+                && Math.abs(DamageReductionRules.applyArmorWithBypass(8.0, 9.0, 0.0, 9.0) - 9.0) < 1e-9
+                && Math.abs(DamageReductionRules.applyArmorWithBypass(90.0, 9.0, 0.0, 9.0) - 9.0) < 1e-9;
+        check(lines, counts, "armor.flat_4pct_cap", flatArmorOk,
+                "flat 1.8: 7->28%, 11->44%, 12->48%, 15->60%, 20->80%; 8->32% (6 dmg -> 4.08), "
+                        + "14->56%, 17->68% (6 dmg -> 1.92); crit bypass 8/90 armor -> 9.0");
+
+        // 2026-12-20 10:42 task-40: critical hit = 1.5x base damage that
+        // ignores armor (the full 1.5x lands) + 1.5x gold. Pure assertions only
+        // (no server state); armorModifierAfterBypass is a kept legacy helper
+        // (runtime now builds the flat ARMOR modifier itself).
         final boolean critArmorBypassOk =
-                Math.abs(CombatRules.pelletDamageFor(4.5, 0.06) - 4.5) < 1e-9
-                && Math.abs(CombatRules.pelletArmorBypassFor(4.5, 0.06) - 4.5) < 1e-9
+                Math.abs(CombatRules.pelletDamageFor(4.5, 0.06) - 6.75) < 1e-9
+                && Math.abs(CombatRules.pelletArmorBypassFor(4.5, 0.06) - 6.75) < 1e-9
                 && Math.abs(CombatRules.pelletArmorBypassFor(4.5, 0.0)) < 1e-9
                 && CombatRules.hitGold(8L, true, false) == 12L
-                && Math.abs(CombatRules.armorModifierAfterBypass(6.0, 6.0, -4.08)) < 1e-9
-                && Math.abs(CombatRules.armorModifierAfterBypass(6.0, 3.0, -4.08) - (-2.04)) < 1e-9
-                && Math.abs(DamageReductionRules.applyArmorWithBypass(90.0, 6.0, 0.0, 6.0) - 6.0) < 1e-9
+                && Math.abs(CombatRules.armorModifierAfterBypass(9.0, 9.0, -5.0)) < 1e-9
+                && Math.abs(CombatRules.armorModifierAfterBypass(9.0, 4.5, -5.0) - (-2.5)) < 1e-9
+                && Math.abs(DamageReductionRules.applyArmorWithBypass(8.0, 9.0, 0.0, 9.0) - 9.0) < 1e-9
+                && Math.abs(DamageReductionRules.applyArmorWithBypass(90.0, 9.0, 0.0, 9.0) - 9.0) < 1e-9
                 && Math.abs(DamageReductionRules.applyArmorWithBypass(90.0, 6.0, 0.0, 0.0) - 1.2) < 1e-9;
         check(lines, counts, "combat.crit_armor_bypass", critArmorBypassOk,
-                "crit = full 4.5 dmg + bypass 4.5 (gold 8 -> 12); ARMOR mod -4.08 -> 0 (full crit) / -2.04 (half); "
-                        + "Mega Magma armor 90: crit 6 -> 6.0, normal 6 -> 1.2");
+                "crit = 1.5x dmg 6.75 + bypass 6.75 (gold 8 -> 12); legacy ARMOR mod (9,9,-5) -> 0 / (9,4.5,-5) -> -2.5; "
+                        + "flat armor 8/90 with bypass 9 -> 9.0, Mega Magma normal 6 -> 1.2");
 
         // Real zombie spawn with the same shape of configuration as production.
         final SpawnPointDefinition point = map.spawnPoints().get(0);

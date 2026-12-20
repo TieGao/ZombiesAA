@@ -21,8 +21,8 @@ import java.util.UUID;
  * Digger, Ultimate Rifle and their forms). These weapons have no spread, so
  * the projectile's own launch direction IS the aim vector; a shot whose
  * direction points upward by at least {@link CombatRules#CRIT_MIN_AIM_Y} is a
- * critical hit: full base damage that ignores armor, and 1.5x hit gold
- * (2026-12-20 task-39: a critical hit is <b>not</b> a damage multiplier).
+ * critical hit: 1.5x damage (base × 1.5) that ignores armor, and 1.5x hit
+ * gold (2026-12-20 10:42 task-40).
  * (2026-12-20: critical is defined on the projectile's own post-spread
  * direction; for zero-spread weapons direction.y == aim.y.)
  */
@@ -38,9 +38,10 @@ public final class HitscanBehavior implements WeaponBehavior {
         // vector, so aim.getY() IS the projectile direction's y (2026-12-20
         // critical follows the projectile's own launch direction).
         final boolean critical = CombatRules.isCriticalShot(aim.getY());
-        // 2026-12-20 task-39: a critical hit no longer multiplies damage — it
-        // deals the full base damage and ignores armor; only the gold is 1.5x.
-        final double damage = type.getDamage();
+        // 2026-12-20 10:42 task-40: a critical hit deals 1.5x base damage and
+        // that full 1.5x damage ignores armor; non-critical hits take the flat
+        // 1.8 armor. Gold is 1.5x too.
+        final double damage = critical ? CombatRules.criticalDamage(type.getDamage()) : type.getDamage();
         final long baseGold = CombatRules.hitGold(type.getHitGold(), critical, false);
         long shotGold = 0L;
         int killCount = 0;
@@ -58,8 +59,8 @@ public final class HitscanBehavior implements WeaponBehavior {
             // critical hit gold even while Insta Kill is active.
             final boolean instaKill = ctx.instaKillActiveFor(target, now);
             final long gold = ctx.awardHitGold(player, target, baseGold, now);
-            // Critical: the full base damage bypasses armor (vanilla + Mega
-            // Magma 90); non-critical: 0 bypass, normal armor applies.
+            // Critical: the full 1.5x critical damage bypasses armor (flat 1.8
+            // armor + Mega Magma 90); non-critical: 0 bypass, flat armor applies.
             ctx.damageZombieFromSession(target, player, damage,
                     CombatRules.armorBypassDamage(damage, critical));
             final boolean killed = !target.isValid() || target.isDead() || target.getHealth() <= 0.0;

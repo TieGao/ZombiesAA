@@ -31,8 +31,8 @@ import java.util.UUID;
  * pull samples ONE random direction inside the weapon's spread cone
  * ({@code ctx.coneDirection(aim, spread)}), and that sampled direction's y
  * component decides critical / hit gold ({@link CombatRules#isCriticalShot(double)}).
- * 2026-12-20 task-39: a critical jet deals the full base 2 damage while
- * IGNORING ARMOR (no 1.5x damage), and its hit gold is 1.5x (4 → 6 G). The
+ * 2026-12-20 10:42 task-40: a critical jet deals 1.5x damage (base 2 → 3)
+ * while IGNORING ARMOR, and its hit gold is 1.5x (4 → 6 G). The
  * direct aim trace and the aim-assist fan below are unchanged, so targeting
  * behaves exactly as before.</p>
  */
@@ -83,8 +83,8 @@ public final class FlameStreamBehavior implements WeaponBehavior {
         final double jetDirectionY = jetDirection.getY();
         final boolean critical = CombatRules.isCriticalShot(jetDirectionY);
         final double damage = CombatRules.pelletDamageFor(type.getDamage(), jetDirectionY);
-        // 2026-12-20 task-39: critical = full damage + bypass armor. The bypass
-        // is the base jet damage on a critical jet, 0 on a non-critical one.
+        // 2026-12-20 10:42 task-40: critical = 1.5x damage (2 -> 3) and that
+        // full 1.5x damage bypasses armor; non-critical = 2 with flat 1.8 armor.
         final double armorBypass = CombatRules.pelletArmorBypassFor(type.getDamage(), jetDirectionY);
         // 2026-12-19 Insta Kill: the jet is lethal and pays the flat +50 kill
         // reward (credited + announced inside damageZombieFromSession) instead

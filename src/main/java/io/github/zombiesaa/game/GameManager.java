@@ -807,62 +807,95 @@ public final class GameManager extends DebugCommands {
     }
 
     /**
-     * Session zombie armor rules at EntityDamageEvent MONITOR (2026-12-20;
-     * G-07 Mega Magma real armor + task-39 critical hits ignore armor).
+     * Session armor rules at EntityDamageEvent MONITOR (2026-12-20; task-40
+     * flat Minecraft-1.8 armor for session players and tracked session zombies,
+     * plus the 10:42 critical rule: 1.5x damage that ignores armor).
      *
-     * <p><b>1. G-07: Mega Magma 90-armor custom mitigation.</b> The documented
-     * 90 armour ({@code CubeSplitRules.megaMagmaArmor(23)}; smaller chain stages
-     * get (Size+1)×3) cannot be expressed with the vanilla {@code Attribute.ARMOR}:
-     * vanilla clamps the armor points and caps the effective term at 20 (80%).
-     * ZombieManager keeps the ARMOR attribute at 0 for this family (so the
-     * vanilla layer never reduces the same hit twice) and this method applies
-     * the vanilla armor formula exactly once:
-     * {@code reduction = min(20, max(armor/5, armor - damage/(2 + toughness/4))) / 25}
-     * (see {@link DamageReductionRules}). King at Size 23: armor 90 → effective
-     * 20 → 80% reduction (a 6-damage Pistol body hit lands for 1.2). Armor
-     * toughness is read from the entity's ARMOR_TOUGHNESS attribute (default 0).
-     * With a critical hit the armor-bypassing share ({@code bypass}, task-39)
-     * lands in full and only the remaining non-critical share is reduced:
-     * {@link DamageReductionRules#applyArmorWithBypass} — a fully critical
-     * 6-damage hit on the king deals 6.0 instead of 1.2; {@code bypass == 0}
-     * reproduces the old {@code applyArmor} result exactly.</p>
+     * <h2>1. Flat 1.8 armor rule (user 2026-12-20 10:16; task-40)</h2>
+     * <p>The original ran the Minecraft-1.8 armor mechanism: 1 armor point = 4%
+     * reduction, cap 80%, independent of damage and toughness:
+     * {@code factor = min(20, max(0, armorPoints)) / 25}
+     * ({@link DamageReductionRules}). Paper 26.2's server-side modern formula
+     * (toughness + damage attenuation) is deliberately replaced here for both
+     * sides:</p>
+     * <ul>
+     *   <li><b>Session players</b> — the server's negative modern
+     *       {@code ARMOR} modifier is overwritten with {@code -base * factor}
+     *       from the player's ARMOR attribute (equipment included): leather 7
+     *       → 28%, gold 11 → 44%, chain 12 → 48%, iron 15 → 60%, diamond 20 →
+     *       80%; AA ladder boots 16 → 64%, helmet 17 → 68%, leggings 18 → 72%,
+     *       chestplate 20 → 80%.</li>
+     *   <li><b>Tracked session zombies (non Mega Magma)</b> — the modern ARMOR
+     *       value is not used either; the ARMOR attribute (innate 2 defense +
+     *       equipment; World Ender base 20 + diamond gear) gives the flat
+     *       factor and {@code ARMOR} becomes {@code -(base - bypass) * factor}.
+     *       Ordinary pistol 6: leather 8 → 32% → 4.08, chain 14 → 56% → 2.64,
+     *       iron 17 → 68% → 1.92; World Ender 20+ → 80% cap.</li>
+     *   <li><b>Mega Magma family</b> (kind {@code MEGA_MAGMA} or a flagged
+     *       {@code MAGMA_BLOB} in {@code megaChainCubes}, {@code AbstractCubeMob})
+     *       — the custom G-07 layer uses {@code CubeSplitRules.megaMagmaArmor(size)}
+     *       (king 90; child (Size+1)×3): 90 → capped 80% (6 → 1.2), 48/36/24 →
+     *       80%, 12 → 48%, 6 → 24%, 3 → 12%. The ARMOR attribute stays 0 on
+     *       these cubes so no double reduction happens.</li>
+     * </ul>
      *
-     * <p><b>2. task-39: critical hit = full damage ignoring armor</b> (NamuWiki
-     * weapon page + Hypixel forum Eldo123, C grade; 2026-12-20 10:16). For
-     * every other tracked zombie the critical share is also recorded in
-     * {@link #pendingArmorBypass} by
-     * {@code GameRuntimeBase.damageZombieFromSession}. Vanilla has already
-     * built the negative deprecated {@code DamageModifier.ARMOR} correction
-     * over the whole base damage; it is scaled down to the non-critical share
-     * with {@link CombatRules#armorModifierAfterBypass}:
-     * {@code ARMOR' = ARMOR * (base - bypass) / base}. Fully critical →
-     * {@code ARMOR' = 0} → the hit lands for full damage (bypassing vanilla
-     * armor: leather/chain/iron, World Ender's vanilla ARMOR=20, any equipped
-     * armor); a mixed hit keeps vanilla armor reduction only on its
-     * non-critical part. Normal hits ({@code bypass == 0}) are untouched —
-     * vanilla armor applies as before (zombie innate 2 + equipped armor,
-     * e.g. pistol 6 → leather 8 armor → 4.08). Other modifiers (RESISTANCE
-     * etc.) are zero for session zombies and left alone.</p>
+     * <h2>2. Critical hits = 1.5x damage that ignores armor (10:42 correction)</h2>
+     * <p>A critical hit deals {@code base × 1.5} damage and that full 1.5x
+     * amount ignores armor. {@link #pendingArmorBypass} carries the critical
+     * share recorded by {@code GameRuntimeBase.damageZombieFromSession}; here
+     * {@code bypass = min(base, max(0, pendingArmorBypass.get(uuid)))}. Only
+     * {@code base - bypass} is reduced by the flat factor (or by the Mega
+     * Magma layer via {@link DamageReductionRules#applyArmorWithBypass}): a
+     * fully critical hit keeps its whole 1.5x damage — pistol 6 → 9.0 on
+     * leather, chain, iron, Mega Magma king and World Ender alike — and a
+     * mixed hit keeps armor only on its non-critical share (e.g. Shotgun 3
+     * critical + 3 normal pellets, 33.75 base / 20.25 bypass, on armor 8:
+     * 20.25 + 13.5 × 0.68 = 29.43). Ordinary hits ({@code bypass == 0}) simply
+     * use the flat armor.</p>
      *
-     * <p>Called from {@code GameListener} at {@link org.bukkit.event.EventPriority#MONITOR}
-     * with {@code ignoreCancelled = true}, so every HIGHEST handler has already
-     * produced the base damage of this event (the melee
-     * EntityDamageByEntityEvent handler's {@code event.setDamage}, the
+     * <p>Called from {@code GameListener.onEntityDamageMonitor} at
+     * {@link org.bukkit.event.EventPriority#MONITOR} with
+     * {@code ignoreCancelled = true}, so every HIGHEST handler has already
+     * produced the base damage of this event (the melee override, the
      * {@code damageZombieFromSession} base damage of every gun/skill/chain/
      * flame hit, and the Insta Kill boost — which never applies to Mega Magma,
-     * it is Insta-Kill-immune G-06). Covers bullets, melee, skills, chain
-     * lightning, flame and burn ticks uniformly.</p>
-     *
-     * <p>Only tracked session zombies are affected. Mega Magma family =
-     * kind {@code MEGA_MAGMA} or a flagged magma chain child ({@code MAGMA_BLOB}
-     * in {@code megaChainCubes}) that is an {@code AbstractCubeMob}; ordinary
-     * growing {@code magma_blob} / {@code blob}, other zombies, players and
-     * non-tracked entities pass through untouched.</p>
+     * Insta-Kill-immune G-06). Session players who are not participants,
+     * non-tracked entities and damage types where the ARMOR modifier is not
+     * applicable (fire ticks, magic, fall, ...) are left untouched; the Mega
+     * Magma branch keeps its old all-causes behaviour. Other modifiers
+     * (RESISTANCE etc.) are zero for session zombies and left alone.</p>
      */
-    public void applySessionZombieArmorRules(final EntityDamageEvent event) {
+    public void applySessionArmorRules(final EntityDamageEvent event) {
         if (event == null || event.isCancelled() || session == null || cleaningUp) {
             return;
         }
+        final double base = event.getDamage();
+        if (base <= 0.0 || Double.isNaN(base)) {
+            return;
+        }
+        // ---- 1) Session players: overwrite the modern ARMOR modifier with the
+        // flat 1.8 rule (min(20, armor) / 25). handleEntityDamage at HIGHEST has
+        // already cancelled damage to non-RUNNING / downed players, so MONITOR
+        // (ignoreCancelled) only sees damage that will actually apply.
+        if (event.getEntity() instanceof Player player) {
+            if (session.getPlayer(player.getUniqueId()) == null) {
+                return;
+            }
+            if (!event.isApplicable(EntityDamageEvent.DamageModifier.ARMOR)) {
+                // Armor-bypassing damage type (fire tick, magic, fall, ...):
+                // keep the server's classification, no flat armor layer.
+                return;
+            }
+            final AttributeInstance armorAttr = player.getAttribute(Attribute.ARMOR);
+            final double armorPoints = armorAttr == null ? 0.0 : Math.max(0.0, armorAttr.getValue());
+            final AttributeInstance toughnessAttr = player.getAttribute(Attribute.ARMOR_TOUGHNESS);
+            final double toughness = toughnessAttr == null ? 0.0 : Math.max(0.0, toughnessAttr.getValue());
+            // Flat rule: damage and toughness do not change the factor.
+            final double factor = DamageReductionRules.armorReductionFactor(armorPoints, base, toughness);
+            event.setDamage(EntityDamageEvent.DamageModifier.ARMOR, -base * factor);
+            return;
+        }
+        // ---- 2) Tracked session zombies.
         if (!(event.getEntity() instanceof LivingEntity living)) {
             return;
         }
@@ -871,12 +904,8 @@ public final class GameManager extends DebugCommands {
         if (tracked == null) {
             return;
         }
-        final double base = event.getDamage();
-        if (base <= 0.0 || Double.isNaN(base)) {
-            return;
-        }
-        // task-39: armor-bypassing (critical) share of this hit, never more than
-        // the base damage the event is about to apply.
+        // Critical share of this hit (the ×1.5 crit damage), never more than the
+        // base damage the event is about to apply.
         final double bypass = Math.min(base, Math.max(0.0, pendingArmorBypass.getOrDefault(victimId, 0.0)));
         final ZombieKind kind = tracked.kind();
         final boolean magmaChain = kind == ZombieKind.MEGA_MAGMA
@@ -891,32 +920,27 @@ public final class GameManager extends DebugCommands {
             }
             final AttributeInstance toughnessAttr = living.getAttribute(Attribute.ARMOR_TOUGHNESS);
             final double toughness = toughnessAttr == null ? 0.0 : Math.max(0.0, toughnessAttr.getValue());
-            // G-07 armor formula + task-39 critical bypass: the bypass share
-            // lands in full (ignores the 90 armor), the rest goes through the
-            // armor formula. bypass == 0 == old applyArmor behaviour.
+            // G-07 custom 90-armor layer under the flat 1.8 formula: the
+            // critical 1.5x share lands in full, the rest takes flat armor
+            // (90 -> capped 80%: 6 dmg normal -> 1.2, crit 9 -> 9.0).
             final double reduced = DamageReductionRules.applyArmorWithBypass(armor, base, toughness, bypass);
             event.setDamage(Math.max(0.0, reduced));
             return;
         }
-        if (bypass <= 0.0) {
-            // Ordinary (non-critical) hit: vanilla armor reduction stays exactly
-            // as the server computed it (zombie innate 2 defense + equipment
-            // armor, World Ender's vanilla ARMOR=20, ...).
-            return;
-        }
-        // task-39 critical hit on a non-Mega tracked zombie: vanilla already
-        // summed armor into the negative ARMOR modifier; shrink that correction
-        // to the non-critical share only (fully critical -> ARMOR 0 -> full
-        // damage; mixed -> armor applies to the non-critical part).
+        // Ordinary tracked zombie (incl. World Ender, base ARMOR=20 + diamond
+        // gear): do NOT scale the server's modern ARMOR modifier. Compute the
+        // flat 1.8 factor from the ARMOR attribute (innate 2 + equipment) and
+        // overwrite ARMOR with -(base - bypass) * factor. bypass == 0 covers
+        // all ordinary hits (flat armor); bypass > 0 leaves the critical 1.5x
+        // share at full damage and applies flat armor only to base - bypass.
         if (!event.isApplicable(EntityDamageEvent.DamageModifier.ARMOR)) {
             return;
         }
-        final double armorMod = event.getDamage(EntityDamageEvent.DamageModifier.ARMOR);
-        if (armorMod >= 0.0) {
-            return;
-        }
+        final AttributeInstance armorAttr = living.getAttribute(Attribute.ARMOR);
+        final double armorPoints = armorAttr == null ? 0.0 : Math.max(0.0, armorAttr.getValue());
+        final double factor = DamageReductionRules.armorReductionFactor(armorPoints, base, 0.0);
         event.setDamage(EntityDamageEvent.DamageModifier.ARMOR,
-                CombatRules.armorModifierAfterBypass(base, bypass, armorMod));
+                -Math.max(0.0, base - bypass) * factor);
     }
 
     /** Fallback if something bypasses EntityDamageEvent and fires PlayerDeathEvent. */

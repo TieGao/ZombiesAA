@@ -88,17 +88,28 @@ public final class M3FeatureSelfTest {
         check(CombatRules.isCriticalShot(CombatRules.CRIT_MIN_AIM_Y), "the new 0.03 threshold constant itself is critical");
         check(CombatRules.isCriticalShot(1.0), "steep upward aim is critical");
 
-        // 2026-12-20 10:16 task-39 original mechanics (NamuWiki + Eldo123):
-        // a critical hit does NOT multiply damage — it deals the FULL base
-        // damage and ignores armor. Only gold keeps the 1.5x multiplier.
-        close(6.0, CombatRules.pelletDamageFor(WeaponType.PISTOL.getDamage(), 0.03),
-                "Pistol critical direction deals full base damage 6 (no 1.5x damage)");
-        close(6.0, CombatRules.pelletDamageFor(WeaponType.RIFLE.getDamage(), 0.03),
-                "Rifle critical direction deals full base damage 6");
-        close(4.5, CombatRules.pelletDamageFor(WeaponType.SHOTGUN.getDamage(), 0.03),
-                "Shotgun critical pellet deals full base damage 4.5");
+        // 2026-12-20 10:42 task-40 final rule: a critical hit deals 1.5x base
+        // damage AND ignores armor (the full 1.5x amount lands); gold is 1.5x too.
+        close(9.0, CombatRules.criticalDamage(6.0), "criticalDamage(6) = 6 x 1.5 = 9");
+        close(0.0, CombatRules.criticalDamage(-3.0), "negative criticalDamage clamps to 0");
+        close(9.0, CombatRules.pelletDamageFor(WeaponType.PISTOL.getDamage(), 0.03),
+                "Pistol critical direction deals 6 x 1.5 = 9");
+        close(6.0, CombatRules.pelletDamageFor(WeaponType.PISTOL.getDamage(), 0.0),
+                "Pistol non-critical direction deals base damage 6");
+        close(9.0, CombatRules.pelletDamageFor(WeaponType.RIFLE.getDamage(), 0.03),
+                "Rifle critical direction deals 6 x 1.5 = 9");
+        close(6.75, CombatRules.pelletDamageFor(WeaponType.SHOTGUN.getDamage(), 0.03),
+                "Shotgun critical pellet deals 4.5 x 1.5 = 6.75");
         close(4.5, CombatRules.pelletDamageFor(WeaponType.SHOTGUN.getDamage(), 0.0),
                 "Shotgun non-critical pellet deals base damage 4.5");
+        close(10.5, CombatRules.pelletDamageFor(WeaponType.DOUBLE_BARREL_SHOTGUN.getDamage(), 0.1),
+                "DBSG critical pellet deals 7 x 1.5 = 10.5");
+        close(7.5, CombatRules.pelletDamageFor(WeaponType.RAINBOW_RIFLE.getDamage(), 0.04),
+                "Rainbow critical round deals 5 x 1.5 = 7.5");
+        close(3.0, CombatRules.pelletDamageFor(WeaponType.FLAMETHROWER.getDamage(), 0.03),
+                "Flamethrower critical jet deals 2 x 1.5 = 3");
+        close(9.0, CombatRules.pelletDamageFor(WeaponType.PISTOL_ULTIMATE.getDamage(), 0.03),
+                "Ultimate Pistol critical round deals 6 x 1.5 = 9");
         close(0.0, CombatRules.pelletDamageFor(-3.0, 0.5), "negative base damage clamps to 0");
         eq(15L, CombatRules.hitGold(WeaponType.PISTOL.getHitGold(), true, false),
                 "Pistol crit gold at 0.03 aim is 10 x 1.5 = 15 (gold only)");
@@ -107,26 +118,28 @@ public final class M3FeatureSelfTest {
         eq(12L, CombatRules.hitGold(WeaponType.SHOTGUN.getHitGold(), true, false),
                 "Shotgun crit pellet gold at 0.03 aim is 8 x 1.5 = 12");
 
-        // task-39 armor-bypass helpers: a critical hit bypasses its full base
-        // damage; a normal hit bypasses nothing (armor applies as usual).
-        close(6.0, CombatRules.armorBypassDamage(6.0, true),
-                "critical hit bypasses the full base damage 6");
-        close(0.0, CombatRules.armorBypassDamage(6.0, false),
+        // task-40 armor-bypass helpers: a critical hit bypasses its full x1.5
+        // dealt damage; a normal hit bypasses nothing (flat armor applies).
+        close(9.0, CombatRules.armorBypassDamage(9.0, true),
+                "critical hit bypasses its full x1.5 damage 9");
+        close(0.0, CombatRules.armorBypassDamage(9.0, false),
                 "non-critical hit bypasses nothing (0)");
         close(0.0, CombatRules.armorBypassDamage(-5.0, true), "negative base bypass clamps to 0");
-        close(4.5, CombatRules.pelletArmorBypassFor(4.5, 0.03),
-                "Shotgun upward pellet (y 0.03) bypasses 4.5");
+        close(6.75, CombatRules.pelletArmorBypassFor(4.5, 0.03),
+                "Shotgun upward pellet (y 0.03) bypasses its x1.5 damage 6.75");
         close(0.0, CombatRules.pelletArmorBypassFor(4.5, 0.029),
                 "Shotgun pellet just below threshold (y 0.029) bypasses 0");
         close(0.0, CombatRules.pelletArmorBypassFor(4.5, 0.0), "level pellet bypasses 0");
-        close(6.0, CombatRules.pelletArmorBypassFor(6.0, 0.5), "Pistol upward hit bypasses 6");
+        close(9.0, CombatRules.pelletArmorBypassFor(6.0, 0.5), "Pistol upward hit bypasses 9");
 
-        // task-39 vanilla ARMOR modifier scaling for the critical bypass share:
-        // armorMod * (base - clamp(bypass,0,base)) / base.
-        close(0.0, CombatRules.armorModifierAfterBypass(6.0, 6.0, -4.08),
-                "fully critical hit: vanilla ARMOR modifier shrinks to 0 -> full 6 damage");
-        close(-2.04, CombatRules.armorModifierAfterBypass(6.0, 3.0, -4.08),
-                "half critical (bypass 3 of 6): ARMOR modifier shrinks to -2.04");
+        // task-39 legacy ARMOR modifier scaling helper (kept pure; since task-40
+        // the runtime builds the flat 1.8 ARMOR modifier itself and no longer
+        // calls this): armorMod * (base - clamp(bypass,0,base)) / base.
+        // 10:42 examples: base 9, ARMOR -5 -> fully crit 0, bypass 4.5 -> -2.5.
+        close(0.0, CombatRules.armorModifierAfterBypass(9.0, 9.0, -5.0),
+                "fully critical hit: legacy ARMOR modifier shrinks to 0 -> full 9 damage");
+        close(-2.5, CombatRules.armorModifierAfterBypass(9.0, 4.5, -5.0),
+                "half critical (bypass 4.5 of 9): legacy ARMOR modifier shrinks to -2.5");
         close(-4.08, CombatRules.armorModifierAfterBypass(6.0, 0.0, -4.08),
                 "non-critical hit: ARMOR modifier unchanged -4.08");
         close(-4.08, CombatRules.armorModifierAfterBypass(6.0, -1.0, -4.08),
@@ -137,36 +150,35 @@ public final class M3FeatureSelfTest {
                 "zero base leaves ARMOR modifier unchanged");
         close(-4.08, CombatRules.armorModifierAfterBypass(-2.0, 1.0, -4.08),
                 "negative base leaves ARMOR modifier unchanged");
-        close(0.0, CombatRules.armorModifierAfterBypass(6.0, 6.0, 0.0),
+        close(0.0, CombatRules.armorModifierAfterBypass(9.0, 9.0, 0.0),
                 "zero ARMOR modifier returned unchanged");
         close(2.5, CombatRules.armorModifierAfterBypass(6.0, 3.0, 2.5),
                 "positive ARMOR modifier returned unchanged");
 
-        // task-39: armor formula with an armor-bypassing critical share
-        // (applyArmorWithBypass = bypass + applyArmor(armor, damage - bypass)).
-        // The vanilla effective-armor term is max(armor/5, armor - damage/2)
-        // (task-28 formula): armor 8 vs 6 damage gives 8-3=5 -> 4.8, armor 14
-        // gives 14-3=11 -> 3.36, armor 17 gives 14 -> 2.64, armor 90 -> 20 -> 1.2.
-        close(4.8, DamageReductionRules.applyArmorWithBypass(8.0, 6.0, 0.0, 0.0),
-                "total armor 8 (innate 2 + leather 6), normal 6-damage hit -> 4.8");
-        close(6.0, DamageReductionRules.applyArmorWithBypass(8.0, 6.0, 0.0, 6.0),
-                "total armor 8, critical 6-damage hit -> full 6.0 (armor bypassed)");
-        close(3.36, DamageReductionRules.applyArmorWithBypass(14.0, 6.0, 0.0, 0.0),
-                "total armor 14 (chain), normal 6-damage hit -> 3.36");
-        close(6.0, DamageReductionRules.applyArmorWithBypass(14.0, 6.0, 0.0, 6.0),
-                "total armor 14, critical 6-damage hit -> full 6.0");
-        close(2.64, DamageReductionRules.applyArmorWithBypass(17.0, 6.0, 0.0, 0.0),
-                "total armor 17 (iron), normal 6-damage hit -> 2.64");
-        close(6.0, DamageReductionRules.applyArmorWithBypass(17.0, 6.0, 0.0, 6.0),
-                "total armor 17, critical 6-damage hit -> full 6.0");
+        // task-40 flat 1.8 armor (min(20, armor)/25: 4% per point, cap 80%)
+        // with an armor-bypassing critical share (applyArmorWithBypass = bypass +
+        // applyArmor(armor, damage - bypass)). Armor 8 -> 32%, 14 -> 56%,
+        // 17 -> 68%: Pistol 6 normal -> 4.08 / 2.64 / 1.92; crit 9.0 -> 9.0.
+        close(4.08, DamageReductionRules.applyArmorWithBypass(8.0, 6.0, 0.0, 0.0),
+                "total armor 8 (innate 2 + leather 6), normal 6-damage hit -> 6 * 0.68 = 4.08");
+        close(9.0, DamageReductionRules.applyArmorWithBypass(8.0, 9.0, 0.0, 9.0),
+                "total armor 8, critical 9-damage hit -> full 9.0 (armor bypassed)");
+        close(2.64, DamageReductionRules.applyArmorWithBypass(14.0, 6.0, 0.0, 0.0),
+                "total armor 14 (chain), normal 6-damage hit -> 6 * 0.44 = 2.64");
+        close(9.0, DamageReductionRules.applyArmorWithBypass(14.0, 9.0, 0.0, 9.0),
+                "total armor 14, critical 9-damage hit -> full 9.0");
+        close(1.92, DamageReductionRules.applyArmorWithBypass(17.0, 6.0, 0.0, 0.0),
+                "total armor 17 (iron), normal 6-damage hit -> 6 * 0.32 = 1.92");
+        close(9.0, DamageReductionRules.applyArmorWithBypass(17.0, 9.0, 0.0, 9.0),
+                "total armor 17, critical 9-damage hit -> full 9.0");
         close(1.2, DamageReductionRules.applyArmorWithBypass(90.0, 6.0, 0.0, 0.0),
                 "Mega Magma king armor 90, normal 6-damage hit -> 1.2 (80% reduction)");
-        close(6.0, DamageReductionRules.applyArmorWithBypass(90.0, 6.0, 0.0, 6.0),
-                "Mega Magma king armor 90, critical 6-damage hit -> full 6.0 (not 1.2/1.8)");
-        close(5.22, DamageReductionRules.applyArmorWithBypass(8.0, 6.0, 0.0, 3.0),
-                "mixed hit on armor 8 (bypass 3 of 6) -> 3 + 3 * 0.74 = 5.22");
-        close(26.136, DamageReductionRules.applyArmorWithBypass(8.0, 27.0, 0.0, 13.5),
-                "3 critical + 3 normal Shotgun pellets (27 dmg, 13.5 bypass) on armor 8 -> 13.5 + 12.636 = 26.136");
+        close(9.0, DamageReductionRules.applyArmorWithBypass(90.0, 9.0, 0.0, 9.0),
+                "Mega Magma king armor 90, critical 9-damage hit -> full 9.0 (not 1.2/1.8)");
+        close(5.04, DamageReductionRules.applyArmorWithBypass(8.0, 6.0, 0.0, 3.0),
+                "mixed hit on armor 8 (bypass 3 of 6) -> 3 + 3 * 0.68 = 5.04");
+        close(29.43, DamageReductionRules.applyArmorWithBypass(8.0, 33.75, 0.0, 20.25),
+                "3 critical (6.75) + 3 normal (4.5) Shotgun pellets: 20.25 + 13.5 * 0.68 = 29.43");
         close(6.0, DamageReductionRules.applyArmorWithBypass(0.0, 6.0, 0.0, 6.0),
                 "zero armor with critical bypass -> 6.0");
         close(0.0, DamageReductionRules.applyArmorWithBypass(90.0, 0.0, 0.0, 6.0),
@@ -882,8 +894,9 @@ public final class M3FeatureSelfTest {
     /**
      * Gap G-06 (Insta Kill immunity) + G-07 (Mega Magma real armor reduction):
      * pure rules only. Source for G-06: 护甲Perk与怪物Boss表 line 66 "对
-     * Ghast/Giants/Boss 无效". G-07: vanilla armor formula
-     * {@code min(20, max(armor/5, armor - damage/(2 + toughness/4))) / 25}.
+     * Ghast/Giants/Boss 无效". G-07 / task-40: the original flat Minecraft-1.8
+     * armor rule {@code min(20, max(0, armor)) / 25} — 1 armor point = 4%, cap
+     * 80%, independent of damage/toughness (user 2026-12-20 10:16).
      */
     private static void testInstaKillImmunityAndArmorReduction() {
         // ---- G-06: Insta Kill immunity (Ghast / every Giant / Bosses) ----
@@ -922,7 +935,7 @@ public final class M3FeatureSelfTest {
         eq(ZombieKind.values().length - immune.length, ordinary.length,
                 "every other ZombieKind is ordinary (no missing kind)");
 
-        // ---- G-07: Mega Magma armor values & vanilla armor formula ----
+        // ---- G-07: Mega Magma armor values & flat 1.8 armor formula (task-40) ----
         eq(90.0, DamageReductionRules.megaMagmaArmor(23), "Mega Magma king (Size 23) has 90 armor");
         eq(90.0, DamageReductionRules.megaMagmaArmor(30), "any size >= 23 uses the king's 90 armor");
         eq(48.0, DamageReductionRules.megaMagmaArmor(15), "Size 15 child has (15+1)*3 = 48 armor");
@@ -932,42 +945,61 @@ public final class M3FeatureSelfTest {
         eq(6.0, DamageReductionRules.megaMagmaArmor(1), "Size 1 child has 6 armor");
         eq(3.0, DamageReductionRules.megaMagmaArmor(0), "Size 0 child has 3 armor");
 
-        close(0.8, DamageReductionRules.armorReductionFactor(90.0, 6.0, 0.0),
-                "armor 90 at 6 damage -> effective 20 -> 80% reduction");
-        close(0.8, DamageReductionRules.armorReductionFactor(90.0, 10.0, 0.0),
-                "armor 90 at 10 damage -> 80% reduction");
-        close(20.0, DamageReductionRules.effectiveArmor(90.0, 6.0, 0.0),
-                "armor 90 is capped at 20 effective armor points");
+        // 2026-12-20 10:16 task-40: flat 1.8 rule — 1 armor point = 4%, cap
+        // 80%: factor = min(20, max(0, armor)) / 25, independent of damage and
+        // toughness (the old damage/toughness parameters are kept and ignored).
+        // Player tiers: leather 7 -> 28%, gold 11 -> 44%, chain 12 -> 48%,
+        // iron 15 -> 60%, diamond 20 -> 80%; AA ladder boots 16 -> 64%,
+        // helmet 17 -> 68%, leggings 18 -> 72%, chestplate 20 -> 80%.
+        close(0.28, DamageReductionRules.armorReductionFactor(7.0, 6.0, 0.0), "player leather 7 armor -> 28%");
+        close(0.44, DamageReductionRules.armorReductionFactor(11.0, 6.0, 0.0), "player gold 11 armor -> 44%");
+        close(0.48, DamageReductionRules.armorReductionFactor(12.0, 6.0, 0.0), "player chain 12 armor -> 48%");
+        close(0.60, DamageReductionRules.armorReductionFactor(15.0, 6.0, 0.0), "player iron 15 armor -> 60%");
+        close(0.80, DamageReductionRules.armorReductionFactor(20.0, 6.0, 0.0), "player diamond 20 armor -> 80%");
+        close(0.64, DamageReductionRules.armorReductionFactor(16.0, 10.0, 0.0), "AA boots 16 armor -> 64%");
+        close(0.68, DamageReductionRules.armorReductionFactor(17.0, 10.0, 0.0), "AA helmet 17 armor -> 68%");
+        close(0.72, DamageReductionRules.armorReductionFactor(18.0, 10.0, 0.0), "AA leggings 18 armor -> 72%");
+        close(0.80, DamageReductionRules.armorReductionFactor(20.0, 10.0, 0.0), "diamond chestplate 20 armor -> 80%");
+        // Zombies: innate 2 + equipment armor (leather 6 -> 8, chain 12 -> 14,
+        // iron 15 -> 17): a 6-damage Pistol body hit -> 4.08 / 2.64 / 1.92.
+        close(0.32, DamageReductionRules.armorReductionFactor(8.0, 6.0, 0.0), "zombie leather 8 armor -> 32%");
+        close(4.08, DamageReductionRules.applyArmor(8.0, 6.0, 0.0), "zombie leather 8 armor, 6 dmg -> 4.08");
+        close(0.56, DamageReductionRules.armorReductionFactor(14.0, 6.0, 0.0), "zombie chain 14 armor -> 56%");
+        close(2.64, DamageReductionRules.applyArmor(14.0, 6.0, 0.0), "zombie chain 14 armor, 6 dmg -> 2.64");
+        close(0.68, DamageReductionRules.armorReductionFactor(17.0, 6.0, 0.0), "zombie iron 17 armor -> 68%");
+        close(1.92, DamageReductionRules.applyArmor(17.0, 6.0, 0.0), "zombie iron 17 armor, 6 dmg -> 1.92");
+        close(1.2, DamageReductionRules.applyArmor(20.0, 6.0, 0.0), "armor 20, 6 dmg -> 1.2");
+        // Flat: damage and toughness never change the factor (no attenuation).
+        close(0.8, DamageReductionRules.armorReductionFactor(90.0, 6.0, 0.0), "armor 90 at 6 damage -> capped 80%");
+        close(0.8, DamageReductionRules.armorReductionFactor(90.0, 10.0, 0.0), "armor 90 at 10 damage -> still 80%");
+        close(20.0, DamageReductionRules.effectiveArmor(90.0, 6.0, 0.0), "armor 90 is capped at 20 effective armor points");
+        close(20.0, DamageReductionRules.effectiveArmor(90.0, 1000.0, 8.0),
+                "flat: effective armor ignores damage/toughness (still 20)");
         close(1.2, DamageReductionRules.megaMagmaDamageAfterArmor(23, 6.0, 0.0),
                 "Mega Magma king takes 6 * 0.2 = 1.2 from a 6-damage hit");
-        close(0.8, DamageReductionRules.armorReductionFactor(48.0, 6.0, 0.0),
-                "Size 15 child (armor 48) -> 80% reduction at 6 damage");
-        close(0.024, DamageReductionRules.armorReductionFactor(3.0, 6.0, 0.0),
-                "Size 0 child (armor 3) at 6 damage -> 0.6 effective -> 2.4%");
-        close(0.10, DamageReductionRules.armorReductionFactor(3.0, 1.0, 0.0),
-                "Size 0 child (armor 3) at 1 damage -> 2.5 effective -> 10%");
-        close(0.72, DamageReductionRules.armorReductionFactor(90.0, 1000.0, 0.0),
-                "armor 90 at 1000 damage -> falls back to armor/5 = 18 -> 72%");
-        close(0.8, DamageReductionRules.armorReductionFactor(20.0, 0.0, 0.0),
-                "armor 20 at zero damage -> 80%");
-        close(0.78, DamageReductionRules.armorReductionFactor(20.0, 1.0, 0.0),
-                "armor 20 at 1 damage -> effective 19.5 -> 78%");
-        close(0.16, DamageReductionRules.armorReductionFactor(20.0, 100.0, 0.0),
-                "armor 20 at 100 damage -> armor/5 = 4 -> 16%");
-        close(0.70, DamageReductionRules.armorReductionFactor(20.0, 10.0, 8.0),
-                "toughness 8: armor 20 at 10 damage -> 20 - 10/4 = 17.5 -> 70%");
-        close(0.60, DamageReductionRules.armorReductionFactor(20.0, 10.0, 0.0),
-                "toughness 0: armor 20 at 10 damage -> 20 - 5 = 15 -> 60%");
+        close(0.8, DamageReductionRules.armorReductionFactor(48.0, 6.0, 0.0), "Size 15 child (armor 48) -> 80%");
+        close(0.8, DamageReductionRules.armorReductionFactor(36.0, 6.0, 0.0), "Size 11 child (armor 36) -> 80%");
+        close(0.24, DamageReductionRules.armorReductionFactor(6.0, 6.0, 0.0), "Size 1 child (armor 6) -> 24%");
+        close(0.12, DamageReductionRules.armorReductionFactor(3.0, 6.0, 0.0), "Size 0 child (armor 3) at 6 damage -> 12%");
+        close(0.12, DamageReductionRules.armorReductionFactor(3.0, 1.0, 0.0), "Size 0 child (armor 3) at 1 damage -> still 12%");
+        close(0.48, DamageReductionRules.armorReductionFactor(12.0, 6.0, 0.0), "armor 12 -> 48%");
+        close(0.48, DamageReductionRules.armorReductionFactor(12.0, 1000.0, 0.0), "armor 12 at 1000 damage -> still 48%");
+        close(0.8, DamageReductionRules.armorReductionFactor(20.0, 0.0, 0.0), "armor 20 at zero damage -> 80%");
+        close(0.8, DamageReductionRules.armorReductionFactor(20.0, 100.0, 0.0), "armor 20 at 100 damage -> still 80% (flat)");
+        close(0.8, DamageReductionRules.armorReductionFactor(20.0, 10.0, 8.0),
+                "armor 20 with toughness 8 -> still 80% (toughness ignored)");
         close(0.80, DamageReductionRules.armorReductionFactor(500.0, 0.001, 0.0),
                 "reduction never exceeds the 80% cap");
+        close(20.0, DamageReductionRules.applyArmor(20.0, 100.0, 0.0), "armor 20 at 100 damage -> 100 * 0.2 = 20");
         close(6.0, DamageReductionRules.applyArmor(0.0, 6.0, 0.0), "zero armor leaves damage unchanged");
         close(6.0, DamageReductionRules.applyArmor(-5.0, 6.0, 0.0), "negative armor clamps to zero");
         close(0.0, DamageReductionRules.applyArmor(90.0, 0.0, 0.0), "zero damage stays zero");
         close(0.0, DamageReductionRules.applyArmor(90.0, -3.0, 0.0), "negative damage clamps to zero");
+        close(0.0, DamageReductionRules.applyArmor(90.0, Double.NaN, 0.0), "NaN damage stays zero");
         close(1.44, DamageReductionRules.applyArmor(90.0, 7.2, 0.0),
                 "armor 90 turns a 7.2-damage hit into 1.44 (80% off)");
-        close(9.76, DamageReductionRules.applyArmor(3.0, 10.0, 0.0),
-                "armor 3 at 10 damage -> 10 * (1 - 0.024) = 9.76 (a/5=0.6, 3-5<0 -> 0.6/25=2.4%)");
+        close(8.8, DamageReductionRules.applyArmor(3.0, 10.0, 0.0),
+                "armor 3 at 10 damage -> 10 * (1 - 0.12) = 8.8 (flat 4%/point)");
     }
 
     /**
@@ -976,8 +1008,8 @@ public final class M3FeatureSelfTest {
      * projectile's / pellet's OWN post-spread direction y component
      * ({@link CombatRules#isCriticalShot(double)}; threshold 0.03 unchanged), so
      * one Shotgun blast can mix critical and non-critical pellets. 2026-12-20
-     * 10:16 task-39: a critical pellet deals FULL base damage and bypasses
-     * armor (no 1.5x damage); gold stays 1.5x.
+     * 10:42 task-40 final rule: a critical pellet deals 1.5x base damage and
+     * that full 1.5x damage bypasses armor; gold stays 1.5x.
      */
     private static void testPerProjectileCritical() {
         // Threshold unchanged, applied to the projectile direction's y.
@@ -988,12 +1020,11 @@ public final class M3FeatureSelfTest {
         check(CombatRules.isCriticalShot(0.2), "upward projectile direction is critical");
 
         // Per-pellet helpers: Shotgun base 4.5 dmg / 8 G per pellet. Critical
-        // does NOT multiply damage (task-39): damage stays 4.5; the critical
-        // pellet marks 4.5 of its damage as armor-bypassing and pays 12 G.
-        close(4.5, CombatRules.pelletDamageFor(WeaponType.SHOTGUN.getDamage(), 0.06),
-                "Shotgun pellet with direction y 0.06 -> full base damage 4.5 (no 1.5x damage)");
-        close(4.5, CombatRules.pelletArmorBypassFor(WeaponType.SHOTGUN.getDamage(), 0.06),
-                "Shotgun pellet with direction y 0.06 -> its 4.5 damage bypasses armor");
+        // = 1.5x base damage (4.5 -> 6.75) that bypasses armor; pays 12 G.
+        close(6.75, CombatRules.pelletDamageFor(WeaponType.SHOTGUN.getDamage(), 0.06),
+                "Shotgun pellet with direction y 0.06 -> 4.5 x 1.5 = 6.75 damage");
+        close(6.75, CombatRules.pelletArmorBypassFor(WeaponType.SHOTGUN.getDamage(), 0.06),
+                "Shotgun pellet with direction y 0.06 -> its 6.75 (x1.5) damage bypasses armor");
         eq(12L, CombatRules.pelletHitGoldFor(WeaponType.SHOTGUN.getHitGold(), 0.06),
                 "Shotgun pellet with direction y 0.06 -> 8 * 1.5 = 12 crit gold");
         close(0.0, CombatRules.pelletArmorBypassFor(WeaponType.SHOTGUN.getDamage(), 0.0),
@@ -1008,10 +1039,10 @@ public final class M3FeatureSelfTest {
                 "Shotgun pellet just below threshold (y 0.029) -> bypass 0");
         eq(8L, CombatRules.pelletHitGoldFor(WeaponType.SHOTGUN.getHitGold(), 0.029),
                 "Shotgun pellet just below threshold (y 0.029) -> non-crit gold");
-        close(4.5, CombatRules.pelletDamageFor(WeaponType.SHOTGUN.getDamage(), 0.03),
-                "Shotgun pellet exactly at threshold (y 0.03) -> full base damage 4.5");
-        close(4.5, CombatRules.pelletArmorBypassFor(WeaponType.SHOTGUN.getDamage(), 0.03),
-                "Shotgun pellet exactly at threshold (y 0.03) -> bypass 4.5");
+        close(6.75, CombatRules.pelletDamageFor(WeaponType.SHOTGUN.getDamage(), 0.03),
+                "Shotgun pellet exactly at threshold (y 0.03) -> 4.5 x 1.5 = 6.75 damage");
+        close(6.75, CombatRules.pelletArmorBypassFor(WeaponType.SHOTGUN.getDamage(), 0.03),
+                "Shotgun pellet exactly at threshold (y 0.03) -> bypass 6.75");
         eq(12L, CombatRules.pelletHitGoldFor(WeaponType.SHOTGUN.getHitGold(), 0.03),
                 "Shotgun pellet exactly at threshold (y 0.03) -> crit gold");
         close(4.5, CombatRules.pelletDamageFor(WeaponType.SHOTGUN.getDamage(), -0.08),
@@ -1040,20 +1071,25 @@ public final class M3FeatureSelfTest {
             mixedLines.add(GameFeedbackText.goldLine(g, crit));
         }
         eq(3, critPellets, "mixed Shotgun blast: 3 of 6 pellets critical, 3 non-critical");
-        close(27.0, mixedDamage, "mixed Shotgun blast full damage: 6 * 4.5 = 27.0 (no 1.5x crit damage)");
-        close(13.5, mixedBypass, "mixed Shotgun blast armor-bypass share: 3 critical pellets * 4.5 = 13.5");
+        close(33.75, mixedDamage,
+                "mixed Shotgun blast base damage: 3 * 6.75 crit + 3 * 4.5 normal = 20.25 + 13.5 = 33.75");
+        close(20.25, mixedBypass, "mixed Shotgun blast armor-bypass share: 3 critical pellets * 6.75 = 20.25");
+        close(29.43, DamageReductionRules.applyArmorWithBypass(8.0, mixedDamage, 0.0, mixedBypass),
+                "mixed blast vs armor 8 (32%): 20.25 + 13.5 * 0.68 = 29.43");
+        close(22.95, DamageReductionRules.applyArmorWithBypass(90.0, mixedDamage, 0.0, mixedBypass),
+                "mixed blast vs Mega Magma king (armor 90, capped 80%): 20.25 + 13.5 * 0.2 = 22.95");
         eq(60L, mixedGold, "mixed Shotgun blast gold: 3 * 12 + 3 * 8 = 60 G");
         check(mixedLines.contains("+12 Gold (Critical Hit)") && mixedLines.contains("+8 Gold"),
                 "mixed Shotgun blast chat lines contain both +12 Gold (Critical Hit) and +8 Gold");
         eq("+12 Gold (Critical Hit)", GameFeedbackText.goldLine(12L, true), "crit pellet chat line");
         eq("+8 Gold", GameFeedbackText.goldLine(8L, false), "non-crit pellet chat line");
 
-        // Rainbow Rifle: 5 dmg / 5 G per round (spread 2.5°). Critical = full
-        // 5 damage bypassing armor; gold 5 -> 7.
-        close(5.0, CombatRules.pelletDamageFor(WeaponType.RAINBOW_RIFLE.getDamage(), 0.04),
-                "Rainbow round with direction y 0.04 -> full 5.0 damage (no 1.5x)");
-        close(5.0, CombatRules.pelletArmorBypassFor(WeaponType.RAINBOW_RIFLE.getDamage(), 0.04),
-                "Rainbow round with direction y 0.04 -> bypass 5.0");
+        // Rainbow Rifle: 5 dmg / 5 G per round (spread 2.5°). Critical = 1.5x
+        // damage (7.5) bypassing armor; gold 5 -> 7.
+        close(7.5, CombatRules.pelletDamageFor(WeaponType.RAINBOW_RIFLE.getDamage(), 0.04),
+                "Rainbow round with direction y 0.04 -> 5 x 1.5 = 7.5 damage");
+        close(7.5, CombatRules.pelletArmorBypassFor(WeaponType.RAINBOW_RIFLE.getDamage(), 0.04),
+                "Rainbow round with direction y 0.04 -> bypass 7.5");
         eq(7L, CombatRules.pelletHitGoldFor(WeaponType.RAINBOW_RIFLE.getHitGold(), 0.04),
                 "Rainbow round with direction y 0.04 -> 7 crit gold (5*1.5 floored)");
         close(5.0, CombatRules.pelletDamageFor(WeaponType.RAINBOW_RIFLE.getDamage(), 0.01),
@@ -1064,11 +1100,11 @@ public final class M3FeatureSelfTest {
                 "Rainbow round with direction y 0.01 -> 5 non-crit gold");
 
         // Flamethrower: 2 dmg / 4 G per jet (sampled cone direction 12°).
-        // Critical jet = full 2 damage bypassing armor; gold 4 -> 6.
-        close(2.0, CombatRules.pelletDamageFor(WeaponType.FLAMETHROWER.getDamage(), 0.03),
-                "Flamethrower jet with upward sampled direction -> full 2.0 damage (no 1.5x)");
-        close(2.0, CombatRules.pelletArmorBypassFor(WeaponType.FLAMETHROWER.getDamage(), 0.03),
-                "Flamethrower jet with upward sampled direction -> bypass 2.0");
+        // Critical jet = 1.5x damage (3.0) bypassing armor; gold 4 -> 6.
+        close(3.0, CombatRules.pelletDamageFor(WeaponType.FLAMETHROWER.getDamage(), 0.03),
+                "Flamethrower jet with upward sampled direction -> 2 x 1.5 = 3.0 damage");
+        close(3.0, CombatRules.pelletArmorBypassFor(WeaponType.FLAMETHROWER.getDamage(), 0.03),
+                "Flamethrower jet with upward sampled direction -> bypass 3.0");
         eq(6L, CombatRules.pelletHitGoldFor(WeaponType.FLAMETHROWER.getHitGold(), 0.03),
                 "Flamethrower jet with upward sampled direction -> 6 crit gold");
         close(2.0, CombatRules.pelletDamageFor(WeaponType.FLAMETHROWER.getDamage(), 0.0),
@@ -1079,20 +1115,20 @@ public final class M3FeatureSelfTest {
                 "Flamethrower jet with level sampled direction -> 4 non-crit gold");
 
         // DBSG (7 dmg / 8 G per pellet) and Ultimate Pistol (6 dmg / 10 G per round, zero spread).
-        close(7.0, CombatRules.pelletDamageFor(WeaponType.DOUBLE_BARREL_SHOTGUN.getDamage(), 0.1),
-                "DBSG pellet with upward direction -> full 7.0 damage (no 1.5x)");
-        close(7.0, CombatRules.pelletArmorBypassFor(WeaponType.DOUBLE_BARREL_SHOTGUN.getDamage(), 0.1),
-                "DBSG pellet with upward direction -> bypass 7.0");
+        close(10.5, CombatRules.pelletDamageFor(WeaponType.DOUBLE_BARREL_SHOTGUN.getDamage(), 0.1),
+                "DBSG pellet with upward direction -> 7 x 1.5 = 10.5 damage");
+        close(10.5, CombatRules.pelletArmorBypassFor(WeaponType.DOUBLE_BARREL_SHOTGUN.getDamage(), 0.1),
+                "DBSG pellet with upward direction -> bypass 10.5");
         eq(12L, CombatRules.pelletHitGoldFor(WeaponType.DOUBLE_BARREL_SHOTGUN.getHitGold(), 0.1),
                 "DBSG pellet with upward direction -> 12 crit gold");
         close(6.0, CombatRules.pelletDamageFor(WeaponType.PISTOL_ULTIMATE.getDamage(), 0.0),
                 "Ultimate Pistol level direction -> 6.0 non-crit damage");
         close(0.0, CombatRules.pelletArmorBypassFor(WeaponType.PISTOL_ULTIMATE.getDamage(), 0.0),
                 "Ultimate Pistol level direction -> bypass 0");
-        close(6.0, CombatRules.pelletDamageFor(WeaponType.PISTOL_ULTIMATE.getDamage(), 0.03),
-                "Ultimate Pistol upward direction -> full 6.0 damage (no 1.5x)");
-        close(6.0, CombatRules.pelletArmorBypassFor(WeaponType.PISTOL_ULTIMATE.getDamage(), 0.03),
-                "Ultimate Pistol upward direction -> bypass 6.0");
+        close(9.0, CombatRules.pelletDamageFor(WeaponType.PISTOL_ULTIMATE.getDamage(), 0.03),
+                "Ultimate Pistol upward direction -> 6 x 1.5 = 9.0 damage");
+        close(9.0, CombatRules.pelletArmorBypassFor(WeaponType.PISTOL_ULTIMATE.getDamage(), 0.03),
+                "Ultimate Pistol upward direction -> bypass 9.0");
         eq(15L, CombatRules.pelletHitGoldFor(WeaponType.PISTOL_ULTIMATE.getHitGold(), 0.03),
                 "Ultimate Pistol upward direction -> 15 crit gold");
 

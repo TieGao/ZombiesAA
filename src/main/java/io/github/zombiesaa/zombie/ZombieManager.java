@@ -888,9 +888,10 @@ public abstract class ZombieManager extends MapRuntime {
             // G-07 (2026-12-20): the vanilla ARMOR attribute cannot express more
             // than the 30-point clamp / 20-point (80%) effective cap, so the
             // attribute is kept at 0 here (no vanilla armor layer, no double
-            // reduction) and the real 90-armour formula is applied once per hit
-            // by GameManager.applySessionZombieArmorRules (EntityDamageEvent MONITOR)
-            // using CubeSplitRules.megaMagmaArmor(size).
+            // reduction) and the real 90-armour custom layer is applied once per
+            // hit by GameManager.applySessionArmorRules (EntityDamageEvent
+            // MONITOR) using CubeSplitRules.megaMagmaArmor(size) under the flat
+            // 1.8 rule (90 -> capped 80%; task-40).
             if (kind == ZombieKind.MEGA_MAGMA && finalCubeSize > 0) {
                 final AttributeInstance armor = living.getAttribute(Attribute.ARMOR);
                 if (armor != null) {
@@ -1997,7 +1998,7 @@ public abstract class ZombieManager extends MapRuntime {
             if (magmaFamily) {
                 // G-07: same as the king -- vanilla ARMOR stays 0; the custom
                 // (Size+1)×3 armour reduction is applied by
-                // GameManager.applySessionZombieArmorRules.
+                // GameManager.applySessionArmorRules.
                 final AttributeInstance armor = child.getAttribute(Attribute.ARMOR);
                 if (armor != null) {
                     armor.setBaseValue(0.0);

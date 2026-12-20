@@ -395,11 +395,12 @@ public abstract class GameRuntimeBase {
      * Victim UUID -> armor-bypassing (critical) share of the hit currently
      * being delivered by {@link #damageZombieFromSession(LivingEntity, Player,
      * double, double)}. Read synchronously by
-     * {@code GameManager.applySessionZombieArmorRules} at EntityDamageEvent
+     * {@code GameManager.applySessionArmorRules} at EntityDamageEvent
      * MONITOR: the bypass share lands in full and only the remaining share is
-     * reduced by vanilla armor / the Mega Magma custom armor layer. Removed in
-     * the same finally block as {@link #internalDamageVictims}, so it is empty
-     * outside that synchronous call (2026-12-20 task-39).
+     * reduced by the flat 1.8 armor / the Mega Magma custom armor layer.
+     * Removed in the same finally block as {@link #internalDamageVictims}, so
+     * it is empty outside that synchronous call (2026-12-20 task-39/40; since
+     * the 10:42 correction the bypass is the full ×1.5 critical damage).
      */
     protected final Map<UUID, Double> pendingArmorBypass = new HashMap<>();
 
@@ -619,19 +620,20 @@ public abstract class GameRuntimeBase {
 
     /**
      * Damage from a weapon/skill hit that also carries an armor-bypassing
-     * (critical) share — 2026-12-20 task-39, original mechanics: a critical hit
-     * deals its full base damage and IGNORES ARMOR (vanilla armor and the Mega
-     * Magma 90-armor custom layer).
+     * (critical) share — 2026-12-20 10:42 task-40 final rule: a critical hit
+     * deals 1.5x base damage and that full 1.5x amount IGNORES ARMOR (the flat
+     * 1.8 armor and the Mega Magma 90-armor custom layer alike); non-critical
+     * hits take the flat armor.
      *
-     * @param armorBypassAmount the part of this hit that is the original
-     *                          critical base damage and must ignore armor
-     *                          (clamped to {@code [0, max(0, amount)]}). It is
-     *                          the pre-Insta-Kill base value: even when
+     * @param armorBypassAmount the part of this hit that is the critical
+     *                          (×1.5) damage and must ignore armor (clamped to
+     *                          {@code [0, max(0, amount)]}). It is the
+     *                          pre-Insta-Kill value: even when
      *                          {@link #withInstaKill} raises {@code amount} for
      *                          an Insta-Kill-eligible zombie, the bypass stays
      *                          at the original critical damage (never scaled
      *                          up). 0 for a non-critical hit or the 3-arg
-     *                          overload, which keeps vanilla armor reduction.
+     *                          overload, which keeps flat armor reduction.
      */
     public void damageZombieFromSession(final LivingEntity target, final Player attacker,
                                         final double amount, final double armorBypassAmount) {
@@ -640,10 +642,11 @@ public abstract class GameRuntimeBase {
         final boolean instaKill = isInstaKillActiveFor(target, now);
         final long instaKillGold = instaKill && attacker != null
                 ? session.awardInstaKillKillGold(attacker.getUniqueId(), now) : 0L;
-        // 2026-12-20 task-39: armor-bypassing (critical) share of this hit,
-        // clamped to the original hit size. Under Insta Kill the boosted amount
-        // (health + 1000) is applied by withInstaKill below, but the bypass
-        // stays the ORIGINAL critical base damage (not amplified).
+        // 2026-12-20 task-39/40: armor-bypassing (critical) share of this hit —
+        // the full ×1.5 critical damage, clamped to the original hit size.
+        // Under Insta Kill the boosted amount (health + 1000) is applied by
+        // withInstaKill below, but the bypass stays the ORIGINAL critical
+        // damage (not amplified).
         final double bypass = Math.max(0.0, Math.min(armorBypassAmount, Math.max(0.0, amount)));
         internalDamageVictims.add(victimId);
         if (bypass > 0.0) {

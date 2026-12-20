@@ -51,13 +51,13 @@ public interface WeaponContext {
 
     /**
      * Damage from a weapon/skill hit whose critical share must ignore armor
-     * (2026-12-20 task-39: a critical hit deals full base damage and bypasses
-     * armor; normal hits keep vanilla armor reduction).
-     * {@code armorBypassAmount} is the original critical base damage of this
-     * hit (0 for a non-critical hit); it is clamped to {@code [0, amount]} and
-     * lands in full, while only the remaining share is reduced by vanilla
-     * armor / the Mega Magma 90-armor custom layer. Implemented by the
-     * inherited public
+     * (2026-12-20 10:42 task-40: a critical hit deals 1.5x base damage and that
+     * full 1.5x amount bypasses armor; non-critical hits take the flat 1.8
+     * armor rule min(20, armor)/25).
+     * {@code armorBypassAmount} is the critical (×1.5) damage of this hit
+     * (0 for a non-critical hit); it is clamped to {@code [0, amount]} and
+     * lands in full, while only the remaining share is reduced by flat armor /
+     * the Mega Magma 90-armor custom layer. Implemented by the inherited public
      * {@code GameRuntimeBase.damageZombieFromSession(target, attacker, amount,
      * armorBypassAmount)} — WeaponCombat must NOT override this method (it
      * would recurse).
