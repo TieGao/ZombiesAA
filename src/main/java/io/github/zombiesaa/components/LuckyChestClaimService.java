@@ -291,8 +291,6 @@ final class LuckyChestClaimService {
         pending.rollPool = LuckyChestClaimRules.rollDisplayPool(
                 map == null ? List.of() : map.luckyChestPool(), reward);
         spawnRollStage(pending);
-        M4Runtime.message(player, "Lucky Chest (" + result.cost() + " G): rolling..." + usesText(result),
-                NamedTextColor.GOLD);
         final boolean spree = session != null
                 && session.isPowerUpActive(PowerUpType.SHOPPING_SPREE, System.currentTimeMillis());
         final long duration = LuckyChestClaimRules.rollDurationTicks(spree);
@@ -1070,12 +1068,6 @@ final class LuckyChestClaimService {
                 .append(Component.text(" in the ", NamedTextColor.GRAY))
                 .append(Component.text("Lucky Chest", NamedTextColor.DARK_PURPLE))
                 .append(Component.text("!", NamedTextColor.GRAY));
-    }
-
-    private static String usesText(final GameSession.LuckyChestResult result) {
-        return result.usesRemaining() == GameSession.LUCKY_CHEST_UNLIMITED_USES
-                ? "  [unlimited draws]"
-                : "  [" + result.usesRemaining() + " use(s) left]";
     }
 
     private static String usesText(final Pending pending) {
