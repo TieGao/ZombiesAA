@@ -58,11 +58,10 @@ public final class UltimateMachine implements MachineHandler {
      * "You have upgraded your ", " to " and "!" are yellow; the held weapon
      * name and the reached tier are blue-purple ({@link NamedTextColor#LIGHT_PURPLE}),
      * the tier in bold. Target text comes from
-     * {@link GameFeedbackText#ultimateUpgradeTarget(WeaponType)}: the
-     * screenshot's Double Barrel Shotgun chain shows {@code Ultimate I} /
-     * {@code Ultimate II} / {@code Ultimate III} ("Ultimate" + space + tier
-     * label); forms whose tier label is already "Ultimate" keep "Ultimate";
-     * the multi-tier Gold Digger / Rainbow Rifle / Puncher upgrades keep the
+     * {@link GameFeedbackText#ultimateUpgradeTarget(WeaponType)}: single-form
+     * Ultimate families and the Double Barrel Shotgun all read plain
+     * {@code Ultimate} (no roman numeral, no stray space before "!"), while the
+     * multi-tier Gold Digger / Rainbow Rifle / Puncher upgrades keep the
      * upgraded form's own display name so intermediate steps never claim to
      * be Ultimate. The old cost / remaining-gold sentence is replaced; the
      * cost charged and the returned UpgradeResult are unchanged.

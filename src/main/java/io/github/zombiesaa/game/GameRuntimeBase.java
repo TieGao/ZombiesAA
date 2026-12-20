@@ -237,8 +237,14 @@ public abstract class GameRuntimeBase {
     public record ComponentLabel(int componentIndex, Location pos, UUID standId) {
     }
 
-    /** A mini armor stand at an armor shop that shows the next set for sale. */
-    public record ArmorDisplay(Location pos, UUID standId) {
+    /**
+     * A mini armor stand at an armor shop that shows the next set for sale.
+     * {@code componentId} links the stand back to its
+     * {@link io.github.zombiesaa.map.ComponentDefinition} so a right-click on
+     * the visible stand can buy the next tier (2026-12-20 user feedback:
+     * buy by clicking the mini armor stand, not a hidden trigger).
+     */
+    public record ArmorDisplay(Location pos, UUID standId, String componentId) {
     }
 
     public record BlockChange(BlockPos pos, BlockData original) {

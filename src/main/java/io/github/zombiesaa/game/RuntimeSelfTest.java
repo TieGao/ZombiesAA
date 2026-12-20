@@ -1394,6 +1394,53 @@ final class RuntimeSelfTest {
         check(lines, counts, "m4.lucky_chest.pool_valid",
                 !map.luckyChestPool().isEmpty() && validPool == map.luckyChestPool().size(),
                 "valid=" + validPool + "/" + map.luckyChestPool().size());
+        // 2026-12-20 task-43: Lucky Chest floating display geometry (pure, no
+        // Bukkit entities). Chest body 72.15, item 72.9, three text lines
+        // 73.8 / 74.08 / 74.36 for a y=71 double chest; double-chest centre
+        // (-24,71,32)+(-23,71,32) -> x=-23.0, z=32.5.
+        final List<BlockPos> luckyTriggers = List.of(
+                new BlockPos(-24, 71, 32), new BlockPos(-23, 71, 32));
+        final double luckyLine0 = io.github.zombiesaa.components.LuckyChestDisplayRules
+                .rollLineY(71.0, 0);
+        final double luckyLine1 = io.github.zombiesaa.components.LuckyChestDisplayRules
+                .rollLineY(71.0, 1);
+        final double luckyLine2 = io.github.zombiesaa.components.LuckyChestDisplayRules
+                .rollLineY(71.0, 2);
+        final boolean luckyLayoutOk =
+                Math.abs(luckyLine0 - 73.8) < 1e-9
+                        && Math.abs(luckyLine1 - 74.08) < 1e-9
+                        && Math.abs(luckyLine2 - 74.36) < 1e-9
+                        && luckyLine1 > luckyLine0 && luckyLine2 > luckyLine1
+                        && Math.abs((luckyLine1 - luckyLine0) - 0.28) < 1e-9
+                        && Math.abs((luckyLine2 - luckyLine1) - 0.28) < 1e-9
+                        && Math.abs(io.github.zombiesaa.components.LuckyChestDisplayRules
+                                .floatingChestY(71.0) - 72.15) < 1e-9
+                        && Math.abs(io.github.zombiesaa.components.LuckyChestDisplayRules
+                                .floatingItemY(71.0) - 72.9) < 1e-9
+                        && Math.abs(io.github.zombiesaa.components.LuckyChestDisplayRules
+                                .ITEM_ABOVE_FLOATING_CHEST - 0.75) < 1e-9
+                        && io.github.zombiesaa.components.LuckyChestDisplayRules
+                                .CHEST_SPIN_DEGREES_PER_TICK > 1.0
+                        && io.github.zombiesaa.components.LuckyChestDisplayRules
+                                .CHEST_SPIN_DEGREES_PER_TICK <= 15.0
+                        && io.github.zombiesaa.components.LuckyChestDisplayRules
+                                .EXPIRY_CLOSE_PITCH > 0.5f
+                        && io.github.zombiesaa.components.LuckyChestDisplayRules
+                                .EXPIRY_CLOSE_PITCH <= 2.0f
+                        && Math.abs(io.github.zombiesaa.components.LuckyChestDisplayRules
+                                .averageCenterX(luckyTriggers) - (-23.0)) < 1e-9
+                        && Math.abs(io.github.zombiesaa.components.LuckyChestDisplayRules
+                                .averageCenterZ(luckyTriggers) - 32.5) < 1e-9;
+        check(lines, counts, "lucky.display.layout", luckyLayoutOk,
+                "chest=" + io.github.zombiesaa.components.LuckyChestDisplayRules.floatingChestY(71.0)
+                        + " item=" + io.github.zombiesaa.components.LuckyChestDisplayRules.floatingItemY(71.0)
+                        + " lines=" + luckyLine0 + "/" + luckyLine1 + "/" + luckyLine2
+                        + " spacing=0.28 spin="
+                        + io.github.zombiesaa.components.LuckyChestDisplayRules.CHEST_SPIN_DEGREES_PER_TICK
+                        + " center=" + io.github.zombiesaa.components.LuckyChestDisplayRules
+                                .averageCenterX(luckyTriggers)
+                        + "," + io.github.zombiesaa.components.LuckyChestDisplayRules
+                                .averageCenterZ(luckyTriggers));
 
         lines.add("RUNTIME_SELFTEST_PASS=" + counts[0] + " FAIL=" + counts[1]);
         return lines;

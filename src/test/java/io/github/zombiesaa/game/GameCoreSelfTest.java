@@ -1,5 +1,6 @@
 package io.github.zombiesaa.game;
 
+import io.github.zombiesaa.components.ArmorTier;
 import io.github.zombiesaa.weapon.WeaponState;
 import io.github.zombiesaa.weapon.WeaponState.FireResult;
 import io.github.zombiesaa.weapon.WeaponType;
@@ -76,6 +77,7 @@ public final class GameCoreSelfTest {
         testDownedAndAllDown();
         testDeadAndRoundStartRevive();
         testGameOverFreezesGameplay();
+        testArmorLadderAndDisplay();
 
         System.out.println("GAME_SELFTEST_PASS=" + passed);
     }
@@ -1511,5 +1513,30 @@ public final class GameCoreSelfTest {
         check(s.isAllDown(), "allDown remains true");
         eq(0L, s.aliveCount(), "alive count remains 0");
         eq(GamePhase.GAME_OVER, s.getPhase(), "phase remains GAME_OVER");
+    }
+
+    // ------------------------------------------------------------------
+    // Armor ladder + ArmorDisplay record (2026-12-20 armor-shop click-stand)
+    // ------------------------------------------------------------------
+
+    /**
+     * Pure assertions for the sequential armor ladder and the extended
+     * {@link GameRuntimeBase.ArmorDisplay} record that now carries the
+     * component id used to map a clicked mini stand back to its armor-shop
+     * component. The M4 suite also covers the ladder; these duplicates keep
+     * the mapping in the dependency-light GameCore suite for this change.
+     */
+    private static void testArmorLadderAndDisplay() {
+        check(ArmorTier.next(null) == ArmorTier.LEATHER_SET, "next(null) is Leather Set");
+        check(ArmorTier.next(ArmorTier.LEATHER_SET) == ArmorTier.GOLD_SET, "Leather -> Gold");
+        check(ArmorTier.next(ArmorTier.IRON_SET) == ArmorTier.DIAMOND_BOOTS, "Iron -> Diamond Boots");
+        check(ArmorTier.next(ArmorTier.DIAMOND_CHESTPLATE) == null, "Diamond Chestplate is the last tier");
+
+        final UUID standId = id(4242);
+        final GameRuntimeBase.ArmorDisplay display =
+                new GameRuntimeBase.ArmorDisplay(null, standId, "real_armor_shop_parkentrance");
+        eq(standId, display.standId(), "ArmorDisplay keeps the stand uuid");
+        eq("real_armor_shop_parkentrance", display.componentId(), "ArmorDisplay keeps the component id");
+        check(display.pos() == null, "ArmorDisplay accepts a null Location for pure checks");
     }
 }

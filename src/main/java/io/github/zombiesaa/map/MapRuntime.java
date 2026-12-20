@@ -854,7 +854,7 @@ public abstract class MapRuntime extends HudManager {
                                 applyArmorSet(s, ArmorTier.LEATHER_SET);
                             });
                     componentDisplays.add(gear.getUniqueId());
-                    armorDisplays.add(new ArmorDisplay(loc.clone(), gear.getUniqueId()));
+                    armorDisplays.add(new ArmorDisplay(loc.clone(), gear.getUniqueId(), component.id()));
                 }
             } catch (final RuntimeException ex) {
                 plugin.getLogger().log(Level.WARNING, "Could not spawn display for " + component.id(), ex);
@@ -923,6 +923,30 @@ public abstract class MapRuntime extends HudManager {
      */
     public boolean isComponentDisplayEntity(final java.util.UUID entityId) {
         return entityId != null && componentDisplays.contains(entityId);
+    }
+
+    /**
+     * The armor-shop {@link ComponentDefinition} whose visible preview mini
+     * armor stand is {@code entityId}, or {@code null} when the entity is not
+     * an armor-shop display. Used to turn a right-click on the mini stand into
+     * a purchase (2026-12-20 user feedback: buy by clicking the mini armor
+     * stand instead of the old hidden trigger block/area).
+     */
+    public ComponentDefinition armorShopForEntity(final java.util.UUID entityId) {
+        if (entityId == null || activeMap == null) {
+            return null;
+        }
+        for (final ArmorDisplay display : armorDisplays) {
+            if (entityId.equals(display.standId())) {
+                for (final ComponentDefinition component : activeMap.components()) {
+                    if (component.id().equals(display.componentId())) {
+                        return component;
+                    }
+                }
+                return null;
+            }
+        }
+        return null;
     }
 
     /** Equips the four armor pieces of {@code tier} onto a (mini) armor stand. */

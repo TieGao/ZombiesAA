@@ -886,24 +886,30 @@ public final class M3FeatureSelfTest {
         eq("You don't have enough Gold!", GameFeedbackText.NOT_ENOUGH_GOLD, "generic insufficient-gold line");
 
         // --- Ultimate Machine target text. ---
-        eq("Ultimate I", GameFeedbackText.ultimateUpgradeTarget(WeaponType.DOUBLE_BARREL_SHOTGUN_I),
-                "DBSG base -> Ultimate I");
-        eq("Ultimate II", GameFeedbackText.ultimateUpgradeTarget(WeaponType.DOUBLE_BARREL_SHOTGUN_II),
-                "DBSG I -> Ultimate II");
-        eq("Ultimate III", GameFeedbackText.ultimateUpgradeTarget(WeaponType.DOUBLE_BARREL_SHOTGUN_III),
-                "DBSG II -> Ultimate III");
-        eq("You have upgraded your Double Barrel Shotgun to Ultimate I!",
+        // 2026-12-20 11:0x: the Double Barrel Shotgun has no separate
+        // "Ultimate"-named form, so every DBSG Ultimate Machine step reads the
+        // plain word "Ultimate" (no roman numeral and no stray space).
+        eq("Ultimate", GameFeedbackText.ultimateUpgradeTarget(WeaponType.DOUBLE_BARREL_SHOTGUN_I),
+                "DBSG base -> Ultimate");
+        eq("Ultimate", GameFeedbackText.ultimateUpgradeTarget(WeaponType.DOUBLE_BARREL_SHOTGUN_II),
+                "DBSG I -> Ultimate");
+        eq("Ultimate", GameFeedbackText.ultimateUpgradeTarget(WeaponType.DOUBLE_BARREL_SHOTGUN_III),
+                "DBSG II -> Ultimate");
+        eq("You have upgraded your Double Barrel Shotgun to Ultimate!",
                 GameFeedbackText.ultimateUpgradeLine(WeaponType.DOUBLE_BARREL_SHOTGUN,
                         WeaponType.DOUBLE_BARREL_SHOTGUN_I),
-                "screenshot DBSG upgrade line to Ultimate I");
-        eq("You have upgraded your Double Barrel Shotgun I to Ultimate II!",
+                "DBSG upgrade line reads plain Ultimate (no roman numeral)");
+        check(!GameFeedbackText.ultimateUpgradeLine(WeaponType.DOUBLE_BARREL_SHOTGUN,
+                        WeaponType.DOUBLE_BARREL_SHOTGUN_I).contains("Ultimate I"),
+                "DBSG upgrade line must not contain 'Ultimate I'");
+        eq("You have upgraded your Double Barrel Shotgun I to Ultimate!",
                 GameFeedbackText.ultimateUpgradeLine(WeaponType.DOUBLE_BARREL_SHOTGUN_I,
                         WeaponType.DOUBLE_BARREL_SHOTGUN_II),
-                "DBSG I -> Ultimate II full line");
-        eq("You have upgraded your Double Barrel Shotgun II to Ultimate III!",
+                "DBSG I -> Ultimate full line");
+        eq("You have upgraded your Double Barrel Shotgun II to Ultimate!",
                 GameFeedbackText.ultimateUpgradeLine(WeaponType.DOUBLE_BARREL_SHOTGUN_II,
                         WeaponType.DOUBLE_BARREL_SHOTGUN_III),
-                "DBSG II -> Ultimate III full line");
+                "DBSG II -> Ultimate full line");
         eq("Ultimate", GameFeedbackText.ultimateUpgradeTarget(WeaponType.PISTOL_ULTIMATE),
                 "Ultimate-tier forms still read plain Ultimate");
         eq("You have upgraded your Pistol to Ultimate!",
@@ -915,6 +921,19 @@ public final class M3FeatureSelfTest {
                 "Rainbow Rifle keeps its upgraded display name");
         eq("Upgraded Puncher", GameFeedbackText.ultimateUpgradeTarget(WeaponType.PUNCHER_UPGRADED),
                 "Puncher keeps its upgraded display name");
+
+        // --- Weapon tooltip decimal / suffix consistency (2026-12-20 11:0x). ---
+        // Fire Rate always keeps two decimals (original capture 0.50s / 0.20s /
+        // 1.40s); Reload keeps one (1.5s); the stat block never appends "(2)".
+        final java.util.List<String> rifleStats =
+                io.github.zombiesaa.weapon.WeaponDescriptions.statLines(WeaponType.RIFLE);
+        final java.util.List<String> shotgunStats =
+                io.github.zombiesaa.weapon.WeaponDescriptions.statLines(WeaponType.SHOTGUN);
+        check(rifleStats.contains("▪ Fire Rate: 0.20s"), "Rifle fire rate keeps two decimals");
+        check(rifleStats.contains("▪ Reload: 1.5s"), "Rifle reload line is plain 1.5s");
+        check(!rifleStats.contains("▪ Reload: 1.5s (2)"), "Rifle reload line has no stray '(2)' suffix");
+        check(shotgunStats.contains("▪ Fire Rate: 1.40s"), "Shotgun fire rate keeps two decimals");
+        check(shotgunStats.contains("▪ Reload: 1.5s"), "Shotgun reload line is plain 1.5s");
     }
 
     /**

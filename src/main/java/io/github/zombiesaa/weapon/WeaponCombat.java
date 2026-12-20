@@ -145,6 +145,14 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
     private static final long OUT_OF_AMMO_FEEDBACK_THROTTLE_MILLIS = 1_000L;
     private final Map<UUID, Long> outOfAmmoMessageAt = new HashMap<>();
 
+    /**
+     * "Click the armor stand" hint throttle (2026-12-20): the old hidden
+     * armor-shop trigger block/area no longer sells, so clicking it now just
+     * prints one yellow line per player per second instead of buying.
+     */
+    private static final long ARMOR_SHOP_HINT_THROTTLE_MILLIS = 1_000L;
+    private final Map<UUID, Long> armorShopHintAt = new HashMap<>();
+
     protected WeaponCombat(final ZombiesAAPlugin plugin, final WorldManager worldManager) {
         super(plugin, worldManager);
         behaviors.put(ShotBehavior.HITSCAN, new HitscanBehavior());
@@ -336,6 +344,24 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
         Bukkit.getScheduler().runTask(plugin, this::updateHud);
     }
 
+    /**
+     * Tells the player to buy from the visible armor-stand preview. Throttled
+     * to one message per player per second so repeatedly clicking the retired
+     * hidden trigger cannot flood chat (2026-12-20).
+     */
+    private void hintArmorStandPurchase(final Player player) {
+        if (player == null) {
+            return;
+        }
+        final long now = System.currentTimeMillis();
+        final Long last = armorShopHintAt.get(player.getUniqueId());
+        if (last != null && now - last < ARMOR_SHOP_HINT_THROTTLE_MILLIS) {
+            return;
+        }
+        armorShopHintAt.put(player.getUniqueId(), now);
+        player.sendMessage(Component.text("Right-click the armor stand to buy armor.", NamedTextColor.YELLOW));
+    }
+
     public void handleInteract(final PlayerInteractEvent event) {
         if (session == null || cleaningUp) {
             return;
@@ -370,6 +396,12 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
                 final Optional<ComponentDefinition> component = activeMap.componentAt(pos);
                 if (component.isPresent()) {
                     event.setCancelled(true);
+                    if (component.get().type() == ComponentType.ARMOR_SHOP) {
+                        // 2026-12-20 user feedback: armor is bought by clicking
+                        // the visible mini armor stand, not this hidden trigger.
+                        hintArmorStandPurchase(player);
+                        return;
+                    }
                     m4Runtime.handleComponentClick(player, gp, component.get());
                     return;
                 }
@@ -380,6 +412,12 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
                 final Optional<ComponentDefinition> nearby = activeMap.componentNear(pos);
                 if (nearby.isPresent()) {
                     event.setCancelled(true);
+                    if (nearby.get().type() == ComponentType.ARMOR_SHOP) {
+                        // Same rule for the real Park Entrance armor shop's
+                        // radius-3 area trigger: no more buying from thin air.
+                        hintArmorStandPurchase(player);
+                        return;
+                    }
                     m4Runtime.handleComponentClick(player, gp, nearby.get());
                     return;
                 }

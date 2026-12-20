@@ -20,10 +20,16 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.Sound;
 import org.bukkit.World;
 import org.bukkit.entity.ArmorStand;
+import org.bukkit.entity.BlockDisplay;
+import org.bukkit.entity.Display;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.Interaction;
+import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Cancellable;
+import org.bukkit.event.entity.ItemMergeEvent;
 import org.bukkit.event.player.PlayerArmorStandManipulateEvent;
+import org.bukkit.event.player.PlayerAttemptPickupItemEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
@@ -78,27 +84,31 @@ import java.util.UUID;
  *       see {@link #revealMessageForOpener} / {@link #revealMessageForOthers}).</li>
  * </ul>
  *
- * <h2>Roll exhibit (2026-12-20 feedback, "三行字 + 每个音阶更换展示武器")</h2>
- * While a roll is running the chest carries two extra decoration entities,
- * both tagged with {@link #displayKey} and tracked in
- * {@code pending.rollEntityIds}:
+ * <h2>Roll exhibit (2026-12-20 feedback, "分成三列 / 悬浮箱子本体 / 物品悬浮双箱中间")</h2>
+ * While a roll is running the chest carries these decoration entities, all
+ * tagged with {@link #displayKey} and tracked in {@code pending.rollEntityIds}:
  * <ul>
- *   <li>a marker {@code ArmorStand} at the reward-display position above the
- *       chest whose multi-line custom name is the three-line sign: {@code &5Lucky Chest}
- *       (dark purple, not bold) / {@code &e&l<opener> is rolling...} (yellow,
- *       bold) / {@code &6<CURRENTITEM>} (gold, the currently exhibited item);</li>
- *   <li>a small invisible {@code ArmorStand} one block below it wearing the
- *       current exhibit item as its helmet (same rendering as the reward
- *       display). At every one of the 20 roll pling ticks the exhibit advances
- *       to the next reward in the map's {@code lucky-chest-pool} (in map order,
- *       wrapping around via {@link LuckyChestClaimRules#rollDisplayIndex}) and
- *       both the helmet icon and line 3 update together.</li>
+ *   <li>a floating <b>chest body</b> ({@code BlockDisplay} of a chest block) at
+ *       {@link LuckyChestDisplayRules#floatingChestY(double)}, slowly spinning
+ *       ({@link LuckyChestDisplayRules#CHEST_SPIN_DEGREES_PER_TICK} per tick);</li>
+ *   <li>the currently exhibited reward as a no-gravity, non-pickable drop
+ *       {@code Item} at {@link LuckyChestDisplayRules#floatingItemY(double)}
+ *       (never a helmet on an ArmorStand); at every one of the 20 roll pling
+ *       ticks it is removed and re-dropped with the next item of the map's
+ *       {@code lucky-chest-pool} (wrapping via
+ *       {@link LuckyChestClaimRules#rollDisplayIndex});</li>
+ *   <li><b>three separate</b> single-line marker ArmorStands above the item
+ *       ({@link LuckyChestDisplayRules#rollLineY(double, int)}): {@code Lucky Chest}
+ *       dark purple (top), {@code <opener> is rolling...} yellow bold (middle),
+ *       {@code <item>} gold (bottom). This replaces the old single ArmorStand
+ *       whose {@code Component.newline()} the client collapsed into one line.</li>
  * </ul>
- * Neither entity is registered in {@code displayToPlayer}: right-clicks on
- * them are cancelled and ignored, so they never interfere with claiming.
- * {@link #reveal} removes the whole roll stage before the existing reward
- * display (icon + "&lt;reward&gt; — right-click to claim", displayToPlayer,
- * 10 s window) appears; every teardown path removes the roll entities too.
+ * The item / chest body are not registered in {@code displayToPlayer}: clicks
+ * on them are cancelled and ignored so they never interfere with claiming.
+ * {@link #reveal} removes the whole roll stage before the revealed display
+ * (same floating chest body + reward item + a "… right-click to claim" line +
+ * an {@code Interaction} hitbox, displayToPlayer, 10 s window) appears; every
+ * teardown path removes the roll and revealed entities too.
  *
  * <h2>Cleanup</h2>
  * A pending claim is discarded on: successful claim, 10 s timeout, player
@@ -132,16 +142,34 @@ final class LuckyChestClaimService {
         private List<LuckyReward> rollPool = List.of();
         /** Number of pling notes that have sounded (drives the exhibit index). */
         private int rollNotesPlayed;
-        /** Marker ArmorStand showing the three-line roll sign; null when absent. */
-        private UUID holoId;
-        /** Helmet ArmorStand showing the currently exhibited pool item. */
+        /** Horizontal centre (average trigger centre) of the double chest. */
+        private double centerX;
+        private double centerZ;
+        /** Y of the trigger (chest) block row the display heights are relative to. */
+        private double chestBlockY;
+        /** Top roll text line ("Lucky Chest", dark purple); null when absent. */
+        private UUID lineTitleId;
+        /** Middle roll text line ("<opener> is rolling...", yellow bold); null when absent. */
+        private UUID lineRollingId;
+        /** Bottom roll text line ("<item>", gold); null when absent. */
+        private UUID lineItemId;
+        /** Floating chest body (BlockDisplay) above the double chest; null when absent. */
+        private UUID chestDisplayId;
+        /** Floating reward item (drop Item) above the chest body; null when absent. */
         private UUID previewId;
-        /** Every roll-only decoration entity (hologram + exhibit stand). */
+        /** Current yaw of the floating chest body, in degrees. */
+        private float chestYaw;
+        /** Every roll-only decoration entity (chest body + item + three text lines). */
         private final List<UUID> rollEntityIds = new ArrayList<>();
+        /** Every revealed-stage decoration entity (chest body + item + claim text + hitbox). */
+        private final List<UUID> displayEntityIds = new ArrayList<>();
+        /** "… right-click to claim" text line above the reward item; null when absent. */
+        private UUID claimTextId;
         private boolean revealed;
         private long expiresAtMillis;
         private UUID displayId;
         private BukkitTask rollTask;
+        private BukkitTask spinTask;
         private BukkitTask revealTask;
         private BukkitTask expiryTask;
 
@@ -192,6 +220,10 @@ final class LuckyChestClaimService {
         final Location chestCenter = chestCenter(definition, player.getWorld());
         final Pending pending = new Pending(player.getUniqueId(), definition.id(), reward,
                 result.cost(), result.usesRemaining(), location, chestCenter, player.getName());
+        final List<BlockPos> triggers = definition.allTriggers();
+        pending.centerX = LuckyChestDisplayRules.averageCenterX(triggers);
+        pending.centerZ = LuckyChestDisplayRules.averageCenterZ(triggers);
+        pending.chestBlockY = LuckyChestDisplayRules.averageBlockY(triggers);
         pendingByPlayer.put(pending.playerId, pending);
         // A-level capture: block.chest.open at t=0, vol 1.0 / pitch 1.0, played
         // at the chest block centre (source block, non-relative).
@@ -230,6 +262,8 @@ final class LuckyChestClaimService {
                 // First run is one tick after begin(), so `elapsed` is the
                 // tick offset from the chest open at t=0.
                 elapsed++;
+                // Slow spin of the floating chest body (one nudge per tick).
+                spinChest(pending);
                 final Player online = Bukkit.getPlayer(pending.playerId);
                 while (nextNote < jinglePitches.length && elapsed >= noteOffsets[nextNote]) {
                     if (online != null && online.isOnline()) {
@@ -237,8 +271,8 @@ final class LuckyChestClaimService {
                                 LuckyChestClaimRules.ROLL_NOTE_VOLUME, jinglePitches[nextNote]);
                     }
                     nextNote++;
-                    // Each captured pling tick swaps the exhibited pool item
-                    // (helmet icon + hologram line 3) to the next one.
+                    // Each captured pling tick swaps the floating item (and the
+                    // bottom item text line) to the next pool entry.
                     advanceRollDisplay(pending);
                 }
                 if (elapsed >= duration) {
@@ -271,7 +305,7 @@ final class LuckyChestClaimService {
             pending.rollTask.cancel();
             pending.rollTask = null;
         }
-        // The roll sign + exhibit stand give way to the real reward display.
+        // The roll floating stage gives way to the revealed claim display.
         removeRollStage(pending);
         pending.expiresAtMillis = System.currentTimeMillis() + LuckyChestClaimRules.CLAIM_WINDOW_MILLIS;
         spawnDisplay(pending);
@@ -323,27 +357,49 @@ final class LuckyChestClaimService {
         if (event instanceof PlayerArmorStandManipulateEvent) {
             return;
         }
-        if (isRollEntity(event.getRightClicked().getUniqueId())) {
-            // Roll hologram / exhibit are decoration only: never claim targets.
+        final UUID clickedId = event.getRightClicked().getUniqueId();
+        if (!displayToPlayer.containsKey(clickedId) && isRollEntity(clickedId)) {
+            // Floating chest / item / text lines are decoration only: never claim targets.
             event.setCancelled(true);
             return;
         }
         if (event.getHand() != EquipmentSlot.HAND) {
             return;
         }
-        handleDisplayClick(event.getPlayer(), event.getRightClicked().getUniqueId(), event);
+        handleDisplayClick(event.getPlayer(), clickedId, event);
     }
 
     void onArmorStandManipulate(final PlayerArmorStandManipulateEvent event) {
-        if (isRollEntity(event.getRightClicked().getUniqueId())) {
-            // The exhibit stand's helmet is not removable while rolling.
+        final UUID clickedId = event.getRightClicked().getUniqueId();
+        if (!displayToPlayer.containsKey(clickedId) && isRollEntity(clickedId)) {
+            // The floating decoration / claim text is not removable.
             event.setCancelled(true);
             return;
         }
         if (event.getHand() != EquipmentSlot.HAND) {
             return;
         }
-        handleDisplayClick(event.getPlayer(), event.getRightClicked().getUniqueId(), event);
+        handleDisplayClick(event.getPlayer(), clickedId, event);
+    }
+
+    /**
+     * 2026-12-20 ("物品是正悬浮… / 捡不起来"): a player must never pick up one of
+     * our floating reward items. {@link org.bukkit.event.player.PlayerAttemptPickupItemEvent}
+     * fires before the vanilla pickup, so cancelling it here keeps the display
+     * intact for its whole roll / claim lifetime.
+     */
+    void onItemPickup(final PlayerAttemptPickupItemEvent event) {
+        if (event.getItem() != null && isRollEntity(event.getItem().getUniqueId())) {
+            event.setCancelled(true);
+        }
+    }
+
+    /** Prevent two of our floating reward items (or one and a loose drop) from merging. */
+    void onItemMerge(final ItemMergeEvent event) {
+        if (isRollEntity(event.getEntity().getUniqueId())
+                || isRollEntity(event.getTarget().getUniqueId())) {
+            event.setCancelled(true);
+        }
     }
 
     private void handleDisplayClick(final Player player, final UUID entityId, final Cancellable event) {
@@ -555,73 +611,47 @@ final class LuckyChestClaimService {
         }
     }
 
-    /**
-     * Builds the three-line roll sign with Adventure components (never legacy
-     * formatting codes): {@code &5Lucky Chest} dark purple and not bold,
-     * {@code &e&l<opener> is rolling...} yellow bold, {@code &6<item>} gold
-     * (the currently exhibited item).
-     */
-    private static Component rollHologram(final String openerName, final String currentItem) {
-        return Component.text("Lucky Chest", NamedTextColor.DARK_PURPLE)
-                .append(Component.newline())
-                .append(Component.text(openerName + " is rolling...", NamedTextColor.YELLOW, TextDecoration.BOLD))
-                .append(Component.newline())
-                .append(Component.text(currentItem, NamedTextColor.GOLD));
+    /** Colour-only single-line roll title: {@code Lucky Chest} dark purple, not bold. */
+    private static Component rollLineTitle() {
+        return Component.text("Lucky Chest", NamedTextColor.DARK_PURPLE);
+    }
+
+    /** Single-line roll status: {@code <opener> is rolling...} yellow bold. */
+    private static Component rollLineRolling(final String openerName) {
+        return Component.text(openerName + " is rolling...", NamedTextColor.YELLOW, TextDecoration.BOLD);
+    }
+
+    /** Single-line current exhibit item name, gold. */
+    private static Component rollLineItem(final String currentItem) {
+        return Component.text(currentItem, NamedTextColor.GOLD);
     }
 
     /**
-     * Spawns the roll stage above the chest: the three-line marker hologram at
-     * the reward-display position and, one block below it, the small invisible
-     * exhibit ArmorStand wearing the first pool item as its helmet. Both are
-     * tagged with {@link #displayKey} (so {@link #sweepStaleMarkers()} cleans
-     * them after a restart) and registered on the pending claim for teardown.
+     * Spawns the roll stage above the chest: the floating chest body, the
+     * floating reward item and three independent single-line text markers.
+     * Every entity is tagged with {@link #displayKey} (so
+     * {@link #sweepStaleMarkers()} cleans it after a restart) and registered on
+     * the pending claim for teardown.
      */
     private void spawnRollStage(final Pending pending) {
-        final Location holoLocation = pending.location;
-        if (holoLocation == null || holoLocation.getWorld() == null || pending.rollPool.isEmpty()) {
+        final World world = pending.location == null ? null : pending.location.getWorld();
+        if (world == null || pending.rollPool.isEmpty()) {
             return;
         }
-        final World world = holoLocation.getWorld();
         final LuckyReward first = pending.rollPool.get(
                 LuckyChestClaimRules.rollDisplayIndex(0, pending.rollPool.size()));
-        try {
-            final ArmorStand holo = world.spawn(holoLocation, ArmorStand.class, s -> {
-                s.setInvisible(true);
-                s.setMarker(true);
-                s.setSmall(true);
-                s.setGravity(false);
-                s.setInvulnerable(true);
-                s.setSilent(true);
-                s.setBasePlate(false);
-                s.setCustomNameVisible(true);
-                s.customName(rollHologram(pending.openerName, rewardName(first)));
-            });
-            tagDisplay(holo);
-            pending.holoId = holo.getUniqueId();
-            pending.rollEntityIds.add(holo.getUniqueId());
-        } catch (final RuntimeException ex) {
-            host.plugin.getLogger().warning("Could not spawn Lucky Chest roll hologram: " + ex);
-        }
-        try {
-            final Location exhibitLocation = holoLocation.clone().add(0.0, -1.0, 0.0);
-            final ArmorStand exhibit = world.spawn(exhibitLocation, ArmorStand.class, s -> {
-                s.setInvisible(true);
-                s.setSmall(true);
-                s.setGravity(false);
-                s.setInvulnerable(true);
-                s.setSilent(true);
-                s.setBasePlate(false);
-                s.setMarker(false);
-                s.setCustomNameVisible(false);
-                s.setRemoveWhenFarAway(false);
-                s.getEquipment().setHelmet(new ItemStack(displayMaterial(first)));
-            });
-            tagDisplay(exhibit);
-            pending.previewId = exhibit.getUniqueId();
-            pending.rollEntityIds.add(exhibit.getUniqueId());
-        } catch (final RuntimeException ex) {
-            host.plugin.getLogger().warning("Could not spawn Lucky Chest roll exhibit: " + ex);
-        }
+        spawnFloatingChest(pending, world, pending.rollEntityIds);
+        spawnItemEntity(pending, world, LuckyChestDisplayRules.floatingItemY(pending.chestBlockY),
+                first, pending.rollEntityIds);
+        pending.lineItemId = spawnTextLine(pending, world,
+                LuckyChestDisplayRules.rollLineY(pending.chestBlockY, 0),
+                rollLineItem(rewardName(first)), pending.rollEntityIds);
+        pending.lineRollingId = spawnTextLine(pending, world,
+                LuckyChestDisplayRules.rollLineY(pending.chestBlockY, 1),
+                rollLineRolling(pending.openerName), pending.rollEntityIds);
+        pending.lineTitleId = spawnTextLine(pending, world,
+                LuckyChestDisplayRules.rollLineY(pending.chestBlockY, 2),
+                rollLineTitle(), pending.rollEntityIds);
     }
 
     /**
@@ -637,41 +667,52 @@ final class LuckyChestClaimService {
         pending.rollNotesPlayed++;
         final LuckyReward shown = pending.rollPool.get(
                 LuckyChestClaimRules.rollDisplayIndex(pending.rollNotesPlayed, pending.rollPool.size()));
+        // Swap the floating item: remove the old drop, then drop the next one.
         if (pending.previewId != null) {
-            final Entity entity = Bukkit.getEntity(pending.previewId);
-            if (entity instanceof ArmorStand exhibit && exhibit.isValid()
-                    && exhibit.getEquipment() != null) {
-                exhibit.getEquipment().setHelmet(new ItemStack(displayMaterial(shown)));
-            }
+            removeEntity(pending.previewId);
+            pending.rollEntityIds.remove(pending.previewId);
+            pending.previewId = null;
         }
-        if (pending.holoId != null) {
-            final Entity entity = Bukkit.getEntity(pending.holoId);
-            if (entity instanceof ArmorStand holo && holo.isValid()) {
-                holo.customName(rollHologram(pending.openerName, rewardName(shown)));
+        final World world = pending.location == null ? null : pending.location.getWorld();
+        if (world != null) {
+            spawnItemEntity(pending, world, LuckyChestDisplayRules.floatingItemY(pending.chestBlockY),
+                    shown, pending.rollEntityIds);
+        }
+        // Update only the bottom (item) text line.
+        if (pending.lineItemId != null) {
+            final Entity entity = Bukkit.getEntity(pending.lineItemId);
+            if (entity instanceof ArmorStand line && line.isValid()) {
+                line.customName(rollLineItem(rewardName(shown)));
             }
         }
     }
 
-    /** Removes only the roll-stage (hologram + exhibit) entities, if still present. */
+    /** Removes only the roll-stage (chest body + item + three lines) entities. */
     private void removeRollStage(final Pending pending) {
-        for (final UUID id : pending.rollEntityIds) {
-            final Entity entity = Bukkit.getEntity(id);
-            if (entity != null && entity.isValid()) {
-                entity.remove();
-            }
+        for (final UUID id : new ArrayList<>(pending.rollEntityIds)) {
+            removeEntity(id);
         }
         pending.rollEntityIds.clear();
-        pending.holoId = null;
+        pending.lineTitleId = null;
+        pending.lineRollingId = null;
+        pending.lineItemId = null;
+        pending.chestDisplayId = null;
         pending.previewId = null;
+        pending.chestYaw = 0f;
     }
 
-    /** Whether {@code entityId} is a roll-stage decoration of any pending claim. */
+    /**
+     * Whether {@code entityId} is one of our own lucky-chest display entities
+     * (roll stage or revealed stage). Used to cancel clicks and item pickups /
+     * merges so the decoration can neither be taken nor altered.
+     */
     private boolean isRollEntity(final UUID entityId) {
         if (entityId == null) {
             return false;
         }
         for (final Pending pending : pendingByPlayer.values()) {
-            if (pending.rollEntityIds.contains(entityId)) {
+            if (pending.rollEntityIds.contains(entityId)
+                    || pending.displayEntityIds.contains(entityId)) {
                 return true;
             }
         }
@@ -683,29 +724,158 @@ final class LuckyChestClaimService {
         entity.getPersistentDataContainer().set(displayKey, PersistentDataType.BYTE, (byte) 1);
     }
 
+    /**
+     * Reveals the rolled reward: the same floating chest body keeps spinning,
+     * the reward item floats above it, a single "… right-click to claim" line
+     * hovers above the item and an {@code Interaction} hitbox at the item
+     * position is registered in {@link #displayToPlayer} so the existing
+     * {@link #onInteractEntity} path claims it.
+     */
     private void spawnDisplay(final Pending pending) {
-        if (pending.location == null || pending.location.getWorld() == null) {
+        final World world = pending.location == null ? null : pending.location.getWorld();
+        if (world == null) {
             return;
         }
+        spawnFloatingChest(pending, world, pending.displayEntityIds);
+        spawnItemEntity(pending, world, LuckyChestDisplayRules.floatingItemY(pending.chestBlockY),
+                pending.reward, pending.displayEntityIds);
+        pending.claimTextId = spawnTextLine(pending, world,
+                LuckyChestDisplayRules.floatingItemY(pending.chestBlockY)
+                        + LuckyChestDisplayRules.CLAIM_TEXT_ABOVE_ITEM,
+                Component.text(rewardName(pending.reward) + " — right-click to claim",
+                        NamedTextColor.GOLD),
+                pending.displayEntityIds);
         try {
-            final ArmorStand stand = pending.location.getWorld().spawn(pending.location, ArmorStand.class, s -> {
+            final Location hitboxLocation = new Location(world, pending.centerX,
+                    LuckyChestDisplayRules.floatingItemY(pending.chestBlockY), pending.centerZ);
+            final Interaction interaction = world.spawn(hitboxLocation, Interaction.class, i -> {
+                i.setInteractionWidth(0.9f);
+                i.setInteractionHeight(1.1f);
+                i.setResponsive(true);
+            });
+            tagDisplay(interaction);
+            pending.displayId = interaction.getUniqueId();
+            pending.displayEntityIds.add(interaction.getUniqueId());
+            displayToPlayer.put(interaction.getUniqueId(), pending.playerId);
+        } catch (final RuntimeException ex) {
+            host.plugin.getLogger().warning("Could not spawn Lucky Chest claim hitbox: " + ex);
+        }
+        // The reveal stage keeps the floating chest body spinning.
+        startChestSpin(pending);
+    }
+
+    /**
+     * Spawns the floating chest body ({@code BlockDisplay} of a chest block,
+     * no gravity, {@code Billboard.FIXED}) centred above the double chest.
+     */
+    private void spawnFloatingChest(final Pending pending, final World world,
+                                    final List<UUID> target) {
+        try {
+            final Location location = new Location(world, pending.centerX,
+                    LuckyChestDisplayRules.floatingChestY(pending.chestBlockY), pending.centerZ);
+            final BlockDisplay chest = world.spawn(location, BlockDisplay.class, display -> {
+                display.setBlock(Bukkit.createBlockData(Material.CHEST));
+                display.setGravity(false);
+                display.setInvulnerable(true);
+                display.setPersistent(true);
+                display.setBillboard(Display.Billboard.FIXED);
+            });
+            tagDisplay(chest);
+            pending.chestDisplayId = chest.getUniqueId();
+            pending.chestYaw = 0f;
+            target.add(chest.getUniqueId());
+        } catch (final RuntimeException ex) {
+            host.plugin.getLogger().warning("Could not spawn Lucky Chest floating chest body: " + ex);
+        }
+    }
+
+    /**
+     * Drops the reward as a floating, no-gravity, non-pickable {@code Item}
+     * (the same property set as {@code MapRuntime.spawnComponentDisplays}) and
+     * registers it as {@code pending.previewId}.
+     */
+    private void spawnItemEntity(final Pending pending, final World world, final double y,
+                                 final LuckyReward reward, final List<UUID> target) {
+        try {
+            final Location location = new Location(world, pending.centerX, y, pending.centerZ);
+            final Item drop = world.dropItem(location, new ItemStack(displayMaterial(reward)));
+            drop.setGravity(false);
+            drop.setVelocity(new org.bukkit.util.Vector(0.0, 0.0, 0.0));
+            drop.setPickupDelay(Integer.MAX_VALUE);
+            drop.setCanPlayerPickup(false);
+            drop.setCanMobPickup(false);
+            drop.setUnlimitedLifetime(true);
+            drop.setWillAge(false);
+            drop.setInvulnerable(true);
+            drop.setPersistent(true);
+            drop.setSilent(true);
+            tagDisplay(drop);
+            pending.previewId = drop.getUniqueId();
+            target.add(drop.getUniqueId());
+        } catch (final RuntimeException ex) {
+            host.plugin.getLogger().warning("Could not spawn Lucky Chest floating item: " + ex);
+        }
+    }
+
+    /** Spawns one invisible marker ArmorStand showing a single line of text. */
+    private UUID spawnTextLine(final Pending pending, final World world, final double y,
+                               final Component name, final List<UUID> target) {
+        try {
+            final Location location = new Location(world, pending.centerX, y, pending.centerZ);
+            final ArmorStand stand = world.spawn(location, ArmorStand.class, s -> {
                 s.setInvisible(true);
+                s.setMarker(true);
                 s.setSmall(true);
                 s.setGravity(false);
                 s.setInvulnerable(true);
+                s.setSilent(true);
                 s.setBasePlate(false);
-                s.setMarker(false);
                 s.setCustomNameVisible(true);
-                s.customName(Component.text(rewardName(pending.reward) + " — right-click to claim",
-                        NamedTextColor.GOLD));
-                s.getEquipment().setHelmet(new ItemStack(displayMaterial(pending.reward)));
                 s.setRemoveWhenFarAway(false);
+                s.customName(name);
             });
             tagDisplay(stand);
-            pending.displayId = stand.getUniqueId();
-            displayToPlayer.put(stand.getUniqueId(), pending.playerId);
+            target.add(stand.getUniqueId());
+            return stand.getUniqueId();
         } catch (final RuntimeException ex) {
-            host.plugin.getLogger().warning("Could not spawn Lucky Chest reward display: " + ex);
+            host.plugin.getLogger().warning("Could not spawn Lucky Chest text line: " + ex);
+            return null;
+        }
+    }
+
+    /** Starts (idempotently) the 1-tick task that slowly spins the floating chest body. */
+    private void startChestSpin(final Pending pending) {
+        if (pending.spinTask != null) {
+            return;
+        }
+        pending.spinTask = Bukkit.getScheduler().runTaskTimer(host.plugin,
+                () -> spinChest(pending), 1L, 1L);
+    }
+
+    /** Nudges the floating chest body's yaw by one spin step (no-op when absent). */
+    private void spinChest(final Pending pending) {
+        if (pending.chestDisplayId == null) {
+            return;
+        }
+        final Entity entity = Bukkit.getEntity(pending.chestDisplayId);
+        if (!(entity instanceof BlockDisplay chest) || !chest.isValid()) {
+            return;
+        }
+        pending.chestYaw += (float) LuckyChestDisplayRules.CHEST_SPIN_DEGREES_PER_TICK;
+        if (pending.chestYaw >= 360f) {
+            pending.chestYaw -= 360f;
+        }
+        chest.setRotation(pending.chestYaw, 0f);
+    }
+
+    /** Removes one entity by id when it still exists. */
+    private static void removeEntity(final UUID id) {
+        if (id == null) {
+            return;
+        }
+        final Entity entity = Bukkit.getEntity(id);
+        if (entity != null && entity.isValid()) {
+            entity.remove();
         }
     }
 
@@ -794,8 +964,12 @@ final class LuckyChestClaimService {
         if (pending == null) {
             return;
         }
-        discard(pending);
         final Player player = Bukkit.getPlayer(playerId);
+        // 2026-12-20 ("过10s没有关箱子音效"): play the chest-close chime at the
+        // chest when the 10 s claim window expires (finishClaim already does).
+        playAt(player, pending.soundOrigin, Sound.BLOCK_CHEST_CLOSE,
+                LuckyChestDisplayRules.EXPIRY_CLOSE_VOLUME, LuckyChestDisplayRules.EXPIRY_CLOSE_PITCH);
+        discard(pending);
         if (player != null && player.isOnline()) {
             M4Runtime.message(player, "The Lucky Chest reward vanished (10s).", NamedTextColor.YELLOW);
         }
@@ -810,25 +984,33 @@ final class LuckyChestClaimService {
 
     /**
      * Removes every display entity owned by {@code pending}: any roll stage
-     * still present (hologram + exhibit stand) and the revealed reward display.
+     * still present (chest body + item + three lines) and the revealed stage
+     * (chest body + item + claim text + Interaction hitbox).
      */
     private void removeDisplay(final Pending pending) {
         removeRollStage(pending);
+        for (final UUID id : new ArrayList<>(pending.displayEntityIds)) {
+            displayToPlayer.remove(id);
+            removeEntity(id);
+        }
+        pending.displayEntityIds.clear();
         if (pending.displayId != null) {
             displayToPlayer.remove(pending.displayId);
-            final Entity entity = Bukkit.getEntity(pending.displayId);
-            if (entity != null && entity.isValid()) {
-                entity.remove();
-            }
+            removeEntity(pending.displayId);
             pending.displayId = null;
         }
+        pending.claimTextId = null;
+        pending.chestDisplayId = null;
+        pending.previewId = null;
     }
 
     private static void cancelTasks(final Pending pending) {
         cancel(pending.rollTask);
+        cancel(pending.spinTask);
         cancel(pending.revealTask);
         cancel(pending.expiryTask);
         pending.rollTask = null;
+        pending.spinTask = null;
         pending.revealTask = null;
         pending.expiryTask = null;
     }
@@ -910,16 +1092,25 @@ final class LuckyChestClaimService {
     }
 
     /**
-     * Startup/reload safety sweep for display ArmorStands left in loaded
-     * worlds: revealed reward displays, roll holograms and roll exhibit stands
-     * all carry {@link #displayKey}.
+     * Startup/reload safety sweep for display entities left in loaded worlds:
+     * text lines ({@code ArmorStand}), floating items ({@code Item}), claim
+     * hitboxes ({@code Interaction}) and floating chest bodies
+     * ({@code BlockDisplay}) all carry {@link #displayKey}.
      */
     void sweepStaleMarkers() {
         for (final World world : Bukkit.getWorlds()) {
-            for (final ArmorStand stand : world.getEntitiesByClass(ArmorStand.class)) {
-                if (stand.getPersistentDataContainer().has(displayKey, PersistentDataType.BYTE)) {
-                    stand.remove();
-                }
+            sweepTagged(world.getEntitiesByClass(ArmorStand.class));
+            sweepTagged(world.getEntitiesByClass(Item.class));
+            sweepTagged(world.getEntitiesByClass(Interaction.class));
+            sweepTagged(world.getEntitiesByClass(BlockDisplay.class));
+        }
+    }
+
+    /** Removes every entity in {@code entities} carrying {@link #displayKey}. */
+    private void sweepTagged(final Iterable<? extends Entity> entities) {
+        for (final Entity entity : entities) {
+            if (entity.getPersistentDataContainer().has(displayKey, PersistentDataType.BYTE)) {
+                entity.remove();
             }
         }
     }

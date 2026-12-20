@@ -21,16 +21,20 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityPickupItemEvent;
+import org.bukkit.event.entity.ItemMergeEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.player.PlayerArmorStandManipulateEvent;
+import org.bukkit.event.player.PlayerAttemptPickupItemEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
+import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemFlag;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
@@ -59,6 +63,17 @@ public final class M4Runtime implements Listener {
     final PowerUpService powerUps;
     final ReviveService revives;
     final LuckyChestClaimService luckyClaims;
+
+    /**
+     * Per-player "last armor purchase from a mini stand" timestamp (ms since
+     * epoch). One right-click on an armor stand is delivered as both a
+     * {@link PlayerInteractEntityEvent} (and its interact-at subtype) and a
+     * {@link PlayerArmorStandManipulateEvent}; this 200 ms throttle collapses
+     * all of them into a single purchase so a click can never charge twice
+     * (2026-12-20).
+     */
+    private static final long ARMOR_BUY_THROTTLE_MILLIS = 200L;
+    private final Map<UUID, Long> lastArmorBuyAt = new HashMap<>();
 
     public M4Runtime(final GameManager game, final ZombiesAAPlugin plugin,
                      final WeaponItemFactory weaponItems, final SkillItemFactory skillItems) {
@@ -134,20 +149,82 @@ public final class M4Runtime implements Listener {
         powerUps.onPickupPowerUp(event);
     }
 
+    /**
+     * 2026-12-20 task-43: the Lucky Chest reward is now a floating drop Item,
+     * so it must stay unpickable. Attempt-pickup fires before the vanilla
+     * pickup; the service only cancels items it owns (tagged display ids).
+     */
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onLuckyItemPickup(final PlayerAttemptPickupItemEvent event) {
+        luckyClaims.onItemPickup(event);
+    }
+
+    /** Prevent two Lucky Chest display items (or one and a loose drop) from merging. */
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onLuckyItemMerge(final ItemMergeEvent event) {
+        luckyClaims.onItemMerge(event);
+    }
+
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onArmorStandManipulate(final PlayerArmorStandManipulateEvent event) {
-        // Machine / shop display armor stands are decoration only: the armour-shop
-        // mini stand's clothes must not be removable (2026-12-19 19:2x feedback).
-        if (game.isComponentDisplayEntity(event.getRightClicked().getUniqueId())) {
+        // Lucky-chest claim first (it ignores ids it does not own), then the
+        // armor shop, per the 2026-12-20 routing order.
+        luckyClaims.onArmorStandManipulate(event);
+        // 2026-12-20 user feedback: right-clicking the visible armor-shop mini
+        // stand must buy the next tier. Cancel the manipulation so the
+        // preview's clothes stay on the stand; the purchase path itself
+        // re-checks RUNNING / downed inside handleComponentClick.
+        final ComponentDefinition armorShop =
+                game.armorShopForEntity(event.getRightClicked().getUniqueId());
+        if (armorShop != null) {
             event.setCancelled(true);
+            buyArmorFromStand(event.getPlayer(), armorShop, event.getHand());
             return;
         }
-        luckyClaims.onArmorStandManipulate(event);
+        // Machine / shop display armor stands are decoration only: their
+        // clothes must not be removable (2026-12-19 19:2x feedback).
+        if (game.isComponentDisplayEntity(event.getRightClicked().getUniqueId())) {
+            event.setCancelled(true);
+        }
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onInteractEntity(final PlayerInteractEntityEvent event) {
         luckyClaims.onInteractEntity(event);
+        // Armor-stand right-clicks also arrive here (the manipulate event is a
+        // PlayerInteractEntityEvent subtype), so cancel to stop the vanilla
+        // stand editor from opening. The purchase is throttled in
+        // buyArmorFromStand, so buying from both handlers still charges once.
+        final ComponentDefinition armorShop =
+                game.armorShopForEntity(event.getRightClicked().getUniqueId());
+        if (armorShop != null) {
+            event.setCancelled(true);
+            buyArmorFromStand(event.getPlayer(), armorShop, event.getHand());
+        }
+    }
+
+    /**
+     * Buys the next armor tier when {@code player} clicks an armor-shop mini
+     * stand. Gated on the main hand and throttled per player so the several
+     * Bukkit events one physical click produces charge at most once
+     * ({@link #ARMOR_BUY_THROTTLE_MILLIS}).
+     */
+    private void buyArmorFromStand(final Player player, final ComponentDefinition armorShop,
+                                   final EquipmentSlot hand) {
+        if (player == null || armorShop == null || hand != EquipmentSlot.HAND) {
+            return;
+        }
+        final long now = System.currentTimeMillis();
+        final Long last = lastArmorBuyAt.get(player.getUniqueId());
+        if (last != null && now - last < ARMOR_BUY_THROTTLE_MILLIS) {
+            return;
+        }
+        lastArmorBuyAt.put(player.getUniqueId(), now);
+        final GameSession session = game.currentSession();
+        final GamePlayer gp = session == null ? null : session.getPlayer(player.getUniqueId());
+        if (gp != null) {
+            handleComponentClick(player, gp, armorShop);
+        }
     }
 
     // ------------------------------------------------------------------
@@ -335,6 +412,7 @@ public final class M4Runtime implements Listener {
 
     /** Called on quit: cancel pending revives, remove target marker, close menu. */
     public void onPlayerQuit(final UUID playerId) {
+        lastArmorBuyAt.remove(playerId);
         luckyClaims.onPlayerQuit(playerId);
         teamMachine.onPlayerQuit(playerId);
         perkVending.onPlayerQuit(playerId);
@@ -343,6 +421,7 @@ public final class M4Runtime implements Listener {
 
     /** Cancels every M4 task, marker, drop and open menu when a session ends. */
     public void onSessionEnd() {
+        lastArmorBuyAt.clear();
         luckyClaims.onSessionEnd();
         teamMachine.onSessionEnd();
         perkVending.onSessionEnd();

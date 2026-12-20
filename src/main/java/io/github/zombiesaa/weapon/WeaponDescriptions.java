@@ -73,13 +73,14 @@ public final class WeaponDescriptions {
     }
 
     /**
-     * Formats milliseconds as seconds: sub-second values keep two decimals
-     * ("0.50"), one second and above keep one ("1.5"). Fire rate and reload use
-     * the same rule the 26.2 Pistol tooltip shows.
+     * Formats milliseconds as seconds. Fire rate always keeps two decimals
+     * ({@code 0.50s}, {@code 0.20s}, {@code 1.40s}) to match the original 26.2
+     * client capture and the user's 2026-12-20 Rifle/Shotgun screenshots, where
+     * every Fire Rate value has two decimals even above one second; reload
+     * keeps one decimal ({@code 1.5s}).
      */
-    private static String seconds(final long millis, final boolean twoDecimalsBelowOne) {
+    private static String seconds(final long millis, final boolean twoDecimals) {
         final double value = millis / 1000.0;
-        final boolean twoDecimals = twoDecimalsBelowOne ? millis < 1000L : false;
         return String.format(Locale.ROOT, twoDecimals ? "%.2f" : "%.1f", value);
     }
 }

@@ -117,22 +117,30 @@ public final class GameFeedbackText {
 
     /**
      * Target-tier text of the Ultimate Machine success line for the upgraded
-     * weapon. Per screenshot ④ the Double Barrel Shotgun chain's upgraded
-     * tiers read {@code Ultimate I} / {@code Ultimate II} / {@code Ultimate III}
-     * ("Ultimate" + space + tier label). Forms whose tier label is already
-     * {@code Ultimate} keep plain {@code Ultimate}; every other multi-tier
-     * family (Gold Digger / Rainbow Rifle / Puncher) keeps its upgraded
-     * display name unchanged.
+     * weapon.
+     *
+     * <p>2026-12-20 11:0x fix: the Double Barrel Shotgun line used to append
+     * its numeric tier label, producing {@code Ultimate I} / {@code Ultimate II}
+     * / {@code Ultimate III} (and, via the machine's {@code " to "} span, a
+     * stray {@code "Ultimate I !"}). The DBSG family has no separate
+     * "Ultimate"-named form to advertise — its I/II/III forms are a remake
+     * catalog convention (see {@link WeaponType}'s data provenance) — so every
+     * DBSG upgrade now reads plain {@code Ultimate}, exactly like the
+     * single-form families (Pistol/Rifle/Shotgun/Flamethrower/Zapper) whose
+     * tier label is already {@code Ultimate}. Genuine multi-tier chains keep
+     * the reached form's own name so an intermediate step never claims to be
+     * Ultimate: Gold Digger {@code I..V}, Rainbow Rifle {@code I..III}, and
+     * {@code Upgraded Puncher}.
      */
     public static String ultimateUpgradeTarget(final WeaponType upgraded) {
         if (upgraded == null) {
             return "Ultimate";
         }
-        if (upgraded.getFamily() == WeaponFamily.DOUBLE_BARREL_SHOTGUN) {
-            final String tier = upgraded.getUpgradeTierLabel();
-            return tier == null || tier.isBlank() ? "Ultimate" : "Ultimate " + tier;
-        }
-        if ("Ultimate".equals(upgraded.getUpgradeTierLabel())) {
+        // Single-form Ultimate families (tier label "Ultimate") and the Double
+        // Barrel Shotgun (whose I/II/III forms are remake-only names) both read
+        // plain "Ultimate". Never append a roman numeral here.
+        if ("Ultimate".equals(upgraded.getUpgradeTierLabel())
+                || upgraded.getFamily() == WeaponFamily.DOUBLE_BARREL_SHOTGUN) {
             return "Ultimate";
         }
         return upgraded.getDisplayName();

@@ -529,7 +529,13 @@ public abstract class ZombieManager extends MapRuntime {
         // the windows — they spawn at one of the three fixed "street" points
         // (Park Entrance 0,71,-10 / plaza 10,71,12 / Mid 0,72,12), randomly
         // chosen, with x/z jitter ±1.
-        if (isGiantKind(kind) && !activeMap.giantSpawnPoints().isEmpty()) {
+        //
+        // 2026-12-20 11:1x user feedback: "ghast和giant是固定点位刷 golem，slime
+        // 这些的只会刷街道" — Iron Golems and every cube mob (Slime/Magma Blob,
+        // Mega Blob/Mega Magma) are STREET spawns too; they never spawn inside a
+        // window. That is also the real fix for the "slime on the roof" report:
+        // a street spawn is open air and can never climb through a window roof.
+        if (isStreetSpawnKind(kind) && !activeMap.giantSpawnPoints().isEmpty()) {
             final Location giantLocation = pickGiantSpawnLocation();
             if (giantLocation != null) {
                 location = giantLocation;
@@ -546,7 +552,7 @@ public abstract class ZombieManager extends MapRuntime {
         // Cube mobs (blob / magma_blob / mega_blob / mega_magma) need a spawn
         // column that fits their size — a tiny blob that will later grow, or a
         // 12-block Mega king, must not be dropped into a wall (2026-12-19 18:21
-        // "Slime Blob suffocated in a wall").
+        // "Slime Blob suffocated in a wall"). They only use the street points.
         if (isCubeKind(kind)) {
             location = pickCubeSpawnLocation(kind, location, points, index);
         }
@@ -586,6 +592,16 @@ public abstract class ZombieManager extends MapRuntime {
     protected static boolean isGiantKind(final ZombieKind kind) {
         return kind == ZombieKind.GIANT || kind == ZombieKind.GIANT_IRON
                 || kind == ZombieKind.GIANT_DIAMOND || kind == ZombieKind.RAINBOW_GIANT;
+    }
+
+    /**
+     * Kinds that spawn on the open street points instead of the windows.
+     * 2026-12-20 11:1x user feedback: "ghast和giant是固定点位刷 golem，slime
+     * 这些的只会刷街道" — giants, ghasts, Iron Golems and every cube mob
+     * (Slime/Magma Blob, Mega Blob/Mega Magma) never spawn inside a window.
+     */
+    protected static boolean isStreetSpawnKind(final ZombieKind kind) {
+        return isGiantKind(kind) || kind == ZombieKind.IRON_GOLEM || isCubeKind(kind);
     }
 
     /**
@@ -679,11 +695,13 @@ public abstract class ZombieManager extends MapRuntime {
     }
 
     /**
-     * Finds a spawn column that fits a cube of {@code kind}'s spawn size:
-     * prefers the wave's normal window point, then other active window points,
-     * then (for the 12-block king) the open street points. Always returns a
-     * location — if nothing validates, the preferred point is used unchanged so
-     * the wave count is never silently lost.
+     * Finds a street spawn column that fits a cube of {@code kind}'s spawn size.
+     *
+     * <p>2026-12-20 11:1x user feedback: "golem，slime 这些的只会刷街道" — cube
+     * mobs are street spawns and never come out of a window. The preferred
+     * location is already one of the three street points; the other street
+     * points are tried next. Nothing is ever lifted upward (that is how slimes
+     * ended up on the roof), and inside window points are never used.</p>
      */
     private Location pickCubeSpawnLocation(final ZombieKind kind, final Location preferred,
                                            final List<SpawnPointDefinition> points, final int index) {
@@ -691,34 +709,27 @@ public abstract class ZombieManager extends MapRuntime {
         if (size <= 0) {
             return preferred;
         }
-        Location safe = findCubeSpace(preferred, size, true);
+        // Street spawn: open air, so no interior/ceiling requirement.
+        Location safe = findCubeSpace(preferred, size, false);
         if (safe != null) {
             return safe;
         }
-        if (points != null && !points.isEmpty()) {
-            for (int offset = 1; offset < points.size(); offset++) {
-                final SpawnPointDefinition p = points.get((index + offset) % points.size());
-                final Location candidate = new Location(activeWorld, p.x(), p.y(), p.z());
-                safe = findCubeSpace(candidate, size, true);
-                if (safe != null) {
-                    return safe;
-                }
-            }
-        }
-        // A 12-block Mega king cannot fit at a window; the open street points are
-        // the only place big enough (still validated for the full body height).
-        if (isLargeCube(kind) && !activeMap.giantSpawnPoints().isEmpty()) {
+        // Try every other configured street point (a 12-block king needs one of
+        // the open plaza points; small blobs usually fit the first one already).
+        for (int attempt = 0; attempt < 8 && !activeMap.giantSpawnPoints().isEmpty(); attempt++) {
             final Location street = pickGiantSpawnLocation();
-            if (street != null) {
-                safe = findCubeSpace(street, size, false);
-                return safe != null ? safe : street;
+            if (street == null) {
+                continue;
+            }
+            safe = findCubeSpace(street, size, false);
+            if (safe != null) {
+                return safe;
             }
         }
-        // Nothing validated: NEVER lift the cube up (that is how slimes ended up
-        // on the roof). Stay at the spawn point's own floor and let the regular
-        // growth/suffocation guards deal with a cramped column.
-        plugin.getLogger().fine("[cube] no interior column for " + kind.id()
-                + " near " + preferred + "; spawning at the spawn point floor");
+        // Nothing validated: stay at the preferred street point's own floor (never
+        // lift) and let the growth/suffocation guards deal with a cramped column.
+        plugin.getLogger().fine("[cube] no street column for " + kind.id()
+                + " near " + preferred + "; spawning at the street point floor");
         return new Location(activeWorld, preferred.getX(), preferred.getY(), preferred.getZ(),
                 preferred.getYaw(), preferred.getPitch());
     }
@@ -1250,16 +1261,21 @@ public abstract class ZombieManager extends MapRuntime {
                         cubeFeetY + cubeHeight, (int) Math.floor(cubeLoc.getZ()));
                 if (roofLevel) {
                     cubeRoofCorrected.add(id);
-                    Location fixed = pickCubeSpawnLocation(entry.getValue().kind(), cubeLoc,
-                            activeMap == null ? List.of() : activeMap.spawnPoints(), 0);
+                    // Street spawns are the only legitimate home for a cube, so
+                    // relocate it to a validated street column (never to a window
+                    // and never by lifting it further up).
+                    Location fixed = activeMap == null ? null : pickGiantSpawnLocation();
+                    if (fixed != null) {
+                        fixed = findCubeSpace(fixed, cubeSpawnSize(entry.getValue().kind()), false);
+                    }
                     if (fixed != null && fixed.getY() < cubeLoc.getY() - 0.5) {
                         entity.teleport(fixed);
-                        plugin.getLogger().fine("[cube] corrected roof cube "
+                        plugin.getLogger().fine("[cube] corrected roof cube to the street "
                                 + entry.getValue().kind().id() + " from " + cubeLoc + " to " + fixed);
                     } else {
                         plugin.getLogger().fine("[cube] roof cube "
                                 + entry.getValue().kind().id() + " at " + cubeLoc
-                                + " (openSky=" + openSky + ") has no interior fallback");
+                                + " (openSky=" + openSky + ") has no street fallback");
                     }
                 }
             }

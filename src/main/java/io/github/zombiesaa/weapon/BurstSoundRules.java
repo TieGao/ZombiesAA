@@ -43,8 +43,8 @@ public final class BurstSoundRules {
     /**
      * Pitch scale for follow-up round {@code shotIndex}: {@code 1 - 0.10 ×
      * (shotIndex - 1)} floored at {@link #MIN_FOLLOW_UP_PITCH}. So the 2nd
-     * bullet plays at 1.00, the 3rd at 0.90, the 4th at 0.84 (pitch ×0.80 and
-     * ×0.70 after the floor kicks in). Monotonically non-increasing; a
+     * bullet plays at 1.00, the 3rd at 0.90, the 4th at 0.80 and the 5th at
+     * 0.70 (below that the 0.60 floor applies). Monotonically non-increasing; a
      * non-positive index returns 1.0 (the first round's own pitch).
      */
     public static float burstPitchScale(final int shotIndex) {
