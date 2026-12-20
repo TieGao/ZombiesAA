@@ -175,11 +175,15 @@ public abstract class HudManager extends GameRuntimeBase {
     /**
      * Distinct invisible spacer rows for the in-game sidebar (2026-12-20 14:42
      * feedback: restore the original's two gaps). A scoreboard keys rows by
-     * their exact string; zero-width spaces after the reset code keep both rows
-     * separate even if a client normalises a bare {@code §r} row.
+     * their exact string, so two different runs of reset (§r) codes keep both
+     * rows as separate keys while still rendering as blank. Pure formatting
+     * codes are used on purpose: zero-width-space variants rendered as stray
+     * boxes in the client (2026-12-20 15:5x feedback). Same approach as the
+     * waiting-lobby intro sidebar ({@link GameIntroText#BLANK_ROW_1} /
+     * {@link GameIntroText#BLANK_ROW_2}).
      */
-    private static final String SIDEBAR_BLANK_ROW_1 = "\u00a7r\u200b";
-    private static final String SIDEBAR_BLANK_ROW_2 = "\u00a7r\u200b\u200b";
+    private static final String SIDEBAR_BLANK_ROW_1 = "\u00a7r";
+    private static final String SIDEBAR_BLANK_ROW_2 = "\u00a7r\u00a7r";
 
     protected HudManager(final ZombiesAAPlugin plugin, final WorldManager worldManager) {
         super(plugin, worldManager);
@@ -281,7 +285,8 @@ public abstract class HudManager extends GameRuntimeBase {
                     }
                 }
                 // Distinct invisible spacers: a scoreboard keys rows by their
-                // exact string; the zero-width-space variants keep both visible.
+                // exact string; pure formatting codes (§r vs §r§r) are different
+                // keys and render no glyphs (no zero-width spaces).
                 lines.add(SIDEBAR_BLANK_ROW_1);
                 for (final GamePlayer row : players) {
                     if (row.isDead()) {
