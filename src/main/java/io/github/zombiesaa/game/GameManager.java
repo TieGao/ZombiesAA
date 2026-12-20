@@ -532,15 +532,23 @@ public final class GameManager extends DebugCommands {
         // client screenshots): the whole intro is shown once per game —
         //   • ONE title: red Zombies / 僵尸末日 + one gray quote (per-game pick),
         //   • a PINK bossbar + waiting-lobby sidebar (HudManager, COUNTDOWN),
-        //   • one "The game starts in N seconds!" / "游戏将在N秒后开始！" chat line,
+        //   • chat countdown lines at countdownLeft ∈ {20,15,10,5,4,3,2,1}:
+        //     20/15/10 once each, then 5..1 every second (2026-12-20 09:34 feedback),
         //   • a BLOCK_NOTE_BLOCK_HAT tick ONLY in the final 5 seconds (5,4,3,2,1;
         //     2026-12-20 09:23 feedback: no tick for 30..6).
         // The title is NEVER re-sent every second (the old behaviour re-showed
-        // ALIEN ARCARIUM each tick); its stay time spans the countdown so it
-        // stays visible through the whole preparation phase.
+        // ALIEN ARCARIUM each tick); it exists for about 4 s only (2026-12-20
+        // 09:xx feedback: fade 500 ms / stay 3000 ms / fade 500 ms), while the
+        // sidebar + PINK bossbar carry the rest of the countdown.
         introQuoteIndex = ThreadLocalRandom.current().nextInt(GameIntroText.quoteCount());
         showIntroTitle();
-        broadcastIntroStart();
+        // 2026-12-20 09:34 feedback ("剩余5s时 左下角会进行倒计时 20s 15s 10s 会各自
+        // 发一次"): chat countdown only at countdownLeft = 20, 15, 10, then 5..1
+        // every second. The initial value announces only if it is itself one of
+        // those seconds (e.g. a 10 s countdown); 30/60 s starts stay silent until 20 s.
+        if (GameIntroText.isCountdownAnnouncementSecond(countdownLeft)) {
+            broadcastIntroStart();
+        }
         // Initial tick only inside the final 5 seconds (a short countdown <= 5 s
         // still starts ticking right away; a 30 s intro is silent until 5 s).
         if (GameIntroText.isCountdownTickSoundSecond(countdownLeft)) {
@@ -560,6 +568,11 @@ public final class GameManager extends DebugCommands {
                 if (GameIntroText.isCountdownTickSoundSecond(countdownLeft)) {
                     playCountdownTick();
                 }
+                // 2026-12-20 09:34: chat countdown at 20/15/10 once, then 5/4/3/2/1
+                // every second (same sentence for 5..1, [remake]).
+                if (GameIntroText.isCountdownAnnouncementSecond(countdownLeft)) {
+                    broadcastIntroStart();
+                }
                 updateHud();
             } else {
                 cancelTask(countdownTask);
@@ -573,16 +586,19 @@ public final class GameManager extends DebugCommands {
      * Sends the ONE countdown title: red {@code Zombies} (en) / {@code 僵尸末日}
      * (zh) over a gray subtitle quote picked for this game
      * ({@link #introQuoteIndex}), each player in their own client language.
-     * The stay duration spans the remaining countdown (fade in/out capped at
-     * 0.5 s) so the title is still visible late into the phase (the reference
-     * screenshot is taken at "Starting in 17s") without being re-sent.
+     * 2026-12-20 09:xx user feedback ("intro text 大约只会存在 4s 左右"): the
+     * title exists for about 4.0 s only — 500 ms fade-in / 3000 ms stay /
+     * 500 ms fade-out ({@link GameIntroText#introTitleTiming(int)}); a
+     * countdown shorter than 4 s caps the total to the remaining countdown.
+     * It is never re-sent; the sidebar and PINK bossbar stay for the whole
+     * countdown.
      */
     private void showIntroTitle() {
-        final long totalMillis = Math.max(0L, countdownLeft) * 1000L;
-        final long fade = Math.min(500L, totalMillis / 4L);
-        final long stay = Math.max(0L, totalMillis - fade * 2L);
+        final GameIntroText.TitleTiming timing = GameIntroText.introTitleTiming(countdownLeft);
         final Title.Times times = Title.Times.times(
-                Duration.ofMillis(fade), Duration.ofMillis(stay), Duration.ofMillis(fade));
+                Duration.ofMillis(timing.fadeInMillis()),
+                Duration.ofMillis(timing.stayMillis()),
+                Duration.ofMillis(timing.fadeOutMillis()));
         for (final Player player : onlineParticipants()) {
             final String lang = GameIntroText.languageFor(player.locale());
             final Title shown = Title.title(
@@ -594,8 +610,12 @@ public final class GameManager extends DebugCommands {
     }
 
     /**
-     * One chat line per online participant in their own language:
-     * {@code The game starts in N seconds!} (en) / {@code 游戏将在N秒后开始！} (zh).
+     * One chat countdown line per online participant in their own language:
+     * {@code The game starts in N seconds!} (en) / {@code 游戏将在N秒后开始！} (zh),
+     * N = the current {@code countdownLeft}. Called only when
+     * {@link GameIntroText#isCountdownAnnouncementSecond(int)} holds (20, 15, 10
+     * once each, then 5, 4, 3, 2, 1 every second), both at the initial value and
+     * after each one-second decrement.
      */
     private void broadcastIntroStart() {
         for (final Player player : onlineParticipants()) {

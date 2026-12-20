@@ -27,6 +27,11 @@ import java.util.UUID;
  * {@code getChainRadius()} blocks chain from it, up to
  * {@code getSpecialTargets()} total (4 base / 5 ultimate). Each chained target
  * takes the full weapon damage and pays its own hit gold.
+ *
+ * <p><b>Critical (2026-12-20):</b> the Zombie Zapper has no spread, so the
+ * projectile's own direction equals the aim vector; the critical roll keeps
+ * using {@code aim.getY()} (== {@code direction.getY()}) and applies the same
+ * critical flag/damage/gold to every chained target, as before.</p>
  */
 public final class ChainLightningBehavior implements WeaponBehavior {
     @Override
@@ -69,6 +74,9 @@ public final class ChainLightningBehavior implements WeaponBehavior {
             targets.add(entry.getValue());
         }
 
+        // Zero-spread weapon: direction == aim, so aim.getY() IS the projectile
+        // direction's y (2026-12-20 critical follows the projectile's own
+        // launch direction; identical to the previous aim-based result here).
         final boolean critical = CombatRules.isCriticalShot(aim.getY());
         final double damage = critical ? CombatRules.criticalDamage(type.getDamage()) : type.getDamage();
         final long perGold = CombatRules.hitGold(type.getHitGold(), critical, false);

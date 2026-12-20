@@ -276,7 +276,7 @@ public final class ZombieAppearance {
                 .note("§2/§4 Fire Golem head + leather armor + golden sword (like DE magma zombies)").build());
     register(new Builder("the_old_one", "The Old One", EntityType.ZOMBIE)
                 .baby(true).head(ZombieHead.SHELDON_J_PLANKTON).mainHand(Material.DIAMOND_SWORD)
-                .note("§2/§4 baby zombie with Sheldon J. Plankton head + diamond sword (R102-105 archive: paper instead of sword, 900 HP — [remake] paper/900 HP/timer not modelled, keeps diamond sword)").build(),
+                .note("§2/§4 baby zombie with Sheldon J. Plankton head + diamond sword (default form for rounds other than R102-105); R102-105 paper Old One override: 900 HP, attack 1.0, main hand PAPER — applied at spawn by ZombieManager via EndgameRules, appearance itself stays this head/skin)").build(),
                 "old_one", "o1");
         register(new Builder("sentinel", "Sentinel", EntityType.ZOMBIE)
                 .invisible(true).head(ZombieHead.SENTINEL)

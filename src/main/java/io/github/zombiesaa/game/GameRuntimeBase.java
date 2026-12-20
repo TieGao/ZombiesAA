@@ -170,13 +170,6 @@ public abstract class GameRuntimeBase {
     /** A blast target may be at most this far behind a visible block and still be in the open. */
     public static final double SHOTGUN_LINE_OF_SIGHT_MARGIN = 0.75;
 
-    /**
-     * [remake] Shift-window repair is interrupted while any zombie is this
-     * close to the repairing player (2026-12-19 user feedback: "修窗户时 有怪物
-     * 在附近应该被打断"). The source does not publish an exact radius.
-     */
-    public static final double WINDOW_REPAIR_INTERRUPT_RADIUS = 4.0;
-
     protected static final double WINDOW_BREAK_RADIUS_DEFAULT = 2.5;
 
     /** Heal skill: self 8 hearts = 16 HP, nearby players 4 hearts = 8 HP (grade-E source). */
@@ -364,6 +357,12 @@ public abstract class GameRuntimeBase {
 
     protected final Map<UUID, Long> nextWindowBreak = new HashMap<>();
 
+    /**
+     * Legacy per-player repair timer (kept only so the existing ZombieManager
+     * cleanup clears still compile). 2026-12-20 NamuWiki rules replaced it with
+     * the per-window owner + 1 s timer in {@code MapRuntime.windowRepairStates}
+     * (one repairer per window, no multi-player speed-up).
+     */
     protected final Map<UUID, Long> sneakRepairNextAt = new HashMap<>();
 
     protected final Map<String, UUID> doorHolograms = new HashMap<>();

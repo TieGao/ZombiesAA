@@ -41,7 +41,13 @@ game:
   countdown-seconds: 30
   round-gap-seconds: 3
   game-over-delay-seconds: 3
-  # Zombies break one intact window board when within this radius of it.
+  # [remake] Zombies break one intact window board every this many seconds while
+  # within window-break-radius of it. The original publishes NO break interval
+  # or radius value (NamuWiki only says spawning more zombies makes them break
+  # more boards at once); 1.5 s / 2.5 blocks are our remake values.
+  # (Repair itself is NamuWiki-backed: hold sneak 1 s within ~1 m of the repair
+  # trigger → one board + 10 G; one repairer per window; a can-break zombie on
+  # the exterior side blocks the repair, interior zombies do not.)
   window-break-interval-seconds: 1.5
   window-break-radius: 2.5
   # Power-up drops: the AA fixed-round schedule (Insta Kill / Max Ammo /

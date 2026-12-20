@@ -26,6 +26,7 @@ import io.github.zombiesaa.map.RoundDefinition;
 import io.github.zombiesaa.map.SpawnPointDefinition;
 import io.github.zombiesaa.map.SpawnPos;
 import io.github.zombiesaa.map.WindowDefinition;
+import io.github.zombiesaa.map.WindowRepairRules;
 import io.github.zombiesaa.weapon.HeldFireCadence;
 import io.github.zombiesaa.weapon.WeaponItemFactory;
 import io.github.zombiesaa.weapon.WeaponFamily;
@@ -35,6 +36,7 @@ import io.github.zombiesaa.weapon.ShotBehavior;
 import io.github.zombiesaa.zombie.ZombieKind;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.title.Title;
 import org.bukkit.Bukkit;
 import org.bukkit.Color;
@@ -160,6 +162,25 @@ public abstract class ZombieManager extends MapRuntime {
      */
     protected final Set<UUID> megaChainCubes = new HashSet<>();
 
+    // -------------------------------------- R61+ special mobs (G-02, 2026-12-20)
+    /**
+     * Periodic special-mob effect state: tracked {@link ZombieKind#FIRE_LORD}
+     * aura / {@link ZombieKind#GUARDIAN_ZOMBIE} laser UUID -> epoch ms of its
+     * next pulse. All cadence/radius/damage numbers are [remake] in
+     * {@link SpecialMobRules}. Pruned when the zombie dies/is removed and
+     * cleared in {@link #clearZombies()}.
+     */
+    protected final Map<UUID, Long> specialMobNextAt = new HashMap<>();
+
+    /**
+     * Short-lived killer-name overrides for dead-entity burst damage: when a
+     * tracked Da Bomb dies in {@link #handleEntityDeath}, it is already gone
+     * from {@code zombies} while its synchronous death blast still damages
+     * players. {@link #killerDisplayName(Entity)} checks this map first so a
+     * knock-down from that blast is attributed to "Da Bomb".
+     */
+    protected final Map<UUID, String> deathKillerNames = new HashMap<>();
+
     /** DYE_AURORA animation frame index (advances every 2 ticks, see tickRainbowArmor). */
     protected int rainbowArmorFrame;
 
@@ -209,6 +230,14 @@ public abstract class ZombieManager extends MapRuntime {
 
     /** PDC marker set on every fireball spawned by our Ghast volleys (identifies them even after the Ghast dies). */
     private final NamespacedKey ghastFireballKey;
+
+    // ------------------------------------ R101-R105 endgame (2026-12-20 G-01)
+    /** Tracked World Ender UUID while the R101 boss is alive / its wipe is pending, else null. */
+    private UUID worldEnderId;
+    /** Epoch ms at which the R101 World Ender wipe fires while it is alive, else 0. */
+    private long worldEnderDeadlineAt;
+    /** One-shot 5.0 s R101 wipe task; cancelled on boss death / round change / clear / cleanup. */
+    protected BukkitTask worldEnderWipeTask;
 
     /** [remake] Horizontal walk speed of Slime / Magma zombies, blocks per tick. */
     private static final double SLIME_WALK_SPEED = 0.19;
@@ -260,6 +289,9 @@ public abstract class ZombieManager extends MapRuntime {
         if (session == null || session.getPhase() != GamePhase.RUNNING || activeMap == null) {
             return;
         }
+        // 2026-12-20 endgame G-01: a new round always starts with no pending
+        // R101 wipe (a stale one-shot from an aborted / jumped round is cancelled).
+        resetWorldEnderState();
         final RoundDefinition round = activeMap.round(roundNumber).orElse(null);
         if (round == null) {
             if (session.markGameOver(true)) {
@@ -450,6 +482,18 @@ public abstract class ZombieManager extends MapRuntime {
 
     protected void spawnZombie(final ZombieKind kind, final int index) {
         if (session == null || activeWorld == null) {
+            return;
+        }
+        // 2026-12-20 endgame G-01: the R101 World Ender spawns at the fixed
+        // midfield plaza point (EndgameRules), never at the window points.
+        if (kind == ZombieKind.WORLD_ENDER) {
+            final LivingEntity boss = spawnWaveZombieAt(kind, worldEnderSpawnLocation());
+            if (boss == null) {
+                plugin.getLogger().warning("[endgame] Failed to spawn World Ender at the midfield point");
+                session.discardRemainingZombie();
+                return;
+            }
+            onWorldEnderSpawned(boss);
             return;
         }
         final List<SpawnPointDefinition> allPoints = activeMap.spawnPoints();
@@ -812,9 +856,16 @@ public abstract class ZombieManager extends MapRuntime {
                     : (appearance != null ? appearance.slimeSize() : 0);
             // tofix3 (16:59): Alien HP follows the round anchors (R8 22, R11 25,
             // R15 30, R17 34, R50 80); other kinds use their ZombieKind value.
+            final int round = session == null ? 1 : session.getRound();
+            // 2026-12-20 endgame G-01: R102-R105's Old One is the "paper Old One"
+            // (archived: 900 HP, almost no attack): [remake] attack 1.0.
+            final boolean paperOldOne = kind == ZombieKind.THE_OLD_ONE
+                    && EndgameRules.isPaperOldOneRound(round);
             final double maxHp = healthOverride > 0.0 ? healthOverride
-                    : ZombieRoundStats.maxHealth(kind, session == null ? 1 : session.getRound());
-            final double attack = attackOverride > 0.0 ? attackOverride : kind.attackDamage();
+                    : (paperOldOne ? EndgameRules.PAPER_OLD_ONE_HEALTH
+                            : ZombieRoundStats.maxHealth(kind, round));
+            final double attack = attackOverride > 0.0 ? attackOverride
+                    : (paperOldOne ? EndgameRules.PAPER_OLD_ONE_ATTACK : kind.attackDamage());
             final AttributeInstance maxHealth = living.getAttribute(Attribute.MAX_HEALTH);
             if (maxHealth != null) {
                 maxHealth.setBaseValue(maxHp);
@@ -844,6 +895,15 @@ public abstract class ZombieManager extends MapRuntime {
                 final AttributeInstance armor = living.getAttribute(Attribute.ARMOR);
                 if (armor != null) {
                     armor.setBaseValue(0.0);
+                }
+            }
+            // 2026-12-20 endgame G-01: World Ender carries the archived 20
+            // armour (plain vanilla Attribute.ARMOR; not part of the Mega Magma
+            // custom-reduction family, so G-07's monitor does not touch it).
+            if (kind == ZombieKind.WORLD_ENDER) {
+                final AttributeInstance armor = living.getAttribute(Attribute.ARMOR);
+                if (armor != null) {
+                    armor.setBaseValue(EndgameRules.WORLD_ENDER_ARMOR);
                 }
             }
             if (living instanceof org.bukkit.entity.Ghast ghast) {
@@ -902,6 +962,11 @@ public abstract class ZombieManager extends MapRuntime {
                     equipment.setItemInMainHand(new ItemStack(Material.valueOf(weaponName)));
                 }
             }
+            // 2026-12-20 endgame G-01: the R102-R105 "paper Old One" holds PAPER
+            // instead of the appearance's diamond sword (same head/armour/skin).
+            if (equipment != null && paperOldOne) {
+                equipment.setItemInMainHand(new ItemStack(Material.PAPER));
+            }
             // 彩虹皮革盔甲: these leather pieces are re-dyed every 2 ticks, and
             // each slot change replays the item's vanilla
             // equippable.equip_sound — with several Rainbow Zombies that is a
@@ -958,6 +1023,9 @@ public abstract class ZombieManager extends MapRuntime {
         // was killed before spawning).
         cancelGiantWarnings();
         cancelRainbowVolleys();
+        // 2026-12-20 endgame G-01: a cleared round can never carry a pending
+        // R101 wipe into the intermission / next round.
+        resetWorldEnderState();
         final int current = session.getRound();
         if (current >= activeMap.maxRound()) {
             if (session.markGameOver(true)) {
@@ -1035,7 +1103,17 @@ public abstract class ZombieManager extends MapRuntime {
         clearZombies();
         if (victory) {
             final int rounds = activeMap == null ? 0 : activeMap.maxRound();
-            showTitleAll("VICTORY", "All " + rounds + " rounds cleared", NamedTextColor.GOLD, NamedTextColor.YELLOW);
+            // 2026-12-20 endgame G-01 (R105): the final victory banner is
+            // "You Win!" (gold bold) over the cleared-round subtitle; the
+            // VICTORY sidebar status, chat broadcast, cleanup delay and lobby
+            // return flow are unchanged.
+            final Title winTitle = Title.title(
+                    Component.text(EndgameRules.VICTORY_TITLE, NamedTextColor.GOLD, TextDecoration.BOLD),
+                    Component.text(EndgameRules.victorySubtitle(rounds), NamedTextColor.YELLOW),
+                    Title.Times.times(Duration.ofMillis(150), Duration.ofMillis(900), Duration.ofMillis(250)));
+            for (final Player player : onlineParticipants()) {
+                player.showTitle(winTitle);
+            }
             broadcast("VICTORY: all " + rounds + " rounds cleared! Returning to the lobby.", NamedTextColor.GOLD);
         } else {
             showTitleAll("GAME OVER", "All players are down", NamedTextColor.RED, NamedTextColor.GRAY);
@@ -1059,6 +1137,8 @@ public abstract class ZombieManager extends MapRuntime {
         if (zombies.isEmpty()) {
             return;
         }
+        // 2026-12-20 endgame G-01: R101 World Ender wipe countdown on the actionbar.
+        tickWorldEnderWarning(now);
         boolean removed = false;
         final Iterator<Map.Entry<UUID, TrackedZombie>> iterator = zombies.entrySet().iterator();
         while (iterator.hasNext()) {
@@ -1130,21 +1210,29 @@ public abstract class ZombieManager extends MapRuntime {
             if (now < nextWindowBreak.getOrDefault(id, 0L)) {
                 continue;
             }
+            final Location zombieLoc = entity.getLocation();
             WindowRuntime nearest = null;
             double bestDistance = windowBreakRadius * windowBreakRadius;
             for (final WindowRuntime runtime : windowRuntimes.values()) {
                 if (runtime.remainingIntact() == 0) {
                     continue;
                 }
-                final int index = runtime.nearestIntact(entity.getLocation());
+                final int index = runtime.nearestIntact(zombieLoc);
                 if (index < 0) {
                     continue;
                 }
                 final BlockPos pos = runtime.positions.get(index);
-                final double dx = entity.getLocation().getX() - pos.centerX();
-                final double dy = entity.getLocation().getY() - pos.y();
-                final double dz = entity.getLocation().getZ() - pos.centerZ();
-                final double distance = dx * dx + dy * dy + dz * dz;
+                // 2026-12-20 NamuWiki rule, shared with the repair blocker
+                // (MapRuntime.windowUnderAttack / WindowRepairRules): "can break
+                // this window" = zombie NOT on the interior side and within
+                // windowBreakRadius of an intact board. Interior zombies chase
+                // players and no longer break (or block) the window.
+                if (!WindowRepairRules.canBreakBoard(isInteriorSide(runtime, zombieLoc),
+                        zombieLoc.getX(), zombieLoc.getY(), zombieLoc.getZ(), pos, windowBreakRadius)) {
+                    continue;
+                }
+                final double distance = WindowRepairRules.distanceSqToBoard(
+                        zombieLoc.getX(), zombieLoc.getY(), zombieLoc.getZ(), pos);
                 if (distance <= bestDistance) {
                     bestDistance = distance;
                     nearest = runtime;
@@ -1215,6 +1303,8 @@ public abstract class ZombieManager extends MapRuntime {
     protected void clearZombies() {
         cancelGiantWarnings();
         cancelRainbowVolleys();
+        // 2026-12-20 endgame G-01: cancel any pending R101 wipe and forget the boss.
+        resetWorldEnderState();
         // 2026-12-20 gap G-05: forget all Ghast volley schedules and remove any
         // of our tagged fireballs still in flight so nothing can hurt a player
         // or explode after the round / session (or game over) ended.
@@ -1235,6 +1325,8 @@ public abstract class ZombieManager extends MapRuntime {
         cubeNextGrowAt.clear();
         cubeGrowAttempts.clear();
         megaChainCubes.clear();
+        specialMobNextAt.clear();
+        deathKillerNames.clear();
         for (final TrackedZombie tracked : snapshot) {
             if (tracked.entity().isValid()) {
                 tracked.entity().remove();
@@ -1311,6 +1403,10 @@ public abstract class ZombieManager extends MapRuntime {
         if (entity == null) {
             return "Unknown";
         }
+        final String override = deathKillerNames.get(entity.getUniqueId());
+        if (override != null) {
+            return override;
+        }
         final TrackedZombie tracked = zombies.get(entity.getUniqueId());
         if (tracked != null) {
             return tracked.kind().displayName();
@@ -1352,13 +1448,30 @@ public abstract class ZombieManager extends MapRuntime {
         } else {
             session.discardRemainingZombie();
         }
+        // 2026-12-20 endgame G-01: R101 World Ender slain before the 5.0 s wipe
+        // (cancel the deadline; the normal round-clear below moves to R102);
+        // R102's paper Old One grants the team's ammo refill.
+        if (tracked.kind() == ZombieKind.WORLD_ENDER) {
+            onWorldEnderSlain();
+        } else if (tracked.kind() == ZombieKind.THE_OLD_ONE && EndgameRules.isAmmoRefillRound(session.getRound())) {
+            final int refilled = session.refillAllAmmoForEndgame();
+            broadcast(EndgameRules.AMMO_REFILL_MESSAGE, NamedTextColor.GREEN);
+            plugin.getLogger().info("[endgame] R102 paper Old One slain -> ammo refilled for "
+                    + refilled + " player(s)");
+        }
         m4Runtime.onZombieKilled(event.getEntity().getLocation().clone(),
                 powerUpDropChance, powerUpDropLifetimeSeconds);
+        // G-02 (2026-12-20): Da Bomb death explosion. Accounted before the
+        // round-clear check; normal death kill/gold above is not repeated and
+        // only players are damaged (no blocks/fire/other zombies).
+        detonateDaBomb(tracked.kind(), event.getEntity());
         // M5: Slime / Magma Cube death split. Runs BEFORE the round-clear check
         // so the split children are counted in remainingZombies in the same
         // tick the parent dies (no "round cleared while children are about to
         // spawn" window).
         splitCubeOnDeath(tracked.kind(), event.getEntity());
+        // G-02 (2026-12-20): Molten Zombie death -> 3 small magma_blob children.
+        spawnMoltenSplit(tracked.kind(), event.getEntity());
         // M5 (16:0x): Worm Zombie → one Earthworm (baby zombie, Sandworm head).
         spawnWormVariant(tracked.kind(), event.getEntity());
         if (session.getPhase() == GamePhase.RUNNING && session.isRoundClear()) {
@@ -2198,6 +2311,10 @@ public abstract class ZombieManager extends MapRuntime {
             state.nextShotAt = state.shotsLeft <= 0 ? state.nextVolleyAt
                     : now + FireballRules.GHAST_SHOT_INTERVAL_MILLIS;
         }
+        // G-02 (2026-12-20): Fire Lord aura + Guardian Zombie laser ride this
+        // existing 1-tick task (started with the session HUD tasks, cancelled
+        // on every cleanup), so no extra Bukkit task is needed.
+        tickSpecialMobs(System.currentTimeMillis());
     }
 
     /**
@@ -2362,6 +2479,430 @@ public abstract class ZombieManager extends MapRuntime {
         } else {
             updateHud();
         }
+    }
+
+    // ------------------------------------ R61+ special mobs (G-02, 2026-12-20)
+    // Molten Zombie death split, Da Bomb death explosion, Fire Lord burning
+    // aura and Guardian Zombie periodic laser. All numbers are [remake] in
+    // SpecialMobRules; every player hit goes through Player#damage(amount,
+    // sessionZombie) so the existing GameManager.handleEntityDamage down
+    // logic and the existing killerDisplayName attribution still apply.
+
+    /**
+     * Da Bomb death explosion (G-02): a plugin-controlled radius-4 blast with
+     * linear 14 -> 8 player damage, vanilla explosion sound + smoke/flame
+     * particles. It does NOT create an Explosion, so blocks/fire are never
+     * touched, and only participants are damaged (other session zombies are
+     * never hurt). Runs after the normal death accounting in
+     * {@link #handleEntityDeath}: the bomb's own kill/gold has already been
+     * settled and is never repeated here.
+     */
+    private void detonateDaBomb(final ZombieKind kind, final LivingEntity dead) {
+        if (kind != ZombieKind.DA_BOMB || dead == null || session == null
+                || session.getPhase() != GamePhase.RUNNING) {
+            return;
+        }
+        final Location center = dead.getLocation().clone();
+        final World world = center.getWorld();
+        if (world == null) {
+            return;
+        }
+        // The bomb is already removed from `zombies` at the top of
+        // handleEntityDeath; keep its display name available synchronously for
+        // the knock-down attribution of this blast.
+        deathKillerNames.put(dead.getUniqueId(), kind.displayName());
+        final int hit;
+        try {
+            hit = damagePlayersAround(center, SpecialMobRules::daBombExplosionDamage, dead);
+        } finally {
+            deathKillerNames.remove(dead.getUniqueId());
+        }
+        world.spawnParticle(Particle.EXPLOSION, center.clone().add(0.0, 0.5, 0.0), 1, 0.0, 0.0, 0.0, 0.0);
+        world.spawnParticle(Particle.CLOUD, center.clone().add(0.0, 0.6, 0.0), 14, 1.1, 0.6, 1.1, 0.04);
+        world.spawnParticle(Particle.LARGE_SMOKE, center.clone().add(0.0, 0.8, 0.0), 8, 0.9, 0.7, 0.9, 0.03);
+        world.playSound(center, Sound.ENTITY_GENERIC_EXPLODE,
+                SpecialMobRules.DA_BOMB_SOUND_VOLUME, SpecialMobRules.DA_BOMB_SOUND_PITCH);
+        plugin.getLogger().info("[bomb] Da Bomb detonated at " + center.getBlockX() + ","
+                + center.getBlockY() + "," + center.getBlockZ() + " (remake radius "
+                + SpecialMobRules.DA_BOMB_EXPLOSION_RADIUS + ", dmg "
+                + SpecialMobRules.DA_BOMB_MAX_DAMAGE + "->" + SpecialMobRules.DA_BOMB_MIN_DAMAGE
+                + "): " + hit + " player(s) hit; no blocks/fire/zombie damage");
+    }
+
+    /**
+     * Molten Zombie death split (G-02): spawn 3 small {@link ZombieKind#MAGMA_BLOB}
+     * children (Size 2, HP/attack from {@link CubeSplitRules#growthHealth} /
+     * {@link CubeSplitRules#growthAttackDamage}, all [remake]) scattered
+     * 0.4-0.8 blocks around the death spot. Each successful child is tracked
+     * with the session PDC and added to remaining zombies FIRST (rolled back if
+     * the counter refuses), so a Molten dying as the last zombie keeps the
+     * round alive until its 3 children are killed. They are ordinary growing
+     * magma blobs (2 -> 4 -> 9 via the normal growth schedule), not Mega chain
+     * children and not death-splitting cubes.
+     */
+    private void spawnMoltenSplit(final ZombieKind kind, final LivingEntity dead) {
+        if (kind != ZombieKind.MOLTEN_ZOMBIE || dead == null || session == null
+                || session.getPhase() != GamePhase.RUNNING) {
+            return;
+        }
+        final Location base = dead.getLocation().clone();
+        if (base.getWorld() == null) {
+            return;
+        }
+        final int size = SpecialMobRules.MOLTEN_SPLIT_SIZE;
+        final double childHealth = CubeSplitRules.growthHealth(ZombieKind.MAGMA_BLOB, size);
+        final double childAttack = CubeSplitRules.growthAttackDamage(ZombieKind.MAGMA_BLOB, size);
+        final ThreadLocalRandom random = ThreadLocalRandom.current();
+        int spawned = 0;
+        for (int i = 0; i < SpecialMobRules.MOLTEN_SPLIT_COUNT; i++) {
+            final double angle = SpecialMobRules.moltenSplitAngleRadians(i) + random.nextDouble() * 0.6;
+            final double radius = SpecialMobRules.moltenSplitOffset(random.nextDouble());
+            final Location raw = base.clone().add(Math.cos(angle) * radius, 0.0, Math.sin(angle) * radius);
+            // Best-effort: relocate to a column that fits the child's Size 2 body
+            // instead of spawning it inside a wall/window frame.
+            final Location safe = findCubeSpace(raw, size);
+            final LivingEntity child = spawnZombieAt(ZombieKind.MAGMA_BLOB,
+                    safe != null ? safe : raw, size, childHealth, childAttack);
+            if (child == null) {
+                continue;
+            }
+            // Count the child FIRST; undo everything if the counter refuses.
+            if (!session.addRemainingZombies(1)) {
+                zombies.remove(child.getUniqueId());
+                cubeNextGrowAt.remove(child.getUniqueId());
+                cubeGrowAttempts.remove(child.getUniqueId());
+                clearRainbowVolleyState(child.getUniqueId());
+                if (child.isValid()) {
+                    child.remove();
+                }
+                continue;
+            }
+            child.setVelocity(new Vector(Math.cos(angle) * 0.16, 0.20, Math.sin(angle) * 0.16));
+            spawned++;
+        }
+        if (spawned > 0) {
+            playWorldSound(base, Sound.ENTITY_MAGMA_CUBE_SQUISH,
+                    0.55f, 0.9f + random.nextFloat() * 0.25f);
+            plugin.getLogger().fine("[molten] Molten Zombie split into " + spawned + "/"
+                    + SpecialMobRules.MOLTEN_SPLIT_COUNT + " magma_blob at Size " + size);
+        }
+    }
+
+    /**
+     * 1-tick scheduler for the two periodic special-mob effects (G-02), called
+     * from the end of {@link #tickGhastVolleys()} so it shares the existing
+     * per-session 1-tick task and is cancelled by the existing cleanup paths.
+     * A newly seen Fire Lord / Guardian gets one full interval of grace before
+     * its first pulse (no instant hit on spawn).
+     */
+    protected void tickSpecialMobs(final long now) {
+        if (session == null || cleaningUp || activeWorld == null
+                || session.getPhase() != GamePhase.RUNNING) {
+            return;
+        }
+        final Iterator<Map.Entry<UUID, Long>> stateIterator = specialMobNextAt.entrySet().iterator();
+        while (stateIterator.hasNext()) {
+            final Map.Entry<UUID, Long> entry = stateIterator.next();
+            final TrackedZombie tracked = zombies.get(entry.getKey());
+            final LivingEntity entity = tracked == null ? null : tracked.entity();
+            final boolean special = tracked != null
+                    && (tracked.kind() == ZombieKind.FIRE_LORD || tracked.kind() == ZombieKind.GUARDIAN_ZOMBIE);
+            if (!special || entity == null || !entity.isValid() || entity.isDead()) {
+                stateIterator.remove();
+            }
+        }
+        for (final Map.Entry<UUID, TrackedZombie> entry : zombies.entrySet()) {
+            final TrackedZombie tracked = entry.getValue();
+            final ZombieKind kind = tracked.kind();
+            if (kind != ZombieKind.FIRE_LORD && kind != ZombieKind.GUARDIAN_ZOMBIE) {
+                continue;
+            }
+            final LivingEntity entity = tracked.entity();
+            if (entity == null || !entity.isValid() || entity.isDead()) {
+                continue;
+            }
+            final long interval = kind == ZombieKind.FIRE_LORD
+                    ? SpecialMobRules.FIRE_LORD_AURA_INTERVAL_MILLIS
+                    : SpecialMobRules.GUARDIAN_LASER_INTERVAL_MILLIS;
+            final long nextAt = specialMobNextAt.computeIfAbsent(entry.getKey(), id -> now + interval);
+            if (now < nextAt) {
+                continue;
+            }
+            if (kind == ZombieKind.FIRE_LORD) {
+                fireLordAuraPulse(entity);
+                specialMobNextAt.put(entry.getKey(), now + SpecialMobRules.FIRE_LORD_AURA_INTERVAL_MILLIS);
+            } else {
+                final boolean fired = guardianLaserPulse(entity);
+                specialMobNextAt.put(entry.getKey(), now + (fired
+                        ? SpecialMobRules.GUARDIAN_LASER_INTERVAL_MILLIS
+                        : SpecialMobRules.GUARDIAN_LASER_RETRY_MILLIS));
+            }
+            if (session.getPhase() != GamePhase.RUNNING) {
+                return;
+            }
+        }
+    }
+
+    /**
+     * One Fire Lord aura pulse (G-02, [remake] every 1 s): flame/lava ring at
+     * radius 3.5, then every living participant inside the radius gets 60 fire
+     * ticks and 1.0 direct damage attributed to the Fire Lord. Damage uses
+     * {@code Player#damage(amount, fireLord)} so lethal hits follow the normal
+     * downPlayer path. No per-pulse log (avoids chat/log spam).
+     */
+    private void fireLordAuraPulse(final LivingEntity fireLord) {
+        final Location center = fireLord.getLocation();
+        final World world = center.getWorld();
+        if (world == null || session == null) {
+            return;
+        }
+        final double radius = SpecialMobRules.FIRE_LORD_AURA_RADIUS;
+        final int points = Math.max(4, SpecialMobRules.FIRE_LORD_AURA_PARTICLE_POINTS);
+        for (int i = 0; i < points; i++) {
+            final double angle = 2.0 * Math.PI * i / points;
+            final double lift = 0.35 + (i % 2) * 0.35;
+            final Location ring = center.clone().add(Math.cos(angle) * radius, lift, Math.sin(angle) * radius);
+            world.spawnParticle(Particle.FLAME, ring, 1, 0.05, 0.05, 0.05, 0.0);
+            if (i % 3 == 0) {
+                world.spawnParticle(Particle.LAVA, ring, 1, 0.0, 0.0, 0.0, 0.0);
+            }
+        }
+        world.spawnParticle(Particle.FLAME, center.clone().add(0.0, 1.0, 0.0), 5, 0.25, 0.35, 0.25, 0.01);
+        int hit = 0;
+        for (final GamePlayer gp : session.getPlayers()) {
+            if (gp.isDowned()) {
+                continue;
+            }
+            final Player player = Bukkit.getPlayer(gp.getUuid());
+            if (player == null || !player.isOnline() || player.isDead()
+                    || player.getWorld() != world || player.getGameMode() == GameMode.SPECTATOR) {
+                continue;
+            }
+            if (!SpecialMobRules.isInFireLordAura(player.getLocation().distance(center))) {
+                continue;
+            }
+            player.setFireTicks(Math.max(player.getFireTicks(), SpecialMobRules.FIRE_LORD_AURA_FIRE_TICKS));
+            // Reset hurt immunity so the once-per-second aura tick lands even
+            // if something else hit the player in the same second.
+            player.setNoDamageTicks(0);
+            player.damage(SpecialMobRules.FIRE_LORD_AURA_DAMAGE, fireLord);
+            hit++;
+            if (session.getPhase() != GamePhase.RUNNING) {
+                break;
+            }
+        }
+        if (hit > 0) {
+            plugin.getLogger().fine("[fire_lord] aura pulse hit " + hit
+                    + " player(s) within " + SpecialMobRules.FIRE_LORD_AURA_RADIUS + " blocks");
+        }
+    }
+
+    /**
+     * One Guardian Zombie laser attempt (G-02, [remake] every 3.5 s): targets
+     * the nearest living participant within 12 blocks, checks a simple block
+     * ray trace (a wall closer than the player blocks the beam), draws an
+     * END_ROD beam from the Guardian's eyes to the target, plays the Guardian
+     * attack sound and deals 5.0 damage attributed to the Guardian. Returns
+     * true only when a shot actually fired (otherwise the scheduler retries
+     * shortly instead of waiting the full interval).
+     */
+    private boolean guardianLaserPulse(final LivingEntity guardian) {
+        final Location from = guardian.getLocation();
+        final World world = from.getWorld();
+        if (world == null || session == null) {
+            return false;
+        }
+        final Player target = nearestAlivePlayer(from);
+        if (target == null || target.getWorld() != world || target.isDead()
+                || target.getGameMode() == GameMode.SPECTATOR
+                || !SpecialMobRules.isInGuardianRange(from.distance(target.getLocation()))) {
+            return false;
+        }
+        final Location eye = guardian.getEyeLocation();
+        final Location aim = target.getLocation().clone().add(0.0,
+                Math.max(0.2, target.getEyeHeight() * 0.55), 0.0);
+        final Vector delta = aim.toVector().subtract(eye.toVector());
+        final double distance = delta.length();
+        if (distance < 1.0e-4) {
+            return false;
+        }
+        final Vector direction = delta.clone().multiply(1.0 / distance);
+        final RayTraceResult blockHit = world.rayTraceBlocks(eye, direction, distance,
+                FluidCollisionMode.NEVER, true);
+        if (blockHit != null && blockHit.getHitPosition().distance(eye.toVector())
+                < distance - SpecialMobRules.GUARDIAN_LASER_BLOCK_MARGIN) {
+            return false; // solid wall/window blocks line of sight [remake]
+        }
+        final int steps = SpecialMobRules.guardianBeamSteps(distance);
+        for (int i = 0; i <= steps; i++) {
+            final Location point = eye.clone().add(direction.clone().multiply(distance * i / (double) steps));
+            world.spawnParticle(Particle.END_ROD, point, 1, 0.0, 0.0, 0.0, 0.0);
+            if (i % 4 == 0) {
+                world.spawnParticle(Particle.CRIT, point, 1, 0.04, 0.04, 0.04, 0.0);
+            }
+        }
+        world.spawnParticle(Particle.END_ROD, aim, 6, 0.16, 0.20, 0.16, 0.01);
+        world.playSound(eye, Sound.ENTITY_GUARDIAN_ATTACK,
+                SpecialMobRules.GUARDIAN_LASER_SOUND_VOLUME, SpecialMobRules.GUARDIAN_LASER_SOUND_PITCH);
+        target.setNoDamageTicks(0);
+        target.damage(SpecialMobRules.GUARDIAN_LASER_DAMAGE, guardian);
+        plugin.getLogger().fine("[guardian] laser hit " + target.getName() + " for "
+                + SpecialMobRules.GUARDIAN_LASER_DAMAGE + " (remake, range "
+                + SpecialMobRules.GUARDIAN_LASER_RANGE + ")");
+        return true;
+    }
+
+    // ---------------------------------------- R101-R105 endgame (G-01, 2026-12-20)
+    // World Ender (R101) fixed red-carpet/midfield spawn + 5.0 s team wipe,
+    // paper Old One (R102-R105) stat/hand overrides + R102 ammo refill and
+    // the R105 "You Win!" banner. Numbers/messages live in EndgameRules.
+
+    /** Cancels any pending R101 wipe task and forgets the World Ender; safe at any time / phase. */
+    protected void resetWorldEnderState() {
+        cancelTask(worldEnderWipeTask);
+        worldEnderWipeTask = null;
+        worldEnderId = null;
+        worldEnderDeadlineAt = 0L;
+    }
+
+    /** Fixed R101 World Ender spawn: the midfield plaza centre (see EndgameRules for the red-carpet evidence). */
+    protected Location worldEnderSpawnLocation() {
+        return new Location(activeWorld, EndgameRules.WORLD_ENDER_SPAWN_X, EndgameRules.WORLD_ENDER_SPAWN_Y,
+                EndgameRules.WORLD_ENDER_SPAWN_Z, EndgameRules.WORLD_ENDER_SPAWN_YAW, 0.0f);
+    }
+
+    /**
+     * Starts the R101 World Ender wipe deadline right after the boss spawned
+     * at the fixed midfield point. One-shot task after the archived 5.0 s
+     * ({@link EndgameRules#WORLD_ENDER_WIPE_DELAY_TICKS} ticks); guarded by the
+     * wave generation so a replaced round's stale task never fires.
+     */
+    private void onWorldEnderSpawned(final LivingEntity boss) {
+        resetWorldEnderState();
+        final UUID bossId = boss.getUniqueId();
+        worldEnderId = bossId;
+        worldEnderDeadlineAt = System.currentTimeMillis() + EndgameRules.WORLD_ENDER_WIPE_DELAY_MILLIS;
+        final int generation = waveGeneration;
+        worldEnderWipeTask = Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            worldEnderWipeTask = null;
+            if (generation != waveGeneration) {
+                return;
+            }
+            triggerWorldEnderWipe(bossId);
+        }, EndgameRules.WORLD_ENDER_WIPE_DELAY_TICKS);
+        final Location at = boss.getLocation();
+        plugin.getLogger().info("[endgame] World Ender spawned at " + at.getBlockX() + "," + at.getBlockY()
+                + "," + at.getBlockZ() + " (round " + session.getRound() + "); wipe in "
+                + EndgameRules.WORLD_ENDER_WIPE_DELAY_MILLIS + "ms unless slain");
+        showTitleAll(EndgameRules.WORLD_ENDER_NAME, EndgameRules.WORLD_ENDER_SPAWN_SUBTITLE,
+                NamedTextColor.RED, NamedTextColor.YELLOW);
+    }
+
+    /**
+     * R101 wipe deadline reached while the World Ender is still alive:
+     * lightning effect + thunder sound on every online participant, then every
+     * still-alive participant is knocked down through the existing
+     * {@link #downPlayer(Player, String)} (killer "World Ender"): the last one
+     * flips the session to GAME_OVER via the normal all-down path
+     * ({@code handleGameOverAfterState(false)}), preserving GAME OVER chat,
+     * sidebar status and the cleanup countdown. No blocks are affected
+     * ({@code strikeLightningEffect} is visual/sound only).
+     */
+    private void triggerWorldEnderWipe(final UUID bossId) {
+        if (session == null || cleaningUp || session.getPhase() != GamePhase.RUNNING
+                || !bossId.equals(worldEnderId)) {
+            resetWorldEnderState();
+            return;
+        }
+        final TrackedZombie tracked = zombies.get(bossId);
+        final LivingEntity boss = tracked == null ? null : tracked.entity();
+        if (tracked == null || tracked.kind() != ZombieKind.WORLD_ENDER || boss == null
+                || !boss.isValid() || boss.isDead()) {
+            resetWorldEnderState();
+            return;
+        }
+        final Location at = boss.getLocation().clone();
+        worldEnderDeadlineAt = 0L; // stop the actionbar countdown
+        plugin.getLogger().info("[endgame] World Ender wipe -> all players downed at " + at.getBlockX()
+                + "," + at.getBlockY() + "," + at.getBlockZ() + " (5.0s ran out)");
+        final List<Player> online = onlineParticipants();
+        for (final Player player : online) {
+            final World world = player.getWorld();
+            if (world != null) {
+                world.strikeLightningEffect(player.getLocation());
+            }
+            player.playSound(player.getLocation(), Sound.ENTITY_LIGHTNING_BOLT_THUNDER, 1.0f, 0.75f);
+            player.playSound(player.getLocation(), Sound.ENTITY_LIGHTNING_BOLT_IMPACT, 1.0f, 0.9f);
+        }
+        broadcast(EndgameRules.WORLD_ENDER_WIPE_BROADCAST, NamedTextColor.RED);
+        // Existing all-down -> GAME_OVER flow: down every still-alive participant;
+        // the last downPlayer() flips the session to GAME_OVER and runs
+        // handleGameOverAfterState(false) (GAME OVER chat/sidebar + cleanup timer).
+        for (final GamePlayer gp : new ArrayList<>(session.getPlayers())) {
+            if (gp.isDowned()) {
+                continue;
+            }
+            final Player player = Bukkit.getPlayer(gp.getUuid());
+            if (player == null || !player.isOnline()) {
+                continue;
+            }
+            downPlayer(player, EndgameRules.WORLD_ENDER_NAME);
+        }
+        // The wipe banner is shown AFTER downPlayer so the last title the team
+        // sees is the lightning one (downPlayer shows REVIVE, and the final
+        // all-down GAME OVER title would otherwise overwrite it); the GAME OVER
+        // broadcast and sidebar "Status: GAME OVER" still carry the outcome.
+        final Title wipeTitle = Title.title(
+                Component.text(EndgameRules.WORLD_ENDER_NAME, NamedTextColor.RED, TextDecoration.BOLD),
+                Component.text(EndgameRules.WORLD_ENDER_WIPE_SUBTITLE, NamedTextColor.GRAY),
+                Title.Times.times(Duration.ofMillis(200), Duration.ofMillis(1200), Duration.ofMillis(400)));
+        for (final Player player : online) {
+            if (player.isOnline()) {
+                player.showTitle(wipeTitle);
+            }
+        }
+        if (session != null && session.getPhase() == GamePhase.RUNNING) {
+            updateHud();
+        }
+        resetWorldEnderState();
+    }
+
+    /**
+     * R101 countdown hint, driven by the existing HUD tick ({@link #maintainZombies})
+     * so no extra repeating task is needed: while the wipe deadline is pending
+     * and its World Ender is alive, every online participant sees the
+     * remaining seconds on the actionbar ({@code "World Ender — 4.2s"}).
+     */
+    protected void tickWorldEnderWarning(final long now) {
+        if (session == null || cleaningUp || session.getPhase() != GamePhase.RUNNING
+                || worldEnderDeadlineAt <= 0L || worldEnderId == null) {
+            return;
+        }
+        final TrackedZombie tracked = zombies.get(worldEnderId);
+        if (tracked == null || tracked.kind() != ZombieKind.WORLD_ENDER || tracked.entity() == null
+                || !tracked.entity().isValid() || tracked.entity().isDead()) {
+            return;
+        }
+        final long remaining = EndgameRules.remainingWipeMillis(worldEnderDeadlineAt, now);
+        final Component bar = Component.text(EndgameRules.WORLD_ENDER_NAME, NamedTextColor.RED)
+                .append(Component.text(" — " + EndgameRules.wipeCountdownLabel(remaining), NamedTextColor.YELLOW));
+        for (final Player player : onlineParticipants()) {
+            player.sendActionBar(bar);
+        }
+    }
+
+    /**
+     * R101 World Ender killed before the 5.0 s deadline: cancel the pending
+     * wipe and log it. The normal {@link #handleEntityDeath} round-clear path
+     * then runs ROUND 101 CLEAR and moves to R102 (paper Old One).
+     */
+    private void onWorldEnderSlain() {
+        final long remaining = EndgameRules.remainingWipeMillis(worldEnderDeadlineAt, System.currentTimeMillis());
+        final boolean pending = worldEnderWipeTask != null && worldEnderDeadlineAt > 0L;
+        resetWorldEnderState();
+        plugin.getLogger().info("[endgame] World Ender slain in time"
+                + (pending ? " (" + remaining + "ms before the wipe)" : "")
+                + " -> round " + (session == null ? "?" : session.getRound()) + " clear");
     }
 
     // --------------------------------------------------------------- cleanup

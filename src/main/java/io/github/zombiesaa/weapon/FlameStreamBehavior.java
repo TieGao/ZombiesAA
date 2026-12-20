@@ -25,6 +25,14 @@ import java.util.UUID;
  * landed jet hit. Intentionally NOT a multi-target cone: spraying a crowd with
  * full damage made Flamethrower feel like a shotgun rather than AA's weakest
  * gun.
+ *
+ * <p><b>Per-jet critical (2026-12-20 user feedback):</b> the critical roll
+ * follows the jet's own launch direction, not the crosshair aim. Each trigger
+ * pull samples ONE random direction inside the weapon's spread cone
+ * ({@code ctx.coneDirection(aim, spread)}), and that sampled direction's y
+ * component decides critical / damage / hit gold
+ * ({@link CombatRules#isCriticalShot(double)}). The direct aim trace and the
+ * aim-assist fan below are unchanged, so targeting behaves exactly as before.</p>
  */
 public final class FlameStreamBehavior implements WeaponBehavior {
     @Override
@@ -60,8 +68,19 @@ public final class FlameStreamBehavior implements WeaponBehavior {
         if (target == null || !target.isValid() || target.isDead() || target.getHealth() <= 0.0) {
             return;
         }
-        final boolean critical = CombatRules.isCriticalShot(aim.getY());
-        final double damage = critical ? CombatRules.criticalDamage(type.getDamage()) : type.getDamage();
+        // 2026-12-20 user feedback: critical follows the projectile's own launch
+        // angle. A flamethrower trigger pull is a jet inside its spread cone
+        // (12°), so sample ONE random cone direction for this jet and roll
+        // critical / damage / hit gold from THAT direction's y component.
+        // Targeting above (direct aim trace + aim-assist fan) is unchanged:
+        // a level-aimed jet can crit when the sampled spray tilts upward, and
+        // an upward-aimed jet can fail the crit when the sample is flat/down.
+        final double spreadRadians = Math.toRadians(type.getSpreadDegrees());
+        final Vector jetDirection = spreadRadians > 0.0
+                ? ctx.coneDirection(aim, spreadRadians) : aim;
+        final double jetDirectionY = jetDirection.getY();
+        final boolean critical = CombatRules.isCriticalShot(jetDirectionY);
+        final double damage = CombatRules.pelletDamageFor(type.getDamage(), jetDirectionY);
         // 2026-12-19 Insta Kill: the jet is lethal and pays the flat +50 kill
         // reward (credited + announced inside damageZombieFromSession) instead
         // of the Flamethrower's per-hit / critical hit gold.
@@ -70,7 +89,7 @@ public final class FlameStreamBehavior implements WeaponBehavior {
         // the normal jet damage while Insta Kill is active.
         final boolean instaKill = ctx.instaKillActiveFor(target, now);
         final long gold = ctx.awardHitGold(player, target,
-                CombatRules.hitGold(type.getHitGold(), critical, false), now);
+                CombatRules.pelletHitGoldFor(type.getHitGold(), jetDirectionY), now);
         ctx.damageZombieFromSession(target, player, damage);
         final boolean killed = !target.isValid() || target.isDead() || target.getHealth() <= 0.0;
         if (!killed) {

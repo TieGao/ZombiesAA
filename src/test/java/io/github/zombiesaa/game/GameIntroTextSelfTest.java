@@ -218,6 +218,83 @@ public final class GameIntroTextSelfTest {
         check(GameIntroText.isCountdownTickSoundSecond(5) && GameIntroText.isCountdownTickSoundSecond(3)
                 && !GameIntroText.isCountdownTickSoundSecond(30), "initial tick only when starting <= 5 s");
 
+        // ---- chat countdown at 20/15/10 once each, then 5,4,3,2,1 every second ----
+        eq(List.of(20, 15, 10, 5, 4, 3, 2, 1), GameIntroText.COUNTDOWN_ANNOUNCE_SECONDS,
+                "announcement seconds = {20,15,10,5,4,3,2,1}");
+        for (final int second : new int[]{20, 15, 10, 5, 4, 3, 2, 1}) {
+            check(GameIntroText.isCountdownAnnouncementSecond(second),
+                    "chat countdown at " + second + "s left");
+        }
+        for (final int second : new int[]{30, 29, 25, 21, 19, 16, 11, 9, 6, 0, -1}) {
+            check(!GameIntroText.isCountdownAnnouncementSecond(second),
+                    "no chat countdown at " + second + "s left");
+        }
+        eq(List.of(20, 15, 10, 5, 4, 3, 2, 1), GameIntroText.countdownAnnouncementSchedule(30),
+                "30 s intro announces at 20/15/10 then 5..1 (8 lines, no 30 s line)");
+        eq(8, GameIntroText.countdownAnnouncementSchedule(30).size(), "30 s intro = 8 chat lines");
+        eq(List.of(20, 15, 10, 5, 4, 3, 2, 1), GameIntroText.countdownAnnouncementSchedule(60),
+                "60 s intro stays silent until 20 s then 20/15/10 + 5..1 (8 lines)");
+        eq(List.of(20, 15, 10, 5, 4, 3, 2, 1), GameIntroText.countdownAnnouncementSchedule(20),
+                "20 s intro announces immediately at 20 then 15/10/5..1");
+        eq(List.of(15, 10, 5, 4, 3, 2, 1), GameIntroText.countdownAnnouncementSchedule(15),
+                "15 s intro: 15/10 + 5..1 (7 lines)");
+        eq(List.of(10, 5, 4, 3, 2, 1), GameIntroText.countdownAnnouncementSchedule(10),
+                "10 s intro: initial 10 + 5..1 (6 lines)");
+        eq(6, GameIntroText.countdownAnnouncementSchedule(10).size(), "10 s intro = 6 chat lines");
+        eq(List.of(5, 4, 3, 2, 1), GameIntroText.countdownAnnouncementSchedule(7),
+                "7 s intro: silent 7/6 then 5..1 (5 lines)");
+        eq(List.of(5, 4, 3, 2, 1), GameIntroText.countdownAnnouncementSchedule(5),
+                "5 s intro: initial 5 + 4..1 (5 lines)");
+        eq(List.of(3, 2, 1), GameIntroText.countdownAnnouncementSchedule(3),
+                "3 s intro: 3/2/1 (3 lines)");
+        eq(List.of(1), GameIntroText.countdownAnnouncementSchedule(1), "1 s intro: just 1");
+        eq(List.of(), GameIntroText.countdownAnnouncementSchedule(0), "0 s intro: no chat lines");
+        eq(List.of(), GameIntroText.countdownAnnouncementSchedule(-5), "negative countdown: no chat lines");
+        // The chat sentence itself is unchanged; 5..1 reuse the same sentence ([remake]).
+        eq("The game starts in 20 seconds!", GameIntroText.startBroadcast(GameIntroText.EN, 20),
+                "EN announce text at 20 s");
+        eq("The game starts in 5 seconds!", GameIntroText.startBroadcast(GameIntroText.EN, 5),
+                "EN announce text at 5 s (same sentence, [remake])");
+        eq("The game starts in 1 seconds!", GameIntroText.startBroadcast(GameIntroText.EN, 1),
+                "EN announce text at 1 s (same sentence, [remake])");
+        eq("游戏将在20秒后开始！", GameIntroText.startBroadcast(GameIntroText.ZH, 20),
+                "ZH announce text at 20 s");
+        eq("游戏将在5秒后开始！", GameIntroText.startBroadcast(GameIntroText.ZH, 5),
+                "ZH announce text at 5 s (same sentence, [remake])");
+
+        // ---- intro /title timing: about 4.0 s (2026-12-20 09:xx feedback) ----
+        eq(500L, GameIntroText.INTRO_TITLE_FADE_IN_MILLIS, "title fade-in 500 ms");
+        eq(3000L, GameIntroText.INTRO_TITLE_STAY_MILLIS, "title stay 3000 ms");
+        eq(500L, GameIntroText.INTRO_TITLE_FADE_OUT_MILLIS, "title fade-out 500 ms");
+        eq(4000L, GameIntroText.INTRO_TITLE_TOTAL_MILLIS, "title total 4000 ms");
+        final GameIntroText.TitleTiming normalTiming = GameIntroText.introTitleTiming(30);
+        eq(500L, normalTiming.fadeInMillis(), "30 s intro: fade-in 500 ms");
+        eq(3000L, normalTiming.stayMillis(), "30 s intro: stay 3000 ms");
+        eq(500L, normalTiming.fadeOutMillis(), "30 s intro: fade-out 500 ms");
+        eq(4000L, normalTiming.totalMillis(), "30 s intro: title lasts 4000 ms (not the whole countdown)");
+        eq(normalTiming, GameIntroText.introTitleTiming(5), "5 s countdown still uses the fixed 4 s timing");
+        eq(normalTiming, GameIntroText.introTitleTiming(4), "4 s countdown = the full 4 s title");
+        final GameIntroText.TitleTiming twoSeconds = GameIntroText.introTitleTiming(2);
+        eq(500L, twoSeconds.fadeInMillis(), "2 s countdown: fade-in capped 500 ms");
+        eq(1000L, twoSeconds.stayMillis(), "2 s countdown: stay 1000 ms");
+        eq(500L, twoSeconds.fadeOutMillis(), "2 s countdown: fade-out capped 500 ms");
+        eq(2000L, twoSeconds.totalMillis(), "2 s countdown: title capped to the remaining 2 s");
+        final GameIntroText.TitleTiming oneSecond = GameIntroText.introTitleTiming(1);
+        eq(250L, oneSecond.fadeInMillis(), "1 s countdown: fade-in 250 ms");
+        eq(500L, oneSecond.stayMillis(), "1 s countdown: stay 500 ms");
+        eq(250L, oneSecond.fadeOutMillis(), "1 s countdown: fade-out 250 ms");
+        eq(1000L, oneSecond.totalMillis(), "1 s countdown: total 1000 ms");
+        eq(0L, GameIntroText.introTitleTiming(0).totalMillis(), "0 s countdown: no title time");
+        eq(0L, GameIntroText.introTitleTiming(-5).totalMillis(), "negative countdown clamps to 0");
+        for (int seconds : new int[]{4, 5, 10, 30, 120}) {
+            eq(4000L, GameIntroText.introTitleTiming(seconds).totalMillis(),
+                    "countdown " + seconds + " s -> fixed 4.0 s title");
+        }
+        for (int seconds = 1; seconds <= 3; seconds++) {
+            check(GameIntroText.introTitleTiming(seconds).totalMillis() <= seconds * 1000L,
+                    "short countdown " + seconds + " s caps the title to the remaining countdown");
+        }
+
         System.out.println("INTRO_SELFTEST_PASS=" + passed);
     }
 }

@@ -80,6 +80,14 @@ public enum ZombieKind {
      * tofix3 figure ("Old One 250HP"); attack/speed are [remake] placeholders
      * (Fandom: "second most dangerous zombie with high speed, attack and
      * health", no exact numbers). Baby zombie + Plankton head + diamond sword.
+     *
+     * <p>2026-12-20 endgame G-01: in <b>R102-R105</b> the Old One is the
+     * "paper-holding o1" variant — 900 HP (archived), almost no attack
+     * ({@link EndgameRules#PAPER_OLD_ONE_ATTACK} 1.0 [remake]) and
+     * {@code Material.PAPER} in its main hand instead of the diamond sword
+     * ({@link EndgameRules#isPaperOldOneRound(int)}; applied at spawn in
+     * {@code ZombieManager.spawnZombieAt}). Every other round keeps this
+     * 250 HP / 8.0 attack normal kind.</p>
      */
     THE_OLD_ONE("the_old_one", "The Old One", 250.0, 8.0, 0.32, false),
     /**
@@ -169,9 +177,18 @@ public enum ZombieKind {
      * cross-check: 500 HP, 20 armour, spawns on the midfield red carpet and
      * wipes the whole team with lightning after 5 seconds unless killed.
      * Appearance world_ender = wither skeleton + enchanted diamond armour +
-     * diamond sword. HP 500 is archived; armour 20, the 5 s wipe, the red
-     * carpet spawn and its boss AI are not modelled yet. Attack 0.0 / speed
-     * 0.20 are [remake] placeholders (it has no melee attack).
+     * diamond sword. HP 500 is archived; attack 0.0 / speed 0.20 are [remake]
+     * placeholders (it has no modelled melee attack; its vanilla AI walks at
+     * that slow speed).
+     *
+     * <p>2026-12-20 endgame G-01 (implemented in {@code ZombieManager}, numbers
+     * in {@link EndgameRules}): spawns only at the fixed midfield point
+     * {@code (0.5, 72.0, 12.5)} (plaza centre {@code [remake]} — no red_carpet
+     * block exists in the archived midfield, see {@link EndgameRules});
+     * {@code Attribute.ARMOR = 20} (archived); one-shot 5.0 s wipe deadline
+     * (lightning effect + all players knocked down through the existing
+     * all-down -> GAME_OVER flow); killing it within 5.0 s cancels the wipe and
+     * clears R101 to the paper Old One of R102.</p>
      */
     WORLD_ENDER("world_ender", "World Ender", 500.0, 0.0, 0.20, true),
     /**

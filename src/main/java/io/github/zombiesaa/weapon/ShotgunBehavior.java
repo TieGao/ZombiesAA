@@ -40,6 +40,20 @@ import static io.github.zombiesaa.game.GameRuntimeBase.SHOTGUN_RANGE;
  * damage, no gold — an ambushed 20 HP alien pays 5 pellets, not 10). Each
  * target's accumulated damage is applied once after the whole trigger pull, so
  * a target is never knocked back more than once.</p>
+ *
+ * <p><b>Per-pellet critical hits (2026-12-20 user feedback):</b> "暴击应当改成
+ * 随子弹发射角度暴击 而不是指针；原作中 霰弹枪是可以打出暴击+非暴击的伤害的".
+ * There is no whole-shot critical flag: every pellet samples its own spread
+ * direction ({@code ctx.coneDirection(aim, spread)}) and rolls its own
+ * critical / damage / hit gold from that direction's y component
+ * ({@link CombatRules#isCriticalShot(double)}, {@link CombatRules#pelletDamageFor},
+ * {@link CombatRules#pelletHitGoldFor}; 0.03 threshold and 1.5x rules
+ * unchanged). One trigger pull can therefore land both critical and
+ * non-critical pellets, mixing e.g. {@code +12 Gold (Critical Hit)} and
+ * {@code +8 Gold} chat lines. The final hit sound uses the "any landed
+ * critical pellet" flag. The Insta Kill branch is unchanged: an Insta Kill
+ * kill is never a critical, pays no per-pellet gold, and pays the flat +50
+ * once per dead zombie.</p>
  */
 public final class ShotgunBehavior implements WeaponBehavior {
     @Override
@@ -50,16 +64,15 @@ public final class ShotgunBehavior implements WeaponBehavior {
                 SHOTGUN_RANGE, true);
         final int pellets = type.getPellets();
         final int usedTargets = Math.min(targets.size(), pellets);
-        final boolean critical = CombatRules.isCriticalShot(aim.getY());
-        final double pelletDamage = critical
-                ? CombatRules.criticalDamage(type.getDamage()) : type.getDamage();
-        final long pelletGold = CombatRules.hitGold(type.getHitGold(), critical, false);
+        // 2026-12-20: no whole-shot critical flag any more. Each pellet rolls
+        // its own spread direction; critical / damage / hit gold come from that
+        // direction's y component (see the class Javadoc).
+        final double coneRadians = Math.toRadians(type.getSpreadDegrees());
         if (usedTargets <= 0) {
             // No zombie inside the blast: draw the spread as misses for feedback.
-            final double cone = Math.toRadians(type.getSpreadDegrees());
             boolean blockSoundPlayed = false;
             for (int pellet = 0; pellet < pellets; pellet++) {
-                final Vector direction = ctx.coneDirection(aim, cone);
+                final Vector direction = ctx.coneDirection(aim, coneRadians);
                 final RayTraceResult blockHit = ctx.activeWorld().rayTraceBlocks(eye, direction, SHOTGUN_RANGE,
                         FluidCollisionMode.NEVER, true);
                 Location endpoint = eye.clone().add(direction.clone().multiply(SHOTGUN_RANGE));
@@ -79,6 +92,9 @@ public final class ShotgunBehavior implements WeaponBehavior {
         final int extraPellets = pellets % usedTargets;
         final ShotgunPelletLedger ledger = new ShotgunPelletLedger();
         final Map<UUID, LivingEntity> hitEntities = new LinkedHashMap<>();
+        // Any LANDED critical pellet in this trigger pull: only used as the
+        // critical flag of the final hit sound (played when a target survived).
+        boolean anyCrit = false;
         for (int i = 0; i < usedTargets; i++) {
             final ShotgunTarget target = targets.get(i);
             final LivingEntity zombie = target.entity();
@@ -108,21 +124,33 @@ public final class ShotgunBehavior implements WeaponBehavior {
                 continue;
             }
             for (int pellet = 0; pellet < assigned; pellet++) {
+                // Per-pellet launch direction after the shotgun's spread: THIS
+                // pellet's y component decides whether it is critical, and
+                // therefore its own damage and hit gold. A single trigger pull
+                // can mix critical and non-critical pellets.
+                final Vector direction = ctx.coneDirection(aim, coneRadians);
+                final double directionY = direction.getY();
+                final boolean pelletCritical = CombatRules.isCriticalShot(directionY);
+                final double pelletDamage = CombatRules.pelletDamageFor(type.getDamage(), directionY);
+                final long pelletGold = CombatRules.pelletHitGoldFor(type.getHitGold(), directionY);
                 if (!ledger.recordHit(zombie.getUniqueId(), target.name(), zombie.getHealth(),
                         pelletDamage, pelletGold)) {
                     break; // this trigger pull already killed the target: later pellets are void
                 }
                 hitEntities.putIfAbsent(zombie.getUniqueId(), zombie);
+                anyCrit |= pelletCritical;
                 // 2026-12-19 feedback: every landed pellet pays its own hit gold
-                // and posts its own tellraw "+8 Gold" line (chat patchers stack
-                // them). 10 body pellets = 80 G, 10 crit pellets = 120 G; pellets
-                // voided after a kill pay/say nothing.
+                // and posts its own tellraw "+8 Gold" / "+12 Gold (Critical Hit)"
+                // line (chat patchers stack them); pellets voided after a kill
+                // pay/say nothing. 2026-12-20: the amount and the critical tag
+                // come from THIS pellet's own direction, so the lines of one
+                // blast can mix critical and non-critical values.
                 // G-06 (2026-12-20): target-aware — the Insta-Kill-eligible
                 // branch above is skipped for immune targets (Ghast / Giants /
                 // Bosses), and this pellet then pays the normal per-pellet gold
                 // even while Insta Kill is active.
                 final long gold = ctx.awardHitGold(player, zombie, pelletGold, now);
-                ctx.goldFeedback(player, gold, critical);
+                ctx.goldFeedback(player, gold, pelletCritical);
                 // Each landed pellet gets a short jittered tracer towards the target.
                 ctx.drawWeaponTracer(type, muzzle,
                         ctx.jitter(target.center(), 0.18), 1.1);
@@ -149,7 +177,9 @@ public final class ShotgunBehavior implements WeaponBehavior {
             ctx.activeWorld().spawnParticle(Particle.SMOKE, impact, 6, 0.22, 0.28, 0.22, 0.02);
         }
         if (anySurvivor) {
-            ctx.playHitSound(player, type, critical);
+            // Critical hit sound only when at least one LANDED pellet was
+            // critical (and at least one target survived, as before).
+            ctx.playHitSound(player, type, anyCrit);
         }
     }
 }

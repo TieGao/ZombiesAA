@@ -6,11 +6,14 @@ import io.github.zombiesaa.map.RoundDefinition;
 import io.github.zombiesaa.map.WaveDefinition;
 import io.github.zombiesaa.zombie.CubeSplitRules;
 import io.github.zombiesaa.zombie.CubeSpawnSafety;
+import io.github.zombiesaa.zombie.EndgameRules;
 import io.github.zombiesaa.zombie.GiantWarningSequence;
 import io.github.zombiesaa.zombie.RainbowArmorPalette;
 import io.github.zombiesaa.zombie.UfoDropRules;
 import io.github.zombiesaa.zombie.ZombieRoundStats;
 import io.github.zombiesaa.zombie.ZombieKind;
+import io.github.zombiesaa.weapon.WeaponState;
+import io.github.zombiesaa.weapon.WeaponType;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -349,6 +352,7 @@ public final class M5RoundSelfTest {
         testGiantWarningSequence();
         testRainbowArmorPalette();
         testZombieRoundStats();
+        testEndgameRules();
         testMapMirrorsMatch();
         System.out.println("M5_SELFTEST_PASS=" + passed);
     }
@@ -1365,5 +1369,147 @@ public final class M5RoundSelfTest {
         check(s.markGameOver(false), "session ends");
         check(!s.addRemainingZombies(1), "addRemainingZombies refused after GAME_OVER");
         eq(2, s.getRemainingZombies(), "GAME_OVER keeps the remaining counter unchanged");
+    }
+
+    // ------------------------------------- R101-R105 endgame rules (G-01)
+
+    /**
+     * 2026-12-20 endgame gap G-01: {@link EndgameRules} constants + helpers,
+     * the bundled R101-R105 table entries and the pure-state R102 ammo
+     * refill ({@link GameSession#refillAllAmmoForEndgame()}).
+     */
+    private static void testEndgameRules() throws Exception {
+        // ---- R101 World Ender constants ----
+        eq(5_000L, EndgameRules.WORLD_ENDER_WIPE_DELAY_MILLIS, "World Ender wipe delay 5.0 s (archived)");
+        eq(100L, EndgameRules.WORLD_ENDER_WIPE_DELAY_TICKS, "5.0 s = 100 server ticks");
+        eq(EndgameRules.WORLD_ENDER_WIPE_DELAY_MILLIS, EndgameRules.WORLD_ENDER_WIPE_DELAY_TICKS * 50L,
+                "wipe ticks * 50 ms == wipe millis");
+        eq(500.0, EndgameRules.WORLD_ENDER_HEALTH, "World Ender HP 500 (archived)");
+        eq(ZombieKind.WORLD_ENDER.maxHealth(), EndgameRules.WORLD_ENDER_HEALTH,
+                "EndgameRules HP matches ZombieKind.WORLD_ENDER");
+        eq(20.0, EndgameRules.WORLD_ENDER_ARMOR, "World Ender 20 armour (archived NamuWiki cross-check)");
+        eq("World Ender", EndgameRules.WORLD_ENDER_NAME, "World Ender display / killer name");
+        eq(ZombieKind.WORLD_ENDER.displayName(), EndgameRules.WORLD_ENDER_NAME,
+                "killer name matches the kind display name");
+        eq(0.5, EndgameRules.WORLD_ENDER_SPAWN_X, "World Ender spawn x = 0.5 (midfield plaza centre) [remake]");
+        eq(72.0, EndgameRules.WORLD_ENDER_SPAWN_Y, "World Ender spawn y = 72 (on the y71 sea_lantern / y72 carpet) [remake]");
+        eq(12.5, EndgameRules.WORLD_ENDER_SPAWN_Z, "World Ender spawn z = 12.5 (Mid) [remake]");
+        eq(180.0, (double) EndgameRules.WORLD_ENDER_SPAWN_YAW, "World Ender faces north toward the player spawn");
+        check(Math.abs(EndgameRules.WORLD_ENDER_SPAWN_X) <= 2.0
+                        && Math.abs(EndgameRules.WORLD_ENDER_SPAWN_Z - 12.0) <= 2.0,
+                "spawn point is the midfield Mid plaza (near 0,12), not a window point");
+        check(!EndgameRules.WORLD_ENDER_SPAWN_SUBTITLE.isBlank(), "World Ender spawn subtitle is set");
+        check(!EndgameRules.WORLD_ENDER_WIPE_SUBTITLE.isBlank(), "World Ender wipe subtitle is set");
+        check(!EndgameRules.WORLD_ENDER_WIPE_BROADCAST.isBlank(), "World Ender wipe broadcast line is set");
+
+        // ---- R102-R105 paper Old One ----
+        eq(102, EndgameRules.PAPER_OLD_ONE_FIRST_ROUND, "first paper Old One round is R102");
+        eq(105, EndgameRules.FINAL_ROUND, "final round is R105");
+        check(!EndgameRules.isPaperOldOneRound(101), "R101 is the World Ender, not a paper Old One");
+        check(!EndgameRules.isPaperOldOneRound(60), "R60's Old One is the normal 250 HP kind");
+        for (int r = 102; r <= 105; r++) {
+            check(EndgameRules.isPaperOldOneRound(r), "R" + r + " is a paper Old One round");
+        }
+        check(!EndgameRules.isPaperOldOneRound(106), "R106 is past the end (not paper)");
+        check(!EndgameRules.isPaperOldOneRound(0) && !EndgameRules.isPaperOldOneRound(-1),
+                "non-positive rounds are not paper Old One rounds");
+        eq(900.0, EndgameRules.PAPER_OLD_ONE_HEALTH, "paper Old One 900 HP (archived)");
+        check(EndgameRules.PAPER_OLD_ONE_HEALTH > ZombieKind.THE_OLD_ONE.maxHealth(),
+                "paper Old One is tankier than the normal 250 HP Old One");
+        check(EndgameRules.PAPER_OLD_ONE_ATTACK >= 0.0 && EndgameRules.PAPER_OLD_ONE_ATTACK <= 1.0,
+                "paper Old One attack is about 0-1 [remake]");
+        check(EndgameRules.PAPER_OLD_ONE_ATTACK < ZombieKind.THE_OLD_ONE.attackDamage(),
+                "paper Old One hits softer than the normal 8.0 Old One");
+        eq("paper", EndgameRules.PAPER_OLD_ONE_HELD_ITEM, "paper Old One main-hand item id is paper");
+
+        // ---- R102 ammo refill + R105 victory strings ----
+        eq(102, EndgameRules.AMMO_REFILL_ROUND, "R102 is the ammo refill round");
+        check(EndgameRules.isAmmoRefillRound(102), "isAmmoRefillRound(102)");
+        check(!EndgameRules.isAmmoRefillRound(101) && !EndgameRules.isAmmoRefillRound(103)
+                        && !EndgameRules.isAmmoRefillRound(104) && !EndgameRules.isAmmoRefillRound(105),
+                "R101/R103/R104/R105 are not ammo refill rounds");
+        eq("Ammo refilled!", EndgameRules.AMMO_REFILL_MESSAGE, "R102 ammo refill chat line [remake]");
+        eq("You Win!", EndgameRules.VICTORY_TITLE, "R105 victory title You Win! (archived)");
+        eq("All 105 rounds cleared", EndgameRules.victorySubtitle(105),
+                "R105 victory subtitle keeps All 105 rounds cleared");
+        eq("All 60 rounds cleared", EndgameRules.victorySubtitle(60), "victory subtitle is dynamic");
+        check(EndgameRules.isFinalRound(105), "R105 is the final round");
+        check(!EndgameRules.isFinalRound(104), "R104 is not the final round");
+
+        // ---- wipe countdown helpers ----
+        eq("5.0s", EndgameRules.wipeCountdownLabel(5_000L), "countdown label starts at 5.0s");
+        eq("4.2s", EndgameRules.wipeCountdownLabel(4_200L), "countdown label 4.2s");
+        eq("0.1s", EndgameRules.wipeCountdownLabel(100L), "countdown label 0.1s");
+        eq("0.0s", EndgameRules.wipeCountdownLabel(0L), "countdown label 0.0s at the deadline");
+        eq("0.0s", EndgameRules.wipeCountdownLabel(-250L), "negative remaining clamps to 0.0s");
+        eq(2_500L, EndgameRules.remainingWipeMillis(10_000L, 7_500L), "remaining wipe millis 2500");
+        eq(0L, EndgameRules.remainingWipeMillis(10_000L, 10_000L), "remaining wipe millis 0 at the deadline");
+        eq(0L, EndgameRules.remainingWipeMillis(10_000L, 11_000L), "remaining wipe millis never negative");
+        eq(0L, EndgameRules.remainingWipeMillis(0L, 500L), "no wipe deadline -> 0");
+        check(!EndgameRules.isWipeDue(10_000L, 9_999L), "wipe not due 1 ms before the deadline");
+        check(EndgameRules.isWipeDue(10_000L, 10_000L), "wipe due exactly at the deadline");
+        check(EndgameRules.isWipeDue(10_000L, 10_001L), "wipe due after the deadline");
+        check(!EndgameRules.isWipeDue(0L, 999_999L), "no deadline never wipes");
+
+        // ---- bundled aa.yml R101-R105 structure (world_ender:1; the_old_one:1 x4) ----
+        final Path aaPath = Path.of("plugin", "src", "main", "resources", "maps", "aa.yml");
+        final MapDefinition map;
+        try (var in = Files.newInputStream(aaPath)) {
+            map = MapLoader.load(in);
+        }
+        final RoundDefinition r101 = map.round(101).orElseThrow();
+        eq(1, r101.totalZombies(), "R101 has exactly 1 zombie");
+        eq(1, r101.waveCount(), "R101 has a single wave");
+        eq(1, countKind(r101, ZombieKind.WORLD_ENDER), "R101 spawns exactly 1 World Ender");
+        eq(0, countKind(r101, ZombieKind.THE_OLD_ONE), "R101 has no Old One");
+        for (int r = 102; r <= 105; r++) {
+            final RoundDefinition rr = map.round(r).orElseThrow();
+            eq(1, rr.totalZombies(), "R" + r + " has exactly 1 zombie");
+            eq(1, countKind(rr, ZombieKind.THE_OLD_ONE), "R" + r + " spawns exactly 1 Old One (paper variant)");
+            eq(0, countKind(rr, ZombieKind.WORLD_ENDER), "R" + r + " has no World Ender");
+        }
+
+        // ---- GameSession.refillAllAmmoForEndgame (R102 reward, pure state) ----
+        final GamePlayer alice = new GamePlayer(new UUID(0L, 101L), "Alice");
+        final GamePlayer bob = new GamePlayer(new UUID(0L, 102L), "Bob");
+        final GameSession refill = new GameSession("aa", List.of(alice, bob));
+        eq(WeaponState.FireResult.FIRED, alice.getPistol().tryFire(0L), "Alice fires her pistol once");
+        eq(WeaponType.PISTOL.getMagazineSize() - 1, alice.getPistol().getAmmoInMagazine(),
+                "pistol magazine 10 -> 9");
+        eq(WeaponState.FireResult.FIRED, bob.getShotgun().tryFire(0L), "Bob fires his shotgun once");
+        eq(WeaponType.SHOTGUN.getMagazineSize() - 1, bob.getShotgun().getAmmoInMagazine(),
+                "shotgun magazine 5 -> 4");
+        eq(0, refill.refillAllAmmoForEndgame(), "COUNTDOWN refuses the ammo refill (returns 0)");
+        eq(WeaponType.PISTOL.getMagazineSize() - 1, alice.getPistol().getAmmoInMagazine(),
+                "refused refill leaves Alice's magazine at 9");
+        check(refill.markRunning(), "refill session enters RUNNING");
+        check(refill.beginRound(102, 1), "refill session begins round 102");
+        check(refill.markPlayerDowned(bob.getUuid()).justDowned(), "Bob is downed before the refill");
+        eq(2, refill.refillAllAmmoForEndgame(), "RUNNING refill refills both participants (including downed Bob)");
+        eq(WeaponType.PISTOL.getMagazineSize(), alice.getPistol().getAmmoInMagazine(),
+                "Alice's pistol magazine is full again");
+        eq(WeaponType.PISTOL.getReserveAmmo(), alice.getPistol().getReserveAmmo(),
+                "Alice's pistol reserve is full again");
+        eq(WeaponType.SHOTGUN.getMagazineSize(), bob.getShotgun().getAmmoInMagazine(),
+                "Bob's shotgun magazine is full again (downed teammate)");
+        eq(WeaponType.SHOTGUN.getReserveAmmo(), bob.getShotgun().getReserveAmmo(),
+                "Bob's shotgun reserve is full again");
+        check(alice.getKnife().isInfiniteAmmo(), "knife stays the infinite-ammo melee weapon");
+        eq(0L, alice.getGold(), "refill gives no gold to Alice");
+        eq(0L, bob.getGold(), "refill gives no gold to Bob");
+        eq(2, refill.refillAllAmmoForEndgame(), "second refill is idempotent (returns 2, still full)");
+        eq(WeaponType.PISTOL.getMagazineSize(), alice.getPistol().getAmmoInMagazine(),
+                "pistol stays full after the second refill");
+        check(refill.markGameOver(false), "refill test session goes to GAME_OVER");
+        eq(0, refill.refillAllAmmoForEndgame(), "GAME_OVER refuses the ammo refill (returns 0)");
+    }
+
+    /** Sum of {@code kind} across all waves of {@code round} (0 when absent). */
+    private static int countKind(final RoundDefinition round, final ZombieKind kind) {
+        int total = 0;
+        for (final WaveDefinition wave : round.waves()) {
+            total += wave.zombies().getOrDefault(kind, 0);
+        }
+        return total;
     }
 }

@@ -1382,6 +1382,25 @@ public final class GameSession {
         }
     }
 
+    /**
+     * 2026-12-20 endgame G-01 (R102 reward): the defeat of the paper-holding
+     * Old One refills every participant's owned weapons to full — exactly the
+     * Max Ammo / Ammo Supply refill ({@link #refillAllAmmo()}: magazine +
+     * reserve of every non-infinite owned form, including downed teammates so
+     * they come back loaded). No gold is involved. Only RUNNING sessions
+     * refill; otherwise nothing changes and 0 is returned. The runtime
+     * broadcasts its own {@code Ammo refilled!} line.
+     *
+     * @return number of participants whose ammo was refilled (0 when not RUNNING)
+     */
+    public int refillAllAmmoForEndgame() {
+        if (phase != GamePhase.RUNNING) {
+            return 0;
+        }
+        refillAllAmmo();
+        return players.size();
+    }
+
     private void addGoldToAll(final long amount) {
         for (final GamePlayer player : players) {
             player.addGold(amount);

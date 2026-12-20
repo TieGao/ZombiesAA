@@ -1206,6 +1206,15 @@ final class RuntimeSelfTest {
                 "Zombies".equals(GameIntroText.title(GameIntroText.EN))
                         && "僵尸末日".equals(GameIntroText.title(GameIntroText.ZH)),
                 "en=" + GameIntroText.title(GameIntroText.EN) + " zh=" + GameIntroText.title(GameIntroText.ZH));
+        // 2026-12-20 09:xx feedback: the intro title exists for about 4 s only
+        // (500 ms fade-in / 3000 ms stay / 500 ms fade-out), not the whole 30 s
+        // countdown; countdowns shorter than 4 s cap the title to the remaining time.
+        final GameIntroText.TitleTiming introTiming = GameIntroText.introTitleTiming(30);
+        check(lines, counts, "intro.title.timing_4s",
+                introTiming.fadeInMillis() == 500L && introTiming.stayMillis() == 3000L
+                        && introTiming.fadeOutMillis() == 500L && introTiming.totalMillis() == 4000L
+                        && GameIntroText.introTitleTiming(2).totalMillis() == 2000L,
+                "30s -> 500/3000/500 = 4000 ms; 2s -> capped 2000 ms");
         // 2026-12-20 09:23 user correction (final): THREE quotes, strictly paired
         // (only the Your nightmare comes true. / 害怕吧。 pair was removed):
         // Be afraid. = 你的梦魇将会化为现实。/ revenge = 堕落之人... / 3rd = 你最该害怕的是什么？...
@@ -1253,10 +1262,30 @@ final class RuntimeSelfTest {
                 "Playing ZOMBIES".equals(introPlain.serialize(introEn))
                         && "体验僵尸末日".equals(introPlain.serialize(introZh)),
                 "en=" + introPlain.serialize(introEn) + " zh=" + introPlain.serialize(introZh));
-        check(lines, counts, "intro.chat.start_broadcast",
-                "The game starts in 30 seconds!".equals(GameIntroText.startBroadcast(GameIntroText.EN, 30))
-                        && "游戏将在20秒后开始！".equals(GameIntroText.startBroadcast(GameIntroText.ZH, 20)),
-                "en/zh start broadcast");
+        // 2026-12-20 09:34 feedback: chat countdown only at 20/15/10 once each and
+        // then 5,4,3,2,1 every second — 8 lines for the default 30 s intro
+        // (the old unconditional 30 s line is gone); a 10 s countdown announces
+        // at 10 immediately then 5..1 (6 lines). The sentence itself is unchanged.
+        final List<Integer> announce30 = GameIntroText.countdownAnnouncementSchedule(30);
+        final List<Integer> announce10 = GameIntroText.countdownAnnouncementSchedule(10);
+        check(lines, counts, "intro.chat.countdown_announcements",
+                announce30.equals(List.of(20, 15, 10, 5, 4, 3, 2, 1))
+                        && announce10.equals(List.of(10, 5, 4, 3, 2, 1))
+                        && GameIntroText.countdownAnnouncementSchedule(60).equals(
+                                List.of(20, 15, 10, 5, 4, 3, 2, 1))
+                        && !GameIntroText.isCountdownAnnouncementSecond(30)
+                        && !GameIntroText.isCountdownAnnouncementSecond(6)
+                        && GameIntroText.isCountdownAnnouncementSecond(20)
+                        && GameIntroText.isCountdownAnnouncementSecond(15)
+                        && GameIntroText.isCountdownAnnouncementSecond(10)
+                        && GameIntroText.isCountdownAnnouncementSecond(5)
+                        && GameIntroText.isCountdownAnnouncementSecond(1)
+                        && !GameIntroText.isCountdownAnnouncementSecond(0)
+                        && "The game starts in 20 seconds!".equals(
+                                GameIntroText.startBroadcast(GameIntroText.EN, 20))
+                        && "游戏将在5秒后开始！".equals(
+                                GameIntroText.startBroadcast(GameIntroText.ZH, 5)),
+                "30s -> " + announce30 + " (8 lines); 10s -> " + announce10 + " (6 lines)");
         // 2026-12-20 09:23 user feedback: the BLOCK_NOTE_BLOCK_HAT countdown tick
         // sounds ONLY in the final 5 seconds (5,4,3,2,1); 30..6 and 0 are silent.
         check(lines, counts, "intro.sound.last_five_seconds_only",

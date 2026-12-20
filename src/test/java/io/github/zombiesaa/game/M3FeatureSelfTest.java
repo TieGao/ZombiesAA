@@ -76,6 +76,7 @@ public final class M3FeatureSelfTest {
         testInstaKillGold();
         testSkillGoldAndFeedbackText();
         testInstaKillImmunityAndArmorReduction();
+        testPerProjectileCritical();
         System.out.println("M3_SELFTEST_PASS=" + passed);
     }
 
@@ -901,5 +902,141 @@ public final class M3FeatureSelfTest {
                 "armor 90 turns a 7.2-damage hit into 1.44 (80% off)");
         close(9.76, DamageReductionRules.applyArmor(3.0, 10.0, 0.0),
                 "armor 3 at 10 damage -> 10 * (1 - 0.024) = 9.76 (a/5=0.6, 3-5<0 -> 0.6/25=2.4%)");
+    }
+
+    /**
+     * 2026-12-20 user feedback: "暴击应当改成随子弹发射角度暴击 而不是指针；原作中
+     * 霰弹枪是可以打出暴击+非暴击的伤害的". Critical is rolled from each
+     * projectile's / pellet's OWN post-spread direction y component
+     * ({@link CombatRules#isCriticalShot(double)}; threshold 0.03 and the 1.5x
+     * damage/gold rules are unchanged), so one Shotgun blast can mix critical
+     * and non-critical pellets.
+     */
+    private static void testPerProjectileCritical() {
+        // Threshold unchanged, applied to the projectile direction's y.
+        check(!CombatRules.isCriticalShot(0.029), "projectile direction y 0.029 is not critical");
+        check(CombatRules.isCriticalShot(0.03), "projectile direction y 0.03 is critical");
+        check(!CombatRules.isCriticalShot(0.0), "level projectile direction is not critical");
+        check(!CombatRules.isCriticalShot(-0.1), "downward projectile direction is not critical");
+        check(CombatRules.isCriticalShot(0.2), "upward projectile direction is critical");
+
+        // Per-pellet helpers: Shotgun base 4.5 dmg / 8 G per pellet.
+        close(6.75, CombatRules.pelletDamageFor(WeaponType.SHOTGUN.getDamage(), 0.06),
+                "Shotgun pellet with direction y 0.06 -> 4.5 * 1.5 = 6.75 crit damage");
+        eq(12L, CombatRules.pelletHitGoldFor(WeaponType.SHOTGUN.getHitGold(), 0.06),
+                "Shotgun pellet with direction y 0.06 -> 8 * 1.5 = 12 crit gold");
+        close(4.5, CombatRules.pelletDamageFor(WeaponType.SHOTGUN.getDamage(), 0.0),
+                "Shotgun pellet with level direction y 0.0 -> 4.5 non-crit damage");
+        eq(8L, CombatRules.pelletHitGoldFor(WeaponType.SHOTGUN.getHitGold(), 0.0),
+                "Shotgun pellet with level direction y 0.0 -> 8 non-crit gold");
+        close(4.5, CombatRules.pelletDamageFor(WeaponType.SHOTGUN.getDamage(), 0.029),
+                "Shotgun pellet just below threshold (y 0.029) -> non-crit damage");
+        eq(8L, CombatRules.pelletHitGoldFor(WeaponType.SHOTGUN.getHitGold(), 0.029),
+                "Shotgun pellet just below threshold (y 0.029) -> non-crit gold");
+        close(6.75, CombatRules.pelletDamageFor(WeaponType.SHOTGUN.getDamage(), 0.03),
+                "Shotgun pellet exactly at threshold (y 0.03) -> crit damage");
+        eq(12L, CombatRules.pelletHitGoldFor(WeaponType.SHOTGUN.getHitGold(), 0.03),
+                "Shotgun pellet exactly at threshold (y 0.03) -> crit gold");
+        close(4.5, CombatRules.pelletDamageFor(WeaponType.SHOTGUN.getDamage(), -0.08),
+                "Shotgun pellet with downward direction -> non-crit damage");
+        eq(8L, CombatRules.pelletHitGoldFor(WeaponType.SHOTGUN.getHitGold(), -0.08),
+                "Shotgun pellet with downward direction -> non-crit gold");
+
+        // Mixed blast: six pellets, each with its own direction -> 3 crit + 3 non-crit.
+        final double[] directionYs = {0.12, 0.0, 0.05, -0.02, 0.029, 0.2};
+        double mixedDamage = 0.0;
+        long mixedGold = 0L;
+        final java.util.List<String> mixedLines = new java.util.ArrayList<>();
+        int critPellets = 0;
+        for (final double dirY : directionYs) {
+            final boolean crit = CombatRules.isCriticalShot(dirY);
+            if (crit) {
+                critPellets++;
+            }
+            mixedDamage += CombatRules.pelletDamageFor(WeaponType.SHOTGUN.getDamage(), dirY);
+            final long g = CombatRules.pelletHitGoldFor(WeaponType.SHOTGUN.getHitGold(), dirY);
+            mixedGold += g;
+            mixedLines.add(GameFeedbackText.goldLine(g, crit));
+        }
+        eq(3, critPellets, "mixed Shotgun blast: 3 of 6 pellets critical, 3 non-critical");
+        close(33.75, mixedDamage, "mixed Shotgun blast damage: 3 * 6.75 + 3 * 4.5 = 33.75");
+        eq(60L, mixedGold, "mixed Shotgun blast gold: 3 * 12 + 3 * 8 = 60 G");
+        check(mixedLines.contains("+12 Gold (Critical Hit)") && mixedLines.contains("+8 Gold"),
+                "mixed Shotgun blast chat lines contain both +12 Gold (Critical Hit) and +8 Gold");
+        eq("+12 Gold (Critical Hit)", GameFeedbackText.goldLine(12L, true), "crit pellet chat line");
+        eq("+8 Gold", GameFeedbackText.goldLine(8L, false), "non-crit pellet chat line");
+
+        // Rainbow Rifle: 5 dmg / 5 G per round (spread 2.5°).
+        close(7.5, CombatRules.pelletDamageFor(WeaponType.RAINBOW_RIFLE.getDamage(), 0.04),
+                "Rainbow round with direction y 0.04 -> 7.5 crit damage");
+        eq(7L, CombatRules.pelletHitGoldFor(WeaponType.RAINBOW_RIFLE.getHitGold(), 0.04),
+                "Rainbow round with direction y 0.04 -> 7 crit gold (5*1.5 floored)");
+        close(5.0, CombatRules.pelletDamageFor(WeaponType.RAINBOW_RIFLE.getDamage(), 0.01),
+                "Rainbow round with direction y 0.01 -> 5.0 non-crit damage");
+        eq(5L, CombatRules.pelletHitGoldFor(WeaponType.RAINBOW_RIFLE.getHitGold(), 0.01),
+                "Rainbow round with direction y 0.01 -> 5 non-crit gold");
+
+        // Flamethrower: 2 dmg / 4 G per jet (sampled cone direction 12°).
+        close(3.0, CombatRules.pelletDamageFor(WeaponType.FLAMETHROWER.getDamage(), 0.03),
+                "Flamethrower jet with upward sampled direction -> 3.0 crit damage");
+        eq(6L, CombatRules.pelletHitGoldFor(WeaponType.FLAMETHROWER.getHitGold(), 0.03),
+                "Flamethrower jet with upward sampled direction -> 6 crit gold");
+        close(2.0, CombatRules.pelletDamageFor(WeaponType.FLAMETHROWER.getDamage(), 0.0),
+                "Flamethrower jet with level sampled direction -> 2.0 non-crit damage");
+        eq(4L, CombatRules.pelletHitGoldFor(WeaponType.FLAMETHROWER.getHitGold(), 0.0),
+                "Flamethrower jet with level sampled direction -> 4 non-crit gold");
+
+        // DBSG (7 dmg / 8 G per pellet) and Ultimate Pistol (6 dmg / 10 G per round, zero spread).
+        close(10.5, CombatRules.pelletDamageFor(WeaponType.DOUBLE_BARREL_SHOTGUN.getDamage(), 0.1),
+                "DBSG pellet with upward direction -> 10.5 crit damage");
+        eq(12L, CombatRules.pelletHitGoldFor(WeaponType.DOUBLE_BARREL_SHOTGUN.getHitGold(), 0.1),
+                "DBSG pellet with upward direction -> 12 crit gold");
+        close(6.0, CombatRules.pelletDamageFor(WeaponType.PISTOL_ULTIMATE.getDamage(), 0.0),
+                "Ultimate Pistol level direction -> 6.0 non-crit damage");
+        close(9.0, CombatRules.pelletDamageFor(WeaponType.PISTOL_ULTIMATE.getDamage(), 0.03),
+                "Ultimate Pistol upward direction -> 9.0 crit damage");
+        eq(15L, CombatRules.pelletHitGoldFor(WeaponType.PISTOL_ULTIMATE.getHitGold(), 0.03),
+                "Ultimate Pistol upward direction -> 15 crit gold");
+
+        // Zero-spread weapons have direction == aim (aim.y IS the projectile y);
+        // spread weapons can roll both critical and non-critical projectiles.
+        eq(0.0, WeaponType.PISTOL.getSpreadDegrees(), "Pistol has no spread (direction == aim)");
+        eq(0.0, WeaponType.RIFLE.getSpreadDegrees(), "Rifle has no spread (direction == aim)");
+        eq(0.0, WeaponType.ZAPPER.getSpreadDegrees(), "Zapper has no spread (direction == aim)");
+        eq(18.0, WeaponType.SHOTGUN.getSpreadDegrees(), "Shotgun spread 18°");
+        eq(18.0, WeaponType.SHOTGUN_ULTIMATE.getSpreadDegrees(), "Ultimate Shotgun spread 18°");
+        eq(14.0, WeaponType.DOUBLE_BARREL_SHOTGUN.getSpreadDegrees(), "DBSG spread 14°");
+        eq(14.0, WeaponType.DOUBLE_BARREL_SHOTGUN_III.getSpreadDegrees(), "DBSG III spread 14°");
+        eq(2.5, WeaponType.RAINBOW_RIFLE.getSpreadDegrees(), "Rainbow Rifle spread 2.5°");
+        eq(12.0, WeaponType.FLAMETHROWER.getSpreadDegrees(), "Flamethrower spread cone 12°");
+
+        // Pure geometry mirror of WeaponEffects.randomConeDirection's y for a
+        // level aim (0,0,1): direction.y = sin(cone * sqrt(u)) * sin(roll).
+        // Each spread cone contains both upward (y >= 0.03 -> crit) and
+        // flat/downward (y < 0.03 -> non-crit) directions.
+        final int[] counts = new int[4 * 2];
+        final double[] cones = {18.0, 14.0, 2.5, 12.0};
+        for (int c = 0; c < cones.length; c++) {
+            for (int a = 0; a <= 180; a++) {
+                final double u = a / 180.0;
+                for (int r = 0; r <= 180; r++) {
+                    final double roll = Math.PI * 2.0 * r / 180.0;
+                    final double y = Math.sin(Math.toRadians(cones[c]) * Math.sqrt(u)) * Math.sin(roll);
+                    if (CombatRules.isCriticalShot(y)) {
+                        counts[c * 2]++;
+                    } else {
+                        counts[c * 2 + 1]++;
+                    }
+                }
+            }
+        }
+        check(counts[0] > 0 && counts[1] > 0,
+                "Shotgun 18° cone yields both upward (crit) and flat/down (non-crit) directions");
+        check(counts[2] > 0 && counts[3] > 0,
+                "DBSG 14° cone yields both upward (crit) and flat/down (non-crit) directions");
+        check(counts[4] > 0 && counts[5] > 0,
+                "Rainbow 2.5° cone yields both upward (crit) and flat/down (non-crit) directions");
+        check(counts[6] > 0 && counts[7] > 0,
+                "Flamethrower 12° cone yields both upward (crit) and flat/down (non-crit) directions");
     }
 }

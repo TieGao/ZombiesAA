@@ -113,6 +113,55 @@ public final class GameIntroText {
     public static final int COUNTDOWN_TICK_SOUND_LAST_SECONDS = 5;
 
     /**
+     * Opening intro /title timing (2026-12-20 09:xx user feedback: "intro text
+     * 大约只会存在4s左右"): the title is shown ONCE for about 4.0 s — 0.5 s
+     * fade-in, 3.0 s stay, 0.5 s fade-out — regardless of the 30 s countdown
+     * (the sidebar and PINK bossbar carry the rest of the countdown). Short
+     * countdowns (&le; 4 s) cap the total to the remaining countdown via
+     * {@link #introTitleTiming(int)}.
+     */
+    public static final long INTRO_TITLE_FADE_IN_MILLIS = 500L;
+    public static final long INTRO_TITLE_STAY_MILLIS = 3000L;
+    public static final long INTRO_TITLE_FADE_OUT_MILLIS = 500L;
+    public static final long INTRO_TITLE_TOTAL_MILLIS = INTRO_TITLE_FADE_IN_MILLIS
+            + INTRO_TITLE_STAY_MILLIS + INTRO_TITLE_FADE_OUT_MILLIS;
+
+    /** Milliseconds of the three /title phases; {@code totalMillis()} = fadeIn + stay + fadeOut. */
+    public record TitleTiming(long fadeInMillis, long stayMillis, long fadeOutMillis) {
+        /** Total on-screen lifetime of the title, in milliseconds. */
+        public long totalMillis() {
+            return fadeInMillis + stayMillis + fadeOutMillis;
+        }
+    }
+
+    /** The fixed 4.0 s intro title timing: 500 ms fade-in / 3000 ms stay / 500 ms fade-out. */
+    public static TitleTiming defaultIntroTitleTiming() {
+        return new TitleTiming(INTRO_TITLE_FADE_IN_MILLIS, INTRO_TITLE_STAY_MILLIS,
+                INTRO_TITLE_FADE_OUT_MILLIS);
+    }
+
+    /**
+     * Intro /title timing for a countdown of {@code countdownSeconds}:
+     * <ul>
+     *   <li>countdown &ge; 4 s (the normal 30 s intro): the fixed 4.0 s timing
+     *       — 500 ms fade-in, 3000 ms stay, 500 ms fade-out;</li>
+     *   <li>a very short intro (countdown &lt; 4 s): capped to the remaining
+     *       countdown, fade in/out = min(500 ms, total/4) and the rest is stay
+     *       (e.g. 2 s → 500/1000/500; 1 s → 250/500/250; 0 s → 0/0/0), so the
+     *       title never outlives the countdown into ROUND 1.</li>
+     * </ul>
+     */
+    public static TitleTiming introTitleTiming(final int countdownSeconds) {
+        final long window = Math.max(0L, countdownSeconds) * 1000L;
+        if (window >= INTRO_TITLE_TOTAL_MILLIS) {
+            return defaultIntroTitleTiming();
+        }
+        final long fade = Math.min(INTRO_TITLE_FADE_IN_MILLIS, window / 4L);
+        final long stay = Math.max(0L, window - fade * 2L);
+        return new TitleTiming(fade, stay, fade);
+    }
+
+    /**
      * Distinct invisible spacer rows for the waiting-lobby sidebar. A scoreboard
      * keys rows by their exact string, so literal {@code ""} rows would
      * collapse into a single line; different runs of reset (§r) codes keep each
@@ -199,6 +248,40 @@ public final class GameIntroText {
     }
 
     /**
+     * Seconds-remaining values at which the intro chat countdown line is sent
+     * (2026-12-20 09:34 user feedback: "剩余5s时 左下角会进行倒计时 20s 15s 10s
+     * 会各自发一次"): 20, 15, 10 once each, then 5, 4, 3, 2, 1 every second —
+     * 8 chat lines for the default 30 s intro. Descending.
+     */
+    public static final List<Integer> COUNTDOWN_ANNOUNCE_SECONDS =
+            List.of(20, 15, 10, 5, 4, 3, 2, 1);
+
+    /**
+     * Whether the intro chat countdown line is sent when {@code countdownLeft}
+     * seconds remain: {@code true} only for {20, 15, 10, 5, 4, 3, 2, 1};
+     * everything else (30..21, 19..16, 11..6, 0 and negative) is silent.
+     * {@code GameManager.beginCountdown()} calls this for the initial value
+     * (a countdown starting on one of these seconds, e.g. 10 s, announces
+     * immediately) and after every one-second decrement.
+     */
+    public static boolean isCountdownAnnouncementSecond(final int countdownLeft) {
+        return COUNTDOWN_ANNOUNCE_SECONDS.contains(countdownLeft);
+    }
+
+    /**
+     * The announcement seconds a countdown starting at {@code countdownSeconds}
+     * will announce, in the order they occur (descending): every value of
+     * {@link #COUNTDOWN_ANNOUNCE_SECONDS} that is {@code <= countdownSeconds}.
+     * Examples: 30 s or 60 s → [20, 15, 10, 5, 4, 3, 2, 1] (8 lines); 10 s →
+     * [10, 5, 4, 3, 2, 1] (6); 3 s → [3, 2, 1]; 0 s → [].
+     */
+    public static List<Integer> countdownAnnouncementSchedule(final int countdownSeconds) {
+        return COUNTDOWN_ANNOUNCE_SECONDS.stream()
+                .filter(second -> second <= countdownSeconds)
+                .toList();
+    }
+
+    /**
      * Localised map name for the waiting-lobby sidebar: the AA map has the
      * A-level Chinese client capture name {@code 外星游乐园}; every other map
      * (no Chinese evidence) falls back to its English {@code displayName}.
@@ -250,8 +333,13 @@ public final class GameIntroText {
     }
 
     /**
-     * Chat line sent once to each player when the countdown starts:
-     * {@code The game starts in N seconds!} (en) / {@code 游戏将在N秒后开始！} (zh).
+     * Intro chat countdown line, sent to each player in their own language at
+     * the announcement seconds ({@link #isCountdownAnnouncementSecond(int)}):
+     * {@code The game starts in N seconds!} (en) / {@code 游戏将在N秒后开始！} (zh),
+     * where N is the current {@code countdownLeft}. 2026-12-20 09:34 feedback:
+     * 20/15/10 once each, then 5..1 every second. The same sentence is used
+     * for 5..1 — no special final-5-seconds wording is known, so that is
+     * [remake].
      */
     public static String startBroadcast(final String lang, final int countdownSeconds) {
         final int seconds = Math.max(0, countdownSeconds);

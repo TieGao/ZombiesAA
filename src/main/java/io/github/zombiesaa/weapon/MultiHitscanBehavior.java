@@ -30,6 +30,13 @@ import java.util.UUID;
  * projectiles are paid for and the normal auto-reload starts. Aim is re-read
  * for each follow-up round so the burst can track a moving crosshair;
  * switching weapons or ending the session cancels the remaining rounds.
+ *
+ * <p><b>Per-round critical (2026-12-20 user feedback):</b> each round's
+ * critical flag comes from THAT round's own post-spread direction
+ * ({@code direction.getY()}, see {@link CombatRules#isCriticalShot(double)}),
+ * not from the crosshair aim. With the Rainbow Rifle's 2.5 degree spread some
+ * rounds of a burst can be critical and others not; Ultimate Pistol has no
+ * spread so its {@code direction == aim} and the result is unchanged.</p>
  */
 public final class MultiHitscanBehavior implements WeaponBehavior {
     @Override
@@ -96,7 +103,9 @@ public final class MultiHitscanBehavior implements WeaponBehavior {
         final Location muzzle = eye.clone().add(aim.clone().multiply(0.75));
         final Vector direction = type.getSpreadDegrees() > 0.0
                 ? ctx.coneDirection(aim, Math.toRadians(type.getSpreadDegrees())) : aim;
-        final boolean critical = CombatRules.isCriticalShot(aim.getY());
+        // 2026-12-20: this round's critical follows THIS round's own launch
+        // direction (after the spread fan), not the player's crosshair aim.
+        final boolean critical = CombatRules.isCriticalShot(direction.getY());
         final double damage = critical ? CombatRules.criticalDamage(type.getDamage()) : type.getDamage();
         final long perGold = CombatRules.hitGold(type.getHitGold(), critical, false);
         final PelletTrace trace = ctx.tracePellet(eye, direction);

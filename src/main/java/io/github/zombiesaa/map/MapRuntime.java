@@ -136,6 +136,17 @@ public abstract class MapRuntime extends HudManager {
      */
     private static final double ARMOR_LABEL_LIFT = 1.6;
 
+    /**
+     * 2026-12-20 NamuWiki repair rules: per-window repair state — at most one
+     * owner player plus that owner's single 1 s board timer
+     * ({@link WindowRepairRules#advanceRepair}). This replaces the old
+     * per-player {@code sneakRepairNextAt} timer, which let several players
+     * repair the same window in parallel and sped it up.
+     */
+    private final Map<String, WindowRepairRules.RepairState> windowRepairStates = new HashMap<>();
+    /** Session that {@link #windowRepairStates} belongs to; state is reset when a new session starts. */
+    private GameSession windowRepairSession;
+
     /** Nearest window (by any board block) within {@code radius}, or null. */
     protected WindowRuntime nearestWindowTo(final Location loc, final double radius) {
         WindowRuntime best = null;
@@ -290,6 +301,16 @@ public abstract class MapRuntime extends HudManager {
                 feedback(player, "+" + result.reward() + " G  Window repaired"
                         + (result.brokenBoards() == 0 ? " (fully repaired)" : " (" + result.brokenBoards() + " broken left)"),
                         NamedTextColor.GREEN);
+                // 2026-12-20 09:xx feedback ("修窗户显示的金币也应该显示在聊天栏
+                // 中"): the repair reward is already credited by
+                // repairWindowBoard — including the Double Gold multiplier
+                // (10 G -> 20 G) — so also send the standard gold chat line
+                // "+10 Gold" / "+20 Gold" (gold colour, no running-balance
+                // suffix, no Critical Hit / source tag, matching other gold
+                // lines). The actionbar "Window repaired" feedback stays.
+                if (result.reward() > 0L) {
+                    sendGoldChat(player, result.reward(), false);
+                }
                 updateHud();
             }
             case NO_DAMAGE -> feedback(player, "This window is intact.", NamedTextColor.YELLOW);
@@ -421,88 +442,162 @@ public abstract class MapRuntime extends HudManager {
     }
 
     /**
-     * Shift-to-repair: every 10 ticks, any participant who is sneaking and
-     * standing next to a damaged window (within 2.5 blocks of its repair
-     * carpet trigger) repairs one board. This replaces the old right-click
-     * repair so sneaking matches the original Zombies control.
+     * Shift-to-repair, aligned with the NamuWiki original rules (2026-12-20):
+     * hold sneak for 1 s → one board repaired and +10 G.
+     *
+     * <ul>
+     *   <li><b>Range about 1 m</b> ({@link WindowRepairRules#withinRepairRange}):
+     *       horizontal distance to the repair-trigger block centre ≤ 1.0, feet
+     *       on the trigger's floor / the floor right next to it. Replaces the
+     *       old 2.5-block radius.</li>
+     *   <li><b>Blocked only by a zombie that can break this window</b>
+     *       ({@link #windowUnderAttack} → {@link WindowRepairRules#canBreakWindow}):
+     *       a live tracked zombie on the EXTERIOR side within
+     *       {@code windowBreakRadius} of an intact board of this window (break
+     *       cooldown irrelevant). Interior zombies (inside the room) and
+     *       distant zombies never block — you can still repair with enemies
+     *       inside. The old “any zombie within 4 blocks of the player”
+     *       interrupt is gone.</li>
+     *   <li><b>One repairer per window</b> ({@link WindowRepairRules#advanceRepair}):
+     *       the window has one owner (current owner kept while eligible; when
+     *       free, the nearest eligible sneaker claims it, ties by participant
+     *       order). Other players squatting at the same window are silently
+     *       ignored — no extra progress, no gold. Only the owner's 1 s timer
+     *       advances, so four players at one window still repair one board per
+     *       second in total.</li>
+     *   <li>1 s per board: first board after a 1 s preamble, then one per second
+     *       while the owner stays sneaking in range. The +10 G reward (Double
+     *       Gold ×2) and the gold chat line come from
+     *       {@link GameSession#repairWindowBoard} / {@code handleWindowClick}.</li>
+     *   <li>[remake] A blocking zombie resets the window's progress (owner and
+     *       timer cleared). The first tick of a blocking episode sends one red
+     *       “Repair blocked — zombies are breaking this window!” plus a
+     *       villager-no sound to the (would-be) repairer; further blocked ticks
+     *       do not repeat it.</li>
+     * </ul>
      */
     protected void tickSneakRepairs() {
         if (session == null || session.getPhase() != GamePhase.RUNNING || activeWorld == null || activeMap == null) {
             return;
         }
+        // A new game gets a fresh GameSession: drop the previous game's
+        // per-window owners/timers (this also covers cleanup paths without
+        // touching the old sneakRepairNextAt cleanup hooks).
+        if (windowRepairSession != session) {
+            windowRepairStates.clear();
+            windowRepairSession = session;
+        }
         final long now = System.currentTimeMillis();
-        for (final Player player : onlineParticipants()) {
-            final UUID pid = player.getUniqueId();
-            if (!player.isSneaking()) {
-                sneakRepairNextAt.remove(pid);
+        // Forget windows that are no longer damaged (repaired / missing) so a
+        // future break of the same window starts with a fresh owner + 1 s timer.
+        windowRepairStates.keySet().removeIf(id -> {
+            final WindowRuntime rt = windowRuntimes.get(id);
+            return rt == null || rt.remainingIntact() == rt.totalBoards();
+        });
+        for (final WindowDefinition window : activeMap.windows()) {
+            final WindowRuntime runtime = windowRuntimes.get(window.id());
+            if (runtime == null || runtime.totalBoards() == 0
+                    || runtime.remainingIntact() == runtime.totalBoards()) {
+                windowRepairStates.remove(window.id());
                 continue;
             }
-            final GamePlayer gp = session.getPlayer(pid);
-            if (gp == null || gp.isDowned()) {
-                sneakRepairNextAt.remove(pid);
-                continue;
-            }
-            WindowDefinition best = null;
-            double bestDist = 2.5 * 2.5;
-            for (final WindowDefinition window : activeMap.windows()) {
-                final WindowRuntime runtime = windowRuntimes.get(window.id());
-                if (runtime == null || runtime.remainingIntact() == runtime.totalBoards()) {
+            // Eligible = online participant, sneaking, not downed, within 1 m of
+            // this window's repair trigger. Ordered nearest-first (ties keep the
+            // session participant order), so a free window goes to the closest
+            // sneaker.
+            final BlockPos trigger = window.trigger();
+            final List<UUID> candidates = new ArrayList<>();
+            for (final GamePlayer gp : session.getPlayers()) {
+                final Player p = Bukkit.getPlayer(gp.getUuid());
+                if (p == null || !p.isOnline() || !p.isSneaking() || gp.isDowned()) {
                     continue;
                 }
-                final BlockPos trigger = window.trigger();
-                final double dx = player.getLocation().getX() - trigger.centerX();
-                final double dy = player.getLocation().getY() - trigger.y();
-                final double dz = player.getLocation().getZ() - trigger.centerZ();
-                final double d = dx * dx + dy * dy + dz * dz;
-                if (d <= bestDist) {
-                    bestDist = d;
-                    best = window;
+                final Location loc = p.getLocation();
+                if (WindowRepairRules.withinRepairRange(loc.getX(), loc.getY(), loc.getZ(),
+                        trigger.x(), trigger.y(), trigger.z())) {
+                    candidates.add(gp.getUuid());
                 }
             }
-            if (best == null) {
-                sneakRepairNextAt.remove(pid);
-                continue;
+            if (candidates.size() > 1) {
+                candidates.sort(java.util.Comparator.comparingDouble(pid -> {
+                    final Player p = Bukkit.getPlayer(pid);
+                    if (p == null) {
+                        return Double.MAX_VALUE;
+                    }
+                    final Location l = p.getLocation();
+                    final double dx = l.getX() - trigger.centerX();
+                    final double dz = l.getZ() - trigger.centerZ();
+                    return dx * dx + dz * dz;
+                }));
             }
-            // 2026-12-19 user feedback: a zombie close to the repairing player
-            // must interrupt the repair. `remove` returning non-null means a
-            // repair session was actually in progress, so the failure message
-            // is not spammed on every tick.
-            if (hasZombieNear(player.getLocation(), WINDOW_REPAIR_INTERRUPT_RADIUS)) {
-                if (sneakRepairNextAt.remove(pid) != null) {
-                    feedback(player, "Repair interrupted — zombies are nearby!", NamedTextColor.RED);
-                    player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.8f, 1.0f);
+            final boolean blocked = windowUnderAttack(runtime);
+            final WindowRepairRules.RepairTick tick = WindowRepairRules.advanceRepair(
+                    windowRepairStates.get(window.id()), candidates, blocked, now);
+            if (tick.outcome() == WindowRepairRules.RepairOutcome.IDLE) {
+                windowRepairStates.remove(window.id());
+            } else {
+                windowRepairStates.put(window.id(), tick.state());
+            }
+            if (tick.started() && tick.actor() != null) {
+                final Player owner = Bukkit.getPlayer(tick.actor());
+                if (owner != null) {
+                    // User feedback: the crouch/repair sound plays as soon as the
+                    // player starts repairing (not only when the board pops).
+                    playWorldSound(owner.getLocation(), Sound.ENTITY_ZOMBIE_ATTACK_WOODEN_DOOR, 0.9f, 1.5f);
                 }
-                continue;
             }
-            // Require 1s of continuous sneaking before the first repair, then
-            // one board per second while Shift stays held.
-            final long nextAt = sneakRepairNextAt.getOrDefault(pid, 0L);
-            if (nextAt == 0L) {
-                sneakRepairNextAt.put(pid, now + 1000L);
-                // User feedback: the repair sound must play as soon as the
-                // player crouches (not only after the 1 s preamble).
-                playWorldSound(player.getLocation(), Sound.ENTITY_ZOMBIE_ATTACK_WOODEN_DOOR, 0.9f, 1.5f);
-                continue;
+            if (tick.notifyBlocked() && tick.actor() != null) {
+                final Player target = Bukkit.getPlayer(tick.actor());
+                if (target != null) {
+                    feedback(target, "Repair blocked — zombies are breaking this window!", NamedTextColor.RED);
+                    target.playSound(target.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.8f, 1.0f);
+                }
             }
-            if (now >= nextAt) {
-                handleWindowClick(player, gp, best);
-                sneakRepairNextAt.put(pid, now + 1000L);
+            if (tick.outcome() == WindowRepairRules.RepairOutcome.REPAIR && tick.actor() != null) {
+                final Player owner = Bukkit.getPlayer(tick.actor());
+                final GamePlayer gp = session.getPlayer(tick.actor());
+                if (owner != null && gp != null) {
+                    handleWindowClick(owner, gp, window);
+                }
             }
         }
     }
 
-    /** True when any live tracked zombie is within {@code radius} of {@code loc}. */
-    private boolean hasZombieNear(final Location loc, final double radius) {
-        if (loc == null || zombies.isEmpty()) {
+    /**
+     * Whether any live tracked zombie is in a “can break this window” state for
+     * {@code runtime}: NOT on the interior side of the window and within
+     * {@code windowBreakRadius} of at least one intact board of this window
+     * ({@link WindowRepairRules#canBreakWindow}).
+     *
+     * <p>2026-12-20 NamuWiki: “적들이 창문을 부술 수 있는 상태에서는 수리되지
+     * 않는다” — enemies that can break the window block the repair, but enemies
+     * INSIDE the room do not (the original still lets you repair with zombies
+     * inside), and distant enemies do not either. A zombie waiting out its
+     * break cooldown next to the boards still counts (the cooldown is not
+     * consulted). The window-break loop in ZombieManager uses the same
+     * predicate, so an interior zombie neither blocks nor breaks.</p>
+     */
+    protected boolean windowUnderAttack(final WindowRuntime runtime) {
+        if (runtime == null || runtime.remainingIntact() == 0 || zombies.isEmpty()) {
             return false;
         }
-        final double radiusSq = radius * radius;
+        final List<BlockPos> intactBoards = new ArrayList<>();
+        for (int i = 0; i < runtime.positions.size(); i++) {
+            if (!runtime.broken[i]) {
+                intactBoards.add(runtime.positions.get(i));
+            }
+        }
+        if (intactBoards.isEmpty()) {
+            return false;
+        }
         for (final TrackedZombie tracked : zombies.values()) {
             final LivingEntity entity = tracked.entity();
             if (entity == null || !entity.isValid() || entity.isDead() || entity.getHealth() <= 0.0) {
                 continue;
             }
-            if (entity.getLocation().distanceSquared(loc) <= radiusSq) {
+            final Location loc = entity.getLocation();
+            if (WindowRepairRules.canBreakWindow(isInteriorSide(runtime, loc),
+                    loc.getX(), loc.getY(), loc.getZ(), intactBoards, windowBreakRadius)) {
                 return true;
             }
         }

@@ -18,9 +18,12 @@ import java.util.UUID;
 
 /**
  * HITSCAN: one precise crosshair ray per trigger pull (Pistol, Rifle, Gold
- * Digger, Ultimate Rifle and their forms). A shot whose aim vector points
- * upward by at least {@link CombatRules#CRIT_MIN_AIM_Y} is a critical hit:
- * 1.5x damage and 1.5x hit gold under the documented [remake] approximation.
+ * Digger, Ultimate Rifle and their forms). These weapons have no spread, so
+ * the projectile's own launch direction IS the aim vector; a shot whose
+ * direction points upward by at least {@link CombatRules#CRIT_MIN_AIM_Y} is a
+ * critical hit: 1.5x damage and 1.5x hit gold under the documented [remake]
+ * approximation. (2026-12-20: critical is defined on the projectile's own
+ * post-spread direction; for zero-spread weapons direction.y == aim.y.)
  */
 public final class HitscanBehavior implements WeaponBehavior {
     @Override
@@ -30,6 +33,9 @@ public final class HitscanBehavior implements WeaponBehavior {
         final PelletTrace trace = ctx.tracePellet(eye, aim);
         final Entity hitEntity = trace.entityHit() == null ? null : trace.entityHit().getHitEntity();
         final Map<UUID, HitAccumulator> hits = new LinkedHashMap<>();
+        // Zero-spread weapon: the projectile's own direction equals the aim
+        // vector, so aim.getY() IS the projectile direction's y (2026-12-20
+        // critical follows the projectile's own launch direction).
         final boolean critical = CombatRules.isCriticalShot(aim.getY());
         final double baseDamage = critical ? CombatRules.criticalDamage(type.getDamage()) : type.getDamage();
         final long baseGold = CombatRules.hitGold(type.getHitGold(), critical, false);
