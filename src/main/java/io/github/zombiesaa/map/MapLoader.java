@@ -84,9 +84,14 @@ public final class MapLoader {
                 ghastSpawnPoints);
     }
 
-    /** Default AA Lucky Chest pool with the M3 base weapons + both AA skills. */
+    /**
+     * Default AA Lucky Chest pool: both AA skills + the six weapons that are
+     * NOT sold at a normal shop. 2026-12-20 10:53 user feedback: "Lucky Chest
+     * 不应该包含已经正常售卖的武器 比如普通步枪 霰弹枪" — the base Rifle and
+     * Shotgun have 500 G shops at the Park Entrance, so they are excluded.
+     */
     public static List<String> defaultLuckyChestPool() {
-        return List.of("skill:heal", "skill:lightning_rod", "weapon:rifle", "weapon:shotgun",
+        return List.of("skill:heal", "skill:lightning_rod",
                 "weapon:flamethrower", "weapon:gold_digger", "weapon:puncher", "weapon:zapper",
                 "weapon:rainbow_rifle", "weapon:double_barrel_shotgun");
     }

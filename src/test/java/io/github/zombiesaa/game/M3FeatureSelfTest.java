@@ -2,6 +2,7 @@ package io.github.zombiesaa.game;
 
 import io.github.zombiesaa.components.PerkType;
 import io.github.zombiesaa.components.PowerUpType;
+import io.github.zombiesaa.weapon.BurstSoundRules;
 import io.github.zombiesaa.weapon.HeldFireCadence;
 import io.github.zombiesaa.weapon.ShotBehavior;
 import io.github.zombiesaa.weapon.WeaponFamily;
@@ -77,7 +78,32 @@ public final class M3FeatureSelfTest {
         testSkillGoldAndFeedbackText();
         testInstaKillImmunityAndArmorReduction();
         testPerProjectileCritical();
+        testBurstSounds();
         System.out.println("M3_SELFTEST_PASS=" + passed);
+    }
+
+    /**
+     * 2026-12-20 10:53 user feedback: "手枪超进化后 二连发应当有两次音效
+     * 实机听感只有一次". Every follow-up round of a burst now plays at full
+     * volume with a progressively lower pitch, and the rounds are spaced
+     * 2 ticks (100 ms) apart instead of 1 tick (50 ms).
+     */
+    private static void testBurstSounds() {
+        eq(2L, GameRuntimeBase.MULTI_SHOT_BURST_TICKS,
+                "burst rounds are spaced 2 ticks (100 ms) so each shot is audible");
+        close(1.0, BurstSoundRules.burstVolumeScale(1), "first follow-up plays at full volume");
+        close(1.0, BurstSoundRules.burstVolumeScale(2), "second follow-up plays at full volume");
+        close(1.0, BurstSoundRules.burstVolumeScale(0), "non-positive index behaves like round 1");
+        close(1.0, BurstSoundRules.burstPitchScale(1), "first follow-up keeps the normal pitch");
+        close(0.90, BurstSoundRules.burstPitchScale(2), "second follow-up is 10% lower");
+        close(0.80, BurstSoundRules.burstPitchScale(3), "third follow-up is 20% lower");
+        check(BurstSoundRules.burstPitchScale(2) < BurstSoundRules.burstPitchScale(1),
+                "follow-up pitch decreases monotonically");
+        check(BurstSoundRules.burstPitchScale(4) <= BurstSoundRules.burstPitchScale(3),
+                "follow-up pitch never increases");
+        check(BurstSoundRules.burstPitchScale(20) >= BurstSoundRules.MIN_FOLLOW_UP_PITCH,
+                "follow-up pitch respects the floor");
+        close(1.0, BurstSoundRules.burstPitchScale(0), "non-positive index pitch is 1.0");
     }
 
     private static void testCombatRules() {

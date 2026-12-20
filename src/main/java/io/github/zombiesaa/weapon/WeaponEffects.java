@@ -147,6 +147,19 @@ public abstract class WeaponEffects extends ZombieManager {
         }
     }
 
+    /**
+     * Burst-aware gun sound: {@code pitchScale} shifts every layer of the
+     * family sound so the follow-up rounds of one trigger pull are heard
+     * separately (2026-12-20 10:53, see {@link BurstSoundRules}).
+     */
+    public void playGunSound(final Player player, final Location eye, final WeaponType type,
+                              final float volumeScale, final float pitchScale) {
+        final WeaponFx fx = fx(type);
+        if (fx != null) {
+            fx.gunSound(player, eye, Math.max(0.0f, volumeScale), pitchScale);
+        }
+    }
+
     public void playHitSound(final Player player, final WeaponType type, final boolean critical) {
         final WeaponFx fx = fx(type);
         if (fx != null) {

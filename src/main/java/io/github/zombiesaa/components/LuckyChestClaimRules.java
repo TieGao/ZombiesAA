@@ -278,8 +278,9 @@ public final class LuckyChestClaimRules {
      * <p>Before the first pling ({@code notesPlayed == 0}) the chest already
      * shows pool item 0; each of the 20 roll pling notes advances to the next
      * pool entry in map order and wraps around ({@code notesPlayed % poolSize}).
-     * With the bundled 10-item AA pool the 20 notes therefore cycle the exhibit
-     * exactly twice. A non-positive pool size or note count yields index 0
+     * With the bundled 8-item AA pool (2026-12-20 10:53: the normally sold
+     * Rifle/Shotgun were removed) the 20 notes cycle the exhibit 2.5 times
+     * (20 % 8 = 4). A non-positive pool size or note count yields index 0
      * (the caller's single-item fallback).</p>
      */
     public static int rollDisplayIndex(final int notesPlayed, final int poolSize) {

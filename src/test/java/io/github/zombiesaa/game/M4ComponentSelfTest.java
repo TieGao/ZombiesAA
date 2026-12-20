@@ -1352,15 +1352,21 @@ public final class M4ComponentSelfTest {
                 "one real generic Ammo Refill point");
         eq(2L, map.components().stream().filter(c -> c.type() == ComponentType.WEAPON_SHOP).count(),
                 "two real weapon shops (Rifle + Shotgun)");
-        eq(10L, map.luckyChestPool().size(), "ten provisional Lucky Chest rewards");
+        // 2026-12-20 10:53 user feedback: "Lucky Chest 不应该包含已经正常售卖的武器
+        // 比如普通步枪 霰弹枪" — the base Rifle/Shotgun have 500 G shops, so the
+        // pool dropped from 10 to 8 rewards.
+        eq(8L, map.luckyChestPool().size(), "eight Lucky Chest rewards (no normally sold weapons)");
         check(map.luckyChestPool().contains("skill:heal")
                 && map.luckyChestPool().contains("skill:lightning_rod")
-                && map.luckyChestPool().contains("weapon:rifle")
-                && map.luckyChestPool().contains("weapon:shotgun")
+                && !map.luckyChestPool().contains("weapon:rifle")
+                && !map.luckyChestPool().contains("weapon:shotgun")
+                && map.luckyChestPool().contains("weapon:flamethrower")
+                && map.luckyChestPool().contains("weapon:gold_digger")
                 && map.luckyChestPool().contains("weapon:puncher")
+                && map.luckyChestPool().contains("weapon:zapper")
                 && map.luckyChestPool().contains("weapon:rainbow_rifle")
                 && map.luckyChestPool().contains("weapon:double_barrel_shotgun"),
-                "bundled Lucky Chest pool contains both skills and the M3 AA weapon families");
+                "Lucky Chest pool = both skills + the six non-shop weapons; rifle/shotgun removed");
         int extraTriggers = 0;
         for (final ComponentDefinition component : map.components()) {
             check(map.componentAt(component.trigger()).isPresent(), "trigger lookup " + component.id());

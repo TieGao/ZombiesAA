@@ -21,6 +21,23 @@ public final class RainbowRifleFx implements WeaponFx {
         player.playSound(eye, Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.14f * v, 1.85f);
     }
 
+    /**
+     * Burst-aware variant (2026-12-20 10:53): the Rainbow Rifle's 3-4 round
+     * burst pitches each round down by {@code pitchScale} so the individual
+     * shots are distinguishable.
+     */
+    @Override
+    public void gunSound(final Player player, final Location eye, final float volumeScale,
+                         final float pitchScale) {
+        final float v = Math.max(0.0f, volumeScale);
+        final float scale = Math.max(0.5f, pitchScale);
+        final float shotPitch = Math.min(2.0f, (1.82f + (float) (Math.random() * 0.10)) * scale);
+        player.playSound(eye, Sound.ENTITY_FIREWORK_ROCKET_BLAST, 0.46f * v, shotPitch);
+        player.playSound(eye, Sound.ITEM_CROSSBOW_SHOOT, 0.70f * v, shotPitch);
+        player.playSound(eye, Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.14f * v,
+                Math.min(2.0f, 1.85f * scale));
+    }
+
     @Override
     public void hitSound(final Player player, final boolean critical) {
         final Location at = player.getLocation();

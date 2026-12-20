@@ -162,6 +162,16 @@ public abstract class ZombieManager extends MapRuntime {
      */
     protected final Set<UUID> megaChainCubes = new HashSet<>();
 
+    /**
+     * Cube mobs that already got the one-time 2026-12-20 11:0x "ended up on the
+     * roof / outdoors" relocation, so the correction runs at most once per
+     * zombie instead of teleporting it every tick.
+     */
+    protected final Set<UUID> cubeRoofCorrected = new HashSet<>();
+
+    /** Feet Y above which a non-king cube is considered to have left the arena floor (roof). */
+    private static final int CUBE_ROOF_FEET_MAX_Y = 75;
+
     // -------------------------------------- R61+ special mobs (G-02, 2026-12-20)
     /**
      * Periodic special-mob effect state: tracked {@link ZombieKind#FIRE_LORD}
@@ -681,7 +691,7 @@ public abstract class ZombieManager extends MapRuntime {
         if (size <= 0) {
             return preferred;
         }
-        Location safe = findCubeSpace(preferred, size);
+        Location safe = findCubeSpace(preferred, size, true);
         if (safe != null) {
             return safe;
         }
@@ -689,7 +699,7 @@ public abstract class ZombieManager extends MapRuntime {
             for (int offset = 1; offset < points.size(); offset++) {
                 final SpawnPointDefinition p = points.get((index + offset) % points.size());
                 final Location candidate = new Location(activeWorld, p.x(), p.y(), p.z());
-                safe = findCubeSpace(candidate, size);
+                safe = findCubeSpace(candidate, size, true);
                 if (safe != null) {
                     return safe;
                 }
@@ -700,11 +710,17 @@ public abstract class ZombieManager extends MapRuntime {
         if (isLargeCube(kind) && !activeMap.giantSpawnPoints().isEmpty()) {
             final Location street = pickGiantSpawnLocation();
             if (street != null) {
-                safe = findCubeSpace(street, size);
+                safe = findCubeSpace(street, size, false);
                 return safe != null ? safe : street;
             }
         }
-        return preferred;
+        // Nothing validated: NEVER lift the cube up (that is how slimes ended up
+        // on the roof). Stay at the spawn point's own floor and let the regular
+        // growth/suffocation guards deal with a cramped column.
+        plugin.getLogger().fine("[cube] no interior column for " + kind.id()
+                + " near " + preferred + "; spawning at the spawn point floor");
+        return new Location(activeWorld, preferred.getX(), preferred.getY(), preferred.getZ(),
+                preferred.getYaw(), preferred.getPitch());
     }
 
     /**
@@ -715,6 +731,26 @@ public abstract class ZombieManager extends MapRuntime {
      * feet block has a solid floor. Returns null when no column fits.
      */
     private Location findCubeSpace(final Location origin, final int size) {
+        return findCubeSpace(origin, size, false);
+    }
+
+    /**
+     * Space search with the 2026-12-20 11:0x roof fix:
+     *
+     * <ul>
+     *   <li>{@code requireInterior == true} (every window / park-entrance
+     *       spawn): only the interior band ({@link CubeSpawnSafety#withinInteriorBand}:
+     *       at most 2 blocks up from the spawn point's floor) is considered, and
+     *       the column must have a solid ceiling within
+     *       {@link CubeSpawnSafety#CEILING_SCAN_BLOCKS} blocks above the
+     *       footprint's top. That prevents a blocked window from climbing
+     *       through the roof.</li>
+     *   <li>{@code requireInterior == false} (only the 12-block Mega kings on
+     *       the open street points): no ceiling requirement, but the upward
+     *       relocation is still capped at {@code MAX_RELOCATE_UP_BLOCKS}.</li>
+     * </ul>
+     */
+    private Location findCubeSpace(final Location origin, final int size, final boolean requireInterior) {
         if (origin == null || activeWorld == null) {
             return null;
         }
@@ -726,12 +762,34 @@ public abstract class ZombieManager extends MapRuntime {
         final int baseZ = (int) Math.floor(origin.getZ());
         for (int up = 0; up <= CubeSpawnSafety.MAX_RELOCATE_UP_BLOCKS; up++) {
             final int feetY = baseY + up;
-            if (cubeColumnClear(baseX, feetY, baseZ, edge, half, height)) {
+            if (requireInterior && !CubeSpawnSafety.withinInteriorBand(baseY, feetY)) {
+                break;
+            }
+            if (cubeColumnClear(baseX, feetY, baseZ, edge, half, height)
+                    && (!requireInterior || hasCeilingAbove(baseX, feetY + height, baseZ))) {
                 return new Location(activeWorld, baseX + 0.5, feetY, baseZ + 0.5,
                         origin.getYaw(), origin.getPitch());
             }
         }
         return null;
+    }
+
+    /**
+     * Whether there is a solid ceiling within
+     * {@link CubeSpawnSafety#CEILING_SCAN_BLOCKS} blocks above {@code topY}:
+     * an interior spawn must be under a roof, not under the open sky (the roof
+     * itself and any outdoor column are open-sky from a spawn footprint).
+     */
+    private boolean hasCeilingAbove(final int centerX, final int topY, final int centerZ) {
+        if (activeWorld == null) {
+            return false;
+        }
+        final boolean[] solid = new boolean[CubeSpawnSafety.CEILING_SCAN_BLOCKS];
+        for (int i = 0; i < solid.length; i++) {
+            final Block block = activeWorld.getBlockAt(centerX, topY + i, centerZ);
+            solid[i] = !block.getType().isAir() && block.getType().isSolid();
+        }
+        return CubeSpawnSafety.hasCeiling(solid);
     }
 
     /** True when the {@code edge × height × edge} footprint is passable and the block below is solid. */
@@ -1165,11 +1223,45 @@ public abstract class ZombieManager extends MapRuntime {
                 cubeNextGrowAt.remove(id);
                 cubeGrowAttempts.remove(id);
                 megaChainCubes.remove(id);
+                cubeRoofCorrected.remove(id);
                 clearRainbowVolleyState(id);
                 if (session.getPhase() == GamePhase.RUNNING && session.discardRemainingZombie()) {
                     removed = true;
                 }
                 continue;
+            }
+            // 2026-12-20 11:0x user feedback ("仍然会出现史莱姆刷在房顶上的问题"):
+            // spawn-time validation alone cannot fix a cube that already climbed
+            // out (e.g. grown in a corner and pushed up, or a legacy spawn). Any
+            // normal-size cube that is above the arena floor band or standing in
+            // an open-sky column is teleported back inside ONCE. Kings on the
+            // street spawn points are legitimately outdoors and are skipped.
+            if (isCubeKind(entry.getValue().kind()) && !isLargeCube(entry.getValue().kind())
+                    && !cubeRoofCorrected.contains(id)) {
+                final Location cubeLoc = entity.getLocation();
+                final int cubeFeetY = (int) Math.floor(cubeLoc.getY());
+                // Only an unambiguous height signal triggers the relocation: the
+                // arena floor is y≈71-73, so y >= 75 means it is on the roof or
+                // above it. (An open-sky test alone would misfire in tall indoor
+                // rooms, so it only shows up in the log line.)
+                final int cubeHeight = CubeSpawnSafety.heightBlocks(cubeSpawnSize(entry.getValue().kind()));
+                final boolean roofLevel = cubeFeetY >= CUBE_ROOF_FEET_MAX_Y;
+                final boolean openSky = !hasCeilingAbove((int) Math.floor(cubeLoc.getX()),
+                        cubeFeetY + cubeHeight, (int) Math.floor(cubeLoc.getZ()));
+                if (roofLevel) {
+                    cubeRoofCorrected.add(id);
+                    Location fixed = pickCubeSpawnLocation(entry.getValue().kind(), cubeLoc,
+                            activeMap == null ? List.of() : activeMap.spawnPoints(), 0);
+                    if (fixed != null && fixed.getY() < cubeLoc.getY() - 0.5) {
+                        entity.teleport(fixed);
+                        plugin.getLogger().fine("[cube] corrected roof cube "
+                                + entry.getValue().kind().id() + " from " + cubeLoc + " to " + fixed);
+                    } else {
+                        plugin.getLogger().fine("[cube] roof cube "
+                                + entry.getValue().kind().id() + " at " + cubeLoc
+                                + " (openSky=" + openSky + ") has no interior fallback");
+                    }
+                }
             }
             final long burnDeadline = burnUntil.getOrDefault(id, 0L);
             if (burnDeadline > 0L) {
@@ -1327,6 +1419,7 @@ public abstract class ZombieManager extends MapRuntime {
         cubeNextGrowAt.clear();
         cubeGrowAttempts.clear();
         megaChainCubes.clear();
+        cubeRoofCorrected.clear();
         specialMobNextAt.clear();
         deathKillerNames.clear();
         for (final TrackedZombie tracked : snapshot) {

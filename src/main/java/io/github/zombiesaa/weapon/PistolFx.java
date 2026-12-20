@@ -20,6 +20,23 @@ public final class PistolFx implements WeaponFx {
         player.playSound(eye, Sound.ENTITY_FIREWORK_ROCKET_BLAST, 0.22f * v, 1.80f);
     }
 
+    /**
+     * Burst-aware variant (2026-12-20 10:53 user feedback: the Ultimate
+     * Pistol's second shot must be audible). Every layer is pitched by
+     * {@code pitchScale} (clamped to the client's [0.5, 2.0] pitch range) so
+     * the two shots of one trigger pull are heard as two distinct bangs.
+     */
+    @Override
+    public void gunSound(final Player player, final Location eye, final float volumeScale,
+                         final float pitchScale) {
+        final float v = Math.max(0.0f, volumeScale);
+        final float scale = Math.max(0.5f, pitchScale);
+        final float shotPitch = Math.min(2.0f, (1.50f + (float) (Math.random() * 0.12)) * scale);
+        player.playSound(eye, Sound.ENTITY_IRON_GOLEM_HURT, 0.82f * v, shotPitch);
+        player.playSound(eye, Sound.ENTITY_FIREWORK_ROCKET_BLAST, 0.22f * v,
+                Math.min(2.0f, 1.80f * scale));
+    }
+
     @Override
     public void hitSound(final Player player, final boolean critical) {
         final Location at = player.getLocation();

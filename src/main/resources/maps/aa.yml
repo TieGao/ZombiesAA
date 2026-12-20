@@ -4063,8 +4063,6 @@ components:
 lucky-chest-pool:
 - skill:heal
 - skill:lightning_rod
-- weapon:rifle
-- weapon:shotgun
 - weapon:flamethrower
 - weapon:gold_digger
 - weapon:puncher

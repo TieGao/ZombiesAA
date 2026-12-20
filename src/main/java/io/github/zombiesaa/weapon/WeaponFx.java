@@ -33,6 +33,19 @@ public interface WeaponFx {
     void gunSound(Player player, Location eye, float volumeScale);
 
     /**
+     * Firing sound with an additional pitch multiplier — used by the
+     * follow-up rounds of a multi-round burst so every shot of one trigger
+     * pull is heard separately (2026-12-20 10:53 user feedback: the Ultimate
+     * Pistol's second shot was inaudible). The default implementation ignores
+     * {@code pitchScale} (families that do not need distinct burst shots keep
+     * their old sound); Pistol and Rainbow Rifle override it.
+     */
+    default void gunSound(final Player player, final Location eye, final float volumeScale,
+                          final float pitchScale) {
+        gunSound(player, eye, volumeScale);
+    }
+
+    /**
      * Hit/gold "ding" ({@code ENTITY_EXPERIENCE_ORB_PICKUP}) plus any
      * family-specific hit layer. On a critical hit the same sound ids play at
      * {@link #critPitch(float)} instead of the normal pitch.

@@ -33,7 +33,9 @@ public final class MapDefinition {
                          final List<RoundDefinition> rounds) {
         this(id, displayName, world, spawn, spawnConfirmed, spawnNote, maxPlayers, doors,
                 windows, spawnPoints, rounds, List.of(),
-                List.of("skill:heal", "skill:lightning_rod", "weapon:rifle", "weapon:shotgun"));
+                List.of("skill:heal", "skill:lightning_rod",
+                        "weapon:flamethrower", "weapon:gold_digger", "weapon:puncher", "weapon:zapper",
+                        "weapon:rainbow_rifle", "weapon:double_barrel_shotgun"));
     }
 
     public MapDefinition(final String id, final String displayName, final String world,

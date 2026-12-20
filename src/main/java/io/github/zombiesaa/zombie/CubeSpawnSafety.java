@@ -34,8 +34,24 @@ public final class CubeSpawnSafety {
      */
     public static final double DEFAULT_SAFE_MIN_Y = 50.0;
 
-    /** How many blocks upward a growing/spawning cube may be relocated to find room. */
-    public static final int MAX_RELOCATE_UP_BLOCKS = 8;
+    /**
+     * How many blocks upward a spawning cube may be relocated to find room.
+     * 2026-12-20 11:0x: this used to be 8, which let a blocked window column
+     * walk straight up through the Park Entrance roof and drop the slime on
+     * the roof ("仍然会出现史莱姆刷在房顶上的问题"). Interior window spawns are
+     * now capped at {@link #MAX_RELOCATE_UP_BLOCKS_INTERIOR}.
+     */
+    public static final int MAX_RELOCATE_UP_BLOCKS = 2;
+
+    /** Upward relocation budget for an interior (window) spawn: at most 2 blocks. */
+    public static final int MAX_RELOCATE_UP_BLOCKS_INTERIOR = 2;
+
+    /**
+     * How many blocks above a spawn footprint's top are scanned for a solid
+     * ceiling. An interior spawn must find at least one solid block in that
+     * band; an open-sky column (a roof or the outdoors) is rejected.
+     */
+    public static final int CEILING_SCAN_BLOCKS = 6;
 
     /** After this many failed growth space checks the zombie stops trying to grow. */
     public static final int MAX_GROW_RETRIES = 20;
@@ -100,6 +116,34 @@ public final class CubeSpawnSafety {
     /** True when {@code y} is below the safe arena floor (the zombie has fallen out). */
     public static boolean isFallen(final double y, final double safeMinY) {
         return y < safeMinY;
+    }
+
+    /**
+     * Whether {@code candidateFeetY} is inside the allowed interior band around
+     * the spawn point's own floor: at most one block down and at most
+     * {@link #MAX_RELOCATE_UP_BLOCKS_INTERIOR} blocks up. This is what stops a
+     * blocked window column from climbing onto the roof.
+     */
+    public static boolean withinInteriorBand(final int originFeetY, final int candidateFeetY) {
+        return candidateFeetY >= originFeetY - 1
+                && candidateFeetY <= originFeetY + MAX_RELOCATE_UP_BLOCKS_INTERIOR;
+    }
+
+    /**
+     * True when at least one layer of {@code solidAbove} is solid — i.e. the
+     * column has a ceiling and is indoors. A null or empty array (nothing
+     * scanned, or open sky) is {@code false}.
+     */
+    public static boolean hasCeiling(final boolean[] solidAbove) {
+        if (solidAbove == null) {
+            return false;
+        }
+        for (final boolean solid : solidAbove) {
+            if (solid) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** True while a blocked growth still has retries left. */

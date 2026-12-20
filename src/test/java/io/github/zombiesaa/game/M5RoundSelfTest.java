@@ -1247,6 +1247,20 @@ public final class M5RoundSelfTest {
         check(CubeSpawnSafety.withinGrowRetryBudget(0), "0 retries still allowed");
         check(CubeSpawnSafety.withinGrowRetryBudget(CubeSpawnSafety.MAX_GROW_RETRIES - 1), "last retry allowed");
         check(!CubeSpawnSafety.withinGrowRetryBudget(CubeSpawnSafety.MAX_GROW_RETRIES), "retry budget exhausted");
+        // 2026-12-20 11:0x roof-spawn fix: interior spawns may only move a
+        // little vertically and must be under a ceiling, so a blocked window
+        // column can no longer climb onto the Park Entrance roof.
+        eq(2, CubeSpawnSafety.MAX_RELOCATE_UP_BLOCKS_INTERIOR, "interior spawn lifts at most 2 blocks");
+        check(CubeSpawnSafety.CEILING_SCAN_BLOCKS >= 4, "ceiling is scanned over several blocks");
+        check(CubeSpawnSafety.withinInteriorBand(71, 71), "same floor is inside the band");
+        check(CubeSpawnSafety.withinInteriorBand(71, 72), "one block up is inside the band");
+        check(CubeSpawnSafety.withinInteriorBand(71, 73), "two blocks up is inside the band");
+        check(!CubeSpawnSafety.withinInteriorBand(71, 74), "three blocks up leaves the interior band (roof)");
+        check(CubeSpawnSafety.withinInteriorBand(71, 70), "one block down is allowed");
+        check(!CubeSpawnSafety.withinInteriorBand(71, 69), "two blocks down is rejected");
+        check(CubeSpawnSafety.hasCeiling(new boolean[] {false, false, true}), "a solid layer above is a ceiling");
+        check(!CubeSpawnSafety.hasCeiling(new boolean[] {false, false, false}), "open sky is not a ceiling");
+        check(!CubeSpawnSafety.hasCeiling(null), "null ceiling scan is rejected");
     }
 
     // -------------------------------- 18:0x Ghast ring spawn points (bundled)

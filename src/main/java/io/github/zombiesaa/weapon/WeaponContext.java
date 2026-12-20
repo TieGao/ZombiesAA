@@ -115,6 +115,13 @@ public interface WeaponContext {
 
     void playGunSound(Player player, Location eye, WeaponType type, float volumeScale);
 
+    /**
+     * Burst follow-up gun sound with an extra pitch multiplier so each round of
+     * one trigger pull is audible on its own (2026-12-20 10:53: the Ultimate
+     * Pistol's second shot was not heard). See {@link BurstSoundRules}.
+     */
+    void playGunSound(Player player, Location eye, WeaponType type, float volumeScale, float pitchScale);
+
     void spawnMuzzleEffect(Location muzzle, Vector direction, WeaponType type);
 
     void drawParticleLine(Location from, Location to, double spacing, Particle particle);

@@ -195,15 +195,18 @@ public abstract class GameRuntimeBase {
     public static final double PUNCHER_SPLASH_RADIUS = 4.0;
 
     /**
-     * Rainbow Rifle / Ultimate Pistol burst cadence: one projectile per server
-     * tick (50 ms), so a 2/3/4-shot burst spans 50/100/150 ms. The sources do
-     * not publish an inter-projectile delay; 50 ms is a [remake] value chosen
-     * so even the 4-round Rainbow III burst completes within its 0.20 s
-     * trigger cadence. One trigger pull pays for all of its rounds up front
-     * and starts the normal weapon cooldown; the burst only determines how
-     * those paid-for projectiles are delivered.
+     * Rainbow Rifle / Ultimate Pistol burst cadence: one projectile per
+     * <b>2</b> server ticks (100 ms), so a 2/3/4-shot burst spans
+     * 100/200/300 ms. The sources do not publish an inter-projectile delay;
+     * 100 ms is a {@code [remake]} value (2026-12-20 10:53 user feedback: the
+     * Ultimate Pistol's two shots must each be audible — at 50 ms the two
+     * gun sounds merged into one) and still keeps even the 4-round Rainbow III
+     * burst (300 ms) inside its 0.20 s trigger cadence window. One trigger pull
+     * pays for all of its rounds up front and starts the normal weapon
+     * cooldown; the burst only determines how those paid-for projectiles are
+     * delivered.
      */
-    public static final long MULTI_SHOT_BURST_TICKS = 1L;
+    public static final long MULTI_SHOT_BURST_TICKS = 2L;
 
     /**
      * Rainbow Rifle trail palette. Uses colored dust with a from→to color

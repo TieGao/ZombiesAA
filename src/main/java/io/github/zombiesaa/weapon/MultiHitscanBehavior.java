@@ -114,9 +114,15 @@ public final class MultiHitscanBehavior implements WeaponBehavior {
         final PelletTrace trace = ctx.tracePellet(eye, direction);
         final Entity hitEntity = trace.entityHit() == null ? null : trace.entityHit().getHitEntity();
         if (!firstShot) {
-            // Follow-up rounds reuse the family's layered shot sound at a
-            // slightly lower volume instead of one generic crossbow ping.
-            ctx.playGunSound(player, eye, type, 0.62f);
+            // 2026-12-20 10:53 user feedback ("手枪超进化后 二连发应当有两次音效
+            // 实机听感只有一次"): every follow-up round now plays the family
+            // sound at FULL volume with a slightly lower pitch (BurstSoundRules),
+            // so the two shots of one trigger pull are heard separately. The
+            // rounds are also spaced 2 ticks (100 ms) apart — see
+            // GameRuntimeBase.MULTI_SHOT_BURST_TICKS.
+            ctx.playGunSound(player, eye, type,
+                    BurstSoundRules.burstVolumeScale(shotIndex),
+                    BurstSoundRules.burstPitchScale(shotIndex));
             ctx.spawnMuzzleEffect(muzzle, direction, type);
         }
         if (hitEntity instanceof LivingEntity target && target.isValid()
