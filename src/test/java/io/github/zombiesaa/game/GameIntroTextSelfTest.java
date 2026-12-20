@@ -47,32 +47,43 @@ public final class GameIntroTextSelfTest {
         eq("僵尸末日", GameIntroText.title(GameIntroText.ZH), "Chinese title");
         eq("ZOMBIES", GameIntroText.lobbyHeader(GameIntroText.EN), "English sidebar header is all-caps ZOMBIES");
         eq("僵尸末日", GameIntroText.lobbyHeader(GameIntroText.ZH), "Chinese sidebar header");
-        eq("Playing ZOMBIES on MC.HYPIXEL.NET", GameIntroText.bossBarText(GameIntroText.EN),
-                "English intro bossbar plain text");
-        eq("在MC.HYPIXEL.NET体验僵尸末日", GameIntroText.bossBarText(GameIntroText.ZH),
-                "Chinese intro bossbar plain text");
-        eq("www.hypixel.net", GameIntroText.WEBSITE, "website footer");
+        // 2026-12-20 second correction: the MC.HYPIXEL.NET address is gone.
+        eq("Playing ZOMBIES", GameIntroText.bossBarText(GameIntroText.EN),
+                "English intro bossbar plain text (no server address)");
+        eq("体验僵尸末日", GameIntroText.bossBarText(GameIntroText.ZH),
+                "Chinese intro bossbar plain text (no server address)");
+        check(!GameIntroText.bossBarText(GameIntroText.EN).contains("HYPIXEL")
+                        && !GameIntroText.bossBarText(GameIntroText.ZH).contains("HYPIXEL")
+                        && !GameIntroText.bossBarText(GameIntroText.EN).contains("MC."),
+                "bossbar text no longer contains the Hypixel server address");
 
-        // ---- 4 rotating quotes: exact A-level English + Chinese, [remake] ones ----
-        eq(4, GameIntroText.quoteCount(), "four rotating quotes");
+        // ---- 3 quotes, strictly paired (2026-12-20 09:23 user correction:
+        //      only the Your nightmare comes true. / 害怕吧。 pair was removed) ----
+        eq(3, GameIntroText.quoteCount(), "three rotating quotes");
         eq(List.of(
                 "Be afraid.",
                 "The fallen have come back for their revenge.",
-                "Your nightmare comes true.",
                 "What should you be most afraid of? The dead... or the living?"),
                 GameIntroText.quotes(GameIntroText.EN), "English quote list");
         eq(List.of(
-                "害怕吧。",
+                "你的梦魇将会化为现实。",
                 "堕落之人就此回归，不为别的，只为了报仇。",
-                "你的梦魇将化为现实。",
                 "你最该害怕的是什么？是死者……还是生者？"),
                 GameIntroText.quotes(GameIntroText.ZH), "Chinese quote list");
-        eq("Be afraid.", GameIntroText.quoteFor(GameIntroText.EN, 0), "EN quote 0 = A-level Be afraid.");
+        eq("Be afraid.", GameIntroText.quoteFor(GameIntroText.EN, 0), "EN quote 0 = Be afraid.");
+        eq("你的梦魇将会化为现实。", GameIntroText.quoteFor(GameIntroText.ZH, 0),
+                "ZH quote 0 = 你的梦魇将会化为现实。 (Be afraid. per user)");
         eq("The fallen have come back for their revenge.", GameIntroText.quoteFor(GameIntroText.EN, 1),
                 "EN quote 1 = A-level Alien Arcadium line");
         eq("堕落之人就此回归，不为别的，只为了报仇。", GameIntroText.quoteFor(GameIntroText.ZH, 1),
-                "ZH quote 1 = A-level Alien Arcadium line");
-        eq("你的梦魇将化为现实。", GameIntroText.quoteFor(GameIntroText.ZH, 2), "ZH quote 2 = A-level");
+                "ZH quote 1 = revenge line per user");
+        eq("What should you be most afraid of? The dead... or the living?",
+                GameIntroText.quoteFor(GameIntroText.EN, 2), "EN quote 2 = third line kept");
+        eq("你最该害怕的是什么？是死者……还是生者？", GameIntroText.quoteFor(GameIntroText.ZH, 2),
+                "ZH quote 2 = third line kept");
+        check(!GameIntroText.quotes(GameIntroText.EN).contains("Your nightmare comes true.")
+                        && !GameIntroText.quotes(GameIntroText.ZH).contains("害怕吧。"),
+                "only the Your nightmare comes true. / 害怕吧。 pair is removed");
 
         // One index per game must select the matching translation for every player.
         for (int i = 0; i < GameIntroText.quoteCount(); i++) {
@@ -81,11 +92,14 @@ public final class GameIntroTextSelfTest {
             eq(GameIntroText.quotes(GameIntroText.ZH).get(i), GameIntroText.quoteFor(GameIntroText.ZH, i),
                     "ZH index " + i);
         }
-        eq("Be afraid.", GameIntroText.quoteFor(GameIntroText.EN, 4), "quote index wraps (4 -> 0)");
+        eq("Be afraid.", GameIntroText.quoteFor(GameIntroText.EN, 3), "quote index wraps (3 -> 0)");
+        eq("你的梦魇将会化为现实。", GameIntroText.quoteFor(GameIntroText.ZH, 3), "ZH quote index wraps (3 -> 0)");
+        eq("The fallen have come back for their revenge.", GameIntroText.quoteFor(GameIntroText.EN, 4),
+                "quote index wraps (4 -> 1)");
         eq("What should you be most afraid of? The dead... or the living?",
-                GameIntroText.quoteFor(GameIntroText.EN, -1), "negative quote index wraps (-1 -> 3)");
+                GameIntroText.quoteFor(GameIntroText.EN, -1), "negative quote index wraps (-1 -> 2)");
         eq("你最该害怕的是什么？是死者……还是生者？", GameIntroText.quoteFor(GameIntroText.ZH, -1),
-                "negative Chinese quote index wraps (-1 -> 3)");
+                "negative Chinese quote index wraps (-1 -> 2)");
 
         // ---- client locale -> language (player.locale().getLanguage() startsWith "zh") ----
         eq("zh", GameIntroText.languageFor(Locale.SIMPLIFIED_CHINESE), "zh_CN -> Chinese");
@@ -104,7 +118,7 @@ public final class GameIntroTextSelfTest {
         // ---- waiting-lobby sidebar body rows, English ----
         final List<String> en = GameIntroText.waitingLobbyBodyLines(
                 GameIntroText.EN, "12/19/26", "aa", "Alien Arcadium", 4, 4, 17);
-        eq(8, en.size(), "English waiting-lobby body = 8 rows (5 content + 3 blanks)");
+        eq(6, en.size(), "English waiting-lobby body = 6 rows (4 content + 2 blanks; no website)");
         eq("12/19/26", stripFormatting(en.get(0)), "EN row 0 = date");
         check(en.get(0).startsWith("\u00a77"), "EN date is gray");
         eq("", stripFormatting(en.get(1)), "EN row 1 = blank spacer");
@@ -118,14 +132,13 @@ public final class GameIntroTextSelfTest {
         eq("Starting in 17s", stripFormatting(en.get(5)), "EN row 5 = Starting in 17s");
         check(en.get(5).contains("\u00a7fStarting in \u00a7a17s"),
                 "EN Starting label white + value green: " + en.get(5));
-        eq("", stripFormatting(en.get(6)), "EN row 6 = blank spacer");
-        eq("www.hypixel.net", stripFormatting(en.get(7)), "EN row 7 = website");
-        check(en.get(7).startsWith("\u00a77"), "EN website is gray");
+        check(en.stream().noneMatch(row -> row.contains("hypixel.net") || row.contains("HYPIXEL")),
+                "EN lobby rows contain no website / server address");
 
         // ---- waiting-lobby sidebar body rows, Simplified Chinese ----
         final List<String> zh = GameIntroText.waitingLobbyBodyLines(
                 GameIntroText.ZH, "12/19/26", "aa", "Alien Arcadium", 1, 4, 20);
-        eq(8, zh.size(), "Chinese waiting-lobby body = 8 rows (5 content + 3 blanks)");
+        eq(6, zh.size(), "Chinese waiting-lobby body = 6 rows (4 content + 2 blanks; no website)");
         eq("12/19/26", stripFormatting(zh.get(0)), "ZH row 0 = date");
         eq("", stripFormatting(zh.get(1)), "ZH row 1 = blank spacer");
         eq("地图: 外星游乐园", stripFormatting(zh.get(2)), "ZH row 2 = 地图: 外星游乐园");
@@ -138,22 +151,20 @@ public final class GameIntroTextSelfTest {
         eq("即将开始: 20秒", stripFormatting(zh.get(5)), "ZH row 5 = 即将开始: 20秒");
         check(zh.get(5).contains("\u00a7f即将开始: \u00a7a20秒"),
                 "ZH Starting label white + value green: " + zh.get(5));
-        eq("", stripFormatting(zh.get(6)), "ZH row 6 = blank spacer");
-        eq("www.hypixel.net", stripFormatting(zh.get(7)), "ZH row 7 = website");
-        check(zh.get(7).startsWith("\u00a77"), "ZH website is gray");
+        check(zh.stream().noneMatch(row -> row.contains("hypixel.net") || row.contains("HYPIXEL")),
+                "ZH lobby rows contain no website / server address");
 
-        // The three spacer rows must be distinct scoreboard keys ("" x3 would collapse)
+        // The two spacer rows must be distinct scoreboard keys ("" x2 would collapse)
         // while all rendering blank.
         final Set<String> blanks = new HashSet<>();
         blanks.add(en.get(1));
         blanks.add(en.get(4));
-        blanks.add(en.get(6));
-        eq(3, blanks.size(), "three distinct blank-row strings (scoreboard keys must differ)");
+        eq(2, blanks.size(), "two distinct blank-row strings (scoreboard keys must differ)");
         for (final String blank : blanks) {
             eq("", stripFormatting(blank), "blank spacer renders empty: " + blank);
             check(!blank.isEmpty(), "blank spacer is a non-empty scoreboard key");
         }
-        eq(blanks.size(), Set.copyOf(new HashSet<>(List.of(zh.get(1), zh.get(4), zh.get(6)))).size(),
+        eq(blanks.size(), Set.copyOf(new HashSet<>(List.of(zh.get(1), zh.get(4)))).size(),
                 "Chinese uses the same distinct spacer keys");
 
         // ---- map display name: AA Chinese capture name, everything else falls back ----
@@ -185,6 +196,27 @@ public final class GameIntroTextSelfTest {
                 "Chinese start broadcast at the default 30 s");
         eq("游戏将在0秒后开始！", GameIntroText.startBroadcast(GameIntroText.ZH, -3),
                 "negative countdown clamps to 0");
+
+        // ---- HAT countdown tick sounds ONLY in the final 5 seconds ----
+        eq(5, GameIntroText.COUNTDOWN_TICK_SOUND_LAST_SECONDS, "last-seconds window is 5 s");
+        for (int left = 30; left >= 6; left--) {
+            check(!GameIntroText.isCountdownTickSoundSecond(left), "no HAT tick at " + left + "s left");
+        }
+        for (int left = 1; left <= 5; left++) {
+            check(GameIntroText.isCountdownTickSoundSecond(left), "HAT tick at " + left + "s left");
+        }
+        check(!GameIntroText.isCountdownTickSoundSecond(0), "no HAT tick at 0s");
+        check(!GameIntroText.isCountdownTickSoundSecond(-1), "no HAT tick for negative seconds");
+        int tickCount = 0;
+        for (int left = 30; left >= 1; left--) {
+            if (GameIntroText.isCountdownTickSoundSecond(left)) {
+                tickCount++;
+            }
+        }
+        eq(5, tickCount, "a 30 s countdown has exactly 5 HAT ticks (5,4,3,2,1)");
+        // Initial-tick rule: a countdown of <= 5 s sounds at t=0, a longer one does not.
+        check(GameIntroText.isCountdownTickSoundSecond(5) && GameIntroText.isCountdownTickSoundSecond(3)
+                && !GameIntroText.isCountdownTickSoundSecond(30), "initial tick only when starting <= 5 s");
 
         System.out.println("INTRO_SELFTEST_PASS=" + passed);
     }

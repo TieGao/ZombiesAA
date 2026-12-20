@@ -1206,16 +1206,21 @@ final class RuntimeSelfTest {
                 "Zombies".equals(GameIntroText.title(GameIntroText.EN))
                         && "僵尸末日".equals(GameIntroText.title(GameIntroText.ZH)),
                 "en=" + GameIntroText.title(GameIntroText.EN) + " zh=" + GameIntroText.title(GameIntroText.ZH));
-        check(lines, counts, "intro.quotes.four_and_aligned",
-                GameIntroText.quoteCount() == 4
+        // 2026-12-20 09:23 user correction (final): THREE quotes, strictly paired
+        // (only the Your nightmare comes true. / 害怕吧。 pair was removed):
+        // Be afraid. = 你的梦魇将会化为现实。/ revenge = 堕落之人... / 3rd = 你最该害怕的是什么？...
+        check(lines, counts, "intro.quotes.three_and_aligned",
+                GameIntroText.quoteCount() == 3
                         && "Be afraid.".equals(GameIntroText.quoteFor(GameIntroText.EN, 0))
-                        && "害怕吧。".equals(GameIntroText.quoteFor(GameIntroText.ZH, 0))
+                        && "你的梦魇将会化为现实。".equals(GameIntroText.quoteFor(GameIntroText.ZH, 0))
                         && "The fallen have come back for their revenge.".equals(
                                 GameIntroText.quoteFor(GameIntroText.EN, 1))
                         && "堕落之人就此回归，不为别的，只为了报仇。".equals(
                                 GameIntroText.quoteFor(GameIntroText.ZH, 1))
-                        && "Your nightmare comes true.".equals(GameIntroText.quoteFor(GameIntroText.EN, 2))
-                        && "你的梦魇将化为现实。".equals(GameIntroText.quoteFor(GameIntroText.ZH, 2)),
+                        && "What should you be most afraid of? The dead... or the living?".equals(
+                                GameIntroText.quoteFor(GameIntroText.EN, 2))
+                        && "你最该害怕的是什么？是死者……还是生者？".equals(
+                                GameIntroText.quoteFor(GameIntroText.ZH, 2)),
                 "quoteCount=" + GameIntroText.quoteCount());
         check(lines, counts, "intro.locale.zh_vs_en",
                 GameIntroText.ZH.equals(GameIntroText.languageFor(java.util.Locale.SIMPLIFIED_CHINESE))
@@ -1227,29 +1232,44 @@ final class RuntimeSelfTest {
         final List<String> lobbyZh = GameIntroText.waitingLobbyBodyLines(
                 GameIntroText.ZH, "12/19/26", "aa", "Alien Arcadium", 1, 4, 20);
         check(lines, counts, "intro.lobby.en_rows",
-                lobbyEn.size() == 8
+                lobbyEn.size() == 6
                         && "Map: Alien Arcadium".equals(lobbyEn.get(2).replaceAll("\u00a7.", ""))
                         && "Players: 4/4".equals(lobbyEn.get(3).replaceAll("\u00a7.", ""))
-                        && "Starting in 17s".equals(lobbyEn.get(5).replaceAll("\u00a7.", "")),
+                        && "Starting in 17s".equals(lobbyEn.get(5).replaceAll("\u00a7.", ""))
+                        && lobbyEn.stream().noneMatch(row -> row.contains("hypixel.net")),
                 "en=" + lobbyEn);
         check(lines, counts, "intro.lobby.zh_rows",
-                lobbyZh.size() == 8
+                lobbyZh.size() == 6
                         && "地图: 外星游乐园".equals(lobbyZh.get(2).replaceAll("\u00a7.", ""))
                         && "玩家: 1/4".equals(lobbyZh.get(3).replaceAll("\u00a7.", ""))
-                        && "即将开始: 20秒".equals(lobbyZh.get(5).replaceAll("\u00a7.", "")),
+                        && "即将开始: 20秒".equals(lobbyZh.get(5).replaceAll("\u00a7.", ""))
+                        && lobbyZh.stream().noneMatch(row -> row.contains("hypixel.net")),
                 "zh=" + lobbyZh);
         final net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer introPlain =
                 net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText();
         final Component introEn = io.github.zombiesaa.hud.HudManager.introBossBarTitle(GameIntroText.EN);
         final Component introZh = io.github.zombiesaa.hud.HudManager.introBossBarTitle(GameIntroText.ZH);
         check(lines, counts, "intro.bossbar.bilingual_titles",
-                "Playing ZOMBIES on MC.HYPIXEL.NET".equals(introPlain.serialize(introEn))
-                        && "在MC.HYPIXEL.NET体验僵尸末日".equals(introPlain.serialize(introZh)),
+                "Playing ZOMBIES".equals(introPlain.serialize(introEn))
+                        && "体验僵尸末日".equals(introPlain.serialize(introZh)),
                 "en=" + introPlain.serialize(introEn) + " zh=" + introPlain.serialize(introZh));
         check(lines, counts, "intro.chat.start_broadcast",
                 "The game starts in 30 seconds!".equals(GameIntroText.startBroadcast(GameIntroText.EN, 30))
                         && "游戏将在20秒后开始！".equals(GameIntroText.startBroadcast(GameIntroText.ZH, 20)),
                 "en/zh start broadcast");
+        // 2026-12-20 09:23 user feedback: the BLOCK_NOTE_BLOCK_HAT countdown tick
+        // sounds ONLY in the final 5 seconds (5,4,3,2,1); 30..6 and 0 are silent.
+        check(lines, counts, "intro.sound.last_five_seconds_only",
+                !GameIntroText.isCountdownTickSoundSecond(30)
+                        && !GameIntroText.isCountdownTickSoundSecond(6)
+                        && GameIntroText.isCountdownTickSoundSecond(5)
+                        && GameIntroText.isCountdownTickSoundSecond(4)
+                        && GameIntroText.isCountdownTickSoundSecond(3)
+                        && GameIntroText.isCountdownTickSoundSecond(2)
+                        && GameIntroText.isCountdownTickSoundSecond(1)
+                        && !GameIntroText.isCountdownTickSoundSecond(0)
+                        && !GameIntroText.isCountdownTickSoundSecond(-1),
+                "HAT sound seconds = {5,4,3,2,1} only");
         // Regression guard for the 2026-12-19 double-registration bug: every
         // M4Runtime @EventHandler must be registered exactly ONCE, otherwise
         // power-up pickups / menu clicks / lucky-chest claims run twice (the

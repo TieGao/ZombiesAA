@@ -138,10 +138,11 @@ public abstract class HudManager extends GameRuntimeBase {
     /**
      * One PINK waiting-lobby BossBar per player during the COUNTDOWN intro
      * phase (2026-12-20 feedback, English + Simplified-Chinese client
-     * screenshots): {@code Playing ZOMBIES on MC.HYPIXEL.NET} for English
-     * clients, {@code 在MC.HYPIXEL.NET体验僵尸末日} for Chinese clients. Kept
-     * separate from {@link #powerUpBars} (which only has data for active timed
-     * power-ups in RUNNING), so the two bars can never stack or overwrite.
+     * screenshots): {@code Playing ZOMBIES} for English clients,
+     * {@code 体验僵尸末日} for Chinese clients (the server address was removed
+     * on the user's second correction). Kept separate from
+     * {@link #powerUpBars} (which only has data for active timed power-ups in
+     * RUNNING), so the two bars can never stack or overwrite.
      */
     private final Map<UUID, IntroBarState> introBars = new HashMap<>();
 
@@ -207,8 +208,8 @@ public abstract class HudManager extends GameRuntimeBase {
                 // Player.locale(): language "zh" -> Chinese, otherwise English).
                 // The bold gold game name is the scoreboard objective's display
                 // name; the body has date / blank / Map / Players / blank /
-                // Starting in Ns / blank / www.hypixel.net. No gold rows, Time,
-                // Kills or Area during COUNTDOWN.
+                // Starting in Ns (no website row since the 2026-12-20 second
+                // correction). No gold rows, Time, Kills or Area during COUNTDOWN.
                 final String introLang = GameIntroText.languageFor(player.locale());
                 sidebarHeader = Component.text(GameIntroText.lobbyHeader(introLang), NamedTextColor.GOLD)
                         .decorate(TextDecoration.BOLD);
@@ -451,27 +452,24 @@ public abstract class HudManager extends GameRuntimeBase {
 
     /**
      * Title of the COUNTDOWN waiting-lobby bossbar, in the player's client
-     * language (2026-12-20 English + Simplified-Chinese screenshots):
+     * language (2026-12-20 English + Simplified-Chinese screenshots). The
+     * MC.HYPIXEL.NET server address was removed on the user's second
+     * correction ("服务器信息" = Hypixel address):
      * <ul>
-     *   <li>en — {@code Playing ZOMBIES on MC.HYPIXEL.NET}: {@code Playing } and
-     *       {@code  on } gold, {@code ZOMBIES} gold + bold,
-     *       {@code MC.HYPIXEL.NET} green + bold;</li>
-     *   <li>zh — {@code 在MC.HYPIXEL.NET体验僵尸末日}: {@code 在}/{@code 体验}
-     *       gold, {@code MC.HYPIXEL.NET} green + bold, {@code 僵尸末日} white.</li>
+     *   <li>en — {@code Playing ZOMBIES}: {@code Playing } gold,
+     *       {@code ZOMBIES} gold + bold;</li>
+     *   <li>zh — {@code 体验僵尸末日}: {@code 体验} gold, {@code 僵尸末日}
+     *       white.</li>
      * </ul>
      * The bar itself is PINK / overlay PROGRESS / progress 1.0 in both.
      */
     public static Component introBossBarTitle(final String language) {
         if (GameIntroText.isChinese(language)) {
-            return Component.text("在", NamedTextColor.GOLD)
-                    .append(Component.text("MC.HYPIXEL.NET", NamedTextColor.GREEN).decorate(TextDecoration.BOLD))
-                    .append(Component.text("体验", NamedTextColor.GOLD))
+            return Component.text("体验", NamedTextColor.GOLD)
                     .append(Component.text("僵尸末日", NamedTextColor.WHITE));
         }
         return Component.text("Playing ", NamedTextColor.GOLD)
-                .append(Component.text("ZOMBIES", NamedTextColor.GOLD).decorate(TextDecoration.BOLD))
-                .append(Component.text(" on ", NamedTextColor.GOLD))
-                .append(Component.text("MC.HYPIXEL.NET", NamedTextColor.GREEN).decorate(TextDecoration.BOLD));
+                .append(Component.text("ZOMBIES", NamedTextColor.GOLD).decorate(TextDecoration.BOLD));
     }
 
     /**

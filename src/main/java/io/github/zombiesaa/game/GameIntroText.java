@@ -17,15 +17,17 @@ import java.util.Locale;
  * <h2>English</h2>
  * <ul>
  *   <li>Title: {@code Zombies} (red; first letter capitalised, not all caps) +
- *       a gray subtitle quote (one of four per game).</li>
- *   <li>Quotes: {@code Be afraid.} and {@code The fallen have come back for
- *       their revenge.} are A-level captures; {@code Your nightmare comes
- *       true.} and {@code What should you be most afraid of? The dead... or
- *       the living?} come from the NamuWiki quote record and are [remake].</li>
+ *       a gray subtitle quote (one of three per game).</li>
+ *   <li>Quotes (three, strictly paired with the Chinese lines below):
+ *       {@code Be afraid.}, {@code The fallen have come back for their
+ *       revenge.} and {@code What should you be most afraid of? The dead... or
+ *       the living?}.</li>
  *   <li>Waiting-lobby sidebar header {@code ZOMBIES} (gold bold); body: date /
  *       blank / {@code Map: <displayName>} / {@code Players: n/max} / blank /
- *       {@code Starting in Ns} / blank / {@code www.hypixel.net}.</li>
- *   <li>PINK bossbar: {@code Playing ZOMBIES on MC.HYPIXEL.NET}.</li>
+ *       {@code Starting in Ns} (2026-12-20 second correction: the trailing
+ *       blank + website row were removed).</li>
+ *   <li>PINK bossbar: {@code Playing ZOMBIES} (the MC.HYPIXEL.NET server
+ *       address was removed on 2026-12-20).</li>
  *   <li>Chat at the start of the countdown: {@code The game starts in N
  *       seconds!}.</li>
  * </ul>
@@ -33,19 +35,24 @@ import java.util.Locale;
  * <h2>Simplified Chinese</h2>
  * <ul>
  *   <li>Title: {@code 僵尸末日}; sidebar header the same (gold bold).</li>
- *   <li>Quotes {@code 堕落之人就此回归，不为别的，只为了报仇。} and {@code 你的梦魇
- *       将化为现实。} are A-level captures; {@code 害怕吧。} and {@code 你最该害怕的
- *       是什么？是死者……还是生者？} are [remake] translations of the English
- *       quotes (same index in both languages).</li>
+ *   <li>Quotes (2026-12-20 09:23 user-confirmed pairing):
+ *       {@code 你的梦魇将会化为现实。} = {@code Be afraid.} and
+ *       {@code 堕落之人就此回归，不为别的，只为了报仇。} = {@code The fallen have
+ *       come back for their revenge.}, {@code 你最该害怕的是什么？是死者……还是生者？}
+ *       = {@code What should you be most afraid of? The dead... or the living?}.</li>
  *   <li>Sidebar body: date / blank / {@code 地图: 外星游乐园} (AA only; other maps
  *       fall back to their English display name) / {@code 玩家: n/max} /
- *       blank / {@code 即将开始: N秒} / blank / {@code www.hypixel.net}.</li>
- *   <li>PINK bossbar: {@code 在MC.HYPIXEL.NET体验僵尸末日}.</li>
+ *       blank / {@code 即将开始: N秒}.</li>
+ *   <li>PINK bossbar: {@code 体验僵尸末日}.</li>
  *   <li>Chat: {@code 游戏将在N秒后开始！}.</li>
  * </ul>
  *
- * <p>The quote list is indexed identically in both languages, so one random
- * index chosen per game picks the matching quote for every player.</p>
+ * <p>The quote list has three entries, indexed identically in both languages,
+ * so one random index (0..2) chosen per game picks the matching quote for
+ * every player. Only the {@code Your nightmare comes true.} / {@code 害怕吧。}
+ * pair was removed after the user confirmed the exact English↔Chinese pairing
+ * on 2026-12-20 09:23; the other three pairs (including the third
+ * "What should you be most afraid of?..." line) are kept.</p>
  */
 public final class GameIntroText {
     /** English language key (default for every non-Chinese client). */
@@ -58,55 +65,63 @@ public final class GameIntroText {
     /** Waiting-lobby sidebar header: all-caps game name (English) / localised name (Chinese). */
     public static final String LOBBY_HEADER_EN = "ZOMBIES";
     public static final String LOBBY_HEADER_ZH = "僵尸末日";
-    /** Plain text of the PINK waiting-lobby bossbar. */
-    public static final String BOSS_BAR_EN = "Playing ZOMBIES on MC.HYPIXEL.NET";
-    public static final String BOSS_BAR_ZH = "在MC.HYPIXEL.NET体验僵尸末日";
-    /** Footer of the waiting-lobby sidebar (gray). */
-    public static final String WEBSITE = "www.hypixel.net";
+    /**
+     * Plain text of the PINK waiting-lobby bossbar (2026-12-20 second
+     * correction: the MC.HYPIXEL.NET server address was removed, so the bar
+     * just says "Playing ZOMBIES" / "体验僵尸末日").
+     */
+    public static final String BOSS_BAR_EN = "Playing ZOMBIES";
+    public static final String BOSS_BAR_ZH = "体验僵尸末日";
     /** Chinese name of the AA map shown in the Chinese waiting-lobby sidebar (client capture). */
     public static final String AA_MAP_NAME_ZH = "外星游乐园";
 
     /**
-     * Four rotating subtitle quotes, English.
+     * The three rotating subtitle quotes, English, in the same index order as
+     * {@link #QUOTES_ZH} (strict one-to-one pairing; 2026-12-20 09:23 user
+     * correction removed only the {@code Your nightmare comes true.} /
+     * {@code 害怕吧。} pair, the third line is kept):
      * <ol start="0">
-     *   <li>{@code Be afraid.} — A-level (Prison / Bad Blood / Dead End screenshots)</li>
-     *   <li>{@code The fallen have come back for their revenge.} — A-level (Alien Arcadium screenshot)</li>
-     *   <li>{@code Your nightmare comes true.} — [remake] NamuWiki quote list</li>
-     *   <li>{@code What should you be most afraid of? The dead... or the living?} — [remake] NamuWiki quote list</li>
+     *   <li>{@code Be afraid.} = zh {@code 你的梦魇将会化为现实。}</li>
+     *   <li>{@code The fallen have come back for their revenge.} =
+     *       zh {@code 堕落之人就此回归，不为别的，只为了报仇。}</li>
+     *   <li>{@code What should you be most afraid of? The dead... or the
+     *       living?} = zh {@code 你最该害怕的是什么？是死者……还是生者？}</li>
      * </ol>
      */
     public static final List<String> QUOTES_EN = List.of(
             "Be afraid.",
             "The fallen have come back for their revenge.",
-            "Your nightmare comes true.",
             "What should you be most afraid of? The dead... or the living?");
 
     /**
-     * Four rotating subtitle quotes, Simplified Chinese, in the SAME index order
-     * as {@link #QUOTES_EN} (so one per-game quote index localises to the
-     * matching translation for every player).
+     * The same three quotes in Simplified Chinese, in the same index order as
+     * {@link #QUOTES_EN} (user-confirmed mapping, 2026-12-20 09:23):
      * <ol start="0">
-     *   <li>{@code 害怕吧。} — [remake] translation of "Be afraid."</li>
-     *   <li>{@code 堕落之人就此回归，不为别的，只为了报仇。} — A-level Chinese screenshot</li>
-     *   <li>{@code 你的梦魇将化为现实。} — A-level Chinese screenshot</li>
-     *   <li>{@code 你最该害怕的是什么？是死者……还是生者？} — [remake] translation</li>
+     *   <li>{@code 你的梦魇将会化为现实。} = English {@code Be afraid.}</li>
+     *   <li>{@code 堕落之人就此回归，不为别的，只为了报仇。} = English
+     *       {@code The fallen have come back for their revenge.}</li>
+     *   <li>{@code 你最该害怕的是什么？是死者……还是生者？} = English
+     *       {@code What should you be most afraid of? The dead... or the living?}</li>
      * </ol>
      */
     public static final List<String> QUOTES_ZH = List.of(
-            "害怕吧。",
+            "你的梦魇将会化为现实。",
             "堕落之人就此回归，不为别的，只为了报仇。",
-            "你的梦魇将化为现实。",
             "你最该害怕的是什么？是死者……还是生者？");
+
+    /** Number of final seconds in which the BLOCK_NOTE_BLOCK_HAT countdown tick sounds. */
+    public static final int COUNTDOWN_TICK_SOUND_LAST_SECONDS = 5;
 
     /**
      * Distinct invisible spacer rows for the waiting-lobby sidebar. A scoreboard
-     * keys rows by their exact string, so three literal {@code ""} rows would
+     * keys rows by their exact string, so literal {@code ""} rows would
      * collapse into a single line; different runs of reset (§r) codes keep each
-     * spacer a separate row while still rendering as blank.
+     * spacer a separate row while still rendering as blank. 2026-12-20 second
+     * correction: the sidebar now has two spacers (the trailing blank + website
+     * row were removed, so {@code BLANK_ROW_3} is gone too).
      */
     public static final String BLANK_ROW_1 = "\u00a7r";
     public static final String BLANK_ROW_2 = "\u00a7r\u00a7r";
-    public static final String BLANK_ROW_3 = "\u00a7r\u00a7r\u00a7r";
 
     private GameIntroText() {
     }
@@ -149,7 +164,7 @@ public final class GameIntroText {
         return isChinese(lang) ? BOSS_BAR_ZH : BOSS_BAR_EN;
     }
 
-    /** The four rotating quotes of {@code lang}, in the shared index order. */
+    /** The three rotating quotes of {@code lang}, in the shared index order (0..2). */
     public static List<String> quotes(final String lang) {
         return isChinese(lang) ? QUOTES_ZH : QUOTES_EN;
     }
@@ -171,6 +186,19 @@ public final class GameIntroText {
     }
 
     /**
+     * Whether the BLOCK_NOTE_BLOCK_HAT countdown tick sounds at
+     * {@code countdownLeft} seconds remaining. 2026-12-20 09:23 user feedback
+     * ("最后5s才会有打板的音效"): ONLY the final 5 seconds sound —
+     * 5, 4, 3, 2, 1 → {@code true}; 30..6 and 0 (or negative) → {@code false}.
+     * {@code GameManager.beginCountdown()} uses the same predicate for the
+     * initial tick (so a short countdown ≤ 5 s still ticks every second from
+     * the start) and after each one-second decrement.
+     */
+    public static boolean isCountdownTickSoundSecond(final int countdownLeft) {
+        return countdownLeft >= 1 && countdownLeft <= COUNTDOWN_TICK_SOUND_LAST_SECONDS;
+    }
+
+    /**
      * Localised map name for the waiting-lobby sidebar: the AA map has the
      * A-level Chinese client capture name {@code 外星游乐园}; every other map
      * (no Chinese evidence) falls back to its English {@code displayName}.
@@ -189,14 +217,15 @@ public final class GameIntroText {
      *
      * <pre>
      * en: [gray] MM/dd/yy / blank / Map: &lt;displayName&gt; / Players: n/max / blank /
-     *     Starting in Ns / blank / www.hypixel.net
+     *     Starting in Ns
      * zh: [gray] MM/dd/yy / blank / 地图: 外星游乐园 / 玩家: n/max / blank /
-     *     即将开始: N秒 / blank / www.hypixel.net
+     *     即将开始: N秒
      * </pre>
      *
      * The date is {@code MM/dd/yy}; the original's server-id suffix is omitted
-     * per the user's earlier request. Labels are white, values green, date and
-     * website gray.
+     * per the user's earlier request. Labels are white, values green, date
+     * gray. There is NO website / server-address row any more (2026-12-20
+     * second correction: "服务器信息" = Hypixel address was removed).
      */
     public static List<String> waitingLobbyBodyLines(final String lang, final String date,
                                                      final String mapId, final String mapDisplayName,
@@ -217,9 +246,7 @@ public final class GameIntroText {
                         : "\u00a7fPlayers: \u00a7a" + safePlayers + "/" + safeMax,
                 BLANK_ROW_2,
                 zh ? "\u00a7f即将开始: \u00a7a" + safeLeft + "秒"
-                        : "\u00a7fStarting in \u00a7a" + safeLeft + "s",
-                BLANK_ROW_3,
-                "\u00a77" + WEBSITE);
+                        : "\u00a7fStarting in \u00a7a" + safeLeft + "s");
     }
 
     /**

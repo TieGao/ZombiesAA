@@ -125,7 +125,9 @@ import io.github.zombiesaa.zombie.ZombieManager;
 public final class GameManager extends DebugCommands {
 
     /**
-     * Index (0..3) of the subtitle quote picked for the current game's intro.
+     * Index (0..2) of the subtitle quote picked for the current game's intro
+     * ({@code GameIntroText.QUOTES_EN/QUOTES_ZH} hold three strictly paired
+     * quotes).
      * One index per game, so every player gets the matching quote in their own
      * language; re-rolled each time {@link #beginCountdown()} runs.
      */
@@ -531,14 +533,19 @@ public final class GameManager extends DebugCommands {
         //   • ONE title: red Zombies / 僵尸末日 + one gray quote (per-game pick),
         //   • a PINK bossbar + waiting-lobby sidebar (HudManager, COUNTDOWN),
         //   • one "The game starts in N seconds!" / "游戏将在N秒后开始！" chat line,
-        //   • one BLOCK_NOTE_BLOCK_HAT tick per elapsed second.
+        //   • a BLOCK_NOTE_BLOCK_HAT tick ONLY in the final 5 seconds (5,4,3,2,1;
+        //     2026-12-20 09:23 feedback: no tick for 30..6).
         // The title is NEVER re-sent every second (the old behaviour re-showed
         // ALIEN ARCARIUM each tick); its stay time spans the countdown so it
         // stays visible through the whole preparation phase.
         introQuoteIndex = ThreadLocalRandom.current().nextInt(GameIntroText.quoteCount());
         showIntroTitle();
         broadcastIntroStart();
-        playCountdownTick();
+        // Initial tick only inside the final 5 seconds (a short countdown <= 5 s
+        // still starts ticking right away; a 30 s intro is silent until 5 s).
+        if (GameIntroText.isCountdownTickSoundSecond(countdownLeft)) {
+            playCountdownTick();
+        }
         updateHud();
         countdownTask = Bukkit.getScheduler().runTaskTimer(plugin, () -> {
             if (session == null || cleaningUp) {
@@ -548,7 +555,11 @@ public final class GameManager extends DebugCommands {
             }
             countdownLeft--;
             if (countdownLeft > 0) {
-                playCountdownTick();
+                // 2026-12-20 09:23 feedback ("最后5s才会有打板的音效"):
+                // BLOCK_NOTE_BLOCK_HAT only for countdownLeft = 5,4,3,2,1.
+                if (GameIntroText.isCountdownTickSoundSecond(countdownLeft)) {
+                    playCountdownTick();
+                }
                 updateHud();
             } else {
                 cancelTask(countdownTask);
@@ -594,7 +605,11 @@ public final class GameManager extends DebugCommands {
         }
     }
 
-    /** One BLOCK_NOTE_BLOCK_HAT countdown tick (volume 1.0, pitch 1.0, [remake]) for every online participant. */
+    /**
+     * One BLOCK_NOTE_BLOCK_HAT countdown tick (volume 1.0, pitch 1.0, [remake])
+     * for every online participant; called only for the final 5 seconds
+     * ({@link GameIntroText#isCountdownTickSoundSecond(int)}).
+     */
     private void playCountdownTick() {
         for (final Player player : onlineParticipants()) {
             player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_HAT, 1.0f, 1.0f);
