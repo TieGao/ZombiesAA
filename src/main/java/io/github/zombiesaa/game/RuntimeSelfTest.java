@@ -687,7 +687,7 @@ final class RuntimeSelfTest {
                 // G-07 (2026-12-20): the vanilla ARMOR attribute stays 0 for
                 // Mega Magma (it would otherwise stack with the custom layer);
                 // the documented 90 armor is applied once by
-                // GameManager.applyMegaMagmaReduction via DamageReductionRules
+                // GameManager.applySessionZombieArmorRules via DamageReductionRules
                 // (90 -> effective 20 -> 80%). The probe asserts ARMOR == 0 and
                 // the "mega.magma.reduction" check below asserts the numbers.
                 final double expectedMegaArmor = 0.0;
@@ -736,6 +736,23 @@ final class RuntimeSelfTest {
         check(lines, counts, "mega.magma.reduction", megaReductionOk,
                 "king armor 90 -> effective 20 -> 80% (6 dmg -> 1.2); size0 armor 3 -> 2.4%; "
                         + "Insta Kill immune = Ghast/Giants/Bosses");
+
+        // 2026-12-20 10:16 task-39: critical hit = full base damage ignoring
+        // armor (no 1.5x damage); gold stays 1.5x; the vanilla negative ARMOR
+        // modifier is shrunk to the non-critical share; Mega Magma 90 armor uses
+        // applyArmorWithBypass. Pure assertions only (no server state).
+        final boolean critArmorBypassOk =
+                Math.abs(CombatRules.pelletDamageFor(4.5, 0.06) - 4.5) < 1e-9
+                && Math.abs(CombatRules.pelletArmorBypassFor(4.5, 0.06) - 4.5) < 1e-9
+                && Math.abs(CombatRules.pelletArmorBypassFor(4.5, 0.0)) < 1e-9
+                && CombatRules.hitGold(8L, true, false) == 12L
+                && Math.abs(CombatRules.armorModifierAfterBypass(6.0, 6.0, -4.08)) < 1e-9
+                && Math.abs(CombatRules.armorModifierAfterBypass(6.0, 3.0, -4.08) - (-2.04)) < 1e-9
+                && Math.abs(DamageReductionRules.applyArmorWithBypass(90.0, 6.0, 0.0, 6.0) - 6.0) < 1e-9
+                && Math.abs(DamageReductionRules.applyArmorWithBypass(90.0, 6.0, 0.0, 0.0) - 1.2) < 1e-9;
+        check(lines, counts, "combat.crit_armor_bypass", critArmorBypassOk,
+                "crit = full 4.5 dmg + bypass 4.5 (gold 8 -> 12); ARMOR mod -4.08 -> 0 (full crit) / -2.04 (half); "
+                        + "Mega Magma armor 90: crit 6 -> 6.0, normal 6 -> 1.2");
 
         // Real zombie spawn with the same shape of configuration as production.
         final SpawnPointDefinition point = map.spawnPoints().get(0);

@@ -15,10 +15,24 @@ package io.github.zombiesaa.game;
  * spread) has {@code y >= 0.03} (about 1.72 degrees upward) is a critical; the
  * {@code 0.03} is tested against the direction vector's vertical component
  * ({@code dir.getY()}), never against the aim/crosshair vector. Critical hits
- * deal 1.5x damage and pay 1.5x gold, floored like every other gold
- * calculation. With Golden Bullets the critical hit pays an additional +3
- * gold. Horizontal/downward directions are unchanged from the accepted M3-0
- * behaviour.
+ * pay 1.5x gold, floored like every other gold calculation. With Golden
+ * Bullets the critical hit pays an additional +3 gold. Horizontal/downward
+ * directions are unchanged from the accepted M3-0 behaviour.
+ *
+ * <p><b>2026-12-20 10:16 original-mechanics correction (task-39): a critical
+ * hit does NOT multiply damage — it deals the FULL base damage and IGNORES
+ * ARMOR</b> (vanilla armor and the Mega Magma 90-armor custom layer alike);
+ * normal hits keep vanilla armor reduction. Source (C grade): NamuWiki weapon
+ * page — {@code 공격이 방어력을 무시하고 들어감과 동시에 일반적으로 1.5배의
+ * 골드를 얻게 된다. 또한, 황금탄 퍼크를 소유하고 있다면 3 골드를 추가로 얻는다.}
+ * ("the attack goes through ignoring defense and normally grants 1.5x gold;
+ * with the Golden Bullets perk another 3 gold") — and Hypixel forum 2018
+ * Eldo123's in-game test (critical = full damage ignoring armor; body hits
+ * follow vanilla armor: pistol 6 → leather 4 / chain 3 / iron 2.5, zombies
+ * having 2 innate defense + equipped armor). The {@code y >= 0.03} threshold
+ * remains {@code [remake]}; the {@code 1.5x GOLD} rule and the Golden Bullets
+ * {@code +3} gold formula are unchanged (Golden Bullets is not sold in AA;
+ * the runtime passes {@code false}).</p>
  *
  * <p><b>Per-weapon granularity (2026-12-20):</b> a Shotgun / Ultimate Shotgun
  * / Double Barrel Shotgun rolls <b>every pellet</b> from its own spread
@@ -34,7 +48,11 @@ public final class CombatRules {
     /** Minimum upward y component of the projectile's own direction (after spread) for a critical hit (about 1.72 degrees up). */
     public static final double CRIT_MIN_AIM_Y = 0.03;
 
-    /** Critical damage/gold multiplier in percent. */
+    /**
+     * Critical <b>gold</b> multiplier in percent (150 = 1.5x gold on a critical
+     * hit). Damage is never multiplied: a critical hit deals the full base
+     * damage and bypasses armor (task-39, 2026-12-20).
+     */
     public static final long CRIT_PERCENT = 150L;
 
     /** Extra gold paid on a critical hit while Golden Bullets is owned. */
@@ -68,20 +86,6 @@ public final class CombatRules {
     }
 
     /**
-     * Scales a base damage value by the critical multiplier (1.5x).
-     *
-     * @param baseDamage non-negative base damage
-     * @return critical damage, or the unchanged value when negative input is
-     *         passed (never used by the runtime; defensive for callers)
-     */
-    public static double criticalDamage(final double baseDamage) {
-        if (baseDamage <= 0.0) {
-            return Math.max(0.0, baseDamage);
-        }
-        return baseDamage * ((double) CRIT_PERCENT / 100.0);
-    }
-
-    /**
      * Gold for one landed projectile before the session's Double Gold
      * multiplier is applied. On a critical hit the base is multiplied by
      * 1.5 and floored; Golden Bullets then adds +3. A non-critical hit is
@@ -106,14 +110,60 @@ public final class CombatRules {
 
     /**
      * Damage of one pellet / projectile whose own launch direction has vertical
-     * component {@code directionY}: 1.5x the base for a critical direction
-     * ({@link #isCriticalShot(double)}), the unchanged base otherwise. This is
-     * the pure per-projectile roll used by the Shotgun (each pellet after its
-     * own spread), the Rainbow Rifle (each round's own direction) and the
-     * Flamethrower (the sampled jet direction).
+     * component {@code directionY}. <b>2026-12-20 original-mechanics correction
+     * (task-39): a critical hit does NOT multiply damage</b> — it deals the
+     * full base damage and bypasses armor. So this helper always returns
+     * {@code max(0, baseDamage)}; the critical share is carried separately by
+     * {@link #pelletArmorBypassFor(double, double)} (damage that ignores armor)
+     * and {@link #pelletHitGoldFor(long, double)} (1.5x gold).
      */
     public static double pelletDamageFor(final double baseDamage, final double directionY) {
-        return isCriticalShot(directionY) ? criticalDamage(baseDamage) : baseDamage;
+        return Math.max(0.0, baseDamage);
+    }
+
+    /**
+     * The armor-bypassing share of one hit (task-39): for a critical hit the
+     * whole base damage ({@code max(0, baseDamage)}) ignores armor; for a
+     * non-critical hit nothing bypasses armor (0), so vanilla armor reduction
+     * applies as before. This is the {@code bypassDamage} fed into
+     * {@code GameRuntimeBase.damageZombieFromSession(..., armorBypassAmount)}
+     * and {@code DamageReductionRules.applyArmorWithBypass}.
+     */
+    public static double armorBypassDamage(final double baseDamage, final boolean critical) {
+        return critical ? Math.max(0.0, baseDamage) : 0.0;
+    }
+
+    /** Per-projectile armor bypass: {@link #armorBypassDamage(double, boolean)} with the critical rolled from {@code directionY}. */
+    public static double pelletArmorBypassFor(final double baseDamage, final double directionY) {
+        return armorBypassDamage(baseDamage, isCriticalShot(directionY));
+    }
+
+    /**
+     * Adjusts vanilla's negative {@code DamageModifier.ARMOR} correction when a
+     * hit carries an armor-bypassing (critical) share.
+     *
+     * <p>Vanilla builds the event as {@code BASE + ARMOR(+RESISTANCE...)} where
+     * {@code ARMOR} is the negative armor reduction on the whole base damage.
+     * Only the non-critical part of a hit may be reduced by armor, so the armor
+     * correction is scaled down to that share:
+     * {@code armorModifier * (base - clamp(bypass, 0, base)) / base}. A fully
+     * critical hit (bypass == base) leaves {@code ARMOR = 0} → the hit lands
+     * for full damage; a mixed hit (e.g. Shotgun pellets) keeps armor reduction
+     * only on its non-critical share. Returns {@code armorModifier} unchanged
+     * when {@code baseDamage <= 0} or {@code armorModifier >= 0} (nothing to
+     * shrink, or no negative armor correction present).</p>
+     */
+    public static double armorModifierAfterBypass(final double baseDamage, final double bypassDamage,
+                                                   final double armorModifier) {
+        if (baseDamage <= 0.0 || armorModifier >= 0.0) {
+            return armorModifier;
+        }
+        final double bypass = Math.min(Math.max(0.0, bypassDamage), baseDamage);
+        final double remaining = baseDamage - bypass;
+        if (remaining <= 0.0) {
+            return 0.0;
+        }
+        return armorModifier * remaining / baseDamage;
     }
 
     /**

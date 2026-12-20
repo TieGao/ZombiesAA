@@ -50,6 +50,21 @@ public interface WeaponContext {
     void damageZombieFromSession(LivingEntity target, Player attacker, double amount);
 
     /**
+     * Damage from a weapon/skill hit whose critical share must ignore armor
+     * (2026-12-20 task-39: a critical hit deals full base damage and bypasses
+     * armor; normal hits keep vanilla armor reduction).
+     * {@code armorBypassAmount} is the original critical base damage of this
+     * hit (0 for a non-critical hit); it is clamped to {@code [0, amount]} and
+     * lands in full, while only the remaining share is reduced by vanilla
+     * armor / the Mega Magma 90-armor custom layer. Implemented by the
+     * inherited public
+     * {@code GameRuntimeBase.damageZombieFromSession(target, attacker, amount,
+     * armorBypassAmount)} — WeaponCombat must NOT override this method (it
+     * would recurse).
+     */
+    void damageZombieFromSession(LivingEntity target, Player attacker, double amount, double armorBypassAmount);
+
+    /**
      * True when Insta Kill would turn a hit on {@code target} into a kill at
      * {@code now}: the session is RUNNING, the target is a tracked session
      * zombie, the Insta Kill power-up is active and the zombie is NOT immune

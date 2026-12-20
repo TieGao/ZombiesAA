@@ -88,25 +88,91 @@ public final class M3FeatureSelfTest {
         check(CombatRules.isCriticalShot(CombatRules.CRIT_MIN_AIM_Y), "the new 0.03 threshold constant itself is critical");
         check(CombatRules.isCriticalShot(1.0), "steep upward aim is critical");
 
-        // At the new 0.03 threshold, Pistol/Rifle/Shotgun damage and gold still
-        // scale by the 1.5x critical multiplier.
-        close(9.0, CombatRules.criticalDamage(WeaponType.PISTOL.getDamage()),
-                "Pistol crit damage at 0.03 aim is 6 x 1.5 = 9");
-        close(9.0, CombatRules.criticalDamage(WeaponType.RIFLE.getDamage()),
-                "Rifle crit damage at 0.03 aim is 6 x 1.5 = 9");
-        close(6.75, CombatRules.criticalDamage(WeaponType.SHOTGUN.getDamage()),
-                "Shotgun crit pellet damage at 0.03 aim is 4.5 x 1.5 = 6.75");
+        // 2026-12-20 10:16 task-39 original mechanics (NamuWiki + Eldo123):
+        // a critical hit does NOT multiply damage — it deals the FULL base
+        // damage and ignores armor. Only gold keeps the 1.5x multiplier.
+        close(6.0, CombatRules.pelletDamageFor(WeaponType.PISTOL.getDamage(), 0.03),
+                "Pistol critical direction deals full base damage 6 (no 1.5x damage)");
+        close(6.0, CombatRules.pelletDamageFor(WeaponType.RIFLE.getDamage(), 0.03),
+                "Rifle critical direction deals full base damage 6");
+        close(4.5, CombatRules.pelletDamageFor(WeaponType.SHOTGUN.getDamage(), 0.03),
+                "Shotgun critical pellet deals full base damage 4.5");
+        close(4.5, CombatRules.pelletDamageFor(WeaponType.SHOTGUN.getDamage(), 0.0),
+                "Shotgun non-critical pellet deals base damage 4.5");
+        close(0.0, CombatRules.pelletDamageFor(-3.0, 0.5), "negative base damage clamps to 0");
         eq(15L, CombatRules.hitGold(WeaponType.PISTOL.getHitGold(), true, false),
-                "Pistol crit gold at 0.03 aim is 10 x 1.5 = 15");
+                "Pistol crit gold at 0.03 aim is 10 x 1.5 = 15 (gold only)");
         eq(10L, CombatRules.hitGold(WeaponType.RIFLE.getHitGold(), true, false),
                 "Rifle crit gold at 0.03 aim is 7 x 1.5 floored = 10");
         eq(12L, CombatRules.hitGold(WeaponType.SHOTGUN.getHitGold(), true, false),
                 "Shotgun crit pellet gold at 0.03 aim is 8 x 1.5 = 12");
 
-        close(9.0, CombatRules.criticalDamage(6.0), "critical damage 6 -> 9");
-        close(12.0, CombatRules.criticalDamage(8.0), "critical damage 8 -> 12");
-        close(6.75, CombatRules.criticalDamage(4.5), "critical damage 4.5 -> 6.75");
-        close(0.0, CombatRules.criticalDamage(0.0), "critical damage 0 -> 0");
+        // task-39 armor-bypass helpers: a critical hit bypasses its full base
+        // damage; a normal hit bypasses nothing (armor applies as usual).
+        close(6.0, CombatRules.armorBypassDamage(6.0, true),
+                "critical hit bypasses the full base damage 6");
+        close(0.0, CombatRules.armorBypassDamage(6.0, false),
+                "non-critical hit bypasses nothing (0)");
+        close(0.0, CombatRules.armorBypassDamage(-5.0, true), "negative base bypass clamps to 0");
+        close(4.5, CombatRules.pelletArmorBypassFor(4.5, 0.03),
+                "Shotgun upward pellet (y 0.03) bypasses 4.5");
+        close(0.0, CombatRules.pelletArmorBypassFor(4.5, 0.029),
+                "Shotgun pellet just below threshold (y 0.029) bypasses 0");
+        close(0.0, CombatRules.pelletArmorBypassFor(4.5, 0.0), "level pellet bypasses 0");
+        close(6.0, CombatRules.pelletArmorBypassFor(6.0, 0.5), "Pistol upward hit bypasses 6");
+
+        // task-39 vanilla ARMOR modifier scaling for the critical bypass share:
+        // armorMod * (base - clamp(bypass,0,base)) / base.
+        close(0.0, CombatRules.armorModifierAfterBypass(6.0, 6.0, -4.08),
+                "fully critical hit: vanilla ARMOR modifier shrinks to 0 -> full 6 damage");
+        close(-2.04, CombatRules.armorModifierAfterBypass(6.0, 3.0, -4.08),
+                "half critical (bypass 3 of 6): ARMOR modifier shrinks to -2.04");
+        close(-4.08, CombatRules.armorModifierAfterBypass(6.0, 0.0, -4.08),
+                "non-critical hit: ARMOR modifier unchanged -4.08");
+        close(-4.08, CombatRules.armorModifierAfterBypass(6.0, -1.0, -4.08),
+                "negative bypass clamps to 0 -> ARMOR unchanged");
+        close(0.0, CombatRules.armorModifierAfterBypass(6.0, 99.0, -4.08),
+                "bypass above base clamps to base -> ARMOR 0");
+        close(-4.08, CombatRules.armorModifierAfterBypass(0.0, 6.0, -4.08),
+                "zero base leaves ARMOR modifier unchanged");
+        close(-4.08, CombatRules.armorModifierAfterBypass(-2.0, 1.0, -4.08),
+                "negative base leaves ARMOR modifier unchanged");
+        close(0.0, CombatRules.armorModifierAfterBypass(6.0, 6.0, 0.0),
+                "zero ARMOR modifier returned unchanged");
+        close(2.5, CombatRules.armorModifierAfterBypass(6.0, 3.0, 2.5),
+                "positive ARMOR modifier returned unchanged");
+
+        // task-39: armor formula with an armor-bypassing critical share
+        // (applyArmorWithBypass = bypass + applyArmor(armor, damage - bypass)).
+        // The vanilla effective-armor term is max(armor/5, armor - damage/2)
+        // (task-28 formula): armor 8 vs 6 damage gives 8-3=5 -> 4.8, armor 14
+        // gives 14-3=11 -> 3.36, armor 17 gives 14 -> 2.64, armor 90 -> 20 -> 1.2.
+        close(4.8, DamageReductionRules.applyArmorWithBypass(8.0, 6.0, 0.0, 0.0),
+                "total armor 8 (innate 2 + leather 6), normal 6-damage hit -> 4.8");
+        close(6.0, DamageReductionRules.applyArmorWithBypass(8.0, 6.0, 0.0, 6.0),
+                "total armor 8, critical 6-damage hit -> full 6.0 (armor bypassed)");
+        close(3.36, DamageReductionRules.applyArmorWithBypass(14.0, 6.0, 0.0, 0.0),
+                "total armor 14 (chain), normal 6-damage hit -> 3.36");
+        close(6.0, DamageReductionRules.applyArmorWithBypass(14.0, 6.0, 0.0, 6.0),
+                "total armor 14, critical 6-damage hit -> full 6.0");
+        close(2.64, DamageReductionRules.applyArmorWithBypass(17.0, 6.0, 0.0, 0.0),
+                "total armor 17 (iron), normal 6-damage hit -> 2.64");
+        close(6.0, DamageReductionRules.applyArmorWithBypass(17.0, 6.0, 0.0, 6.0),
+                "total armor 17, critical 6-damage hit -> full 6.0");
+        close(1.2, DamageReductionRules.applyArmorWithBypass(90.0, 6.0, 0.0, 0.0),
+                "Mega Magma king armor 90, normal 6-damage hit -> 1.2 (80% reduction)");
+        close(6.0, DamageReductionRules.applyArmorWithBypass(90.0, 6.0, 0.0, 6.0),
+                "Mega Magma king armor 90, critical 6-damage hit -> full 6.0 (not 1.2/1.8)");
+        close(5.22, DamageReductionRules.applyArmorWithBypass(8.0, 6.0, 0.0, 3.0),
+                "mixed hit on armor 8 (bypass 3 of 6) -> 3 + 3 * 0.74 = 5.22");
+        close(26.136, DamageReductionRules.applyArmorWithBypass(8.0, 27.0, 0.0, 13.5),
+                "3 critical + 3 normal Shotgun pellets (27 dmg, 13.5 bypass) on armor 8 -> 13.5 + 12.636 = 26.136");
+        close(6.0, DamageReductionRules.applyArmorWithBypass(0.0, 6.0, 0.0, 6.0),
+                "zero armor with critical bypass -> 6.0");
+        close(0.0, DamageReductionRules.applyArmorWithBypass(90.0, 0.0, 0.0, 6.0),
+                "zero damage stays zero even with a bypass share");
+        close(6.0, DamageReductionRules.applyArmorWithBypass(90.0, 6.0, 0.0, 99.0),
+                "bypass above damage clamps to damage -> 6.0");
 
         eq(10L, CombatRules.hitGold(10L, false, false), "noncrit Pistol gold stays 10");
         eq(15L, CombatRules.hitGold(10L, true, false), "crit Pistol gold 15");
@@ -908,9 +974,10 @@ public final class M3FeatureSelfTest {
      * 2026-12-20 user feedback: "暴击应当改成随子弹发射角度暴击 而不是指针；原作中
      * 霰弹枪是可以打出暴击+非暴击的伤害的". Critical is rolled from each
      * projectile's / pellet's OWN post-spread direction y component
-     * ({@link CombatRules#isCriticalShot(double)}; threshold 0.03 and the 1.5x
-     * damage/gold rules are unchanged), so one Shotgun blast can mix critical
-     * and non-critical pellets.
+     * ({@link CombatRules#isCriticalShot(double)}; threshold 0.03 unchanged), so
+     * one Shotgun blast can mix critical and non-critical pellets. 2026-12-20
+     * 10:16 task-39: a critical pellet deals FULL base damage and bypasses
+     * armor (no 1.5x damage); gold stays 1.5x.
      */
     private static void testPerProjectileCritical() {
         // Threshold unchanged, applied to the projectile direction's y.
@@ -920,31 +987,44 @@ public final class M3FeatureSelfTest {
         check(!CombatRules.isCriticalShot(-0.1), "downward projectile direction is not critical");
         check(CombatRules.isCriticalShot(0.2), "upward projectile direction is critical");
 
-        // Per-pellet helpers: Shotgun base 4.5 dmg / 8 G per pellet.
-        close(6.75, CombatRules.pelletDamageFor(WeaponType.SHOTGUN.getDamage(), 0.06),
-                "Shotgun pellet with direction y 0.06 -> 4.5 * 1.5 = 6.75 crit damage");
+        // Per-pellet helpers: Shotgun base 4.5 dmg / 8 G per pellet. Critical
+        // does NOT multiply damage (task-39): damage stays 4.5; the critical
+        // pellet marks 4.5 of its damage as armor-bypassing and pays 12 G.
+        close(4.5, CombatRules.pelletDamageFor(WeaponType.SHOTGUN.getDamage(), 0.06),
+                "Shotgun pellet with direction y 0.06 -> full base damage 4.5 (no 1.5x damage)");
+        close(4.5, CombatRules.pelletArmorBypassFor(WeaponType.SHOTGUN.getDamage(), 0.06),
+                "Shotgun pellet with direction y 0.06 -> its 4.5 damage bypasses armor");
         eq(12L, CombatRules.pelletHitGoldFor(WeaponType.SHOTGUN.getHitGold(), 0.06),
                 "Shotgun pellet with direction y 0.06 -> 8 * 1.5 = 12 crit gold");
+        close(0.0, CombatRules.pelletArmorBypassFor(WeaponType.SHOTGUN.getDamage(), 0.0),
+                "Shotgun pellet with level direction y 0.0 -> bypass 0 (armor applies)");
         close(4.5, CombatRules.pelletDamageFor(WeaponType.SHOTGUN.getDamage(), 0.0),
                 "Shotgun pellet with level direction y 0.0 -> 4.5 non-crit damage");
         eq(8L, CombatRules.pelletHitGoldFor(WeaponType.SHOTGUN.getHitGold(), 0.0),
                 "Shotgun pellet with level direction y 0.0 -> 8 non-crit gold");
         close(4.5, CombatRules.pelletDamageFor(WeaponType.SHOTGUN.getDamage(), 0.029),
                 "Shotgun pellet just below threshold (y 0.029) -> non-crit damage");
+        close(0.0, CombatRules.pelletArmorBypassFor(WeaponType.SHOTGUN.getDamage(), 0.029),
+                "Shotgun pellet just below threshold (y 0.029) -> bypass 0");
         eq(8L, CombatRules.pelletHitGoldFor(WeaponType.SHOTGUN.getHitGold(), 0.029),
                 "Shotgun pellet just below threshold (y 0.029) -> non-crit gold");
-        close(6.75, CombatRules.pelletDamageFor(WeaponType.SHOTGUN.getDamage(), 0.03),
-                "Shotgun pellet exactly at threshold (y 0.03) -> crit damage");
+        close(4.5, CombatRules.pelletDamageFor(WeaponType.SHOTGUN.getDamage(), 0.03),
+                "Shotgun pellet exactly at threshold (y 0.03) -> full base damage 4.5");
+        close(4.5, CombatRules.pelletArmorBypassFor(WeaponType.SHOTGUN.getDamage(), 0.03),
+                "Shotgun pellet exactly at threshold (y 0.03) -> bypass 4.5");
         eq(12L, CombatRules.pelletHitGoldFor(WeaponType.SHOTGUN.getHitGold(), 0.03),
                 "Shotgun pellet exactly at threshold (y 0.03) -> crit gold");
         close(4.5, CombatRules.pelletDamageFor(WeaponType.SHOTGUN.getDamage(), -0.08),
                 "Shotgun pellet with downward direction -> non-crit damage");
+        close(0.0, CombatRules.pelletArmorBypassFor(WeaponType.SHOTGUN.getDamage(), -0.08),
+                "Shotgun pellet with downward direction -> bypass 0");
         eq(8L, CombatRules.pelletHitGoldFor(WeaponType.SHOTGUN.getHitGold(), -0.08),
                 "Shotgun pellet with downward direction -> non-crit gold");
 
         // Mixed blast: six pellets, each with its own direction -> 3 crit + 3 non-crit.
         final double[] directionYs = {0.12, 0.0, 0.05, -0.02, 0.029, 0.2};
         double mixedDamage = 0.0;
+        double mixedBypass = 0.0;
         long mixedGold = 0L;
         final java.util.List<String> mixedLines = new java.util.ArrayList<>();
         int critPellets = 0;
@@ -954,47 +1034,65 @@ public final class M3FeatureSelfTest {
                 critPellets++;
             }
             mixedDamage += CombatRules.pelletDamageFor(WeaponType.SHOTGUN.getDamage(), dirY);
+            mixedBypass += CombatRules.pelletArmorBypassFor(WeaponType.SHOTGUN.getDamage(), dirY);
             final long g = CombatRules.pelletHitGoldFor(WeaponType.SHOTGUN.getHitGold(), dirY);
             mixedGold += g;
             mixedLines.add(GameFeedbackText.goldLine(g, crit));
         }
         eq(3, critPellets, "mixed Shotgun blast: 3 of 6 pellets critical, 3 non-critical");
-        close(33.75, mixedDamage, "mixed Shotgun blast damage: 3 * 6.75 + 3 * 4.5 = 33.75");
+        close(27.0, mixedDamage, "mixed Shotgun blast full damage: 6 * 4.5 = 27.0 (no 1.5x crit damage)");
+        close(13.5, mixedBypass, "mixed Shotgun blast armor-bypass share: 3 critical pellets * 4.5 = 13.5");
         eq(60L, mixedGold, "mixed Shotgun blast gold: 3 * 12 + 3 * 8 = 60 G");
         check(mixedLines.contains("+12 Gold (Critical Hit)") && mixedLines.contains("+8 Gold"),
                 "mixed Shotgun blast chat lines contain both +12 Gold (Critical Hit) and +8 Gold");
         eq("+12 Gold (Critical Hit)", GameFeedbackText.goldLine(12L, true), "crit pellet chat line");
         eq("+8 Gold", GameFeedbackText.goldLine(8L, false), "non-crit pellet chat line");
 
-        // Rainbow Rifle: 5 dmg / 5 G per round (spread 2.5°).
-        close(7.5, CombatRules.pelletDamageFor(WeaponType.RAINBOW_RIFLE.getDamage(), 0.04),
-                "Rainbow round with direction y 0.04 -> 7.5 crit damage");
+        // Rainbow Rifle: 5 dmg / 5 G per round (spread 2.5°). Critical = full
+        // 5 damage bypassing armor; gold 5 -> 7.
+        close(5.0, CombatRules.pelletDamageFor(WeaponType.RAINBOW_RIFLE.getDamage(), 0.04),
+                "Rainbow round with direction y 0.04 -> full 5.0 damage (no 1.5x)");
+        close(5.0, CombatRules.pelletArmorBypassFor(WeaponType.RAINBOW_RIFLE.getDamage(), 0.04),
+                "Rainbow round with direction y 0.04 -> bypass 5.0");
         eq(7L, CombatRules.pelletHitGoldFor(WeaponType.RAINBOW_RIFLE.getHitGold(), 0.04),
                 "Rainbow round with direction y 0.04 -> 7 crit gold (5*1.5 floored)");
         close(5.0, CombatRules.pelletDamageFor(WeaponType.RAINBOW_RIFLE.getDamage(), 0.01),
                 "Rainbow round with direction y 0.01 -> 5.0 non-crit damage");
+        close(0.0, CombatRules.pelletArmorBypassFor(WeaponType.RAINBOW_RIFLE.getDamage(), 0.01),
+                "Rainbow round with direction y 0.01 -> bypass 0");
         eq(5L, CombatRules.pelletHitGoldFor(WeaponType.RAINBOW_RIFLE.getHitGold(), 0.01),
                 "Rainbow round with direction y 0.01 -> 5 non-crit gold");
 
         // Flamethrower: 2 dmg / 4 G per jet (sampled cone direction 12°).
-        close(3.0, CombatRules.pelletDamageFor(WeaponType.FLAMETHROWER.getDamage(), 0.03),
-                "Flamethrower jet with upward sampled direction -> 3.0 crit damage");
+        // Critical jet = full 2 damage bypassing armor; gold 4 -> 6.
+        close(2.0, CombatRules.pelletDamageFor(WeaponType.FLAMETHROWER.getDamage(), 0.03),
+                "Flamethrower jet with upward sampled direction -> full 2.0 damage (no 1.5x)");
+        close(2.0, CombatRules.pelletArmorBypassFor(WeaponType.FLAMETHROWER.getDamage(), 0.03),
+                "Flamethrower jet with upward sampled direction -> bypass 2.0");
         eq(6L, CombatRules.pelletHitGoldFor(WeaponType.FLAMETHROWER.getHitGold(), 0.03),
                 "Flamethrower jet with upward sampled direction -> 6 crit gold");
         close(2.0, CombatRules.pelletDamageFor(WeaponType.FLAMETHROWER.getDamage(), 0.0),
                 "Flamethrower jet with level sampled direction -> 2.0 non-crit damage");
+        close(0.0, CombatRules.pelletArmorBypassFor(WeaponType.FLAMETHROWER.getDamage(), 0.0),
+                "Flamethrower jet with level sampled direction -> bypass 0");
         eq(4L, CombatRules.pelletHitGoldFor(WeaponType.FLAMETHROWER.getHitGold(), 0.0),
                 "Flamethrower jet with level sampled direction -> 4 non-crit gold");
 
         // DBSG (7 dmg / 8 G per pellet) and Ultimate Pistol (6 dmg / 10 G per round, zero spread).
-        close(10.5, CombatRules.pelletDamageFor(WeaponType.DOUBLE_BARREL_SHOTGUN.getDamage(), 0.1),
-                "DBSG pellet with upward direction -> 10.5 crit damage");
+        close(7.0, CombatRules.pelletDamageFor(WeaponType.DOUBLE_BARREL_SHOTGUN.getDamage(), 0.1),
+                "DBSG pellet with upward direction -> full 7.0 damage (no 1.5x)");
+        close(7.0, CombatRules.pelletArmorBypassFor(WeaponType.DOUBLE_BARREL_SHOTGUN.getDamage(), 0.1),
+                "DBSG pellet with upward direction -> bypass 7.0");
         eq(12L, CombatRules.pelletHitGoldFor(WeaponType.DOUBLE_BARREL_SHOTGUN.getHitGold(), 0.1),
                 "DBSG pellet with upward direction -> 12 crit gold");
         close(6.0, CombatRules.pelletDamageFor(WeaponType.PISTOL_ULTIMATE.getDamage(), 0.0),
                 "Ultimate Pistol level direction -> 6.0 non-crit damage");
-        close(9.0, CombatRules.pelletDamageFor(WeaponType.PISTOL_ULTIMATE.getDamage(), 0.03),
-                "Ultimate Pistol upward direction -> 9.0 crit damage");
+        close(0.0, CombatRules.pelletArmorBypassFor(WeaponType.PISTOL_ULTIMATE.getDamage(), 0.0),
+                "Ultimate Pistol level direction -> bypass 0");
+        close(6.0, CombatRules.pelletDamageFor(WeaponType.PISTOL_ULTIMATE.getDamage(), 0.03),
+                "Ultimate Pistol upward direction -> full 6.0 damage (no 1.5x)");
+        close(6.0, CombatRules.pelletArmorBypassFor(WeaponType.PISTOL_ULTIMATE.getDamage(), 0.03),
+                "Ultimate Pistol upward direction -> bypass 6.0");
         eq(15L, CombatRules.pelletHitGoldFor(WeaponType.PISTOL_ULTIMATE.getHitGold(), 0.03),
                 "Ultimate Pistol upward direction -> 15 crit gold");
 

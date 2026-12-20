@@ -30,9 +30,11 @@ import java.util.UUID;
  * follows the jet's own launch direction, not the crosshair aim. Each trigger
  * pull samples ONE random direction inside the weapon's spread cone
  * ({@code ctx.coneDirection(aim, spread)}), and that sampled direction's y
- * component decides critical / damage / hit gold
- * ({@link CombatRules#isCriticalShot(double)}). The direct aim trace and the
- * aim-assist fan below are unchanged, so targeting behaves exactly as before.</p>
+ * component decides critical / hit gold ({@link CombatRules#isCriticalShot(double)}).
+ * 2026-12-20 task-39: a critical jet deals the full base 2 damage while
+ * IGNORING ARMOR (no 1.5x damage), and its hit gold is 1.5x (4 → 6 G). The
+ * direct aim trace and the aim-assist fan below are unchanged, so targeting
+ * behaves exactly as before.</p>
  */
 public final class FlameStreamBehavior implements WeaponBehavior {
     @Override
@@ -81,6 +83,9 @@ public final class FlameStreamBehavior implements WeaponBehavior {
         final double jetDirectionY = jetDirection.getY();
         final boolean critical = CombatRules.isCriticalShot(jetDirectionY);
         final double damage = CombatRules.pelletDamageFor(type.getDamage(), jetDirectionY);
+        // 2026-12-20 task-39: critical = full damage + bypass armor. The bypass
+        // is the base jet damage on a critical jet, 0 on a non-critical one.
+        final double armorBypass = CombatRules.pelletArmorBypassFor(type.getDamage(), jetDirectionY);
         // 2026-12-19 Insta Kill: the jet is lethal and pays the flat +50 kill
         // reward (credited + announced inside damageZombieFromSession) instead
         // of the Flamethrower's per-hit / critical hit gold.
@@ -90,7 +95,7 @@ public final class FlameStreamBehavior implements WeaponBehavior {
         final boolean instaKill = ctx.instaKillActiveFor(target, now);
         final long gold = ctx.awardHitGold(player, target,
                 CombatRules.pelletHitGoldFor(type.getHitGold(), jetDirectionY), now);
-        ctx.damageZombieFromSession(target, player, damage);
+        ctx.damageZombieFromSession(target, player, damage, armorBypass);
         final boolean killed = !target.isValid() || target.isDead() || target.getHealth() <= 0.0;
         if (!killed) {
             ctx.applyBurn(target, now);

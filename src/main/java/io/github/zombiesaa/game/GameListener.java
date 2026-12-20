@@ -56,18 +56,23 @@ public final class GameListener implements Listener {
     }
 
     /**
-     * Gap G-07 (2026-12-20): Mega Magma real-armor mitigation. MONITOR +
-     * ignoreCancelled so it runs after every HIGHEST handler has set the base
-     * damage of this event (the melee damage override, the base damage passed
-     * to {@code damageZombieFromSession} by every gun/skill, and the Insta
-     * Kill boost for the zombies that are not immune) and only for events that
-     * will actually apply damage. GameManager ignores anything that is not a
-     * tracked Mega Magma / flagged magma chain child, so players and other
-     * zombies are untouched.
+     * Session zombie armor rules (2026-12-20): G-07 Mega Magma 90-armor custom
+     * mitigation + task-39 critical hits = full damage ignoring armor.
+     *
+     * <p>MONITOR + ignoreCancelled so it runs after every HIGHEST handler has
+     * set the base damage of this event (the melee damage override, the base
+     * damage passed to {@code damageZombieFromSession} by every gun/skill,
+     * and the Insta Kill boost for the zombies that are not immune) and only
+     * for events that will actually apply damage. At that point vanilla has
+     * already computed the negative {@code DamageModifier.ARMOR}; GameManager
+     * either applies the Mega Magma custom formula (with the critical bypass
+     * share) or shrinks the vanilla ARMOR correction to the non-critical share
+     * for tracked zombies. Players, non-tracked entities and non-Mega Magma
+     * zombies without an armor-bypassing share are left untouched.</p>
      */
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onEntityDamageMonitor(final EntityDamageEvent event) {
-        gameManager.applyMegaMagmaReduction(event);
+        gameManager.applySessionZombieArmorRules(event);
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)

@@ -106,7 +106,9 @@ public final class MultiHitscanBehavior implements WeaponBehavior {
         // 2026-12-20: this round's critical follows THIS round's own launch
         // direction (after the spread fan), not the player's crosshair aim.
         final boolean critical = CombatRules.isCriticalShot(direction.getY());
-        final double damage = critical ? CombatRules.criticalDamage(type.getDamage()) : type.getDamage();
+        // 2026-12-20 task-39: critical = full base damage ignoring armor (no
+        // 1.5x damage); the 1.5x applies to gold only.
+        final double damage = type.getDamage();
         final long perGold = CombatRules.hitGold(type.getHitGold(), critical, false);
         final PelletTrace trace = ctx.tracePellet(eye, direction);
         final Entity hitEntity = trace.entityHit() == null ? null : trace.entityHit().getHitEntity();
@@ -131,7 +133,10 @@ public final class MultiHitscanBehavior implements WeaponBehavior {
             // critical hit gold even while Insta Kill is active.
             final boolean instaKill = ctx.instaKillActiveFor(target, now);
             final long gold = ctx.awardHitGold(player, target, perGold, now);
-            ctx.damageZombieFromSession(target, player, damage);
+            // Critical round: full base damage bypasses armor; normal round:
+            // bypass 0, vanilla armor applies.
+            ctx.damageZombieFromSession(target, player, damage,
+                    CombatRules.armorBypassDamage(damage, critical));
             final boolean killed = !target.isValid() || target.isDead() || target.getHealth() <= 0.0;
             if (!killed) {
                 ctx.applyBulletEffects(target, gp, type, now);

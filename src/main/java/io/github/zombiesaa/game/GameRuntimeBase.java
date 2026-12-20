@@ -391,6 +391,18 @@ public abstract class GameRuntimeBase {
     /** Victims whose next EntityDamageByEntityEvent is our own hitscan/debug damage. */
     protected final Set<UUID> internalDamageVictims = new HashSet<>();
 
+    /**
+     * Victim UUID -> armor-bypassing (critical) share of the hit currently
+     * being delivered by {@link #damageZombieFromSession(LivingEntity, Player,
+     * double, double)}. Read synchronously by
+     * {@code GameManager.applySessionZombieArmorRules} at EntityDamageEvent
+     * MONITOR: the bypass share lands in full and only the remaining share is
+     * reduced by vanilla armor / the Mega Magma custom armor layer. Removed in
+     * the same finally block as {@link #internalDamageVictims}, so it is empty
+     * outside that synchronous call (2026-12-20 task-39).
+     */
+    protected final Map<UUID, Double> pendingArmorBypass = new HashMap<>();
+
     protected BukkitTask countdownTask;
 
     protected BukkitTask hudTask;
@@ -602,12 +614,41 @@ public abstract class GameRuntimeBase {
      * {@link #awardWeaponHitGoldFor} while the power-up is active.</p>
      */
     public void damageZombieFromSession(final LivingEntity target, final Player attacker, final double amount) {
+        damageZombieFromSession(target, attacker, amount, 0.0);
+    }
+
+    /**
+     * Damage from a weapon/skill hit that also carries an armor-bypassing
+     * (critical) share — 2026-12-20 task-39, original mechanics: a critical hit
+     * deals its full base damage and IGNORES ARMOR (vanilla armor and the Mega
+     * Magma 90-armor custom layer).
+     *
+     * @param armorBypassAmount the part of this hit that is the original
+     *                          critical base damage and must ignore armor
+     *                          (clamped to {@code [0, max(0, amount)]}). It is
+     *                          the pre-Insta-Kill base value: even when
+     *                          {@link #withInstaKill} raises {@code amount} for
+     *                          an Insta-Kill-eligible zombie, the bypass stays
+     *                          at the original critical damage (never scaled
+     *                          up). 0 for a non-critical hit or the 3-arg
+     *                          overload, which keeps vanilla armor reduction.
+     */
+    public void damageZombieFromSession(final LivingEntity target, final Player attacker,
+                                        final double amount, final double armorBypassAmount) {
         final UUID victimId = target.getUniqueId();
         final long now = System.currentTimeMillis();
         final boolean instaKill = isInstaKillActiveFor(target, now);
         final long instaKillGold = instaKill && attacker != null
                 ? session.awardInstaKillKillGold(attacker.getUniqueId(), now) : 0L;
+        // 2026-12-20 task-39: armor-bypassing (critical) share of this hit,
+        // clamped to the original hit size. Under Insta Kill the boosted amount
+        // (health + 1000) is applied by withInstaKill below, but the bypass
+        // stays the ORIGINAL critical base damage (not amplified).
+        final double bypass = Math.max(0.0, Math.min(armorBypassAmount, Math.max(0.0, amount)));
         internalDamageVictims.add(victimId);
+        if (bypass > 0.0) {
+            pendingArmorBypass.put(victimId, bypass);
+        }
         try {
             target.damage(withInstaKill(target, amount, now), attacker);
             // Vanilla damage from a player source nudges the victim upward; the
@@ -618,6 +659,7 @@ public abstract class GameRuntimeBase {
             }
         } finally {
             internalDamageVictims.remove(victimId);
+            pendingArmorBypass.remove(victimId);
         }
         final boolean dead = !target.isValid() || target.isDead() || target.getHealth() <= 0.0;
         if (dead && instaKillGold > 0L) {

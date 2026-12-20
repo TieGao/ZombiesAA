@@ -45,15 +45,18 @@ import static io.github.zombiesaa.game.GameRuntimeBase.SHOTGUN_RANGE;
  * 随子弹发射角度暴击 而不是指针；原作中 霰弹枪是可以打出暴击+非暴击的伤害的".
  * There is no whole-shot critical flag: every pellet samples its own spread
  * direction ({@code ctx.coneDirection(aim, spread)}) and rolls its own
- * critical / damage / hit gold from that direction's y component
+ * critical / hit gold from that direction's y component
  * ({@link CombatRules#isCriticalShot(double)}, {@link CombatRules#pelletDamageFor},
- * {@link CombatRules#pelletHitGoldFor}; 0.03 threshold and 1.5x rules
- * unchanged). One trigger pull can therefore land both critical and
+ * {@link CombatRules#pelletHitGoldFor}; 0.03 threshold unchanged). 2026-12-20
+ * task-39 original mechanics: a critical pellet deals the full base damage and
+ * IGNORES ARMOR (it is NOT a 1.5x damage multiplier); 1.5x applies to gold
+ * only. One trigger pull can therefore land both critical and
  * non-critical pellets, mixing e.g. {@code +12 Gold (Critical Hit)} and
- * {@code +8 Gold} chat lines. The final hit sound uses the "any landed
- * critical pellet" flag. The Insta Kill branch is unchanged: an Insta Kill
- * kill is never a critical, pays no per-pellet gold, and pays the flat +50
- * once per dead zombie.</p>
+ * {@code +8 Gold} chat lines, and the damage dealt mixes full-damage bypass
+ * pellets with armor-reduced normal pellets. The final hit sound uses the
+ * "any landed critical pellet" flag. The Insta Kill branch is unchanged: an
+ * Insta Kill kill is never a critical, bypasses nothing (0), pays no
+ * per-pellet gold, and pays the flat +50 once per dead zombie.</p>
  */
 public final class ShotgunBehavior implements WeaponBehavior {
     @Override
@@ -92,6 +95,11 @@ public final class ShotgunBehavior implements WeaponBehavior {
         final int extraPellets = pellets % usedTargets;
         final ShotgunPelletLedger ledger = new ShotgunPelletLedger();
         final Map<UUID, LivingEntity> hitEntities = new LinkedHashMap<>();
+        // 2026-12-20 task-39: armor-bypassing (critical) share per target: the
+        // sum of LANDED critical pellets' base damage. Passed to
+        // damageZombieFromSession in the settlement loop so that share ignores
+        // vanilla armor / Mega Magma 90 armor; non-critical pellets keep armor.
+        final Map<UUID, Double> critBypassByTarget = new LinkedHashMap<>();
         // Any LANDED critical pellet in this trigger pull: only used as the
         // critical flag of the final hit sound (played when a target survived).
         boolean anyCrit = false;
@@ -125,9 +133,10 @@ public final class ShotgunBehavior implements WeaponBehavior {
             }
             for (int pellet = 0; pellet < assigned; pellet++) {
                 // Per-pellet launch direction after the shotgun's spread: THIS
-                // pellet's y component decides whether it is critical, and
-                // therefore its own damage and hit gold. A single trigger pull
-                // can mix critical and non-critical pellets.
+                // pellet's y component decides whether it is critical — i.e.
+                // its hit gold (1.5x) and whether its base damage ignores armor
+                // (task-39; damage itself is not multiplied). A single trigger
+                // pull can mix critical and non-critical pellets.
                 final Vector direction = ctx.coneDirection(aim, coneRadians);
                 final double directionY = direction.getY();
                 final boolean pelletCritical = CombatRules.isCriticalShot(directionY);
@@ -139,6 +148,11 @@ public final class ShotgunBehavior implements WeaponBehavior {
                 }
                 hitEntities.putIfAbsent(zombie.getUniqueId(), zombie);
                 anyCrit |= pelletCritical;
+                if (pelletCritical) {
+                    // Only LANDED (recordHit == true) critical pellets add to the
+                    // armor-bypassing share; voided pellets contribute nothing.
+                    critBypassByTarget.merge(zombie.getUniqueId(), pelletDamage, Double::sum);
+                }
                 // 2026-12-19 feedback: every landed pellet pays its own hit gold
                 // and posts its own tellraw "+8 Gold" / "+12 Gold (Critical Hit)"
                 // line (chat patchers stack them); pellets voided after a kill
@@ -165,7 +179,12 @@ public final class ShotgunBehavior implements WeaponBehavior {
             if (zombie == null) {
                 continue;
             }
-            ctx.damageZombieFromSession(zombie, player, hit.damage());
+            // 2026-12-20 task-39: pass this target's landed-critical bypass
+            // share (0 if none landed) alongside the ledger's total damage.
+            // Critical pellets ignore armor; normal pellets keep vanilla armor
+            // reduction; the 90-armor Mega Magma layer uses the same split.
+            ctx.damageZombieFromSession(zombie, player, hit.damage(),
+                    critBypassByTarget.getOrDefault(hit.id(), 0.0));
             final boolean dead = !zombie.isValid() || zombie.isDead() || zombie.getHealth() <= 0.0;
             if (!dead) {
                 ctx.applyBulletEffects(zombie, gp, type, now);

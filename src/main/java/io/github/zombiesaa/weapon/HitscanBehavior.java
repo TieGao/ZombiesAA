@@ -21,9 +21,10 @@ import java.util.UUID;
  * Digger, Ultimate Rifle and their forms). These weapons have no spread, so
  * the projectile's own launch direction IS the aim vector; a shot whose
  * direction points upward by at least {@link CombatRules#CRIT_MIN_AIM_Y} is a
- * critical hit: 1.5x damage and 1.5x hit gold under the documented [remake]
- * approximation. (2026-12-20: critical is defined on the projectile's own
- * post-spread direction; for zero-spread weapons direction.y == aim.y.)
+ * critical hit: full base damage that ignores armor, and 1.5x hit gold
+ * (2026-12-20 task-39: a critical hit is <b>not</b> a damage multiplier).
+ * (2026-12-20: critical is defined on the projectile's own post-spread
+ * direction; for zero-spread weapons direction.y == aim.y.)
  */
 public final class HitscanBehavior implements WeaponBehavior {
     @Override
@@ -37,7 +38,9 @@ public final class HitscanBehavior implements WeaponBehavior {
         // vector, so aim.getY() IS the projectile direction's y (2026-12-20
         // critical follows the projectile's own launch direction).
         final boolean critical = CombatRules.isCriticalShot(aim.getY());
-        final double baseDamage = critical ? CombatRules.criticalDamage(type.getDamage()) : type.getDamage();
+        // 2026-12-20 task-39: a critical hit no longer multiplies damage — it
+        // deals the full base damage and ignores armor; only the gold is 1.5x.
+        final double damage = type.getDamage();
         final long baseGold = CombatRules.hitGold(type.getHitGold(), critical, false);
         long shotGold = 0L;
         int killCount = 0;
@@ -55,14 +58,17 @@ public final class HitscanBehavior implements WeaponBehavior {
             // critical hit gold even while Insta Kill is active.
             final boolean instaKill = ctx.instaKillActiveFor(target, now);
             final long gold = ctx.awardHitGold(player, target, baseGold, now);
-            ctx.damageZombieFromSession(target, player, baseDamage);
+            // Critical: the full base damage bypasses armor (vanilla + Mega
+            // Magma 90); non-critical: 0 bypass, normal armor applies.
+            ctx.damageZombieFromSession(target, player, damage,
+                    CombatRules.armorBypassDamage(damage, critical));
             final boolean killed = !target.isValid() || target.isDead() || target.getHealth() <= 0.0;
             if (!killed) {
                 ctx.applyBulletEffects(target, gp, type, now);
             }
             instaKillHit = instaKill;
             final HitAccumulator acc = new HitAccumulator(targetName);
-            acc.damage = baseDamage;
+            acc.damage = damage;
             acc.gold = gold;
             acc.pelletsHit = 1;
             acc.projectilesHit = 1;

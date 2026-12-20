@@ -889,7 +889,7 @@ public abstract class ZombieManager extends MapRuntime {
             // than the 30-point clamp / 20-point (80%) effective cap, so the
             // attribute is kept at 0 here (no vanilla armor layer, no double
             // reduction) and the real 90-armour formula is applied once per hit
-            // by GameManager.applyMegaMagmaReduction (EntityDamageEvent MONITOR)
+            // by GameManager.applySessionZombieArmorRules (EntityDamageEvent MONITOR)
             // using CubeSplitRules.megaMagmaArmor(size).
             if (kind == ZombieKind.MEGA_MAGMA && finalCubeSize > 0) {
                 final AttributeInstance armor = living.getAttribute(Attribute.ARMOR);
@@ -1321,6 +1321,7 @@ public abstract class ZombieManager extends MapRuntime {
         nextWindowBreak.clear();
         burnUntil.clear();
         internalDamageVictims.clear();
+        pendingArmorBypass.clear();
         zombieNavNext.clear();
         cubeNextGrowAt.clear();
         cubeGrowAttempts.clear();
@@ -1996,7 +1997,7 @@ public abstract class ZombieManager extends MapRuntime {
             if (magmaFamily) {
                 // G-07: same as the king -- vanilla ARMOR stays 0; the custom
                 // (Size+1)×3 armour reduction is applied by
-                // GameManager.applyMegaMagmaReduction.
+                // GameManager.applySessionZombieArmorRules.
                 final AttributeInstance armor = child.getAttribute(Attribute.ARMOR);
                 if (armor != null) {
                     armor.setBaseValue(0.0);
@@ -2967,6 +2968,7 @@ public abstract class ZombieManager extends MapRuntime {
             nextWindowBreak.clear();
             burnUntil.clear();
             internalDamageVictims.clear();
+            pendingArmorBypass.clear();
             actionBarUntil.clear();
             recordedChanges.clear();
             blockChanges.clear();
@@ -3071,6 +3073,7 @@ public abstract class ZombieManager extends MapRuntime {
             nextWindowBreak.clear();
             burnUntil.clear();
             internalDamageVictims.clear();
+            pendingArmorBypass.clear();
             actionBarUntil.clear();
             slimeNextAttackAt.clear();
             recordedChanges.clear();
