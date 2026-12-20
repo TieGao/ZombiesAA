@@ -182,6 +182,12 @@ public abstract class HudManager extends GameRuntimeBase {
      * waiting-lobby intro sidebar ({@link GameIntroText#BLANK_ROW_1} /
      * {@link GameIntroText#BLANK_ROW_2}).
      */
+    /**
+     * 2026-12-20 17:0x feedback ("日期与回合间应该有一行留白"): a third spacer
+     * between the date row and the round row. It needs its own key (a third
+     * run of reset codes) so the scoreboard keeps it as a separate row.
+     */
+    private static final String SIDEBAR_BLANK_ROW_0 = "\u00a7r\u00a7r\u00a7r";
     private static final String SIDEBAR_BLANK_ROW_1 = "\u00a7r";
     private static final String SIDEBAR_BLANK_ROW_2 = "\u00a7r\u00a7r";
 
@@ -247,6 +253,10 @@ public abstract class HudManager extends GameRuntimeBase {
                 sidebarHeader = Component.text(GameIntroText.lobbyHeader(language), NamedTextColor.GOLD)
                         .decorate(TextDecoration.BOLD);
                 lines.add("\u00a77" + LocalDate.now().format(SIDEBAR_DATE));
+                // 2026-12-20 17:0x feedback: one blank row between the date and
+                // the round (in-game sidebar). The waiting-lobby intro sidebar
+                // above already has its own date/blank/Map spacing.
+                lines.add(SIDEBAR_BLANK_ROW_0);
                 switch (session.getPhase()) {
                     case RUNNING -> {
                         if (roundTransitionPending) {
