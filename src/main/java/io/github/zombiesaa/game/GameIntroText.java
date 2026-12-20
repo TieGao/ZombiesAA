@@ -250,16 +250,17 @@ public final class GameIntroText {
     /**
      * Seconds-remaining values at which the intro chat countdown line is sent
      * (2026-12-20 09:34 user feedback: "剩余5s时 左下角会进行倒计时 20s 15s 10s
-     * 会各自发一次"): 20, 15, 10 once each, then 5, 4, 3, 2, 1 every second —
-     * 8 chat lines for the default 30 s intro. Descending.
+     * 会各自发一次"; 2026-12-20 10:04 user correction: "将15s的挡位删掉" — the
+     * 15 s announcement slot is removed): 20, 10 once each, then 5, 4, 3, 2, 1
+     * every second — 7 chat lines for the default 30 s intro. Descending.
      */
     public static final List<Integer> COUNTDOWN_ANNOUNCE_SECONDS =
-            List.of(20, 15, 10, 5, 4, 3, 2, 1);
+            List.of(20, 10, 5, 4, 3, 2, 1);
 
     /**
      * Whether the intro chat countdown line is sent when {@code countdownLeft}
-     * seconds remain: {@code true} only for {20, 15, 10, 5, 4, 3, 2, 1};
-     * everything else (30..21, 19..16, 11..6, 0 and negative) is silent.
+     * seconds remain: {@code true} only for {20, 10, 5, 4, 3, 2, 1};
+     * everything else (30..21, 19..11, 9..6, 15 and 0 or negative) is silent.
      * {@code GameManager.beginCountdown()} calls this for the initial value
      * (a countdown starting on one of these seconds, e.g. 10 s, announces
      * immediately) and after every one-second decrement.
@@ -272,7 +273,8 @@ public final class GameIntroText {
      * The announcement seconds a countdown starting at {@code countdownSeconds}
      * will announce, in the order they occur (descending): every value of
      * {@link #COUNTDOWN_ANNOUNCE_SECONDS} that is {@code <= countdownSeconds}.
-     * Examples: 30 s or 60 s → [20, 15, 10, 5, 4, 3, 2, 1] (8 lines); 10 s →
+     * Examples: 30 s or 60 s → [20, 10, 5, 4, 3, 2, 1] (7 lines); 15 s →
+     * [10, 5, 4, 3, 2, 1] (6, the 15 s slot is removed); 10 s →
      * [10, 5, 4, 3, 2, 1] (6); 3 s → [3, 2, 1]; 0 s → [].
      */
     public static List<Integer> countdownAnnouncementSchedule(final int countdownSeconds) {
@@ -337,9 +339,9 @@ public final class GameIntroText {
      * the announcement seconds ({@link #isCountdownAnnouncementSecond(int)}):
      * {@code The game starts in N seconds!} (en) / {@code 游戏将在N秒后开始！} (zh),
      * where N is the current {@code countdownLeft}. 2026-12-20 09:34 feedback:
-     * 20/15/10 once each, then 5..1 every second. The same sentence is used
-     * for 5..1 — no special final-5-seconds wording is known, so that is
-     * [remake].
+     * 20/10 once each (the 15 s slot was removed on 2026-12-20 10:04), then
+     * 5..1 every second. The same sentence is used for 5..1 — no special
+     * final-5-seconds wording is known, so that is [remake].
      */
     public static String startBroadcast(final String lang, final int countdownSeconds) {
         final int seconds = Math.max(0, countdownSeconds);

@@ -218,26 +218,28 @@ public final class GameIntroTextSelfTest {
         check(GameIntroText.isCountdownTickSoundSecond(5) && GameIntroText.isCountdownTickSoundSecond(3)
                 && !GameIntroText.isCountdownTickSoundSecond(30), "initial tick only when starting <= 5 s");
 
-        // ---- chat countdown at 20/15/10 once each, then 5,4,3,2,1 every second ----
-        eq(List.of(20, 15, 10, 5, 4, 3, 2, 1), GameIntroText.COUNTDOWN_ANNOUNCE_SECONDS,
-                "announcement seconds = {20,15,10,5,4,3,2,1}");
-        for (final int second : new int[]{20, 15, 10, 5, 4, 3, 2, 1}) {
+        // ---- chat countdown at 20/10 once each, then 5,4,3,2,1 every second
+        // (15 s slot removed 2026-12-20 10:04: "将15s的挡位删掉") ----
+        eq(List.of(20, 10, 5, 4, 3, 2, 1), GameIntroText.COUNTDOWN_ANNOUNCE_SECONDS,
+                "announcement seconds = {20,10,5,4,3,2,1} (15 s slot removed 10:04)");
+        for (final int second : new int[]{20, 10, 5, 4, 3, 2, 1}) {
             check(GameIntroText.isCountdownAnnouncementSecond(second),
                     "chat countdown at " + second + "s left");
         }
-        for (final int second : new int[]{30, 29, 25, 21, 19, 16, 11, 9, 6, 0, -1}) {
+        for (final int second : new int[]{30, 29, 25, 21, 19, 16, 15, 11, 9, 6, 0, -1}) {
             check(!GameIntroText.isCountdownAnnouncementSecond(second),
                     "no chat countdown at " + second + "s left");
         }
-        eq(List.of(20, 15, 10, 5, 4, 3, 2, 1), GameIntroText.countdownAnnouncementSchedule(30),
-                "30 s intro announces at 20/15/10 then 5..1 (8 lines, no 30 s line)");
-        eq(8, GameIntroText.countdownAnnouncementSchedule(30).size(), "30 s intro = 8 chat lines");
-        eq(List.of(20, 15, 10, 5, 4, 3, 2, 1), GameIntroText.countdownAnnouncementSchedule(60),
-                "60 s intro stays silent until 20 s then 20/15/10 + 5..1 (8 lines)");
-        eq(List.of(20, 15, 10, 5, 4, 3, 2, 1), GameIntroText.countdownAnnouncementSchedule(20),
-                "20 s intro announces immediately at 20 then 15/10/5..1");
-        eq(List.of(15, 10, 5, 4, 3, 2, 1), GameIntroText.countdownAnnouncementSchedule(15),
-                "15 s intro: 15/10 + 5..1 (7 lines)");
+        eq(List.of(20, 10, 5, 4, 3, 2, 1), GameIntroText.countdownAnnouncementSchedule(30),
+                "30 s intro announces at 20/10 then 5..1 (7 lines, no 30 s / 15 s line)");
+        eq(7, GameIntroText.countdownAnnouncementSchedule(30).size(), "30 s intro = 7 chat lines");
+        eq(List.of(20, 10, 5, 4, 3, 2, 1), GameIntroText.countdownAnnouncementSchedule(60),
+                "60 s intro stays silent until 20 s then 20/10 + 5..1 (7 lines)");
+        eq(List.of(20, 10, 5, 4, 3, 2, 1), GameIntroText.countdownAnnouncementSchedule(20),
+                "20 s intro announces immediately at 20 then 10/5..1 (7 lines)");
+        eq(7, GameIntroText.countdownAnnouncementSchedule(20).size(), "20 s intro = 7 chat lines");
+        eq(List.of(10, 5, 4, 3, 2, 1), GameIntroText.countdownAnnouncementSchedule(15),
+                "15 s intro: 15 is silent (slot removed), then 10 + 5..1 (6 lines)");
         eq(List.of(10, 5, 4, 3, 2, 1), GameIntroText.countdownAnnouncementSchedule(10),
                 "10 s intro: initial 10 + 5..1 (6 lines)");
         eq(6, GameIntroText.countdownAnnouncementSchedule(10).size(), "10 s intro = 6 chat lines");

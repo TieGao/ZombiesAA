@@ -532,8 +532,9 @@ public final class GameManager extends DebugCommands {
         // client screenshots): the whole intro is shown once per game —
         //   • ONE title: red Zombies / 僵尸末日 + one gray quote (per-game pick),
         //   • a PINK bossbar + waiting-lobby sidebar (HudManager, COUNTDOWN),
-        //   • chat countdown lines at countdownLeft ∈ {20,15,10,5,4,3,2,1}:
-        //     20/15/10 once each, then 5..1 every second (2026-12-20 09:34 feedback),
+        //   • chat countdown lines at countdownLeft ∈ {20,10,5,4,3,2,1}:
+        //     20/10 once each, then 5..1 every second (2026-12-20 09:34 feedback;
+        //     the 15 s slot was removed on 2026-12-20 10:04),
         //   • a BLOCK_NOTE_BLOCK_HAT tick ONLY in the final 5 seconds (5,4,3,2,1;
         //     2026-12-20 09:23 feedback: no tick for 30..6).
         // The title is NEVER re-sent every second (the old behaviour re-showed
@@ -543,9 +544,10 @@ public final class GameManager extends DebugCommands {
         introQuoteIndex = ThreadLocalRandom.current().nextInt(GameIntroText.quoteCount());
         showIntroTitle();
         // 2026-12-20 09:34 feedback ("剩余5s时 左下角会进行倒计时 20s 15s 10s 会各自
-        // 发一次"): chat countdown only at countdownLeft = 20, 15, 10, then 5..1
-        // every second. The initial value announces only if it is itself one of
-        // those seconds (e.g. a 10 s countdown); 30/60 s starts stay silent until 20 s.
+        // 发一次"; 10:04 correction "将15s的挡位删掉"): chat countdown only at
+        // countdownLeft = 20, 10, then 5..1 every second (15 is silent). The
+        // initial value announces only if it is itself one of those seconds
+        // (e.g. a 10 s countdown); 30/60 s starts stay silent until 20 s.
         if (GameIntroText.isCountdownAnnouncementSecond(countdownLeft)) {
             broadcastIntroStart();
         }
@@ -568,8 +570,8 @@ public final class GameManager extends DebugCommands {
                 if (GameIntroText.isCountdownTickSoundSecond(countdownLeft)) {
                     playCountdownTick();
                 }
-                // 2026-12-20 09:34: chat countdown at 20/15/10 once, then 5/4/3/2/1
-                // every second (same sentence for 5..1, [remake]).
+                // 2026-12-20 09:34: chat countdown at 20/10 once (15 s slot removed
+                // 10:04), then 5/4/3/2/1 every second (same sentence for 5..1, [remake]).
                 if (GameIntroText.isCountdownAnnouncementSecond(countdownLeft)) {
                     broadcastIntroStart();
                 }
@@ -613,9 +615,10 @@ public final class GameManager extends DebugCommands {
      * One chat countdown line per online participant in their own language:
      * {@code The game starts in N seconds!} (en) / {@code 游戏将在N秒后开始！} (zh),
      * N = the current {@code countdownLeft}. Called only when
-     * {@link GameIntroText#isCountdownAnnouncementSecond(int)} holds (20, 15, 10
-     * once each, then 5, 4, 3, 2, 1 every second), both at the initial value and
-     * after each one-second decrement.
+     * {@link GameIntroText#isCountdownAnnouncementSecond(int)} holds (20, 10
+     * once each, then 5, 4, 3, 2, 1 every second; the 15 s slot was removed on
+     * 2026-12-20 10:04), both at the initial value and after each one-second
+     * decrement.
      */
     private void broadcastIntroStart() {
         for (final Player player : onlineParticipants()) {

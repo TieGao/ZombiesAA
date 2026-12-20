@@ -1262,21 +1262,27 @@ final class RuntimeSelfTest {
                 "Playing ZOMBIES".equals(introPlain.serialize(introEn))
                         && "体验僵尸末日".equals(introPlain.serialize(introZh)),
                 "en=" + introPlain.serialize(introEn) + " zh=" + introPlain.serialize(introZh));
-        // 2026-12-20 09:34 feedback: chat countdown only at 20/15/10 once each and
-        // then 5,4,3,2,1 every second — 8 lines for the default 30 s intro
-        // (the old unconditional 30 s line is gone); a 10 s countdown announces
-        // at 10 immediately then 5..1 (6 lines). The sentence itself is unchanged.
+        // 2026-12-20 09:34 feedback + 10:04 correction "将15s的挡位删掉": chat
+        // countdown only at 20 and 10 once each (the 15 s slot is removed) and
+        // then 5,4,3,2,1 every second — 7 lines for the default 30 s intro
+        // (the old unconditional 30 s line is gone; 15 is silent); a 15 s
+        // countdown starts silent and still announces 10 then 5..1 (6 lines);
+        // a 10 s countdown announces at 10 immediately then 5..1 (6 lines).
+        // The sentence itself is unchanged.
         final List<Integer> announce30 = GameIntroText.countdownAnnouncementSchedule(30);
+        final List<Integer> announce15 = GameIntroText.countdownAnnouncementSchedule(15);
         final List<Integer> announce10 = GameIntroText.countdownAnnouncementSchedule(10);
         check(lines, counts, "intro.chat.countdown_announcements",
-                announce30.equals(List.of(20, 15, 10, 5, 4, 3, 2, 1))
+                announce30.equals(List.of(20, 10, 5, 4, 3, 2, 1))
+                        && announce30.size() == 7
+                        && announce15.equals(List.of(10, 5, 4, 3, 2, 1))
                         && announce10.equals(List.of(10, 5, 4, 3, 2, 1))
                         && GameIntroText.countdownAnnouncementSchedule(60).equals(
-                                List.of(20, 15, 10, 5, 4, 3, 2, 1))
+                                List.of(20, 10, 5, 4, 3, 2, 1))
                         && !GameIntroText.isCountdownAnnouncementSecond(30)
+                        && !GameIntroText.isCountdownAnnouncementSecond(15)
                         && !GameIntroText.isCountdownAnnouncementSecond(6)
                         && GameIntroText.isCountdownAnnouncementSecond(20)
-                        && GameIntroText.isCountdownAnnouncementSecond(15)
                         && GameIntroText.isCountdownAnnouncementSecond(10)
                         && GameIntroText.isCountdownAnnouncementSecond(5)
                         && GameIntroText.isCountdownAnnouncementSecond(1)
@@ -1285,7 +1291,8 @@ final class RuntimeSelfTest {
                                 GameIntroText.startBroadcast(GameIntroText.EN, 20))
                         && "游戏将在5秒后开始！".equals(
                                 GameIntroText.startBroadcast(GameIntroText.ZH, 5)),
-                "30s -> " + announce30 + " (8 lines); 10s -> " + announce10 + " (6 lines)");
+                "30s -> " + announce30 + " (7 lines); 15s -> " + announce15
+                        + " (6 lines, 15 silent); 10s -> " + announce10 + " (6 lines)");
         // 2026-12-20 09:23 user feedback: the BLOCK_NOTE_BLOCK_HAT countdown tick
         // sounds ONLY in the final 5 seconds (5,4,3,2,1); 30..6 and 0 are silent.
         check(lines, counts, "intro.sound.last_five_seconds_only",
