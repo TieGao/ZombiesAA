@@ -130,6 +130,27 @@ public final class CubeSpawnSafety {
     }
 
     /**
+     * 2026-12-20 16:0x: tallest collision box (in blocks) that still counts as a
+     * flat floor decoration a cube may occupy when spawning / growing (carpet
+     * 0.0625, pressure plate 0.0625, button 0.125, snow layer 1 0.125). Slabs
+     * (0.5), stairs, fences (1.5) and full walls are above it and still block
+     * the footprint. The AA plaza's original map has light_gray_carpet ring
+     * decorations inside the Mega kings' 13x13x13 centre footprint; without
+     * this tolerance {@code Block.isPassable()} (empty collision shape only)
+     * rejects the whole centre and the kings fall back to the street.
+     */
+    public static final double FLAT_DECORATION_MAX_HEIGHT = 0.2;
+
+    /**
+     * Whether a non-passable block whose collision boxes are all at most
+     * {@code maxCollisionHeight} blocks tall counts as a flat floor decoration
+     * for the cube footprint checks ({@link #hasRoom(boolean[], int, int)}).
+     */
+    public static boolean isFlatDecoration(final double maxCollisionHeight) {
+        return maxCollisionHeight <= FLAT_DECORATION_MAX_HEIGHT;
+    }
+
+    /**
      * True when at least one layer of {@code solidAbove} is solid — i.e. the
      * column has a ceiling and is indoors. A null or empty array (nothing
      * scanned, or open sky) is {@code false}.

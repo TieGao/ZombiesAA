@@ -1,5 +1,6 @@
 package io.github.zombiesaa.weapon;
 
+import io.github.zombiesaa.game.ItemLore;
 import io.papermc.paper.datacomponent.DataComponentTypes;
 import io.papermc.paper.datacomponent.item.Consumable;
 import io.papermc.paper.datacomponent.item.UseEffects;
@@ -196,7 +197,10 @@ public final class WeaponItemFactory {
         lines.add(Component.empty());
         lines.add(Component.text("Alien Arcadium", NamedTextColor.GRAY));
         lines.add(Component.text(tier, tierColor));
-        return List.copyOf(lines);
+        // 2026-12-20 feedback ("把lore的斜体属性都删了 换成正常的"): vanilla
+        // renders lore italic by default, so every tooltip line is marked
+        // non-italic explicitly.
+        return ItemLore.plain(lines);
     }
 
 }

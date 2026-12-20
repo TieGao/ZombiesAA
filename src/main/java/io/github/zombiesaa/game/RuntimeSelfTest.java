@@ -11,16 +11,19 @@ import io.github.zombiesaa.map.WindowDefinition;
 import io.github.zombiesaa.components.ComponentHologramText;
 import io.github.zombiesaa.components.ComponentType;
 import io.github.zombiesaa.components.PowerUpDisplayRules;
+import io.github.zombiesaa.components.ReviveService;
 import io.github.zombiesaa.weapon.WeaponItemFactory;
 import io.github.zombiesaa.weapon.WeaponCombat;
 import io.github.zombiesaa.weapon.WeaponState;
 import io.github.zombiesaa.weapon.WeaponType;
+import io.github.zombiesaa.zombie.CubeSpawnSafety;
 import io.github.zombiesaa.zombie.CubeSplitRules;
 import io.github.zombiesaa.zombie.DamageReductionRules;
 import io.github.zombiesaa.zombie.InstaKillRules;
 import io.github.zombiesaa.zombie.ZombieAppearance;
 import io.github.zombiesaa.zombie.ZombieHead;
 import io.github.zombiesaa.zombie.ZombieKind;
+import io.github.zombiesaa.zombie.ZombieManager;
 import io.github.zombiesaa.zombie.ZombieRoundStats;
 import io.papermc.paper.datacomponent.DataComponentTypes;
 import io.papermc.paper.datacomponent.item.Consumable;
@@ -405,10 +408,21 @@ final class RuntimeSelfTest {
             final String firstDescription =
                     io.github.zombiesaa.weapon.WeaponDescriptions.forType(type).get(0);
             final boolean descriptionOk = itemLore != null && itemLore.size() >= 8
-                    && itemLore.get(0).equals(Component.text(firstDescription, NamedTextColor.WHITE));
+                    && itemLore.get(0).equals(ItemLore.plain(Component.text(firstDescription, NamedTextColor.WHITE)));
             check(lines, counts, "item." + type.getId() + ".description", descriptionOk,
                     itemLore == null ? "lore=null" : "first=" + itemLore.get(0)
                             + " lines=" + itemLore.size());
+            // 2026-12-20 feedback ("把lore的斜体属性都删了 换成正常的"):
+            // every lore line must explicitly opt out of the vanilla italic
+            // tooltip default (the display name stays untouched).
+            final boolean loreUpright = itemLore != null && !itemLore.isEmpty()
+                    && itemLore.stream().allMatch(line -> line.decoration(
+                            net.kyori.adventure.text.format.TextDecoration.ITALIC)
+                            == net.kyori.adventure.text.format.TextDecoration.State.FALSE);
+            check(lines, counts, "item." + type.getId() + ".lore_upright", loreUpright,
+                    itemLore == null ? "lore=null" : "lines=" + itemLore.size()
+                            + " firstItalic=" + itemLore.get(0).decoration(
+                                    net.kyori.adventure.text.format.TextDecoration.ITALIC));
             // 2026-12-19 feedback ("枪上的数值不是要有吗"): the 26.2-style stat
             // block and the control hints must be present in every tooltip.
             final java.util.List<String> stats =
@@ -416,8 +430,8 @@ final class RuntimeSelfTest {
             final java.util.List<String> controls =
                     io.github.zombiesaa.weapon.WeaponDescriptions.controlLines(type);
             final boolean statsOk = itemLore != null
-                    && itemLore.contains(Component.text(stats.get(0), NamedTextColor.GRAY))
-                    && itemLore.contains(Component.text(controls.get(0), NamedTextColor.YELLOW));
+                    && itemLore.contains(ItemLore.plain(Component.text(stats.get(0), NamedTextColor.GRAY)))
+                    && itemLore.contains(ItemLore.plain(Component.text(controls.get(0), NamedTextColor.YELLOW)));
             check(lines, counts, "item." + type.getId() + ".stats_and_controls", statsOk,
                     itemLore == null ? "lore=null"
                             : "damageLine=" + Component.text(stats.get(0), NamedTextColor.GRAY)
@@ -725,6 +739,54 @@ final class RuntimeSelfTest {
                 "mega size 23 / hp 900 / mega_magma vanilla ARMOR=0 + custom 90-armor reduction"
                         + (megaProblems.length() == 0 ? "" : " problems=" + megaProblems));
 
+        // 2026-12-20 16:0x: chat announcement when a Mega king really spawns —
+        // per-client-language text + colour, only for MEGA_BLOB / MEGA_MAGMA
+        // (never for the split children BLOB / MAGMA_BLOB or any other kind).
+        final boolean megaSpawnChatOk =
+                "The Mega Blob has spawned!".equals(
+                        ZombieManager.megaSpawnMessage(ZombieKind.MEGA_BLOB, GameIntroText.EN))
+                && "The Mega Magma has spawned!".equals(
+                        ZombieManager.megaSpawnMessage(ZombieKind.MEGA_MAGMA, GameIntroText.EN))
+                && "超级史莱姆已生成！".equals(
+                        ZombieManager.megaSpawnMessage(ZombieKind.MEGA_BLOB, GameIntroText.ZH))
+                && "超级岩浆怪已生成！".equals(
+                        ZombieManager.megaSpawnMessage(ZombieKind.MEGA_MAGMA, GameIntroText.ZH))
+                && NamedTextColor.GOLD.equals(ZombieManager.megaSpawnColor(ZombieKind.MEGA_BLOB))
+                && NamedTextColor.RED.equals(ZombieManager.megaSpawnColor(ZombieKind.MEGA_MAGMA))
+                && ZombieManager.megaSpawnMessage(ZombieKind.BLOB, GameIntroText.EN) == null
+                && ZombieManager.megaSpawnMessage(ZombieKind.BLOB, GameIntroText.ZH) == null
+                && ZombieManager.megaSpawnMessage(ZombieKind.MAGMA_BLOB, GameIntroText.EN) == null
+                && ZombieManager.megaSpawnMessage(ZombieKind.MAGMA_BLOB, GameIntroText.ZH) == null
+                && ZombieManager.megaSpawnMessage(ZombieKind.GIANT, GameIntroText.EN) == null
+                && ZombieManager.megaSpawnMessage(null, GameIntroText.EN) == null
+                && ZombieManager.megaSpawnColor(ZombieKind.BLOB) == null
+                && ZombieManager.megaSpawnColor(null) == null;
+        check(lines, counts, "mega.spawn.chat", megaSpawnChatOk,
+                "MEGA_BLOB/MEGA_MAGMA only: EN 'The Mega Blob/Magma has spawned!' (gold/red), "
+                        + "ZH '超级史莱姆/超级岩浆怪已生成！'; split children BLOB/MAGMA_BLOB = no line");
+
+        // 2026-12-20 16:0x: the cube footprint check (cubeColumnClear ->
+        // CubeSpawnSafety.isFlatDecoration) tolerates flat, non-suffocating floor
+        // decorations of the original AA plaza (light_gray_carpet 0.0625 high)
+        // inside the Mega kings' 13x13x13 centre footprint, while walls (1.0),
+        // slabs (0.5), stairs and fences (1.5) still block a spawn/growth cell.
+        final boolean flatDecorationOk =
+                CubeSpawnSafety.FLAT_DECORATION_MAX_HEIGHT == 0.2
+                && CubeSpawnSafety.isFlatDecoration(0.0625)   // carpet / pressure plate
+                && CubeSpawnSafety.isFlatDecoration(0.125)    // button / snow layer 1
+                && CubeSpawnSafety.isFlatDecoration(0.0)      // zero-height shape
+                && !CubeSpawnSafety.isFlatDecoration(0.5)     // slab
+                && !CubeSpawnSafety.isFlatDecoration(1.0)     // full wall block
+                && !CubeSpawnSafety.isFlatDecoration(1.5)     // fence
+                && CubeSpawnSafety.edgeBlocks(23) == 13
+                && CubeSpawnSafety.heightBlocks(23) == 13
+                && CubeSpawnSafety.halfWidthBlocks(23) == 6
+                && CubeSpawnSafety.edgeBlocks(15) == 9
+                && CubeSpawnSafety.halfWidthBlocks(15) == 4;
+        check(lines, counts, "cube.footprint.flat_decoration", flatDecorationOk,
+                "max flat decoration height 0.2: carpet 0.0625 ok, slab 0.5 / wall 1.0 / fence 1.5 rejected; "
+                        + "king 23 -> 13x13x13, child 15 -> 9x9x9");
+
         // G-07 (2026-12-20): Mega Magma real armor mitigation numbers + G-06
         // Insta Kill immunity (Ghast / Giants / Bosses) sanity. Under the flat
         // 1.8 rule (task-40): 1 armor point = 4%, cap 80%, no toughness/damage
@@ -818,6 +880,44 @@ final class RuntimeSelfTest {
         check(lines, counts, "giant.spec", giantSpecOk,
                 "HP 105/130/170-210-260-400-420/650-700-750-700-750; defence 9/15/20/7 -> 36/60/80/28%; "
                         + "R85 w5 / R95 w4-5 / R90+R100 diamond swords, ordinary Giants empty-handed; Insta-Kill immune");
+
+        // 2026-12-20 16:0x xAlign authoritative HP/attack table: spot-check the
+        // per-round anchors and the Giant Weakness 8 effective melee. Pure
+        // rules only (the full per-kind table lives in M5RoundSelfTest).
+        final boolean xalignStatsOk =
+                ZombieRoundStats.maxHealth(ZombieKind.EYE_HUNTER, 51) == 100.0
+                && ZombieRoundStats.maxHealth(ZombieKind.EYE_HUNTER, 79) == 130.0
+                && ZombieRoundStats.maxHealth(ZombieKind.PIG_ZOMBIE, 42) == 30.0
+                && ZombieRoundStats.maxHealth(ZombieKind.WORM_ZOMBIE, 64) == 100.0
+                && ZombieRoundStats.maxHealth(ZombieKind.WORM_ZOMBIE, 94) == 130.0
+                && ZombieRoundStats.maxHealth(ZombieKind.SENTINEL, 45) == 40.0
+                && ZombieRoundStats.maxHealth(ZombieKind.SENTINEL, 95) == 120.0
+                && ZombieRoundStats.maxHealth(ZombieKind.CLOWN, 92) == 115.0
+                && ZombieRoundStats.maxHealth(ZombieKind.GHAST, 40) == 170.0
+                && ZombieRoundStats.maxHealth(ZombieKind.GHAST, 45) == 210.0
+                && ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 68) == 400.0
+                && ZombieRoundStats.maxHealth(ZombieKind.THE_OLD_ONE, 64) == 650.0
+                && ZombieRoundStats.maxHealth(ZombieKind.THE_OLD_ONE, 102) == 900.0
+                && ZombieRoundStats.maxHealth(ZombieKind.ZOMBIE_WOLF, 91) == 250.0
+                && ZombieRoundStats.maxHealth(ZombieKind.DA_BOMB, 96) == 100.0
+                && ZombieRoundStats.maxHealth(ZombieKind.WORLD_ENDER, 101) == 500.0
+                && ZombieKind.ALIEN.movementSpeed() == 0.38
+                && ZombieKind.WORM_ZOMBIE.movementSpeed() == 0.36
+                && ZombieKind.EARTHWORM.movementSpeed() == 0.465
+                && ZombieKind.PIG_ZOMBIE.attackDamage() == 5.0
+                && ZombieKind.THE_OLD_ONE.attackDamage() == 3.0
+                && ZombieKind.BLAZE.attackDamage() == 6.0
+                && ZombieKind.GIANT.attackDamage() == 50.0
+                && Math.abs(ZombieRoundStats.effectiveAttackDamage(ZombieKind.GIANT) - 18.0) < 1e-9
+                && Math.abs(ZombieRoundStats.effectiveAttackDamage(ZombieKind.RAINBOW_GIANT) - 18.0) < 1e-9
+                && ZombieKind.IRON_GOLEM.attackDamage() == 0.0
+                && Math.abs(ZombieRoundStats.effectiveAttackDamage(ZombieKind.IRON_GOLEM) - 8.0) < 1e-9
+                && CubeSplitRules.meleeAttackDamage(ZombieKind.BLOB) == 2.0
+                && CubeSplitRules.meleeAttackDamage(ZombieKind.MAGMA_BLOB) == 3.0;
+        check(lines, counts, "xalign.stats", xalignStatsOk,
+                "EyeHunter 100/130, Pig 30, Worm 100/130, Sentinel 40/120, Clown 115, Ghast 170/210, "
+                        + "Golem 400, OldOne 650/900, Wolf 250, DaBomb 100, WorldEnder 500; "
+                        + "speed 0.38/0.36/0.465; attack 5/3/6; Giant 50 base -> 18 effective (Weakness 8)");
 
         // 2026-12-20 10:42 task-40: critical hit = 1.5x base damage that
         // ignores armor (the full 1.5x lands) + 1.5x gold. Pure assertions only
@@ -1627,11 +1727,13 @@ final class RuntimeSelfTest {
         // moves the reward item down to the chest mouth (y=71 -> 71.9). The
         // legacy lucky.display.layout above still covers the retained old
         // helpers; this check locks the actual merged runtime geometry.
-        // Vertical order bottom-to-top (chest block y=71):
-        //   item name line 71.72 < floating item 71.9 < rolling-state price
-        //   line 72.0 < static name 72.25 < claim text 72.53.
-        // So the hovered item sits between the rolling state line (72.0) and
-        // the item-name line (71.72), not above the item-name line.
+        // 2026-12-20 15:34 user feedback ("Lucky Chest全息字给y提升1就完美了
+        // (默认和抽奖状态都提)"): the whole hologram text stack is lifted by
+        // HOLOGRAM_TEXT_LIFT (1.0) while the floating reward item stays at
+        // 71.9. Vertical order bottom-to-top (chest block y=71):
+        //   floating item 71.9 < item name line 72.72 < rolling-state price
+        //   line 73.0 < static name 73.25 < claim text 73.53.
+        // So the hovered item now sits below every hologram text line.
         final double mergedRollingItemY = io.github.zombiesaa.components.LuckyChestDisplayRules
                 .rollingItemY(71.0);
         final double mergedRollItemLineY = io.github.zombiesaa.components.LuckyChestDisplayRules
@@ -1644,15 +1746,15 @@ final class RuntimeSelfTest {
                 .claimTextY(71.0);
         final boolean mergedLuckyLayoutOk =
                 Math.abs(mergedRollingItemY - 71.9) < 1e-9
-                        && Math.abs(mergedRollItemLineY - 71.72) < 1e-9
-                        && Math.abs(mergedStaticPriceY - 72.0) < 1e-9
-                        && Math.abs(mergedStaticNameY - 72.25) < 1e-9
-                        && Math.abs(mergedClaimTextY - 72.53) < 1e-9
+                        && Math.abs(mergedRollItemLineY - 72.72) < 1e-9
+                        && Math.abs(mergedStaticPriceY - 73.0) < 1e-9
+                        && Math.abs(mergedStaticNameY - 73.25) < 1e-9
+                        && Math.abs(mergedClaimTextY - 73.53) < 1e-9
                         && Math.abs((mergedStaticPriceY - mergedRollItemLineY) - 0.28) < 1e-9
                         && Math.abs((mergedStaticNameY - mergedStaticPriceY) - 0.25) < 1e-9
                         && Math.abs((mergedClaimTextY - mergedStaticNameY) - 0.28) < 1e-9
-                        && mergedRollItemLineY < mergedRollingItemY
-                        && mergedRollingItemY < mergedStaticPriceY
+                        && mergedRollingItemY < mergedRollItemLineY
+                        && mergedRollItemLineY < mergedStaticPriceY
                         && mergedStaticPriceY < mergedStaticNameY
                         && mergedStaticNameY < mergedClaimTextY
                         && Math.abs(mergedRollingItemY
@@ -1667,7 +1769,9 @@ final class RuntimeSelfTest {
                         && io.github.zombiesaa.components.LuckyChestDisplayRules
                                 .ROLL_ITEM_LINE_BELOW_PRICE == 0.28
                         && io.github.zombiesaa.components.LuckyChestDisplayRules
-                                .CLAIM_TEXT_ABOVE_NAME == 0.28;
+                                .CLAIM_TEXT_ABOVE_NAME == 0.28
+                        && io.github.zombiesaa.components.LuckyChestDisplayRules
+                                .HOLOGRAM_TEXT_LIFT == 1.0;
         check(lines, counts, "lucky.display.merged_layout", mergedLuckyLayoutOk,
                 "rollingItemY=" + mergedRollingItemY + " rollItemLineY=" + mergedRollItemLineY
                         + " staticPriceY=" + mergedStaticPriceY + " staticNameY=" + mergedStaticNameY
@@ -1676,12 +1780,77 @@ final class RuntimeSelfTest {
                         + (mergedStaticNameY - mergedStaticPriceY) + "/"
                         + (mergedClaimTextY - mergedStaticNameY));
 
-        // ---- 2026-12-20 15:0x batch: vending machine front-side rule ---------
-        // Trigger = oak_button at (14,72,-7), machine faces +Z. +Z is front;
-        // side/back/far clicks never open the menu, hugging the panel (front
-        // 0.4 > VENDING_FRONT_MARGIN 0.25) still does, and the vertical
-        // tolerance is one block around trigger Y.
+        // ---- 2026-12-20 15:0x + 15:4x batch: vending machine body-box rule ---
+        // The player marked the whole Bumper Cars machine (“贩卖机整体”, 29
+        // blocks): main trigger = oak_button (14,72,-7) + 28 extra-triggers
+        // spanning x13..16 / y71..76 / z-9..-7. The front check is now a box
+        // over the whole trigger set: +Z is front, front = pz - (maxZ + 0.5)
+        // must be in (-0.25, 1.5], the player centre x must be in
+        // [minX, maxX + 1] = [13, 17] and |py - mainY| <= 1.0. Side, back,
+        // inside-body and too-far positions never pass; every column of the
+        // machine is reachable from the front.
+        final ComponentDefinition vendingOnMap = map.component("real_perk_vending_bumper").orElse(null);
+        final List<BlockPos> vendingBody = vendingOnMap == null ? List.of() : vendingOnMap.allTriggers();
         final boolean vendingFrontOk =
+                vendingBody.size() == 29
+                        && vendingBody.get(0).equals(new BlockPos(14, 72, -7))
+                        && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, 14.5, 72.0, -5.5)       // straight in front, front 1.0
+                        && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, 16.5, 72.0, -6.0)       // right half, front 0.5
+                        && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, 13.0, 72.0, -5.0)       // left edge, max depth 1.5 inclusive
+                        && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, 17.0, 72.0, -6.7)       // right edge, hugging (front -0.2)
+                        && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, 14.5, 72.0, -6.7)       // hugging the body face
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, 14.5, 72.0, -6.76)      // inside the body face (front -0.26)
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, 12.5, 72.0, -5.5)       // left side
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, 17.5, 72.0, -5.5)       // right side
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, 12.99, 72.0, -5.5)      // just outside the footprint
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, 17.01, 72.0, -5.5)
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, 14.5, 72.0, -7.5)       // inside the body
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, 14.5, 72.0, -8.5)       // behind the machine
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, 14.5, 72.0, -4.9)       // 1.6 in front (> 1.5)
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, 14.5, 72.0, -4.5)       // 2.0 blocks away
+                        && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, 14.5, 73.0, -5.5)       // one block higher, within tolerance
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, 14.5, 74.5, -5.5)       // too high (2.5 > 1.0)
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, 14.5, 70.9, -5.5)       // too low (1.1 > 1.0)
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, 14.5, 75.0, -5.5)       // on top of the machine
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                (List<BlockPos>) null, 14.5, 72.0, -5.5)
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                List.of(), 14.5, 72.0, -5.5)
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, Double.NaN, 72.0, -5.5)
+                        && io.github.zombiesaa.map.VendingInteractionRules
+                                .VENDING_INTERACTION_RANGE == 1.5
+                        && io.github.zombiesaa.map.VendingInteractionRules
+                                .VENDING_FRONT_MARGIN == 0.25
+                        && io.github.zombiesaa.map.VendingInteractionRules
+                                .VENDING_VERTICAL_TOLERANCE == 1.0;
+        check(lines, counts, "vending.front_rule", vendingFrontOk,
+                "body=" + vendingBody.size()
+                        + " front1.0=true rightHalf=true edges=true hug-0.2=true"
+                        + " insideFace=false side=false back=false far1.6=false"
+                        + " y+1=true y+2.5=false range=1.5 frontMargin=0.25 vTol=1.0");
+
+        // Legacy single-block overloads: the block is treated as a 1x1 body,
+        // so the old button-column cases keep their previous answers.
+        final boolean vendingSingleOk =
                 io.github.zombiesaa.map.VendingInteractionRules.isInFront(
                         14, 72, -7, 14.5, 72.0, -5.5)       // straight in front, 1.0 block
                         && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
@@ -1693,42 +1862,59 @@ final class RuntimeSelfTest {
                         && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
                                 14, 72, -7, 14.5, 72.0, -4.5)   // 2.0 blocks away (> 1.5 range)
                         && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
-                                14, 72, -7, 16.0, 72.0, -6.0)   // diagonal behind the 90-degree wedge
+                                14, 72, -7, 16.0, 72.0, -6.0)   // right of the single button block
                         && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
                                 14, 72, -7, 14.5, 73.0, -5.5)   // one block higher, within tolerance
                         && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
-                                14, 72, -7, 14.5, 74.5, -5.5)   // too high (2.5 > 1.0)
-                        && io.github.zombiesaa.map.VendingInteractionRules
-                                .VENDING_INTERACTION_RANGE == 1.5
-                        && io.github.zombiesaa.map.VendingInteractionRules
-                                .VENDING_FRONT_MARGIN == 0.25
-                        && io.github.zombiesaa.map.VendingInteractionRules
-                                .VENDING_VERTICAL_TOLERANCE == 1.0
-                        && io.github.zombiesaa.map.VendingInteractionRules
-                                .VENDING_FRONT_SLOPE == 1.0;
-        check(lines, counts, "vending.front_rule", vendingFrontOk,
-                "front1.0=true hug0.4=true side=false back=false far2.0=false diag=false"
-                        + " y+1=true y+2.5=false range=1.5 frontMargin=0.25 vTol=1.0 slope=1.0");
+                                14, 72, -7, 14.5, 74.5, -5.5);  // too high (2.5 > 1.0)
+        check(lines, counts, "vending.single_block_compat", vendingSingleOk,
+                "front1.0=true hug0.4=true side=false back=false far2.0=false"
+                        + " rightOfButton=false y+1=true y+2.5=false");
+
         final BlockPos vendingTrigger = new BlockPos(14, 72, -7);
         final ComponentDefinition vendingDef = new ComponentDefinition(
                 "selftest_vending", ComponentType.PERK_VENDING, "Perk Vending Machine", vendingTrigger,
-                "", "", 0L, 0, 0.0, List.of(), false, false, "");
+                "", "", 0L, 0, 0.0, List.of(new BlockPos(16, 72, -8)), false, false, "");
         final ComponentDefinition nonVendingDef = new ComponentDefinition(
                 "selftest_ammo", ComponentType.AMMO_REFILL, "Ammo Refill", vendingTrigger,
-                "", "", 0L, 0, 0.0, List.of(), false, false, "");
+                "", "", 0L, 0, 0.0, List.of(new BlockPos(16, 72, -8)), false, false, "");
         check(lines, counts, "vending.component_overload",
                 io.github.zombiesaa.map.VendingInteractionRules.isInFront(
-                        vendingDef, 14.5, 72.0, -5.5)
+                        vendingDef, 16.5, 72.0, -6.0)         // right half via the extra trigger
+                        && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingDef, 14.5, 72.0, -5.5)  // left half via the main trigger
                         && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
-                                nonVendingDef, 14.5, 72.0, -5.5)
+                                nonVendingDef, 16.5, 72.0, -6.0)
                         && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
                                 (ComponentDefinition) null, 14.5, 72.0, -5.5)
                         && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
                                 (BlockPos) null, 14.5, 72.0, -5.5)
                         && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
-                                vendingTrigger, 14.5, 72.0, -8.5),
-                "vending component front=true nonVending=false nullComponent=false"
-                        + " nullTrigger=false triggerOverload back=false");
+                                vendingTrigger, 14.5, 72.0, -8.5)
+                        && vendingOnMap != null
+                        && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingOnMap, 16.5, 72.0, -6.0)
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingOnMap, 17.5, 72.0, -5.5),
+                "component allTriggers rightHalf=true mainHalf=true nonVending=false"
+                        + " nullComponent=false nullTrigger=false triggerOverload back=false"
+                        + " mapRightHalf=true mapSide=false");
+
+        // Exact-only: radius 0 in aa.yml means componentNear never falls back
+        // to adjacent unmarked blocks; every marked block resolves via componentAt.
+        boolean vendingExactOnly = vendingOnMap != null && vendingOnMap.radius() == 0.0;
+        for (final BlockPos trigger : vendingBody) {
+            vendingExactOnly &= vendingOnMap.equals(map.componentAt(trigger).orElse(null));
+        }
+        vendingExactOnly &= map.componentAt(new BlockPos(14, 72, -6)).isEmpty()
+                && map.componentAt(new BlockPos(15, 72, -7)).isEmpty()
+                && map.componentNear(new BlockPos(14, 72, -6)).isEmpty()
+                && map.componentNear(new BlockPos(15, 72, -7)).isEmpty()
+                && map.componentNear(new BlockPos(15, 73, -7)).isEmpty()
+                && map.componentNear(new BlockPos(14, 72, -7)).isEmpty();
+        check(lines, counts, "vending.exact_only", vendingExactOnly,
+                "radius=" + (vendingOnMap == null ? "null" : vendingOnMap.radius())
+                        + " all29Exact=true adjacentAt=false adjacentNear=false");
 
         // ---- 2026-12-20 15:0x batch: window repair reach 2.0 ------------------
         // AA repair carpet: trigger (-14,71,7); 2.0 horizontal blocks from the
@@ -1891,6 +2077,37 @@ final class RuntimeSelfTest {
                         + pendingBarAtComplete + " afterTick=" + pendingBarAfterTick
                         + " knife=" + knifeBar + " refill(before/mid/after)=" + refilledBefore
                         + "/" + refilledMidReload + "/" + refilledAfter + " null=" + nullBar);
+
+        // ---- 2026-12-20 revive actionbar countdown ("救援xxx 还要有0.xs秒数提示") ----
+        // Pure text helpers behind ReviveService's per-tick actionbar: 0.1 s
+        // precision, clamped at 0.0s, per-player EN/ZH wording.
+        final String reviveSeconds1500 = ReviveService.formatRemainingSeconds(1500L);
+        final String reviveSeconds800 = ReviveService.formatRemainingSeconds(800L);
+        final String reviveSeconds300 = ReviveService.formatRemainingSeconds(300L);
+        final String reviveSeconds50 = ReviveService.formatRemainingSeconds(50L);
+        final String reviveSeconds0 = ReviveService.formatRemainingSeconds(0L);
+        final String reviveSecondsNeg = ReviveService.formatRemainingSeconds(-25L);
+        final boolean reviveSecondsOk = reviveSeconds1500.equals("1.5s")
+                && reviveSeconds800.equals("0.8s")
+                && reviveSeconds300.equals("0.3s")
+                && reviveSeconds50.equals("0.1s")
+                && reviveSeconds0.equals("0.0s")
+                && reviveSecondsNeg.equals("0.0s");
+        check(lines, counts, "revive.actionbar.seconds_format", reviveSecondsOk,
+                "1500=" + reviveSeconds1500 + " 800=" + reviveSeconds800
+                        + " 300=" + reviveSeconds300 + " 50=" + reviveSeconds50
+                        + " 0=" + reviveSeconds0 + " -25=" + reviveSecondsNeg);
+        final String reviveBarEn = ReviveService.reviverActionBarText("en", "Ice_Axe", 800L);
+        final String reviveBarZh = ReviveService.reviverActionBarText("zh", "Ice_Axe", 800L);
+        final String downedBarEn = ReviveService.downedActionBarText("en", "Ice_Axe", 800L);
+        final String downedBarZh = ReviveService.downedActionBarText("zh", "Ice_Axe", 800L);
+        check(lines, counts, "revive.actionbar.bilingual_text",
+                reviveBarEn.equals("Reviving Ice_Axe... 0.8s")
+                        && reviveBarZh.equals("正在救援 Ice_Axe... 0.8s")
+                        && downedBarEn.equals("Ice_Axe is reviving you... 0.8s")
+                        && downedBarZh.equals("正在被 Ice_Axe 救援... 0.8s"),
+                "reviverEn=" + reviveBarEn + " reviverZh=" + reviveBarZh
+                        + " downedEn=" + downedBarEn + " downedZh=" + downedBarZh);
 
         lines.add("RUNTIME_SELFTEST_PASS=" + counts[0] + " FAIL=" + counts[1]);
         return lines;

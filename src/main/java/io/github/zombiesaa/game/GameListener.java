@@ -7,6 +7,7 @@ import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.entity.EntityTargetEvent;
 import org.bukkit.event.entity.ExplosionPrimeEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.entity.SlimeSplitEvent;
@@ -53,6 +54,26 @@ public final class GameListener implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onEntityDamage(final EntityDamageEvent event) {
         gameManager.handleEntityDamage(event);
+    }
+
+    /**
+     * 2026-12-20 15:5x "检查巨人 铁傀儡是否做好了索敌": the tracked Giant kinds
+     * and Iron Golem must always target the nearest living player. Their own
+     * vanilla target selectors (Iron Golem's NearestAttackableTargetGoal&lt;Mob&gt;)
+     * would otherwise switch the target to a nearby hostile mob. The plugin's
+     * 1-tick tickHeavyChasers() forces the player target; this listener keeps a
+     * non-player target from being acquired in the first place (all other
+     * entities are ignored).
+     *
+     * <p>2026-12-20 16:0x "还要做好防止怪物内讧": GameManager.handleEntityTarget
+     * extends this to EVERY tracked zombie: any session monster acquiring
+     * another session monster (tracked zombie or hidden Chagluglu carrier) as
+     * its mob target is cancelled, while Player / non-session targets pass
+     * through to the Giant / Iron Golem rule above.</p>
+     */
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onEntityTarget(final EntityTargetEvent event) {
+        gameManager.handleEntityTarget(event);
     }
 
     /**

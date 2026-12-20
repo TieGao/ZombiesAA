@@ -54,6 +54,7 @@ import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.block.Block;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.command.CommandSender;
+import org.bukkit.damage.DamageSource;
 import org.bukkit.entity.AbstractSkeleton;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
@@ -61,6 +62,7 @@ import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Mob;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
+import org.bukkit.entity.TNTPrimed;
 import org.bukkit.entity.Zombie;
 import org.bukkit.event.Event;
 import org.bukkit.event.block.Action;
@@ -139,6 +141,7 @@ public abstract class GameRuntimeBase {
         this.skillItems = new SkillItemFactory(plugin);
         this.m4Runtime = new M4Runtime((GameManager) this, plugin, weaponItems, skillItems);
         this.zombieKey = new NamespacedKey(plugin, "zombie_session");
+        this.sessionCarrierKey = new NamespacedKey(plugin, "aa_chagluglu_carrier");
     }
     protected static final long HUD_PERIOD_TICKS = 10L;
 
@@ -342,6 +345,14 @@ public abstract class GameRuntimeBase {
     protected final M4Runtime m4Runtime;
 
     protected final NamespacedKey zombieKey;
+
+    /**
+     * Marker of the hidden Chagluglu carrier zombie (the private key in
+     * {@code ZombieManager} uses the same namespace/key string). The carrier is
+     * deliberately NOT in {@link #zombies}, but it belongs to the monster side
+     * for the no-infighting guards.
+     */
+    protected final NamespacedKey sessionCarrierKey;
 
     protected final Map<String, MapDefinition> maps = new LinkedHashMap<>();
 
@@ -636,6 +647,83 @@ public abstract class GameRuntimeBase {
                     && zombies.containsKey(shooterEntity.getUniqueId());
         }
         return false;
+    }
+
+    /**
+     * 2026-12-20 user feedback "还要做好防止怪物内讧": true when {@code entity}
+     * belongs to the current session's monster side. That includes every
+     * tracked zombie of any kind (the tracked Chagluglu squid among them), the
+     * hidden untracked Chagluglu carrier zombie (PDC
+     * {@code aa_chagluglu_carrier}) and an orphan / already-unregistered
+     * zombie that still carries this session's {@code zombie_session} tag.
+     *
+     * <p>Players and all non-session entities are never part of this set, so
+     * player weapons/skills and monster -> player damage are unaffected.</p>
+     */
+    protected boolean isSessionMonster(final Entity entity) {
+        if (entity == null) {
+            return false;
+        }
+        // Players are never part of the monster side, even if a stale PDC tag
+        // ever lingered on one: player damage and player victims must always
+        // stay outside the no-infighting guards.
+        if (entity instanceof Player) {
+            return false;
+        }
+        if (zombies.containsKey(entity.getUniqueId())) {
+            return true;
+        }
+        if (entity.getPersistentDataContainer().has(sessionCarrierKey, PersistentDataType.STRING)) {
+            return true;
+        }
+        if (session == null) {
+            return false;
+        }
+        final String tagged = entity.getPersistentDataContainer().get(zombieKey, PersistentDataType.STRING);
+        return tagged != null && tagged.equals(session.getId().toString());
+    }
+
+    /**
+     * The session monster responsible for {@code event}'s damage, or null when
+     * the damage is player-caused, environmental or cannot be attributed.
+     *
+     * <p>Checks the event's entity damager first (melee/projectile direct
+     * hits), then the Paper {@link DamageSource} causing/direct entity
+     * (projectile shooter, explosion source), then the projectile shooter and
+     * TNT priming entity for the cases where only the projectile / TNT itself
+     * is the direct entity. A dead-but-still-referenced shooter is recognised
+     * through the session {@code zombie_session} PDC tag, which survives its
+     * removal from {@link #zombies}.</p>
+     */
+    protected Entity sessionMonsterDamager(final EntityDamageEvent event) {
+        if (event == null) {
+            return null;
+        }
+        if (event instanceof final EntityDamageByEntityEvent byEntity
+                && isSessionMonster(byEntity.getDamager())) {
+            return byEntity.getDamager();
+        }
+        final DamageSource source = event.getDamageSource();
+        if (source != null) {
+            final Entity causing = source.getCausingEntity();
+            if (isSessionMonster(causing)) {
+                return causing;
+            }
+            final Entity direct = source.getDirectEntity();
+            if (isSessionMonster(direct)) {
+                return direct;
+            }
+            if (direct instanceof final Projectile projectile) {
+                final ProjectileSource shooter = projectile.getShooter();
+                if (shooter instanceof final Entity shooterEntity && isSessionMonster(shooterEntity)) {
+                    return shooterEntity;
+                }
+            }
+            if (direct instanceof final TNTPrimed tnt && isSessionMonster(tnt.getSource())) {
+                return tnt.getSource();
+            }
+        }
+        return null;
     }
 
     /**

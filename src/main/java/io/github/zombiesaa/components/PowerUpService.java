@@ -5,6 +5,7 @@ import com.destroystokyo.paper.profile.ProfileProperty;
 import io.github.zombiesaa.game.GamePhase;
 import io.github.zombiesaa.game.GamePlayer;
 import io.github.zombiesaa.game.GameSession;
+import io.github.zombiesaa.game.ItemLore;
 import io.github.zombiesaa.map.BlockPos;
 import io.github.zombiesaa.map.MapDefinition;
 import io.github.zombiesaa.map.WindowDefinition;
@@ -581,11 +582,11 @@ public final class PowerUpService {
         // [remake] §1: original label is the plain ALL-CAPS power-up name, single
         // line, no exclamation mark, painted bold in the power-up's theme colour.
         meta.displayName(title);
-        meta.lore(List.of(
+        meta.lore(ItemLore.plain(List.of(
                 Component.text(type.isTimed()
                         ? "Team effect for " + (type.getDurationMillis() / 1000L) + "s"
                         : "Instant team effect", NamedTextColor.GRAY),
-                Component.text("Pick up to activate", NamedTextColor.YELLOW)));
+                Component.text("Pick up to activate", NamedTextColor.YELLOW))));
         meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES);
         if (meta instanceof SkullMeta skull && type.usesHeadTexture()) {
             applyHeadTexture(skull, type);

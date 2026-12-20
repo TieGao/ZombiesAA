@@ -21,13 +21,15 @@ import java.util.List;
  * mouth instead of floating high above the label.</p>
  *
  * <p>All offsets are relative to the <em>chest block Y</em> (the trigger block
- * row, e.g. 71 for the bundled Alien Arcadium double chest). For y=71 the
- * merged layout is: floating item 71.90, rolling item-name line 71.72, static
- * price line 72.00, static name line 72.25, claim line 72.53. The old
- * three-line roll helpers ({@link #rollLineY(double, int)},
- * {@link #floatingItemY(double)}) are retained only for the pure
- * {@code RuntimeSelfTest} legacy assertions and are no longer used by the
- * runtime.</p>
+ * row, e.g. 71 for the bundled Alien Arcadium double chest). 2026-12-20 15:34
+ * user feedback ("Lucky Chest全息字给y提升1就完美了(默认和抽奖状态都提)"):
+ * the whole hologram text stack is lifted by {@link #HOLOGRAM_TEXT_LIFT} (1.0)
+ * while the floating reward item stays put. For y=71 the merged layout is:
+ * floating item 71.90, rolling item-name line 72.72, static price line 73.00,
+ * static name line 73.25, claim line 73.53. The old three-line roll helpers
+ * ({@link #rollLineY(double, int)}, {@link #floatingItemY(double)}) are
+ * retained only for the pure {@code RuntimeSelfTest} legacy assertions and are
+ * no longer used by the runtime; they deliberately do NOT include the lift.</p>
  */
 public final class LuckyChestDisplayRules {
     /** Legacy pre-merge layout anchor, kept only for the pure layout self-test. */
@@ -50,6 +52,15 @@ public final class LuckyChestDisplayRules {
 
     /** Offset from the chest block Y to MapRuntime's static name line. */
     public static final double STATIC_NAME_ABOVE_CHEST = 1.25;
+
+    /**
+     * Extra Y lift applied to every hologram text line (static name/price and
+     * the roll item-name / claim lines derived from them), matching
+     * {@code MapRuntime.LUCKY_LABEL_LIFT}. 2026-12-20 15:34 user feedback: the
+     * Lucky Chest text goes up one block in both the default and roll states;
+     * the floating reward item ({@link #ROLL_ITEM_ABOVE_CHEST}) is unchanged.
+     */
+    public static final double HOLOGRAM_TEXT_LIFT = 1.0;
 
     /** Gap from the static price line down to the rolling item-name line. */
     public static final double ROLL_ITEM_LINE_BELOW_PRICE = ROLL_LINE_SPACING;
@@ -95,12 +106,12 @@ public final class LuckyChestDisplayRules {
 
     /** Y of MapRuntime's static price line (also the in-place rolling status line). */
     public static double staticPriceY(final double chestBlockY) {
-        return chestBlockY + STATIC_PRICE_ABOVE_CHEST;
+        return chestBlockY + STATIC_PRICE_ABOVE_CHEST + HOLOGRAM_TEXT_LIFT;
     }
 
     /** Y of MapRuntime's static name line ({@code Lucky Chest}). */
     public static double staticNameY(final double chestBlockY) {
-        return chestBlockY + STATIC_NAME_ABOVE_CHEST;
+        return chestBlockY + STATIC_NAME_ABOVE_CHEST + HOLOGRAM_TEXT_LIFT;
     }
 
     /** Y of the roll-only reward-name line, just below the static price line. */

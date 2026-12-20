@@ -152,6 +152,15 @@ public abstract class MapRuntime extends HudManager {
      * tag rendered above it) by 1.6 keeps the label clearly above its head.
      */
     private static final double ARMOR_LABEL_LIFT = 1.6;
+    /**
+     * Extra Y lift for the Lucky Chest's hologram text only. 2026-12-20 15:34
+     * user feedback ("Lucky Chest全息字给y提升1就完美了(默认和抽奖状态都提)"):
+     * the whole text stack (static name/price and the roll/claim lines derived
+     * from them in {@link io.github.zombiesaa.components.LuckyChestDisplayRules})
+     * moves up 1.0, while the floating reward item stays at triggerY+0.9
+     * (y 71.9 for the bundled y=71 double chest).
+     */
+    private static final double LUCKY_LABEL_LIFT = 1.0;
 
     /**
      * 2026-12-20 NamuWiki repair rules: per-window repair state — at most one
@@ -838,6 +847,18 @@ public abstract class MapRuntime extends HudManager {
                 displayBase.setY(76.0);
                 displayBase.setZ(-7.5);
             }
+            // 2026-12-20 15:4x user feedback: `/setblock 20 75 32` — the Ultimate
+            // Machine's hologram TEXT (name + price) must sit at block (20,75,32),
+            // i.e. label center (20.5, 75.0, 32.5): price line y=75.0, name line
+            // y=75.25. Only the description moves; the floating ANVIL drop icon
+            // stays at its trigger-derived spot below (displayBase untouched).
+            final boolean ultimateHologram = component.type() == ComponentType.ULTIMATE_MACHINE;
+            final Location labelBase = displayBase.clone();
+            if (ultimateHologram) {
+                labelBase.setX(20.5);
+                labelBase.setY(75.0);
+                labelBase.setZ(32.5);
+            }
             final boolean armorShop = component.type() == ComponentType.ARMOR_SHOP;
             final Material icon = switch (component.type()) {
                 // 2026-12-19 latest feedback ("把盔甲店的物品删了"): the Armor Shop
@@ -895,8 +916,17 @@ public abstract class MapRuntime extends HudManager {
             // The vending hologram has an exact user-specified block, so keep
             // its price line at y76.0 / name line at y76.25 regardless of the
             // block under it; every other machine keeps the existing offset.
+            final boolean luckyChest = component.type() == ComponentType.LUCKY_CHEST;
+            // 2026-12-20 15:34 feedback: Lucky Chest hologram text (static and
+            // roll/claim states) goes one block higher; the floating reward item
+            // offset (itemOffset) is untouched. Other machines keep their offset.
+            // 2026-12-20 15:4x: the Ultimate Machine's text is pinned to its own
+            // fixed labelBase (20.5, 75.0, 32.5), so it takes no extra offset.
             final double labelOffset = vendingHologram ? 0.0
-                    : (solidTrigger ? 1.0 : 0.0) + (armorShop ? ARMOR_LABEL_LIFT : 0.0);
+                    : ultimateHologram ? 0.0
+                            : (solidTrigger ? 1.0 : 0.0)
+                                    + (armorShop ? ARMOR_LABEL_LIFT : 0.0)
+                                    + (luckyChest ? LUCKY_LABEL_LIFT : 0.0);
             try {
                 // 2026-12-20 13:5x feedback: use the exact Lucky Chest floating
                 // text style — two independent invisible marker ArmorStands with
@@ -904,14 +934,14 @@ public abstract class MapRuntime extends HudManager {
                 // default name-tag font size. The distance-based "only the
                 // nearest machine is visible" rule still toggles both stands.
                 final org.bukkit.entity.ArmorStand priceStand = spawnHologramLine(
-                        displayBase.clone().add(0.0, labelOffset, 0.0),
+                        labelBase.clone().add(0.0, labelOffset, 0.0),
                         Component.text(hologram.price(), NamedTextColor.GOLD), false);
                 final org.bukkit.entity.ArmorStand nameStand = spawnHologramLine(
-                        displayBase.clone().add(0.0, labelOffset + 0.25, 0.0),
+                        labelBase.clone().add(0.0, labelOffset + 0.25, 0.0),
                         Component.text(hologram.name(), nameColor(hologram)), false);
                 componentDisplays.add(nameStand.getUniqueId());
                 componentDisplays.add(priceStand.getUniqueId());
-                componentLabels.add(new ComponentLabel(index, displayBase.clone(), nameStand.getUniqueId()));
+                componentLabels.add(new ComponentLabel(index, labelBase.clone(), nameStand.getUniqueId()));
                 componentLabelPriceStands.put(nameStand.getUniqueId(), priceStand.getUniqueId());
                 componentLabelTexts.put(nameStand.getUniqueId(), hologram.plainText());
                 // 2026-12-19 19:2x 用户反馈：悬浮图标应该是"掉落的物品"实体停在
@@ -1389,9 +1419,10 @@ public abstract class MapRuntime extends HudManager {
      * Nearest confirmed component within its own interaction radius (or 2.5
      * blocks for the ordinary area machines). The Perk Vending Machine is the
      * exception: it only counts while the player is standing in front of the
-     * panel (see {@link VendingInteractionRules}) and never falls back to the
-     * generic 2.5-block proximity halo — the old behaviour kept the
-     * “Right-click to open!” prompt alive from the side / corner.
+     * machine body (see {@link VendingInteractionRules}; the whole body is
+     * marked as exact triggers) and never falls back to the generic 2.5-block
+     * proximity halo — the old behaviour kept the “Right-click to open!”
+     * prompt alive from the side / corner.
      */
     private ComponentDefinition nearestComponent(final Player player) {
         ComponentDefinition best = null;
@@ -1424,16 +1455,17 @@ public abstract class MapRuntime extends HudManager {
 
     /**
      * 2026-12-20 user feedback: the Perk Vending Machine prompt must only show
-     * when the player actually stands in front of the panel. Shared with the
-     * click handler's rule ({@link VendingInteractionRules}) so hint and action
-     * always agree; every other component type is unaffected.
+     * when the player actually stands in front of the machine body. Shared
+     * with the click handler's rule ({@link VendingInteractionRules}, body-box
+     * over all 29 marked trigger blocks) so hint and action always agree;
+     * every other component type is unaffected.
      */
     private static boolean canInteractWithComponent(final Player player, final ComponentDefinition component) {
         if (player == null || component == null) {
             return false;
         }
         return component.type() != ComponentType.PERK_VENDING
-                || VendingInteractionRules.isInFront(component.trigger(),
+                || VendingInteractionRules.isInFront(component,
                         player.getX(), player.getY(), player.getZ());
     }
 

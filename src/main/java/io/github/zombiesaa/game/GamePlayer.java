@@ -314,13 +314,12 @@ public final class GamePlayer {
     }
 
     /**
-     * Max health in half-hearts/HP granted by Extra Health. Each AA tier is
-     * modelled as +2 HP (one heart) here; the local sources give the tier
-     * count and prices but not the per-tier HP amount, so this is a documented
-     * remake assumption (max 20 base + 20 bonus = 40 HP at tier X).
+     * Max health in half-hearts/HP granted by Extra Health. Each AA tier adds
+     * 2 hearts = 4 HP on top of the 20 HP base; tier 1 = 24 HP, tier 10 = 60 HP
+     * (2026-12-20 authoritative Extra Health table).
      */
     public double getMaxHealth() {
-        return 20.0 + extraHealthTier * 2.0;
+        return 20.0 + extraHealthTier * 4.0;
     }
 
     /** Quick Revive changes revive time 1.5s -> 0.3s. */

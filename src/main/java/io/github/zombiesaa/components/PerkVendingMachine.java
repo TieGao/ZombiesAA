@@ -4,6 +4,7 @@ import io.github.zombiesaa.game.GamePhase;
 import io.github.zombiesaa.game.GamePlayer;
 import io.github.zombiesaa.game.GameFeedbackText;
 import io.github.zombiesaa.game.GameSession;
+import io.github.zombiesaa.game.ItemLore;
 import io.github.zombiesaa.map.ComponentDefinition;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -139,7 +140,7 @@ public final class PerkVendingMachine implements MachineHandler {
             case FROZEN_BULLETS -> "Your bullets slow the zombies they hit.";
             case QUICK_FIRE -> "Fire 25% faster with every firearm.";
             case QUICK_REVIVE -> "Revive in 0.3 s instead of 1.5 s.";
-            case EXTRA_HEALTH -> "+2 max HP per tier (10 tiers).";
+            case EXTRA_HEALTH -> "+4 max HP (2 hearts) per tier (10 tiers).";
         };
     }
 
@@ -162,7 +163,7 @@ public final class PerkVendingMachine implements MachineHandler {
         final ItemMeta meta = item.getItemMeta();
         if (meta != null) {
             meta.displayName(Component.text(name, NamedTextColor.GOLD));
-            meta.lore(lore);
+            meta.lore(ItemLore.plain(lore));
             meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES);
             item.setItemMeta(meta);
         }

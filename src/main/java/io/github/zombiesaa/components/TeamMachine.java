@@ -4,6 +4,7 @@ import io.github.zombiesaa.game.GamePhase;
 import io.github.zombiesaa.game.GamePlayer;
 import io.github.zombiesaa.game.GameFeedbackText;
 import io.github.zombiesaa.game.GameSession;
+import io.github.zombiesaa.game.ItemLore;
 import io.github.zombiesaa.map.ComponentDefinition;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -86,7 +87,7 @@ public final class TeamMachine implements MachineHandler {
             for (final String line : lore) {
                 lines.add(Component.text(line, NamedTextColor.GRAY));
             }
-            meta.lore(lines);
+            meta.lore(ItemLore.plain(lines));
             meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES);
             item.setItemMeta(meta);
         }

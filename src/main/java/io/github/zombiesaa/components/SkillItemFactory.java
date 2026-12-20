@@ -1,5 +1,6 @@
 package io.github.zombiesaa.components;
 
+import io.github.zombiesaa.game.ItemLore;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Material;
@@ -40,11 +41,11 @@ public final class SkillItemFactory {
             return item;
         }
         meta.displayName(Component.text(type.getDisplayName() + " Skill", NamedTextColor.AQUA));
-        meta.lore(List.of(
+        meta.lore(ItemLore.plain(List.of(
                 Component.text(type == SkillType.HEAL
                         ? "Right-click: heal 8 hearts (nearby 4)"
                         : "Right-click: Lightning Rod (80 damage)", NamedTextColor.GRAY),
-                Component.text("Cooldown " + (type.getCooldownMillis() / 1000L) + "s", NamedTextColor.DARK_GRAY)));
+                Component.text("Cooldown " + (type.getCooldownMillis() / 1000L) + "s", NamedTextColor.DARK_GRAY))));
         meta.setUnbreakable(true);
         meta.addItemFlags(ItemFlag.HIDE_UNBREAKABLE, ItemFlag.HIDE_ATTRIBUTES);
         meta.getPersistentDataContainer().set(skillKey, PersistentDataType.STRING, type.getId());

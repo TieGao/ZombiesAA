@@ -17,6 +17,7 @@ import io.github.zombiesaa.map.BlockPos;
 import io.github.zombiesaa.map.ComponentDefinition;
 import io.github.zombiesaa.map.MapDefinition;
 import io.github.zombiesaa.map.MapLoader;
+import io.github.zombiesaa.map.VendingInteractionRules;
 import io.github.zombiesaa.weapon.WeaponState;
 import io.github.zombiesaa.weapon.WeaponType;
 
@@ -206,11 +207,13 @@ public final class M4ComponentSelfTest {
 
         for (int i = 0; i < PerkType.MAX_EXTRA_HEALTH_TIER; i++) {
             check(p.grantPerk(PerkType.EXTRA_HEALTH), "grant Extra Health tier " + (i + 1));
+            eq(20.0 + 4.0 * (i + 1), p.getMaxHealth(),
+                    "Extra Health tier " + (i + 1) + " = " + (24 + 4 * i) + " HP");
         }
         eq(10, p.getExtraHealthTier(), "Extra Health reaches tier 10");
-        eq(40.0, p.getMaxHealth(), "Extra Health tier 10 = 40 HP in this remake");
+        eq(60.0, p.getMaxHealth(), "Extra Health tier 10 = 60 HP (20 base + 10 x 4)");
         check(!p.grantPerk(PerkType.EXTRA_HEALTH), "Extra Health cannot exceed tier 10");
-        eq(40.0, p.getMaxHealth(), "capped Extra Health stays 40 HP");
+        eq(60.0, p.getMaxHealth(), "capped Extra Health stays 60 HP");
 
         p.setSkill(SkillType.HEAL);
         check(p.isSkillReady(1000L), "new Heal is ready");
@@ -305,8 +308,10 @@ public final class M4ComponentSelfTest {
             eq(GameSession.PurchaseOutcome.PURCHASED, result.outcome(), "buy Extra Health tier " + tier);
             eq(tier, result.tier(), "Extra Health result tier " + tier);
             eq(tier, p.getExtraHealthTier(), "player Extra Health tier " + tier);
+            eq(20.0 + 4.0 * tier, p.getMaxHealth(),
+                    "Extra Health purchase tier " + tier + " = " + (20 + 4 * tier) + " HP");
         }
-        eq(40.0, p.getMaxHealth(), "Extra Health tier 10 max health 40");
+        eq(60.0, p.getMaxHealth(), "Extra Health tier 10 max health 60 (20 + 10 x 4)");
         final long afterAll = p.getGold();
         final GameSession.PerkPurchaseResult capped = s.tryBuyPerk(p.getUuid(), PerkType.EXTRA_HEALTH);
         eq(GameSession.PurchaseOutcome.MAX_TIER, capped.outcome(), "Extra Health tier 11 rejected");
@@ -1382,8 +1387,8 @@ public final class M4ComponentSelfTest {
                 eq(500L, component.cost(), "weapon shop base price 500 G on " + component.id());
             }
         }
-        eq(1L, (long) extraTriggers,
-                "exactly one extra trigger in the bundled map (lucky chest right half)");
+        eq(29L, (long) extraTriggers,
+                "29 extra triggers in the bundled map: 28 vending body blocks + lucky chest right half");
         for (final String removed : List.of("m4_demo_power_switch", "m4_demo_team_machine",
                 "m4_demo_perk_speed", "m4_demo_perk_frozen_bullets", "m4_demo_perk_quick_fire",
                 "m4_demo_perk_quick_revive", "m4_demo_perk_extra_health")) {
@@ -1399,22 +1404,80 @@ public final class M4ComponentSelfTest {
         eq(ComponentType.PERK_VENDING, vending.type(), "real perk vending type");
         eq(new BlockPos(14, 72, -7), vending.trigger(),
                 "real perk vending trigger is the oak_button at (14,72,-7)");
-        eq(1.5, vending.radius(), "real perk vending area radius 1.5 (front-only interaction)");
+        // 2026-12-20 15:4x: the player marked the whole machine (“贩卖机整体”,
+        // 29 blocks). All 29 are exact triggers and the area radius is gone
+        // (radius 0, like the Ultimate Machine / Lucky Chest) so adjacent
+        // unmarked blocks never open the vending menu.
+        eq(0.0, vending.radius(),
+                "real perk vending is exact-trigger-only (radius 0; body-box front rule)");
         check(!vending.requiresPower(), "real perk vending does not require power in the bundled config");
         check(vending.confirmed(), "real perk vending is confirmed");
         check(vending.perkId().isEmpty(), "perk_vending has no single perk");
-        eq("real_perk_vending_bumper", map.componentAt(new BlockPos(14, 72, -7)).orElseThrow().id(),
-                "vending button exact trigger");
+        final List<BlockPos> expectedVendingBody = List.of(
+                new BlockPos(14, 72, -7),
+                new BlockPos(16, 71, -8), new BlockPos(16, 71, -9),
+                new BlockPos(16, 72, -9), new BlockPos(16, 72, -8),
+                new BlockPos(15, 71, -8), new BlockPos(14, 71, -8),
+                new BlockPos(14, 71, -9), new BlockPos(14, 72, -9),
+                new BlockPos(14, 72, -8), new BlockPos(15, 72, -8),
+                new BlockPos(15, 73, -8), new BlockPos(16, 73, -8),
+                new BlockPos(15, 74, -8), new BlockPos(14, 73, -8),
+                new BlockPos(14, 74, -7), new BlockPos(14, 75, -8),
+                new BlockPos(16, 75, -8), new BlockPos(16, 74, -8),
+                new BlockPos(15, 75, -8), new BlockPos(13, 74, -8),
+                new BlockPos(14, 74, -9), new BlockPos(14, 73, -9),
+                new BlockPos(16, 73, -9), new BlockPos(16, 74, -9),
+                new BlockPos(16, 75, -9), new BlockPos(16, 76, -8),
+                new BlockPos(15, 76, -8), new BlockPos(14, 76, -8));
+        eq(28L, (long) vending.extraTriggers().size(),
+                "vending has the other 28 marked body blocks as extra triggers");
+        eq(expectedVendingBody, vending.allTriggers(),
+                "vending allTriggers = main button + 28 marked body blocks (29 unique)");
+        eq(29L, (long) new java.util.HashSet<>(vending.allTriggers()).size(),
+                "vending trigger list has no duplicates");
+        for (final BlockPos trigger : expectedVendingBody) {
+            eq(vending, map.componentAt(trigger).orElse(null),
+                    "vending marked block is clickable: " + trigger);
+        }
         check(map.componentAt(new BlockPos(14, 72, -6)).isEmpty(),
                 "a block next to the vending button is not an exact trigger");
-        eq(vending, map.componentNear(new BlockPos(14, 72, -6)).orElse(null),
-                "block 1 away within radius 1.5 opens the vending machine");
-        eq(vending, map.componentNear(new BlockPos(15, 72, -6)).orElse(null),
-                "diagonal block at 1.41 (< radius 1.5) still matches vending");
-        check(map.componentNear(new BlockPos(14, 72, -9)).isEmpty(),
-                "block 2 away beyond radius 1.5 does not match vending");
-        check(map.componentNear(new BlockPos(14, 74, -7)).isEmpty(),
-                "vertical distance beyond radius 1.5 does not match vending");
+        check(map.componentAt(new BlockPos(15, 72, -7)).isEmpty(),
+                "an unmarked block in front of the vending machine is not an exact trigger");
+        check(map.componentNear(new BlockPos(14, 72, -6)).isEmpty(),
+                "componentNear no longer falls back to the block in front of the vending button");
+        check(map.componentNear(new BlockPos(15, 72, -6)).isEmpty(),
+                "componentNear no longer falls back to the diagonal block at 1.41");
+        check(map.componentNear(new BlockPos(15, 72, -7)).isEmpty(),
+                "componentNear no longer falls back to the unmarked block beside the button");
+        check(map.componentNear(new BlockPos(14, 72, -7)).isEmpty(),
+                "componentNear never returns the radius-0 vending component");
+        // Body-box front rule over the real 29 triggers: x13..16 / y71..76 /
+        // z-9..-7, front = pz - (maxZ + 0.5) = pz + 6.5 in (-0.25, 1.5],
+        // px in [13, 17], |py - 72| <= 1.0.
+        check(VendingInteractionRules.isInFront(vending, 14.5, 72.0, -5.5),
+                "vending front: straight in front (left half)");
+        check(VendingInteractionRules.isInFront(vending, 16.5, 72.0, -6.0),
+                "vending front: right half x=16.5 is now accepted");
+        check(VendingInteractionRules.isInFront(vending, 17.0, 72.0, -5.0),
+                "vending front: right edge x=17.0 at max depth 1.5 inclusive");
+        check(VendingInteractionRules.isInFront(vending, 13.0, 72.0, -6.7),
+                "vending front: left edge x=13.0 hugging the body face");
+        check(VendingInteractionRules.isInFront(vending, 16.5, 73.0, -6.5),
+                "vending front: one block higher within vertical tolerance");
+        check(!VendingInteractionRules.isInFront(vending, 12.5, 72.0, -5.5),
+                "vending front: left side x=12.5 rejected");
+        check(!VendingInteractionRules.isInFront(vending, 17.5, 72.0, -5.5),
+                "vending front: right side x=17.5 rejected");
+        check(!VendingInteractionRules.isInFront(vending, 14.5, 72.0, -7.5),
+                "vending front: inside the body z=-7.5 rejected");
+        check(!VendingInteractionRules.isInFront(vending, 14.5, 72.0, -8.5),
+                "vending front: behind the machine z=-8.5 rejected");
+        check(!VendingInteractionRules.isInFront(vending, 14.5, 72.0, -4.9),
+                "vending front: beyond 1.5 in front (z=-4.9) rejected");
+        check(!VendingInteractionRules.isInFront(vending, 14.5, 74.5, -5.5),
+                "vending front: too high (2.5 > 1.0) rejected");
+        check(!VendingInteractionRules.isInFront(vending, 14.5, 75.0, -5.5),
+                "vending front: standing on top of the machine rejected");
 
         final ComponentDefinition ultimate = map.component("real_ultimate_ferris").orElseThrow();
         eq(new BlockPos(21, 72, 31), ultimate.trigger(),
@@ -1662,6 +1725,9 @@ public final class M4ComponentSelfTest {
                 "duplicate extra triggers on one component are rejected");
 
         // radius lookup: nearest wins; ties keep YAML order; exact lookup is separate.
+        // (The bundled AA vending machine is radius 0 / exact-only; a synthetic
+        // perk_vending with an explicit radius still follows the generic radius
+        // contract, so this fixture keeps exercising it.)
         final List<Object> twoRadii = new ArrayList<>();
         twoRadii.add(Map.of("id", "first", "type", "perk_vending", "radius", 4,
                 "trigger", Map.of("x", 0, "y", 64, "z", 0)));

@@ -870,9 +870,11 @@ final class LuckyChestClaimService {
      *
      * <p>The label entity is found locally around the chest because MapRuntime
      * has no Lucky Chest service hook (the static label is spawned by
-     * {@code MapRuntime.spawnComponentDisplays}). If it cannot be found, two
-     * marker lines fall back to the same static Y coordinates so the layout
-     * remains correct.</p>
+     * {@code MapRuntime.spawnComponentDisplays}). The anchor is the static
+     * price Y (lifted with the text stack: 73.0 for the y=71 double chest), so
+     * both static stands — price at 73.0 and name at 73.25 — stay within the
+     * 2.0-block search radius. If it cannot be found, two marker lines fall
+     * back to the same static Y coordinates so the layout remains correct.</p>
      */
     private void reuseStaticComponentLabel(final Pending pending) {
         final World world = pending.location == null ? null : pending.location.getWorld();

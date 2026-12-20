@@ -6,6 +6,7 @@ import io.github.zombiesaa.game.GamePhase;
 import io.github.zombiesaa.game.GamePlayer;
 import io.github.zombiesaa.game.GameSession;
 import io.github.zombiesaa.game.HotbarLayout;
+import io.github.zombiesaa.game.ItemLore;
 import io.github.zombiesaa.components.PerkType;
 import io.github.zombiesaa.components.SkillItemFactory;
 import io.github.zombiesaa.components.SkillType;
@@ -496,7 +497,7 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
             case FROZEN_BULLETS -> "效果：命中使僵尸减速";
             case QUICK_FIRE -> "效果：枪械射速 +25%";
             case QUICK_REVIVE -> "效果：复活时间 1.5s → 0.3s";
-            case EXTRA_HEALTH -> "效果：每阶 +2 最大生命（最高 10 阶）";
+            case EXTRA_HEALTH -> "效果：每阶 +4 最大生命（+2 心，最高 10 阶）";
         };
     }
 
@@ -531,7 +532,10 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
             lore.addAll(existing);
         }
         lore.addAll(extra);
-        meta.lore(lore);
+        // Existing lines come from the weapon/skill factories (already upright);
+        // re-applying plain() is harmless and guarantees the appended extras
+        // are upright as well.
+        meta.lore(ItemLore.plain(lore));
         meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES);
         item.setItemMeta(meta);
         return item;
@@ -544,7 +548,7 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
         if (meta != null) {
             meta.displayName(name);
             if (!lore.isEmpty()) {
-                meta.lore(lore);
+                meta.lore(ItemLore.plain(lore));
             }
             meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES);
             item.setItemMeta(meta);

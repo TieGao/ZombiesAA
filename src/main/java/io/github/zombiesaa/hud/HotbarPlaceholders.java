@@ -1,6 +1,7 @@
 package io.github.zombiesaa.hud;
 
 import io.github.zombiesaa.components.PerkType;
+import io.github.zombiesaa.game.ItemLore;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Material;
@@ -76,7 +77,8 @@ public final class HotbarPlaceholders {
         final ItemMeta meta = item.getItemMeta();
         if (meta != null) {
             meta.displayName(Component.text(name, color));
-            meta.lore(lore.stream().map(line -> Component.text(line, NamedTextColor.GRAY)).toList());
+            meta.lore(ItemLore.plain(lore.stream()
+                    .<Component>map(line -> Component.text(line, NamedTextColor.GRAY)).toList()));
             item.setItemMeta(meta);
         }
         return item;

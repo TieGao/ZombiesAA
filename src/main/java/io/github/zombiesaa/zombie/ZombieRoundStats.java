@@ -1,15 +1,22 @@
 package io.github.zombiesaa.zombie;
 
 /**
- * Per-round stat adjustments (health / hand weapon) and the Giant rule tables.
+ * Per-round stat adjustments (health) plus the Giant rule tables.
  *
- * <p>Alien (普通僵尸) health anchors given in the tofix3 notes: Round 8 = 22,
- * Round 11 = 25, Round 15 = 30, Round 17 = 34, Round 50 = 80 HP. We use those
- * anchors and the previous value (20, the M2 placeholder) as the base,
- * stepping at each anchor round. Other kinds keep their {@link ZombieKind}
- * placeholder health (Space Grunt's "初始生命值为25" is reflected directly in
- * {@link ZombieKind#SPACE_GRUNT}; Pig Zombie R4 = 20 in
- * {@link ZombieKind#PIG_ZOMBIE}).</p>
+ * <p><b>2026-12-20 xAlign authoritative HP table.</b> The user supplied the
+ * late-game (R40+) "关键回合与 HP" table for every Alien Arcadium zombie
+ * family. Each kind's anchors are stored in {@link #maxHealth(ZombieKind, int)}
+ * and interpolated with one documented rule (see that method): exact at an
+ * anchor, linear between anchors, linear from the kind's round-1
+ * {@link ZombieKind#maxHealth()} to the first anchor, and held after the last
+ * anchor. {@link ZombieKind#maxHealth()} therefore only remains the
+ * no-round-context / self-test default (for most late kinds it is their first
+ * anchor; early kinds keep a low round-1 default so R1 is not inflated).</p>
+ *
+ * <p>Alien (普通僵尸, kind id {@code alien}) keeps the older tofix3 anchors:
+ * Round 8 = 22, Round 11 = 25, Round 15 = 30, Round 17 = 34, Round 50 = 80 HP,
+ * stepping at each anchor round. Space Grunt is not in the xAlign table and
+ * keeps its constant {@link ZombieKind#SPACE_GRUNT} health ("初始生命值为25").</p>
  *
  * <p>Round-dependent hand weapons (also from tofix3) are in
  * {@link #mainHandForRound(ZombieKind, int)}: Alien switches wood axe → stone
@@ -49,11 +56,10 @@ package io.github.zombiesaa.zombie;
  *       {@code ZombieManager.spawnWave} while it releases a wave).</li>
  * </ul>
  *
- * <p>R31-R60 added kinds ({@code the_old_one}, {@code mega_magma},
- * {@code mini_space_blaster}, {@code charged_creeper})
- * have no archived per-round growth data, so they keep the constant
- * {@link ZombieKind} HP and their appearance's hand item (the default branches
- * below) — documented as a known gap in {@code docs/M5_31-60回合刷怪.md}.</p>
+ * <p>The R31-R60 additions now follow the 2026-12-20 xAlign anchors
+ * ({@code the_old_one} R40 250 / R64 650 / R102 900, {@code mega_magma} 900,
+ * {@code mini_space_blaster} R60 250, {@code charged_creeper} R48 90 /
+ * R83 110 / R93 120). Their appearance's hand item is unchanged.</p>
  */
 public final class ZombieRoundStats {
     private ZombieRoundStats() {
@@ -78,6 +84,54 @@ public final class ZombieRoundStats {
 
     /** Sentinel returned by {@link #defensePoints(ZombieKind)} for non-Giant kinds. */
     public static final double NO_GIANT_DEFENSE_TABLE = -1.0;
+
+    // ---------------------------------------------------- Attack / Weakness (2026-12-20)
+
+    /** xAlign table: every Giant form's base Attack Power is 50.0. */
+    public static final double GIANT_BASE_ATTACK = 50.0;
+    /** xAlign table: Giant carries the custom Weakness status level 8 (not 8 flat damage). */
+    public static final int GIANT_WEAKNESS_LEVEL = 8;
+    /** Vanilla Weakness: each level subtracts 4.0 melee attack damage. */
+    public static final double WEAKNESS_DAMAGE_PER_LEVEL = 4.0;
+    /**
+     * Effective Giant melee damage after the Weakness 8 reduction:
+     * {@code 50.0 - 8 * 4.0 = 18.0}. This is the number actually passed to
+     * {@code target.damage(...)}; player armour / perks reduce it further.
+     */
+    public static final double GIANT_MELEE_DAMAGE = GIANT_BASE_ATTACK
+            - GIANT_WEAKNESS_LEVEL * WEAKNESS_DAMAGE_PER_LEVEL;
+
+    /**
+     * [remake] Independent Iron Golem melee damage. The xAlign table gives
+     * Iron Golem Attack Power 0.0 ("高血量，近战判定特殊" — not a base melee
+     * attacker), but the vanilla Iron Golem {@code MeleeAttackGoal} still
+     * fights through {@code ATTACK_DAMAGE}; keeping the old playable 8.0 as an
+     * independent value prevents the golem from becoming harmless, exactly
+     * like the Slime/Magma manual melee constants in
+     * {@link CubeSplitRules#meleeAttackDamage(ZombieKind)}.
+     */
+    public static final double IRON_GOLEM_MELEE_DAMAGE = 8.0;
+
+    /**
+     * Attack damage actually applied by a kind's melee path / written to the
+     * {@code ATTACK_DAMAGE} attribute. Equal to
+     * {@link ZombieKind#attackDamage()} except:
+     * <ul>
+     *   <li>the four Giant kinds: xAlign base 50.0 with Weakness 8 →
+     *       {@link #GIANT_MELEE_DAMAGE} (18.0), never raw 50;</li>
+     *   <li>Iron Golem: xAlign Attack Power 0.0 but its vanilla melee keeps
+     *       {@link #IRON_GOLEM_MELEE_DAMAGE} (8.0) so it stays dangerous.</li>
+     * </ul>
+     */
+    public static double effectiveAttackDamage(final ZombieKind kind) {
+        if (isGiantKind(kind)) {
+            return GIANT_MELEE_DAMAGE;
+        }
+        if (kind == ZombieKind.IRON_GOLEM) {
+            return IRON_GOLEM_MELEE_DAMAGE;
+        }
+        return kind.attackDamage();
+    }
 
     /** True for the four Giant kinds (gold / iron / diamond / rainbow). */
     public static boolean isGiantKind(final ZombieKind kind) {
@@ -108,7 +162,40 @@ public final class ZombieRoundStats {
 
     // ---------------------------------------------------------------- Health
 
-    /** Max health a regular (non-overridden) spawn of {@code kind} has at {@code roundNumber}. */
+    /**
+     * Max health a regular (non-overridden) spawn of {@code kind} has at
+     * {@code roundNumber}.
+     *
+     * <p><b>Interpolation rule (2026-12-20 xAlign anchors).</b> The anchor
+     * values below are exact at their rounds. Between two anchors the value is
+     * linearly interpolated. Below the first anchor it is linearly
+     * interpolated from {@link ZombieKind#maxHealth()} at round 1 (so early
+     * kinds keep a low R1 value and ramp up). After the last anchor the last
+     * value holds. Rounds are clamped to {@code >= 1}. Kinds with no xAlign
+     * row (Space Grunt) and the four Giants keep their previous constant /
+     * per-round tables.</p>
+     *
+     * <p>Anchor summary: Eye Hunter R51 100 / R79 130; Pig Zombie R42 30;
+     * Worm Zombie R64 100 / R84 110 / R94 130; Earthworm R64 25 / R84 35 /
+     * R94 50; Space Blaster R49 50 / R55 100; Rainbow Zombie R49 40; Slime
+     * Blob R47 150; Sentinel R45 40 / R65 80 / R75 100 / R85 110 / R95 120;
+     * Clown R45 75 / R69 105 / R82 110 / R92 115; Ghast R40 170 / R45 210;
+     * Chagluglu R40 40 / R49 50; Iron Golem R46 250 / R54 300 / R68 400;
+     * Magma Blob R47 250 / R81 260 / R91 270; The Old One R40 250 / R64 650 /
+     * R102 900 (paper variant); Charged Creeper R48 90 / R83 110 / R93 120;
+     * Mini Space Blaster R60 250; Zombie Wolf R61 200 / R71 230 / R81 240 /
+     * R91 250; Blaze R64 80; Molten Zombie R65 120 / R75 140 / R85 150 /
+     * R95 160; Fire Lord R65 120 / R85 150 / R95 160; Da Bomb R66 50 / R86 75 /
+     * R96 100; Guardian Zombie R89 100 / R99 120; Mega Blob 900 / Mega Magma
+     * 900; World Ender R101 500.</p>
+     *
+     * <p><b>Blob caveat:</b> {@code blob} / {@code magma_blob} normally spawn
+     * through the growing-cube path, which uses the 2026-12-20 WorldTools
+     * capture health (full Size 9 = 140 / 206 HP, see
+     * {@link CubeSplitRules#growthHealth(ZombieKind, int)}) instead of this
+     * round table. The anchors above therefore only apply to a non-growth
+     * spawn (debug / round-table probe).</p>
+     */
     public static double maxHealth(final ZombieKind kind, final int roundNumber) {
         if (kind == ZombieKind.ALIEN) {
             if (roundNumber >= 50) {
@@ -173,7 +260,96 @@ public final class ZombieRoundStats {
             }
             return 650.0;
         }
-        return kind.maxHealth();
+        // ---- 2026-12-20 xAlign authoritative per-round anchors ----
+        switch (kind) {
+            case EYE_HUNTER:
+                return anchoredHealth(kind, roundNumber, 51, 100.0, 79, 130.0);
+            case PIG_ZOMBIE:
+                return anchoredHealth(kind, roundNumber, 42, 30.0);
+            case WORM_ZOMBIE:
+                return anchoredHealth(kind, roundNumber, 64, 100.0, 84, 110.0, 94, 130.0);
+            case EARTHWORM:
+                return anchoredHealth(kind, roundNumber, 64, 25.0, 84, 35.0, 94, 50.0);
+            case SPACE_BLASTER:
+                return anchoredHealth(kind, roundNumber, 49, 50.0, 55, 100.0);
+            case RAINBOW_ZOMBIE:
+                return anchoredHealth(kind, roundNumber, 49, 40.0);
+            case BLOB:
+                return anchoredHealth(kind, roundNumber, 47, 150.0);
+            case SENTINEL:
+                return anchoredHealth(kind, roundNumber, 45, 40.0, 65, 80.0, 75, 100.0,
+                        85, 110.0, 95, 120.0);
+            case CLOWN:
+                return anchoredHealth(kind, roundNumber, 45, 75.0, 69, 105.0, 82, 110.0,
+                        92, 115.0);
+            case GHAST:
+                return anchoredHealth(kind, roundNumber, 40, 170.0, 45, 210.0);
+            case CHAGLUGLU:
+                return anchoredHealth(kind, roundNumber, 40, 40.0, 49, 50.0);
+            case IRON_GOLEM:
+                return anchoredHealth(kind, roundNumber, 46, 250.0, 54, 300.0, 68, 400.0);
+            case MAGMA_BLOB:
+                return anchoredHealth(kind, roundNumber, 47, 250.0, 81, 260.0, 91, 270.0);
+            case THE_OLD_ONE:
+                return anchoredHealth(kind, roundNumber, 40, 250.0, 64, 650.0, 102, 900.0);
+            case CHARGED_CREEPER:
+                return anchoredHealth(kind, roundNumber, 48, 90.0, 83, 110.0, 93, 120.0);
+            case MINI_SPACE_BLASTER:
+                return anchoredHealth(kind, roundNumber, 60, 250.0);
+            case ZOMBIE_WOLF:
+                return anchoredHealth(kind, roundNumber, 61, 200.0, 71, 230.0, 81, 240.0,
+                        91, 250.0);
+            case BLAZE:
+                return anchoredHealth(kind, roundNumber, 64, 80.0);
+            case MOLTEN_ZOMBIE:
+                return anchoredHealth(kind, roundNumber, 65, 120.0, 75, 140.0, 85, 150.0,
+                        95, 160.0);
+            case FIRE_LORD:
+                return anchoredHealth(kind, roundNumber, 65, 120.0, 85, 150.0, 95, 160.0);
+            case DA_BOMB:
+                return anchoredHealth(kind, roundNumber, 66, 50.0, 86, 75.0, 96, 100.0);
+            case GUARDIAN_ZOMBIE:
+                return anchoredHealth(kind, roundNumber, 89, 100.0, 99, 120.0);
+            case MEGA_BLOB:
+                return anchoredHealth(kind, roundNumber, 25, 900.0);
+            case MEGA_MAGMA:
+                return anchoredHealth(kind, roundNumber, 35, 900.0);
+            case WORLD_ENDER:
+                return anchoredHealth(kind, roundNumber, 101, 500.0);
+            default:
+                return kind.maxHealth();
+        }
+    }
+
+    /**
+     * Piecewise-linear anchor evaluation used by {@link #maxHealth}.
+     *
+     * @param anchors alternating {@code round, HP} pairs (at least one pair,
+     *                strictly increasing rounds)
+     */
+    private static double anchoredHealth(final ZombieKind kind, final int roundNumber,
+                                         final double... anchors) {
+        final int round = Math.max(1, roundNumber);
+        final int firstRound = (int) anchors[0];
+        final double firstHp = anchors[1];
+        if (round <= firstRound) {
+            if (firstRound <= 1) {
+                return firstHp;
+            }
+            final double t = (double) (round - 1) / (firstRound - 1);
+            return kind.maxHealth() + (firstHp - kind.maxHealth()) * t;
+        }
+        for (int i = 2; i < anchors.length; i += 2) {
+            final int prevRound = (int) anchors[i - 2];
+            final double prevHp = anchors[i - 1];
+            final int nextRound = (int) anchors[i];
+            final double nextHp = anchors[i + 1];
+            if (round < nextRound) {
+                final double t = (double) (round - prevRound) / (nextRound - prevRound);
+                return prevHp + (nextHp - prevHp) * t;
+            }
+        }
+        return anchors[anchors.length - 1];
     }
 
     // ---------------------------------------------------------------- Main hand

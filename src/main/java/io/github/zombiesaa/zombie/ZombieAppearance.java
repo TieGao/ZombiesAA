@@ -44,6 +44,13 @@ import java.util.Map;
  * Molten Zombie Fire Golem, Fire Lord Surtur (still holding its blaze rod),
  * Rainbow Zombie Plankton (still holding its golden shovel) and The Old One
  * Plankton (still holding its diamond sword).</p>
+ *
+ * <p>2026-12-20 16:0x appearance completion (xAlign feedback): The Old One
+ * wears green-dyed leather chest/legs/boots (Plankton head stays in the helmet
+ * slot, so no helmet); Clown wears fixed leather armour in the Scary Clown
+ * skin's own outfit colours (teal chest, purple leggings, dark-grey boots, no
+ * helmet); Mini Space Blaster wears iron chest/legs/boots (Space Core head,
+ * baby body and IRON_HORSE_ARMOR gun unchanged).</p>
  */
 public final class ZombieAppearance {
     private static final Map<String, ZombieAppearance> BY_ID = new LinkedHashMap<>();
@@ -68,6 +75,9 @@ public final class ZombieAppearance {
     private final boolean rainbowArmor;
     /** Static leather dye RGB (-1 = untinted). Ignored when rainbowArmor is true. */
     private final int leatherColor;
+    /** Optional per-slot leather dye overrides (-1 = inherit {@link #leatherColor}). */
+    private final int leatherLeggingsColor;
+    private final int leatherBootsColor;
     private final int slimeSize;
     private final String note;
 
@@ -89,6 +99,8 @@ public final class ZombieAppearance {
         this.enchantedGear = b.enchantedGear;
         this.rainbowArmor = b.rainbowArmor;
         this.leatherColor = b.leatherColor;
+        this.leatherLeggingsColor = b.leatherLeggingsColor;
+        this.leatherBootsColor = b.leatherBootsColor;
         this.slimeSize = b.slimeSize;
         this.note = b.note;
     }
@@ -122,6 +134,16 @@ public final class ZombieAppearance {
     /** Static leather dye RGB (-1 when none); ignored for rainbowArmor kinds. */
     public int leatherColor() {
         return leatherColor;
+    }
+
+    /** Effective leather leggings dye RGB (-1 when none): per-slot override, else {@link #leatherColor}. */
+    public int leatherLeggingsColor() {
+        return leatherLeggingsColor >= 0 ? leatherLeggingsColor : leatherColor;
+    }
+
+    /** Effective leather boots dye RGB (-1 when none): per-slot override, else {@link #leatherColor}. */
+    public int leatherBootsColor() {
+        return leatherBootsColor >= 0 ? leatherBootsColor : leatherColor;
     }
 
     /** Player-head texture worn in the helmet slot, or null. */
@@ -196,11 +218,20 @@ public final class ZombieAppearance {
                 .note("§2/§4 Space Core head, holds IRON_HORSE_ARMOR as gun").build());
         register(new Builder("mini_space_blaster", "Mini Space Blaster", EntityType.ZOMBIE)
                 .baby(true).head(ZombieHead.SPACE_CORE).mainHand(Material.IRON_HORSE_ARMOR)
-                .note("§4 baby Space Blaster: Space Core head + IRON_HORSE_ARMOR").build(),
+                .chestplate(Material.IRON_CHESTPLATE).leggings(Material.IRON_LEGGINGS)
+                .boots(Material.IRON_BOOTS)
+                .note("§4 baby Space Blaster: Space Core head + iron chest/legs/boots (no helmet) + IRON_HORSE_ARMOR gun").build(),
                 "mini_space_blaster_zombie");
         register(new Builder("clown", "Clown", EntityType.ZOMBIE)
                 .head(ZombieHead.SCARY_CLOWN)
-                .note("§2 Clown = Scary Clown head").build());
+                .chestplate(Material.LEATHER_CHESTPLATE).leggings(Material.LEATHER_LEGGINGS)
+                .boots(Material.LEATHER_BOOTS)
+                // Fixed outfit colours taken from the Scary Clown skin texture
+                // (heads/clown_scary_clown.png): torso/sleeves teal #00AFAF,
+                // trousers purple #463AA5, shoes dark grey #3F3F3F.
+                // [remake] exact original dye colours pending xAlign confirmation.
+                .leatherColors(0x00AFAF, 0x463AA5, 0x3F3F3F)
+                .note("§2 Clown = Scary Clown head + fixed dyed leather armour matching the Scary Clown skin's outfit: teal (#00AFAF) chest, purple (#463AA5) leggings, dark-grey (#3F3F3F) boots, no helmet [remake colours pending confirmation]").build());
         register(new Builder("guardian_zombie", "Guardian Zombie", EntityType.ZOMBIE)
                 .head(ZombieHead.GUARDIAN)
                 .note("§4 Guardian head (old SEA_LANTERN fallback not used); laser attack stays").build(),
@@ -276,9 +307,12 @@ public final class ZombieAppearance {
                 .chestplate(Material.LEATHER_CHESTPLATE).leggings(Material.LEATHER_LEGGINGS)
                 .boots(Material.LEATHER_BOOTS).mainHand(Material.GOLDEN_SWORD)
                 .note("§2/§4 Fire Golem head + leather armor + golden sword (like DE magma zombies)").build());
-    register(new Builder("the_old_one", "The Old One", EntityType.ZOMBIE)
-                .baby(true).head(ZombieHead.SHELDON_J_PLANKTON).mainHand(Material.DIAMOND_SWORD)
-                .note("§2/§4 baby zombie with Sheldon J. Plankton head + diamond sword (default form for rounds other than R102-105); R102-105 paper Old One override: 900 HP, attack 1.0, main hand PAPER — applied at spawn by ZombieManager via EndgameRules, appearance itself stays this head/skin)").build(),
+        register(new Builder("the_old_one", "The Old One", EntityType.ZOMBIE)
+                .baby(true).head(ZombieHead.SHELDON_J_PLANKTON)
+                .chestplate(Material.LEATHER_CHESTPLATE).leggings(Material.LEATHER_LEGGINGS)
+                .boots(Material.LEATHER_BOOTS).leatherColor(0x3F7F3F)
+                .mainHand(Material.DIAMOND_SWORD)
+                .note("§2/§4 baby zombie with Sheldon J. Plankton head + green-dyed leather chest/legs/boots (#3F7F3F, no helmet) + diamond sword (default form for rounds other than R102-105); R102-105 paper Old One override: 900 HP, attack 1.0, main hand PAPER — applied at spawn by ZombieManager via EndgameRules, head/armour stay the same)").build(),
                 "old_one", "o1");
         register(new Builder("sentinel", "Sentinel", EntityType.ZOMBIE)
                 .invisible(true).head(ZombieHead.SENTINEL)
@@ -362,16 +396,16 @@ public final class ZombieAppearance {
         if (head != null) {
             equipment.setHelmet(head.createItem());
         } else if (helmet != null) {
-            equipment.setHelmet(armorItem(helmet, enchantedGear));
+            equipment.setHelmet(armorItem(helmet, enchantedGear, leatherColor));
         }
         if (chestplate != null) {
-            equipment.setChestplate(armorItem(chestplate, enchantedGear));
+            equipment.setChestplate(armorItem(chestplate, enchantedGear, leatherColor));
         }
         if (leggings != null) {
-            equipment.setLeggings(armorItem(leggings, enchantedGear));
+            equipment.setLeggings(armorItem(leggings, enchantedGear, leatherLeggingsColor()));
         }
         if (boots != null) {
-            equipment.setBoots(armorItem(boots, enchantedGear));
+            equipment.setBoots(armorItem(boots, enchantedGear, leatherBootsColor()));
         }
         if (mainHand != null) {
             equipment.setItemInMainHand(item(mainHand, enchantedGear));
@@ -383,14 +417,15 @@ public final class ZombieAppearance {
 
     /**
      * Armour-piece item: a leather piece gets the kind's static leather dye
-     * ({@link #leatherColor}) when set and not animated. Rainbow-armour kinds
+     * ({@link #leatherColor}, or the per-slot leggings/boots override for
+     * two-tone outfits) when set and not animated. Rainbow-armour kinds
      * ({@link #rainbowArmor}) are left untinted here — the runtime's
      * DYE_AURORA tick recolours them every 2 ticks.
      */
-    private ItemStack armorItem(final Material material, final boolean glint) {
+    private ItemStack armorItem(final Material material, final boolean glint, final int dyeRgb) {
         final ItemStack stack = item(material, glint);
-        if (!rainbowArmor && leatherColor >= 0 && stack.getItemMeta() instanceof LeatherArmorMeta meta) {
-            meta.setColor(Color.fromRGB(leatherColor));
+        if (!rainbowArmor && dyeRgb >= 0 && stack.getItemMeta() instanceof LeatherArmorMeta meta) {
+            meta.setColor(Color.fromRGB(dyeRgb));
             stack.setItemMeta(meta);
         }
         return stack;
@@ -424,6 +459,8 @@ public final class ZombieAppearance {
         private boolean enchantedGear;
         private boolean rainbowArmor;
         private int leatherColor = -1;
+        private int leatherLeggingsColor = -1;
+        private int leatherBootsColor = -1;
         private int slimeSize;
         private String note = "";
 
@@ -447,6 +484,13 @@ public final class ZombieAppearance {
         private Builder enchantedGear(final boolean v) { this.enchantedGear = v; return this; }
         private Builder rainbowArmor(final boolean v) { this.rainbowArmor = v; return this; }
         private Builder leatherColor(final int rgb) { this.leatherColor = rgb; return this; }
+        /** Fixed two-tone outfit: chest / leggings / boots each get their own static leather dye. */
+        private Builder leatherColors(final int chestRgb, final int leggingsRgb, final int bootsRgb) {
+            this.leatherColor = chestRgb;
+            this.leatherLeggingsColor = leggingsRgb;
+            this.leatherBootsColor = bootsRgb;
+            return this;
+        }
         private Builder slimeSize(final int v) { this.slimeSize = v; return this; }
         private Builder note(final String v) { this.note = v; return this; }
 

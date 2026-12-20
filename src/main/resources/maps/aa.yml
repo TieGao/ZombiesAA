@@ -3955,10 +3955,95 @@ components:
     x: 14
     y: 72
     z: -7
-  radius: 1.5
+  extra-triggers:
+  - - 16
+    - 71
+    - -8
+  - - 16
+    - 71
+    - -9
+  - - 16
+    - 72
+    - -9
+  - - 16
+    - 72
+    - -8
+  - - 15
+    - 71
+    - -8
+  - - 14
+    - 71
+    - -8
+  - - 14
+    - 71
+    - -9
+  - - 14
+    - 72
+    - -9
+  - - 14
+    - 72
+    - -8
+  - - 15
+    - 72
+    - -8
+  - - 15
+    - 73
+    - -8
+  - - 16
+    - 73
+    - -8
+  - - 15
+    - 74
+    - -8
+  - - 14
+    - 73
+    - -8
+  - - 14
+    - 74
+    - -7
+  - - 14
+    - 75
+    - -8
+  - - 16
+    - 75
+    - -8
+  - - 16
+    - 74
+    - -8
+  - - 15
+    - 75
+    - -8
+  - - 13
+    - 74
+    - -8
+  - - 14
+    - 74
+    - -9
+  - - 14
+    - 73
+    - -9
+  - - 16
+    - 73
+    - -9
+  - - 16
+    - 74
+    - -9
+  - - 16
+    - 75
+    - -9
+  - - 16
+    - 76
+    - -8
+  - - 15
+    - 76
+    - -8
+  - - 14
+    - 76
+    - -8
+  radius: 0.0
   requires-power: false
   confirmed: true
-  note: oak_button at 14,72,-7 on the Bumper Cars wall (facing south); one vending machine sells all five AA perks through a 27-slot menu. Interaction is front-only (radius 1.5) — the player must stand one block in front (+Z/south) of the panel; side and back clicks do not open it. Player mark perks.
+  note: oak_button at 14,72,-7 plus the other 28 blocks the player marked as 贩卖机整体 (29 exact triggers total, including both iron_door blocks and the three barriers). 整机 29 个方块（玩家标记 贩卖机整体）都可点击，正面判定按机身范围 (x13..16 / y71..76 / z-9..-7; front = pz - (maxZ + 0.5) in (-0.25, 1.5], px in [13, 17], |py - 72| <= 1.0, see VendingInteractionRules). radius 0 = exact marked blocks only, no componentNear area fallback; one vending machine sells all five AA perks through a 27-slot menu. Player mark perks.
 - id: real_ammo_refill_parkentrance
   type: ammo_refill
   name: Ammo Refill

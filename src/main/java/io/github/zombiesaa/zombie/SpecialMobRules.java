@@ -9,7 +9,13 @@ package io.github.zombiesaa.zombie;
  *       {@link ZombieKind#MOLTEN_ZOMBIE} dies, 3 small
  *       {@link ZombieKind#MAGMA_BLOB} children spawn 0.4-0.8 blocks around the
  *       death spot and are added to the remaining-zombie counter. They are
- *       ordinary growing magma blobs (not Mega chain children).</li>
+ *       ordinary growing magma blobs (not Mega chain children). <b>Mapping
+ *       note:</b> the user's 2026-12-20 xAlign table lists a separate
+ *       "Magma Cube R65: 60 HP" as the Molten summon; this plugin has no
+ *       {@code magma_cube} kind — the summon is represented by the
+ *       {@link ZombieKind#MAGMA_BLOB} kind at Size 2 with the normal growth
+ *       chain (4 → 16 → 206 HP), so the 60 HP row is not applied here and is
+ *       reported as an open mapping decision.</li>
  *   <li><b>Da Bomb death explosion</b>: when a tracked
  *       {@link ZombieKind#DA_BOMB} dies, a plugin-controlled blast deals
  *       linear fall-off damage (14 at the centre to 8 at the edge) to living

@@ -1087,8 +1087,8 @@ public final class GameSession {
 
     /**
      * Buys one perk at its AA price. Extra Health is the only tiered perk:
-     * its ten tiers must be bought in order and each adds +2 max HP in this
-     * remake (the amount per tier is not in the local source table).
+     * its ten tiers must be bought in order and each adds +4 max HP (2 hearts;
+     * tier 1 = 24 HP, tier 10 = 60 HP).
      *
      * <p>The runtime checks the machine's power requirement before calling
      * this method; this pure method handles validation, payment and the grant.</p>

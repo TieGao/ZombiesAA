@@ -45,9 +45,11 @@ public final class QuickMenuSelfTest {
         check(p.grantPerk(PerkType.QUICK_FIRE), "grant Quick Fire before removal");
         check(p.grantPerk(PerkType.QUICK_REVIVE), "grant Quick Revive before removal");
         check(p.grantPerk(PerkType.EXTRA_HEALTH), "grant Extra Health tier 1");
+        eq(24.0, p.getMaxHealth(), "Extra Health tier 1 raises max health to 24");
         check(p.grantPerk(PerkType.EXTRA_HEALTH), "grant Extra Health tier 2");
+        eq(28.0, p.getMaxHealth(), "Extra Health tier 2 raises max health to 28");
         check(p.grantPerk(PerkType.EXTRA_HEALTH), "grant Extra Health tier 3");
-        eq(26.0, p.getMaxHealth(), "Extra Health tier 3 raises max health to 26");
+        eq(32.0, p.getMaxHealth(), "Extra Health tier 3 raises max health to 32");
         eq(400L, p.getFireIntervalMillis(WeaponType.PISTOL), "Quick Fire affects pistol before removal");
 
         check(p.removePerk(PerkType.SPEED), "remove Speed");
@@ -73,7 +75,7 @@ public final class QuickMenuSelfTest {
         for (int tier = 1; tier <= PerkType.MAX_EXTRA_HEALTH_TIER; tier++) {
             check(p.grantPerk(PerkType.EXTRA_HEALTH), "re-grant Extra Health tier " + tier);
         }
-        eq(40.0, p.getMaxHealth(), "Extra Health can be re-granted after removal");
+        eq(60.0, p.getMaxHealth(), "Extra Health can be re-granted after removal (max 60)");
         check(p.removePerk(PerkType.EXTRA_HEALTH), "remove maxed Extra Health");
         eq(0, p.getExtraHealthTier(), "removing maxed Extra Health clears all ten tiers");
         eq(20.0, p.getMaxHealth(), "removing maxed Extra Health restores 20 max health");

@@ -69,6 +69,7 @@ import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
+import org.bukkit.event.entity.EntityTargetEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerItemConsumeEvent;
 import org.bukkit.event.player.PlayerItemHeldEvent;
@@ -381,6 +382,8 @@ public final class GameManager extends DebugCommands {
             windowRepairTask = null;
             cancelTask(ghastVolleyTask);
             ghastVolleyTask = null;
+            cancelTask(heavyChaserTask);
+            heavyChaserTask = null;
             resetWaveState();
         }
     }
@@ -1053,6 +1056,12 @@ public final class GameManager extends DebugCommands {
         // (cadence/damage = FireballRules [remake]); cancelled on every cleanup.
         cancelTask(ghastVolleyTask);
         ghastVolleyTask = Bukkit.getScheduler().runTaskTimer(plugin, this::tickGhastVolleys, 1L, 1L);
+        // 2026-12-20 15:5x "检查巨人 铁傀儡是否做好了索敌": 1-tick driver for the
+        // street-only heavy chasers (4 Giant kinds + Iron Golem). Pins the target
+        // to the nearest living participant every tick, direct-drives a pathless
+        // Giant and lands the Giant's manual melee (vanilla Giant has no goals).
+        cancelTask(heavyChaserTask);
+        heavyChaserTask = Bukkit.getScheduler().runTaskTimer(plugin, this::tickHeavyChasers, 1L, 1L);
         spawnDoorHolograms();
         spawnComponentDisplays();
     }
@@ -1102,8 +1111,9 @@ public final class GameManager extends DebugCommands {
     /**
      * 2026-12-20 gap G-05: a tagged Ghast fireball (see
      * {@code ZombieManager#isGhastFireball}) must never hurt another session
-     * zombie — neither by direct hit nor by its explosion — even after its
-     * Ghast died, because the generic zombie-owned-projectile guard in
+     * monster (tracked zombie or hidden Chagluglu carrier) — neither by direct
+     * hit nor by its explosion — even after its Ghast died, because the generic
+     * zombie-owned-projectile guard in
      * {@code WeaponCombat.handleEntityDamageByEntity} requires the shooter to
      * still be a tracked zombie. Player hits fall through to the normal
      * damage -> {@link #handleEntityDamage} / vanilla direct-hit handling.
@@ -1111,16 +1121,50 @@ public final class GameManager extends DebugCommands {
     @Override
     public void handleEntityDamageByEntity(final EntityDamageByEntityEvent event) {
         if (session != null && !cleaningUp && event.getDamager() instanceof final Fireball fireball
-                && isGhastFireball(fireball) && zombies.containsKey(event.getEntity().getUniqueId())) {
+                && isGhastFireball(fireball) && isSessionMonster(event.getEntity())) {
             event.setCancelled(true);
             return;
         }
         super.handleEntityDamageByEntity(event);
     }
 
+    /**
+     * 2026-12-20 user feedback "还要做好防止怪物内讧": the target layer.
+     *
+     * <p>Every session monster (all tracked zombies, including the tracked
+     * Chagluglu squid, and the hidden Chagluglu carrier zombie) must never
+     * acquire another session monster as its mob target. A null target
+     * (forget) and a Player / non-session target pass through; the old
+     * {@link ZombieManager#handleEntityTarget} Giant / Iron Golem player-only
+     * rule still runs afterwards via {@code super}.</p>
+     *
+     * <p>This covers every vanilla target goal, not just the heavy chasers:
+     * the Iron Golem's {@code NearestAttackableTargetGoal<Mob>}, the Zombie /
+     * Wither Skeleton {@code NearestAttackableTargetGoal<IronGolem>} and the
+     * {@code HurtByTargetGoal} retaliation after a stray projectile hit that
+     * caused the historical "Skeleton arrow -> Alien -> Eye Hunter" chain.</p>
+     */
+    @Override
+    public void handleEntityTarget(final EntityTargetEvent event) {
+        if (event == null) {
+            return;
+        }
+        if (session != null && !cleaningUp && isSessionMonster(event.getEntity())) {
+            final Entity target = event.getTarget();
+            if (target != null && isSessionMonster(target)) {
+                event.setCancelled(true);
+                return;
+            }
+        }
+        super.handleEntityTarget(event);
+    }
+
     /** Called at HIGHEST priority for all damage: intercept lethal damage before death. */
     public void handleEntityDamage(final EntityDamageEvent event) {
         if (session == null || cleaningUp) {
+            return;
+        }
+        if (handleSessionMonsterDamage(event)) {
             return;
         }
         if (!(event.getEntity() instanceof Player player)) {
@@ -1145,6 +1189,54 @@ public final class GameManager extends DebugCommands {
             final Entity direct = event.getDamageSource().getDirectEntity();
             downPlayer(player, killerDisplayName(causing != null ? causing : direct));
         }
+    }
+
+    /**
+     * 2026-12-20 user feedback "还要做好防止怪物内讧": one belt-and-braces
+     * guard for every damage event, called at HIGHEST from
+     * {@link #handleEntityDamage}. Cancels damage to a session monster when
+     * another session monster caused it.
+     *
+     * <p>Covered victims: every tracked zombie of any kind (the tracked
+     * Chagluglu squid included), the hidden Chagluglu carrier zombie and any
+     * orphan zombie still carrying this session's PDC tag. Covered attackers:
+     * a tracked zombie / carrier melee hit, a projectile shot by either, a TNT
+     * they primed, and any explosion whose {@link org.bukkit.damage.DamageSource}
+     * resolves to one of those (belt and braces: the plugin's own Ghast
+     * fireball / Charged Creeper / Da Bomb blasts already damage players
+     * only).</p>
+     *
+     * <p>Player damage is never touched — a {@link Player} as the direct or
+     * causing entity is not a session monster, so guns, skills, Puncher,
+     * Chain Lightning, Lightning Rod, Dragon's Wrath and player-caused
+     * explosions keep damaging zombies normally. Monster -> player damage is
+     * untouched too because the victim is a player. Environmental damage
+     * (fall, suffocation, lava, drowning, ...) keeps its original behaviour;
+     * only FIRE / FIRE_TICK are special-cased because a Blaze fireball can
+     * ignite a zombie without leaving an attributable entity on the fire-tick
+     * event. A fire tick covered by the player Flamethrower's
+     * {@link #burnUntil} window is still allowed (and the legacy 500 ms fire
+     * clear in {@code maintainZombies} would otherwise extinguish it anyway).</p>
+     */
+    private boolean handleSessionMonsterDamage(final EntityDamageEvent event) {
+        if (event == null || event.isCancelled() || session == null || cleaningUp) {
+            return false;
+        }
+        final Entity victim = event.getEntity();
+        if (!isSessionMonster(victim)) {
+            return false;
+        }
+        if (sessionMonsterDamager(event) != null) {
+            event.setCancelled(true);
+            return true;
+        }
+        if ((event.getCause() == EntityDamageEvent.DamageCause.FIRE_TICK
+                || event.getCause() == EntityDamageEvent.DamageCause.FIRE)
+                && !burnUntil.containsKey(victim.getUniqueId())) {
+            event.setCancelled(true);
+            return true;
+        }
+        return false;
     }
 
     /**

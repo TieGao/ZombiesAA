@@ -10,6 +10,8 @@ import io.github.zombiesaa.zombie.DamageReductionRules;
 import io.github.zombiesaa.zombie.EndgameRules;
 import io.github.zombiesaa.zombie.GiantWarningSequence;
 import io.github.zombiesaa.zombie.RainbowArmorPalette;
+import io.github.zombiesaa.zombie.RangedVolleyRules;
+import io.github.zombiesaa.zombie.SpaceBlasterRules;
 import io.github.zombiesaa.zombie.UfoDropRules;
 import io.github.zombiesaa.zombie.ZombieRoundStats;
 import io.github.zombiesaa.zombie.ZombieKind;
@@ -352,6 +354,7 @@ public final class M5RoundSelfTest {
         testBundledGhastSpawnPoints();
         testGiantWarningSequence();
         testRainbowArmorPalette();
+        testSpaceBlasterRules();
         testZombieRoundStats();
         testEndgameRules();
         testMapMirrorsMatch();
@@ -393,29 +396,70 @@ public final class M5RoundSelfTest {
         eq(ZombieKind.SPACE_GRUNT, ZombieKind.byId("space grunt"), "byId 'space grunt'");
         eq(null, ZombieKind.byId("no_such_kind"), "byId rejects an unknown id");
         eq(null, ZombieKind.byId(null), "byId accepts null");
-        // Existing M2 values must not have changed.
+        // 2026-12-20 xAlign authoritative table: Zombie (= ALIEN) 3.0 attack /
+        // 0.38 speed; the other kinds' defaults are their first anchors where
+        // they only appear late, otherwise a low round-1 baseline.
         eq(20.0, ZombieKind.ALIEN.maxHealth(), "Alien keeps 20 HP");
-        eq(3.0, ZombieKind.ALIEN.attackDamage(), "Alien keeps 3.0 damage");
-        eq(0.23, ZombieKind.ALIEN.movementSpeed(), "Alien keeps 0.23 speed");
+        eq(3.0, ZombieKind.ALIEN.attackDamage(), "Zombie (alien) Attack Power 3.0");
+        eq(0.38, ZombieKind.ALIEN.movementSpeed(), "Zombie (alien) speed 0.38 (xAlign)");
         eq(20.0, ZombieKind.EYE_HUNTER.maxHealth(), "Eye Hunter keeps 20 HP");
+        eq(2.0, ZombieKind.EYE_HUNTER.attackDamage(), "Eye Hunter Attack Power 2.0");
         eq(0.25, ZombieKind.EYE_HUNTER.movementSpeed(), "Eye Hunter keeps 0.25 speed");
         check(ZombieKind.EYE_HUNTER.ranged(), "Eye Hunter is ranged (skeleton bow)");
-        // R61-R105 additions: ids parse and the documented/remake stats stay pinned.
+        // R61-R105 additions: ids parse and the xAlign stats stay pinned.
         eq(ZombieKind.ZOMBIE_WOLF, ZombieKind.byId("Zombie Wolf"), "byId 'Zombie Wolf' -> zombie_wolf");
         eq(ZombieKind.RAINBOW_GIANT, ZombieKind.byId("rainbow-giant"), "byId 'rainbow-giant' -> rainbow_giant");
         eq(ZombieKind.GUARDIAN_ZOMBIE, ZombieKind.byId("guardian_zombie"), "byId guardian_zombie");
         eq(ZombieKind.WORLD_ENDER, ZombieKind.byId("world_ender"), "byId world_ender");
-        eq(24.0, ZombieKind.ZOMBIE_WOLF.maxHealth(), "Zombie Wolf [remake] HP 24");
-        eq(40.0, ZombieKind.BLAZE.maxHealth(), "Blaze [remake] HP 40");
-        eq(0.0, ZombieKind.BLAZE.attackDamage(), "Blaze no melee damage (attack 0)");
-        eq(80.0, ZombieKind.FIRE_LORD.maxHealth(), "Fire Lord [remake] HP 80");
-        eq(50.0, ZombieKind.MOLTEN_ZOMBIE.maxHealth(), "Molten Zombie [remake] HP 50");
+        eq(200.0, ZombieKind.ZOMBIE_WOLF.maxHealth(), "Zombie Wolf default HP 200 (R61 anchor)");
+        eq(80.0, ZombieKind.BLAZE.maxHealth(), "Blaze default HP 80 (R64 anchor)");
+        eq(6.0, ZombieKind.BLAZE.attackDamage(), "Blaze Attack Power 6.0 (xAlign)");
+        eq(120.0, ZombieKind.FIRE_LORD.maxHealth(), "Fire Lord default HP 120 (R65 anchor)");
+        eq(120.0, ZombieKind.MOLTEN_ZOMBIE.maxHealth(), "Molten Zombie default HP 120 (R65 anchor)");
         eq(650.0, ZombieKind.RAINBOW_GIANT.maxHealth(),
                 "Rainbow Giant default HP 650 (R54 anchor; per-round values via ZombieRoundStats)");
-        eq(20.0, ZombieKind.DA_BOMB.maxHealth(), "Da Bomb [remake] HP 20");
-        eq(40.0, ZombieKind.GUARDIAN_ZOMBIE.maxHealth(), "Guardian Zombie [remake] HP 40");
+        eq(50.0, ZombieKind.DA_BOMB.maxHealth(), "Da Bomb default HP 50 (R66 anchor)");
+        eq(100.0, ZombieKind.GUARDIAN_ZOMBIE.maxHealth(), "Guardian Zombie default HP 100 (R89 anchor)");
         eq(500.0, ZombieKind.WORLD_ENDER.maxHealth(), "World Ender HP 500 (archived NamuWiki cross-check)");
-        eq(0.0, ZombieKind.WORLD_ENDER.attackDamage(), "World Ender has no modelled melee attack");
+        eq(2.0, ZombieKind.WORLD_ENDER.attackDamage(), "World Ender Attack Power 2.0 (xAlign)");
+        // Giant family base Attack Power 50.0 with Weakness 8 -> effective 18.0.
+        for (final ZombieKind giant : new ZombieKind[] {ZombieKind.GIANT, ZombieKind.GIANT_IRON,
+                ZombieKind.GIANT_DIAMOND, ZombieKind.RAINBOW_GIANT}) {
+            eq(50.0, giant.attackDamage(), giant.id() + " base Attack Power 50.0 (xAlign)");
+            eq(18.0, ZombieRoundStats.effectiveAttackDamage(giant),
+                    giant.id() + " effective melee 18.0 after Weakness 8 (50 - 8 x 4)");
+        }
+        eq(18.0, ZombieRoundStats.GIANT_MELEE_DAMAGE, "Giant Weakness 8 formula constant 18.0");
+        // Full 2026-12-20 xAlign Attack Power column, one assertion per kind.
+        final Object[] xalignAttack = {
+                ZombieKind.ALIEN, 3.0, ZombieKind.EYE_HUNTER, 2.0, ZombieKind.PIG_ZOMBIE, 5.0,
+                ZombieKind.WORM_ZOMBIE, 3.0, ZombieKind.EARTHWORM, 3.0,
+                ZombieKind.SPACE_BLASTER, 3.0, ZombieKind.RAINBOW_ZOMBIE, 3.0,
+                ZombieKind.BLOB, 0.0, ZombieKind.SENTINEL, 3.0, ZombieKind.CLOWN, 3.0,
+                ZombieKind.GHAST, 0.0, ZombieKind.CHAGLUGLU, 3.0, ZombieKind.IRON_GOLEM, 0.0,
+                ZombieKind.GIANT, 50.0, ZombieKind.GIANT_IRON, 50.0,
+                ZombieKind.GIANT_DIAMOND, 50.0, ZombieKind.RAINBOW_GIANT, 50.0,
+                ZombieKind.MAGMA_BLOB, 0.0, ZombieKind.THE_OLD_ONE, 3.0,
+                ZombieKind.MEGA_BLOB, 0.0, ZombieKind.MEGA_MAGMA, 0.0,
+                ZombieKind.MINI_SPACE_BLASTER, 3.0, ZombieKind.CHARGED_CREEPER, 2.0,
+                ZombieKind.ZOMBIE_WOLF, 4.0, ZombieKind.BLAZE, 6.0,
+                ZombieKind.FIRE_LORD, 3.0, ZombieKind.MOLTEN_ZOMBIE, 3.0,
+                ZombieKind.DA_BOMB, 3.0, ZombieKind.GUARDIAN_ZOMBIE, 3.0,
+                ZombieKind.WORLD_ENDER, 2.0,
+        };
+        for (int i = 0; i < xalignAttack.length; i += 2) {
+            final ZombieKind k = (ZombieKind) xalignAttack[i];
+            eq((Double) xalignAttack[i + 1], k.attackDamage(), k.id() + " Attack Power (xAlign table)");
+        }
+        eq(4.0, ZombieKind.SPACE_GRUNT.attackDamage(),
+                "Space Grunt is not in the xAlign table and keeps attack 4.0");
+        eq(0.0, ZombieKind.IRON_GOLEM.attackDamage(), "Iron Golem Attack Power 0.0 (xAlign)");
+        eq(8.0, ZombieRoundStats.effectiveAttackDamage(ZombieKind.IRON_GOLEM),
+                "Iron Golem independent melee 8.0 (vanilla golem still fights)");
+        // xAlign speed column: Zombie 0.38, Worm Zombie 0.36, Earthworm max 0.465.
+        eq(0.38, ZombieKind.ALIEN.movementSpeed(), "Zombie speed 0.38 (xAlign)");
+        eq(0.36, ZombieKind.WORM_ZOMBIE.movementSpeed(), "Worm Zombie speed 0.36 (xAlign)");
+        eq(0.465, ZombieKind.EARTHWORM.movementSpeed(), "Earthworm max speed 0.465 (xAlign)");
         check(ZombieKind.RAINBOW_GIANT.movementSpeed() > 0.0, "Rainbow Giant has positive speed");
     }
 
@@ -1155,9 +1199,13 @@ public final class M5RoundSelfTest {
         eq(206.0, ZombieKind.MAGMA_BLOB.maxHealth(), "Magma Blob full-size HP 206 (captured max_health base)");
         eq(0.30, ZombieKind.BLOB.movementSpeed(), "Slime Blob speed 0.30 (captured cube family)");
         eq(0.30, ZombieKind.MAGMA_BLOB.movementSpeed(), "Magma Blob speed 0.30 (captured movement_speed)");
-        eq(2.0, ZombieKind.BLOB.attackDamage(), "Slime Blob attack placeholder 2.0");
-        eq(3.0, ZombieKind.MAGMA_BLOB.attackDamage(), "Magma Blob attack placeholder 3.0");
-        // [remake] growth attack = full-size placeholder * size / 9.
+        eq(0.0, ZombieKind.BLOB.attackDamage(), "Slime Blob Attack Power 0.0 (xAlign; manual melee keeps 2.0)");
+        eq(0.0, ZombieKind.MAGMA_BLOB.attackDamage(), "Magma Blob Attack Power 0.0 (xAlign; manual melee keeps 3.0)");
+        eq(2.0, CubeSplitRules.meleeAttackDamage(ZombieKind.BLOB), "Slime Blob manual melee 2.0 [remake]");
+        eq(3.0, CubeSplitRules.meleeAttackDamage(ZombieKind.MAGMA_BLOB), "Magma Blob manual melee 3.0 [remake]");
+        eq(0.0, CubeSplitRules.meleeAttackDamage(ZombieKind.MEGA_BLOB), "Mega Blob manual melee 0.0 (xAlign attack 0)");
+        eq(0.0, CubeSplitRules.meleeAttackDamage(ZombieKind.MEGA_MAGMA), "Mega Magma manual melee 0.0 (xAlign attack 0)");
+        // [remake] growth attack = independent full-size melee * size / 9.
         eq(2.0 * 1 / 9, CubeSplitRules.growthAttackDamage(ZombieKind.BLOB, 1), "blob size 1 attack 2/9");
         eq(2.0 * 2 / 9, CubeSplitRules.growthAttackDamage(ZombieKind.BLOB, 2), "blob size 2 attack 4/9");
         eq(2.0 * 4 / 9, CubeSplitRules.growthAttackDamage(ZombieKind.BLOB, 4), "blob size 4 attack 8/9");
@@ -1349,11 +1397,76 @@ public final class M5RoundSelfTest {
         eq("DIAMOND_SWORD", ZombieRoundStats.mainHandForRound(ZombieKind.SPACE_GRUNT, 29), "Space Grunt R29 diamond sword");
         eq(null, ZombieRoundStats.mainHandForRound(ZombieKind.EYE_HUNTER, 10), "Eye Hunter keeps its bow");
         eq(null, ZombieRoundStats.mainHandForRound(ZombieKind.WORM_ZOMBIE, 10), "Worm Zombie: no round weapon override");
-        // R31-R60 additions: no archived growth curve -> constant kind values.
+        // 2026-12-20 xAlign authoritative per-round anchors (piecewise linear
+        // between anchors; before the first anchor a linear ramp from the
+        // kind's round-1 default; after the last anchor held).
+        eq(100.0, ZombieRoundStats.maxHealth(ZombieKind.EYE_HUNTER, 51), "R51 Eye Hunter HP 100");
+        eq(130.0, ZombieRoundStats.maxHealth(ZombieKind.EYE_HUNTER, 79), "R79 Eye Hunter HP 130");
+        eq(115.0, ZombieRoundStats.maxHealth(ZombieKind.EYE_HUNTER, 65), "R65 Eye Hunter HP 115 (linear 100->130)");
+        eq(30.0, ZombieRoundStats.maxHealth(ZombieKind.PIG_ZOMBIE, 42), "R42 Pig Zombie HP 30");
+        eq(100.0, ZombieRoundStats.maxHealth(ZombieKind.WORM_ZOMBIE, 64), "R64 Worm Zombie HP 100");
+        eq(110.0, ZombieRoundStats.maxHealth(ZombieKind.WORM_ZOMBIE, 84), "R84 Worm Zombie HP 110");
+        eq(130.0, ZombieRoundStats.maxHealth(ZombieKind.WORM_ZOMBIE, 94), "R94 Worm Zombie HP 130");
+        eq(25.0, ZombieRoundStats.maxHealth(ZombieKind.EARTHWORM, 64), "R64 Earthworm HP 25");
+        eq(35.0, ZombieRoundStats.maxHealth(ZombieKind.EARTHWORM, 84), "R84 Earthworm HP 35");
+        eq(50.0, ZombieRoundStats.maxHealth(ZombieKind.EARTHWORM, 94), "R94 Earthworm HP 50");
+        eq(50.0, ZombieRoundStats.maxHealth(ZombieKind.SPACE_BLASTER, 49), "R49 Space Blaster HP 50");
+        eq(100.0, ZombieRoundStats.maxHealth(ZombieKind.SPACE_BLASTER, 55), "R55 Space Blaster HP 100");
+        eq(40.0, ZombieRoundStats.maxHealth(ZombieKind.RAINBOW_ZOMBIE, 49), "R49 Rainbow Zombie HP 40");
+        eq(150.0, ZombieRoundStats.maxHealth(ZombieKind.BLOB, 47), "R47 Slime Blob HP 150");
+        eq(40.0, ZombieRoundStats.maxHealth(ZombieKind.SENTINEL, 45), "R45 Sentinel HP 40");
+        eq(80.0, ZombieRoundStats.maxHealth(ZombieKind.SENTINEL, 65), "R65 Sentinel HP 80");
+        eq(100.0, ZombieRoundStats.maxHealth(ZombieKind.SENTINEL, 75), "R75 Sentinel HP 100");
+        eq(110.0, ZombieRoundStats.maxHealth(ZombieKind.SENTINEL, 85), "R85 Sentinel HP 110");
+        eq(120.0, ZombieRoundStats.maxHealth(ZombieKind.SENTINEL, 95), "R95 Sentinel HP 120");
+        eq(75.0, ZombieRoundStats.maxHealth(ZombieKind.CLOWN, 45), "R45 Clown HP 75");
+        eq(105.0, ZombieRoundStats.maxHealth(ZombieKind.CLOWN, 69), "R69 Clown HP 105");
+        eq(110.0, ZombieRoundStats.maxHealth(ZombieKind.CLOWN, 82), "R82 Clown HP 110");
+        eq(115.0, ZombieRoundStats.maxHealth(ZombieKind.CLOWN, 92), "R92 Clown HP 115");
+        eq(170.0, ZombieRoundStats.maxHealth(ZombieKind.GHAST, 40), "R40 Ghast HP 170");
+        eq(210.0, ZombieRoundStats.maxHealth(ZombieKind.GHAST, 45), "R45 Ghast HP 210");
+        eq(40.0, ZombieRoundStats.maxHealth(ZombieKind.CHAGLUGLU, 40), "R40 Chagluglu HP 40");
+        eq(50.0, ZombieRoundStats.maxHealth(ZombieKind.CHAGLUGLU, 49), "R49 Chagluglu HP 50");
+        eq(250.0, ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 46), "R46 Iron Golem HP 250");
+        eq(300.0, ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 54), "R54 Iron Golem HP 300");
+        eq(400.0, ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 68), "R68 Iron Golem HP 400");
+        eq(250.0, ZombieRoundStats.maxHealth(ZombieKind.MAGMA_BLOB, 47), "R47 Magma Blob HP 250");
+        eq(260.0, ZombieRoundStats.maxHealth(ZombieKind.MAGMA_BLOB, 81), "R81 Magma Blob HP 260");
+        eq(270.0, ZombieRoundStats.maxHealth(ZombieKind.MAGMA_BLOB, 91), "R91 Magma Blob HP 270");
+        eq(250.0, ZombieRoundStats.maxHealth(ZombieKind.THE_OLD_ONE, 40), "R40 The Old One HP 250");
+        eq(650.0, ZombieRoundStats.maxHealth(ZombieKind.THE_OLD_ONE, 64), "R64 The Old One HP 650");
+        eq(900.0, ZombieRoundStats.maxHealth(ZombieKind.THE_OLD_ONE, 102), "R102 (paper) The Old One HP 900");
+        eq(90.0, ZombieRoundStats.maxHealth(ZombieKind.CHARGED_CREEPER, 48), "R48 Charged Creeper HP 90");
+        eq(110.0, ZombieRoundStats.maxHealth(ZombieKind.CHARGED_CREEPER, 83), "R83 Charged Creeper HP 110");
+        eq(120.0, ZombieRoundStats.maxHealth(ZombieKind.CHARGED_CREEPER, 93), "R93 Charged Creeper HP 120");
+        eq(200.0, ZombieRoundStats.maxHealth(ZombieKind.ZOMBIE_WOLF, 61), "R61 Zombie Wolf HP 200");
+        eq(230.0, ZombieRoundStats.maxHealth(ZombieKind.ZOMBIE_WOLF, 71), "R71 Zombie Wolf HP 230");
+        eq(240.0, ZombieRoundStats.maxHealth(ZombieKind.ZOMBIE_WOLF, 81), "R81 Zombie Wolf HP 240");
+        eq(250.0, ZombieRoundStats.maxHealth(ZombieKind.ZOMBIE_WOLF, 91), "R91 Zombie Wolf HP 250");
+        eq(80.0, ZombieRoundStats.maxHealth(ZombieKind.BLAZE, 64), "R64 Blaze HP 80");
+        eq(120.0, ZombieRoundStats.maxHealth(ZombieKind.MOLTEN_ZOMBIE, 65), "R65 Molten Zombie HP 120");
+        eq(140.0, ZombieRoundStats.maxHealth(ZombieKind.MOLTEN_ZOMBIE, 75), "R75 Molten Zombie HP 140");
+        eq(150.0, ZombieRoundStats.maxHealth(ZombieKind.MOLTEN_ZOMBIE, 85), "R85 Molten Zombie HP 150");
+        eq(160.0, ZombieRoundStats.maxHealth(ZombieKind.MOLTEN_ZOMBIE, 95), "R95 Molten Zombie HP 160");
+        eq(120.0, ZombieRoundStats.maxHealth(ZombieKind.FIRE_LORD, 65), "R65 Fire Lord HP 120");
+        eq(150.0, ZombieRoundStats.maxHealth(ZombieKind.FIRE_LORD, 85), "R85 Fire Lord HP 150");
+        eq(160.0, ZombieRoundStats.maxHealth(ZombieKind.FIRE_LORD, 95), "R95 Fire Lord HP 160");
+        eq(50.0, ZombieRoundStats.maxHealth(ZombieKind.DA_BOMB, 66), "R66 Da Bomb HP 50");
+        eq(75.0, ZombieRoundStats.maxHealth(ZombieKind.DA_BOMB, 86), "R86 Da Bomb HP 75");
+        eq(100.0, ZombieRoundStats.maxHealth(ZombieKind.DA_BOMB, 96), "R96 Da Bomb HP 100");
+        eq(100.0, ZombieRoundStats.maxHealth(ZombieKind.GUARDIAN_ZOMBIE, 89), "R89 Guardian Zombie HP 100");
+        eq(120.0, ZombieRoundStats.maxHealth(ZombieKind.GUARDIAN_ZOMBIE, 99), "R99 Guardian Zombie HP 120");
+        eq(900.0, ZombieRoundStats.maxHealth(ZombieKind.MEGA_BLOB, 56), "Mega Blob 900 HP (R56 strengthened)");
+        eq(500.0, ZombieRoundStats.maxHealth(ZombieKind.WORLD_ENDER, 101), "R101 World Ender HP 500");
+        // Space Grunt is not in the xAlign table -> constant kind value.
+        eq(25.0, ZombieRoundStats.maxHealth(ZombieKind.SPACE_GRUNT, 5), "Space Grunt keeps constant 25 HP");
+        eq(25.0, ZombieRoundStats.maxHealth(ZombieKind.SPACE_GRUNT, 36), "Space Grunt R36 still 25 HP");
+        // R31-R60 additions now use the xAlign anchors above.
         eq(900.0, ZombieRoundStats.maxHealth(ZombieKind.MEGA_MAGMA, 57), "Mega Magma constant 900 HP (stage 1)");
-        eq(250.0, ZombieRoundStats.maxHealth(ZombieKind.THE_OLD_ONE, 59), "The Old One constant 250 HP (tofix3)");
+        check(Math.abs(ZombieRoundStats.maxHealth(ZombieKind.THE_OLD_ONE, 59) - 566.6666666666666) < 1e-9,
+                "The Old One R59 linear 250(R40)->650(R64)");
         eq(250.0, ZombieRoundStats.maxHealth(ZombieKind.MINI_SPACE_BLASTER, 60),
-                "Mini Space Blaster constant 250 HP (Fandom R60+)");
+                "Mini Space Blaster 250 HP (xAlign R60 anchor, held)");
         eq(null, ZombieRoundStats.mainHandForRound(ZombieKind.THE_OLD_ONE, 59),
                 "The Old One keeps its appearance diamond sword");
 
@@ -1517,7 +1630,7 @@ public final class M5RoundSelfTest {
         check(EndgameRules.PAPER_OLD_ONE_ATTACK >= 0.0 && EndgameRules.PAPER_OLD_ONE_ATTACK <= 1.0,
                 "paper Old One attack is about 0-1 [remake]");
         check(EndgameRules.PAPER_OLD_ONE_ATTACK < ZombieKind.THE_OLD_ONE.attackDamage(),
-                "paper Old One hits softer than the normal 8.0 Old One");
+                "paper Old One hits softer than the normal 3.0 Old One");
         eq("paper", EndgameRules.PAPER_OLD_ONE_HELD_ITEM, "paper Old One main-hand item id is paper");
 
         // ---- R102 ammo refill + R105 victory strings ----
@@ -1600,6 +1713,59 @@ public final class M5RoundSelfTest {
                 "pistol stays full after the second refill");
         check(refill.markGameOver(false), "refill test session goes to GAME_OVER");
         eq(0, refill.refillAllAmmoForEndgame(), "GAME_OVER refuses the ammo refill (returns 0)");
+    }
+
+    /**
+     * 2026-12-20 16:0x: Space Blaster / Mini Space Blaster hit-scan bullet
+     * (SpaceBlasterRules) — one high-damage shot every 4.5 s, 0° spread,
+     * 16 block range; the Rainbow Zombie's RangedVolleyRules numbers are
+     * pinned unchanged next to it.
+     */
+    private static void testSpaceBlasterRules() {
+        check(SpaceBlasterRules.isSpaceBlaster(ZombieKind.SPACE_BLASTER),
+                "space blaster rules: SPACE_BLASTER uses the bullet");
+        check(SpaceBlasterRules.isSpaceBlaster(ZombieKind.MINI_SPACE_BLASTER),
+                "space blaster rules: MINI_SPACE_BLASTER uses the bullet");
+        check(!SpaceBlasterRules.isSpaceBlaster(ZombieKind.RAINBOW_ZOMBIE)
+                        && !SpaceBlasterRules.isSpaceBlaster(ZombieKind.ALIEN),
+                "space blaster rules: Rainbow / Alien are not Space Blasters");
+        eq(8.0, SpaceBlasterRules.shotDamage(ZombieKind.SPACE_BLASTER),
+                "space blaster rules: regular bullet damage 8.0 [remake]");
+        eq(10.0, SpaceBlasterRules.shotDamage(ZombieKind.MINI_SPACE_BLASTER),
+                "space blaster rules: mini bullet damage 10.0 [remake]");
+        eq(0.0, SpaceBlasterRules.shotDamage(ZombieKind.RAINBOW_ZOMBIE),
+                "space blaster rules: Rainbow does not use the Space Blaster damage");
+        check(SpaceBlasterRules.SPACE_BLASTER_DAMAGE >= 6.0
+                        && SpaceBlasterRules.SPACE_BLASTER_DAMAGE <= 8.0,
+                "space blaster rules: regular damage inside the suggested 6.0-8.0 range");
+        check(SpaceBlasterRules.SPACE_BLASTER_DAMAGE > RangedVolleyRules.SHOT_DAMAGE,
+                "space blaster rules: single hit is higher than Rainbow's 3.0 bolt");
+        check(SpaceBlasterRules.MINI_SPACE_BLASTER_DAMAGE > SpaceBlasterRules.SPACE_BLASTER_DAMAGE,
+                "space blaster rules: mini hits harder than regular");
+        check(SpaceBlasterRules.MINI_SPACE_BLASTER_DAMAGE < 20.0
+                        && SpaceBlasterRules.SPACE_BLASTER_DAMAGE < 20.0,
+                "space blaster rules: neither bullet one-shots a full-health 20 HP player");
+        eq(4_500L, SpaceBlasterRules.VOLLEY_INTERVAL_MILLIS, "space blaster rules: 4.5 s between shots [remake]");
+        eq(1L, (long) SpaceBlasterRules.VOLLEY_SIZE, "space blaster rules: one bullet per volley [remake]");
+        eq(0L, (long) SpaceBlasterRules.SHOT_INTERVAL_TICKS, "space blaster rules: single shot, no intra-volley delay");
+        eq(0L, (long) SpaceBlasterRules.shotDelayTicks(0), "space blaster rules: first shot delay 0");
+        eq(4_500L, SpaceBlasterRules.nextVolleyAt(0L), "space blaster rules: nextVolleyAt(0) = 4500");
+        check(SpaceBlasterRules.ready(1_000L, 1_000L) && !SpaceBlasterRules.ready(1_000L, 999L),
+                "space blaster rules: ready() at the deadline, not before");
+        eq(0.0, SpaceBlasterRules.SPREAD_DEGREES, "space blaster rules: 0 deg spread [remake, source 100% hit rate]");
+        eq(16.0, SpaceBlasterRules.MAX_TARGET_DISTANCE, "space blaster rules: 16 block range [remake]");
+        check(SpaceBlasterRules.MAX_TARGET_DISTANCE > RangedVolleyRules.MAX_TARGET_DISTANCE,
+                "space blaster rules: out-ranges the Rainbow volley (16 > 12)");
+        check(SpaceBlasterRules.inRange(256.0) && !SpaceBlasterRules.inRange(256.0001)
+                        && !SpaceBlasterRules.inRange(-0.1) && !SpaceBlasterRules.inRange(Double.NaN),
+                "space blaster rules: inRange bounds (256 sq = 16 blocks)");
+        // Rainbow Zombie's volley numbers must stay exactly as they were.
+        eq(5_000L, RangedVolleyRules.VOLLEY_INTERVAL_MILLIS, "space blaster rules: Rainbow interval stays 5.0 s");
+        eq(3L, (long) RangedVolleyRules.VOLLEY_SIZE, "space blaster rules: Rainbow stays 3 bolts");
+        eq(4L, (long) RangedVolleyRules.SHOT_INTERVAL_TICKS, "space blaster rules: Rainbow stays 4 ticks apart");
+        eq(3.0, RangedVolleyRules.SHOT_DAMAGE, "space blaster rules: Rainbow bolt stays 3.0 damage");
+        eq(2.0, RangedVolleyRules.SPREAD_DEGREES, "space blaster rules: Rainbow spread stays 2 deg");
+        eq(12.0, RangedVolleyRules.MAX_TARGET_DISTANCE, "space blaster rules: Rainbow range stays 12 blocks");
     }
 
     /** Sum of {@code kind} across all waves of {@code round} (0 when absent). */

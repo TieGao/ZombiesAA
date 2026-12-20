@@ -71,6 +71,7 @@ import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.entity.EntityTargetEvent;
 import org.bukkit.event.entity.ExplosionPrimeEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.entity.SlimeSplitEvent;
@@ -220,29 +221,55 @@ public abstract class ZombieManager extends MapRuntime {
     /** DYE_AURORA animation frame index (advances every 2 ticks, see tickRainbowArmor). */
     protected int rainbowArmorFrame;
 
-    // -------------------------------------------------- Rainbow Zombie volley
+    // -------------------------------------------------- Hit-scan ranged volleys
     // 2026-12-19 18:12-18:15 user feedback: the Rainbow Zombie should fire a
     // short multi-bolt volley every few seconds ("隔一段时间射击多发子弹、
     // 间隔很大"), not a continuous stream. Cadence/params live in the pure
     // RangedVolleyRules class: 5.0 s between volleys, 3 rainbow bolts per
     // volley, one bolt every 4 ticks, 3.0 damage, 2° spread. 2026-12-19: the
     // visible arrow entity was replaced by a player-rifle-style hit-scan bolt.
+    //
+    // 2026-12-20 16:0x user feedback: "space blaster 攻击方式与彩虹僵尸类似
+    // 都是发射子弹 但是单次伤害高". Space Blaster + Mini Space Blaster use the
+    // same hit-scan volley engine below (one scheduled shot per volley, token
+    // guarded, cleaned up on death / round end / session cleanup); their
+    // numbers live in the pure SpaceBlasterRules class: 4.5 s per volley, 1
+    // bolt, 0 ticks between bolts, 8.0 / 10.0 damage, 0° spread, 16 block
+    // range. Keeping the Space Blaster deadline in the shared
+    // `rainbowVolleyNextAt` map means every existing cleanup point
+    // (clearRainbowVolleyState / cancelRainbowVolleys) covers both families.
 
-    /** Rainbow Zombie UUID -> epoch ms of its next allowed volley. */
+    /**
+     * Rainbow Zombie / Space Blaster / Mini Space Blaster UUID -> epoch ms of
+     * its next allowed volley. Shared by both ranged families on purpose so
+     * the existing per-zombie cleanup points clear it for every shooter.
+     */
     protected final Map<UUID, Long> rainbowVolleyNextAt = new HashMap<>();
 
-    /** Rainbow zombies whose current volley is still being delivered (one in flight max). */
+    /** Ranged shooters (Rainbow / Space Blaster family) whose current volley is still being delivered (one in flight max). */
     protected final Set<UUID> rainbowVolleyInFlight = new HashSet<>();
 
     /** Per-zombie volley token; a delayed shot only fires while its token is still current. */
     protected final Map<UUID, Integer> rainbowVolleyTokens = new HashMap<>();
 
-    /** Delayed shots of in-flight volleys, cancelled on death / round end / cleanup. */
+    /** Delayed shots of in-flight volleys (Rainbow + Space Blaster family), cancelled on death / round end / cleanup. */
     protected final Set<BukkitTask> rainbowVolleyTasks = new HashSet<>();
 
     // -------------------------------------------------- Slime / cube walking
     /** Slime-kind zombie UUID -> epoch ms of its next manual melee hit. */
     private final Map<UUID, Long> slimeNextAttackAt = new HashMap<>();
+
+    /** MagmaCube UUID -> epoch ms of its next hop (see tickSlimeWalking). */
+    private final Map<UUID, Long> magmaNextHopAt = new HashMap<>();
+
+    // ---------------------------------------- Giant / Iron Golem street chasers
+    // 2026-12-20 15:5x user feedback "检查巨人 铁傀儡是否做好了索敌": the four
+    // Giant kinds (gold / iron / diamond / rainbow) and the Iron Golem are
+    // street-only heavy melee chasers. maintainZombies() skips the whole window
+    // block for them; the 1-tick tickHeavyChasers() task pins their target to
+    // the nearest living participant and drives the Giants' walk + melee.
+    /** Giant-family zombie UUID -> epoch ms of its next manual melee hit (see tickHeavyChasers). */
+    private final Map<UUID, Long> giantNextAttackAt = new HashMap<>();
 
     // ------------------------------------------ Chagluglu zombie carrier (task-25)
     /**
@@ -285,6 +312,9 @@ public abstract class ZombieManager extends MapRuntime {
     /** 1-tick task driving {@link #tickGhastVolleys()}; started with the session HUD tasks and cancelled on cleanup. */
     protected BukkitTask ghastVolleyTask;
 
+    /** 1-tick task driving {@link #tickHeavyChasers()} (4 Giant kinds + Iron Golem targeting / Giant walk + melee). */
+    protected BukkitTask heavyChaserTask;
+
     /** PDC marker set on every fireball spawned by our Ghast volleys (identifies them even after the Ghast dies). */
     private final NamespacedKey ghastFireballKey;
 
@@ -313,6 +343,49 @@ public abstract class ZombieManager extends MapRuntime {
     /** Reach (blocks) at which the manual slime melee lands. */
     private static final double SLIME_ATTACK_RANGE = 2.2;
     private static final long SLIME_ATTACK_COOLDOWN_MILLIS = 1_000L;
+
+    // --------------------------- Giant / Iron Golem street chasers (2026-12-20 15:5x)
+    /** Centre distance (blocks) within which a Giant / Iron Golem acquires the nearest living participant. */
+    private static final double HEAVY_CHASE_RANGE = 64.0;
+    /** Horizontal centre distance (blocks) at which a Giant's manual melee lands (Giant hitbox width 3.6). */
+    private static final double GIANT_ATTACK_RANGE = 4.5;
+    /** [remake] ms between two manual Giant melee hits (same 1.0 s cadence as the vanilla 20-tick mob attack). */
+    private static final long GIANT_ATTACK_COOLDOWN_MILLIS = 1_000L;
+    /** [remake] horizontal walk speed (blocks per tick) of the direct-drive fallback for a pathless Giant. */
+    private static final double GIANT_WALK_SPEED = 0.22;
+    /** Horizontal centre distance (blocks) at which a Giant stops walking into its target. */
+    private static final double GIANT_STOP_DISTANCE = 3.0;
+    /** Height above the Giant's feet used as the melee line-of-sight origin (torso; the vanilla eye is ~8.7 blocks up). */
+    private static final double GIANT_LOS_ORIGIN_HEIGHT = 2.5;
+
+    // ------------------------------------------ MagmaCube hop walking (2026-12-20 15:5x)
+    // User feedback "岩浆怪只是偶尔会跳一下 而不是以跳走路": vanilla MagmaCube AI
+    // is disabled at spawn (like Slime) and tickSlimeWalking() now drives every
+    // MagmaCube kind (MAGMA_BLOB, MEGA_MAGMA and the mega chain children, which
+    // are MAGMA_BLOB kind) as a continuous hopping walk. Slime kinds keep the
+    // 2026-12-19 horizontal glide above and are NOT affected by these values.
+    //
+    // [remake] tuning by cube Size (NBT Size: 0/1/3/7 small & chain, 9 full
+    // grown blob, 11/15 large chain children, 23 the 12-block king):
+    //   size 0-9   : hop every 700 ms (14 ticks), H=0.35, Y=0.45
+    //   size 11-15 : hop every 750 ms (15 ticks), H=0.28, Y=0.40
+    //   size 23    : hop every 800 ms (16 ticks), H=0.26, Y=0.38
+    // A hop rises ~0.7-1.0 blocks and carries the cube ~1.6-2.3 blocks, i.e.
+    // ~2.1-3.2 blocks/s toward the nearest player (Slime glide = 3.8 blocks/s).
+    // The big sizes hop softer on purpose: vanilla cube jump power grows with
+    // Size (0.42 + 0.1*Size -> >2.7 for Size 23), which would slam the 12-block
+    // Mega Magma into roofs; the capped lift keeps the king hopping on the street.
+    private static final long MAGMA_HOP_INTERVAL_MILLIS = 700L;
+    private static final long MAGMA_HOP_INTERVAL_LARGE_MILLIS = 750L;
+    private static final long MAGMA_HOP_INTERVAL_KING_MILLIS = 800L;
+    private static final double MAGMA_HOP_SPEED = 0.35;
+    private static final double MAGMA_HOP_SPEED_LARGE = 0.28;
+    private static final double MAGMA_HOP_SPEED_KING = 0.26;
+    private static final double MAGMA_HOP_LIFT = 0.45;
+    private static final double MAGMA_HOP_LIFT_LARGE = 0.40;
+    private static final double MAGMA_HOP_LIFT_KING = 0.38;
+    /** Smallest chain Size that uses the softer "large" hop (chain stages 15 and 11). */
+    private static final int MAGMA_HOP_LARGE_MIN_SIZE = 11;
 
     /** Monotonic token source for {@link #rainbowVolleyTokens} (also guards round changes). */
     protected int rainbowVolleySequence;
@@ -649,8 +722,70 @@ public abstract class ZombieManager extends MapRuntime {
             location = pickCubeSpawnLocation(kind, location, points, index);
         }
         // The wave/round total already counts this zombie; a failed spawn discards it.
-        if (spawnWaveZombieAt(kind, location) == null) {
+        final LivingEntity spawnedZombie = spawnWaveZombieAt(kind, location);
+        if (spawnedZombie == null) {
             session.discardRemainingZombie();
+        } else if (isLargeCube(kind)) {
+            // 2026-12-20 16:0x user feedback: "生成大史莱姆和岩浆怪时 会有聊天信息
+            // 提示 xxx已生成". Only the two Mega kings (isLargeCube) announce, and
+            // only here after the entity really spawned: a failed spawn returns
+            // null above (no message) and a wave is released once (wavesReleased),
+            // so there is no per-retry / per-tick spam. Split children are BLOB /
+            // MAGMA_BLOB, never MEGA kinds, and never reach this path anyway.
+            announceMegaSpawn(kind);
+        }
+    }
+
+    /**
+     * Plain chat line for a Mega king spawn in the given client language
+     * ({@link GameIntroText#languageFor} / {@code EN} / {@code ZH}), or
+     * {@code null} for every other kind — split children and ordinary blobs
+     * never announce. English: {@code The Mega Blob has spawned!} /
+     * {@code The Mega Magma has spawned!}; Chinese: {@code 超级史莱姆已生成！} /
+     * {@code 超级岩浆怪已生成！}.
+     */
+    public static String megaSpawnMessage(final ZombieKind kind, final String language) {
+        if (kind == ZombieKind.MEGA_BLOB) {
+            return GameIntroText.isChinese(language) ? "超级史莱姆已生成！" : "The Mega Blob has spawned!";
+        }
+        if (kind == ZombieKind.MEGA_MAGMA) {
+            return GameIntroText.isChinese(language) ? "超级岩浆怪已生成！" : "The Mega Magma has spawned!";
+        }
+        return null;
+    }
+
+    /**
+     * Chat colour for {@link #megaSpawnMessage}: GOLD for Mega Blob, RED for
+     * Mega Magma (boss warning); {@code null} for every other kind.
+     */
+    public static NamedTextColor megaSpawnColor(final ZombieKind kind) {
+        if (kind == ZombieKind.MEGA_BLOB) {
+            return NamedTextColor.GOLD;
+        }
+        if (kind == ZombieKind.MEGA_MAGMA) {
+            return NamedTextColor.RED;
+        }
+        return null;
+    }
+
+    /**
+     * Sends the Mega king spawn line once to every online participant in their
+     * own client language ({@link GameIntroText#languageFor(java.util.Locale)}).
+     * No-op for non-Mega kinds or when nobody is online.
+     */
+    private void announceMegaSpawn(final ZombieKind kind) {
+        final NamedTextColor color = megaSpawnColor(kind);
+        if (color == null) {
+            return;
+        }
+        for (final Player player : onlineParticipants()) {
+            if (player == null || !player.isOnline()) {
+                continue;
+            }
+            final String message = megaSpawnMessage(kind, GameIntroText.languageFor(player.locale()));
+            if (message != null) {
+                player.sendMessage(Component.text(message, color));
+            }
         }
     }
 
@@ -819,7 +954,8 @@ public abstract class ZombieManager extends MapRuntime {
         if (safe != null) {
             if (safe.getBlockY() != (int) Math.floor(MEGA_CUBE_SPAWN_Y)) {
                 plugin.getLogger().info("[cube] arena centre (0,72,12) is obstructed for " + kind.id()
-                        + " (size " + size + "); nudged up to y=" + safe.getBlockY());
+                        + " (size " + size + "): " + describeCubeObstruction(center, size)
+                        + "; nudged up to y=" + safe.getBlockY());
             } else {
                 plugin.getLogger().fine("[cube] " + kind.id() + " spawns at the arena centre (0,72,12)");
             }
@@ -828,8 +964,75 @@ public abstract class ZombieManager extends MapRuntime {
         final int edge = CubeSpawnSafety.edgeBlocks(size);
         plugin.getLogger().warning("[cube] arena centre (0,72,12) has no room for " + kind.id()
                 + " (size " + size + ", footprint " + edge + "x" + CubeSpawnSafety.heightBlocks(size)
-                + "x" + edge + "); falling back to the random street spawn");
-        return pickCubeSpawnLocation(kind, streetPreferred, points, index);
+                + "x" + edge + "); reason: " + describeCubeObstruction(center, size)
+                + "; falling back to the random street spawn");
+        final Location fallback = pickCubeSpawnLocation(kind, streetPreferred, points, index);
+        plugin.getLogger().info("[cube] " + kind.id() + " fallback spawn column: ("
+                + fallback.getBlockX() + "," + fallback.getBlockY() + "," + fallback.getBlockZ() + ")");
+        return fallback;
+    }
+
+    /**
+     * 2026-12-20 16:0x diagnostics (read-only): explains why
+     * {@link #findCubeSpace(Location, int, boolean)} rejected the arena centre,
+     * one entry per upward-relocation candidate (up=0..MAX_RELOCATE_UP_BLOCKS):
+     * either the missing solid floor under the centre column or the first few
+     * non-passable blocks inside the edge×height×edge footprint. Only called
+     * when the centre is obstructed or rejected, so the scan costs nothing on a
+     * normal spawn. Never modifies the world.
+     */
+    private String describeCubeObstruction(final Location origin, final int size) {
+        if (origin == null || activeWorld == null) {
+            return "no world";
+        }
+        final int edge = CubeSpawnSafety.edgeBlocks(size);
+        final int half = CubeSpawnSafety.halfWidthBlocks(size);
+        final int height = CubeSpawnSafety.heightBlocks(size);
+        final int baseX = (int) Math.floor(origin.getX());
+        final int baseY = (int) Math.floor(origin.getY());
+        final int baseZ = (int) Math.floor(origin.getZ());
+        final int lo = -half;
+        final int hi = edge - 1 - half;
+        final StringBuilder out = new StringBuilder();
+        for (int up = 0; up <= CubeSpawnSafety.MAX_RELOCATE_UP_BLOCKS; up++) {
+            final int feetY = baseY + up;
+            if (out.length() > 0) {
+                out.append("; ");
+            }
+            out.append("up=").append(up).append(' ');
+            final Block below = activeWorld.getBlockAt(baseX, feetY - 1, baseZ);
+            if (below.getType().isAir() || !below.getType().isSolid()) {
+                out.append("no solid floor at (").append(baseX).append(',').append(feetY - 1).append(',')
+                        .append(baseZ).append(")=").append(below.getType().name());
+                continue;
+            }
+            int blocked = 0;
+            final StringBuilder examples = new StringBuilder();
+            for (int dy = 0; dy < height; dy++) {
+                for (int dz = lo; dz <= hi; dz++) {
+                    for (int dx = lo; dx <= hi; dx++) {
+                        final Block block = activeWorld.getBlockAt(baseX + dx, feetY + dy, baseZ + dz);
+                        if (!cubeFootprintPassable(block)) {
+                            blocked++;
+                            if (blocked <= 3) {
+                                if (examples.length() > 0) {
+                                    examples.append(", ");
+                                }
+                                examples.append('(').append(baseX + dx).append(',').append(feetY + dy)
+                                        .append(',').append(baseZ + dz).append(")=")
+                                        .append(block.getType().name());
+                            }
+                        }
+                    }
+                }
+            }
+            if (blocked == 0) {
+                out.append("footprint passable");
+            } else {
+                out.append(blocked).append(" blocked cell(s): ").append(examples);
+            }
+        }
+        return out.toString();
     }
 
     /**
@@ -941,7 +1144,7 @@ public abstract class ZombieManager extends MapRuntime {
         return CubeSpawnSafety.hasCeiling(solid);
     }
 
-    /** True when the {@code edge × height × edge} footprint is passable and the block below is solid. */
+    /** True when the {@code edge × height × edge} footprint is free and the block below is solid. */
     private boolean cubeColumnClear(final int centerX, final int feetY, final int centerZ,
                                     final int edge, final int half, final int height) {
         if (activeWorld == null) {
@@ -958,11 +1161,44 @@ public abstract class ZombieManager extends MapRuntime {
             for (int dz = lo; dz <= hi; dz++) {
                 for (int dx = lo; dx <= hi; dx++) {
                     final Block block = activeWorld.getBlockAt(centerX + dx, feetY + dy, centerZ + dz);
-                    passable[CubeSpawnSafety.index(dx - lo, dz - lo, dy, edge)] = block.isPassable();
+                    passable[CubeSpawnSafety.index(dx - lo, dz - lo, dy, edge)] = cubeFootprintPassable(block);
                 }
             }
         }
         return CubeSpawnSafety.hasRoom(passable, edge, height);
+    }
+
+    /**
+     * 2026-12-20 16:0x: a cube footprint cell counts as free when the block has
+     * no collision at all ({@link Block#isPassable()}: air, grass, flowers, ...)
+     * or is only a flat decoration lying on the floor — a non-suffocating block
+     * whose collision boxes are all at most
+     * {@link CubeSpawnSafety#FLAT_DECORATION_MAX_HEIGHT} blocks tall (carpets,
+     * pressure plates, buttons, thin snow). The AA plaza's original map has
+     * light_gray_carpet ring decorations inside the Mega kings' 13×13×13
+     * centre footprint; the strict passable-only check rejected the whole
+     * centre (a carpet has a 1/16-block collision box, so {@code isPassable()}
+     * is false) and sent the kings back to the random street spawn. Real
+     * obstacles — walls, slabs, stairs, fences and every suffocating block —
+     * still block the footprint exactly as before.
+     */
+    private static boolean cubeFootprintPassable(final Block block) {
+        if (block.isPassable()) {
+            return true;
+        }
+        if (block.isSuffocating()) {
+            return false;
+        }
+        final org.bukkit.util.VoxelShape shape = block.getCollisionShape();
+        if (shape == null) {
+            return true;
+        }
+        for (final org.bukkit.util.BoundingBox box : shape.getBoundingBoxes()) {
+            if (!CubeSpawnSafety.isFlatDecoration(box.getHeight())) {
+                return false;
+            }
+        }
+        return true;
     }
 
     protected void spawnUfoDropZombie(final ZombieKind kind) {
@@ -1071,8 +1307,12 @@ public abstract class ZombieManager extends MapRuntime {
             final double maxHp = healthOverride > 0.0 ? healthOverride
                     : (paperOldOne ? EndgameRules.PAPER_OLD_ONE_HEALTH
                             : ZombieRoundStats.maxHealth(kind, round));
+            // 2026-12-20 xAlign attack table: the Giant kinds list a base 50.0
+            // with Weakness 8, whose vanilla -4/level reduction makes the
+            // effective melee 18.0; every other kind uses its table value.
             final double attack = attackOverride > 0.0 ? attackOverride
-                    : (paperOldOne ? EndgameRules.PAPER_OLD_ONE_ATTACK : kind.attackDamage());
+                    : (paperOldOne ? EndgameRules.PAPER_OLD_ONE_ATTACK
+                            : ZombieRoundStats.effectiveAttackDamage(kind));
             final AttributeInstance maxHealth = living.getAttribute(Attribute.MAX_HEALTH);
             if (maxHealth != null) {
                 maxHealth.setBaseValue(maxHp);
@@ -1131,6 +1371,35 @@ public abstract class ZombieManager extends MapRuntime {
                     knockbackResistance.setBaseValue(1.0);
                 }
             }
+            // 2026-12-20 15:5x "检查巨人 铁傀儡是否做好了索敌": vanilla Giant keeps
+            // the 0.6 default STEP_HEIGHT (Iron Golem has 1.0). The AA plaza is
+            // built from 1-block-high terraces (live block probe: floor y=71 at
+            // x=9..11, floor y=72 at x=7..8), and live RCON samples at R58 showed
+            // two Giants standing at y=71 with zero horizontal motion while the
+            // players were on the y=72 terrace. Give every Giant the Iron Golem's
+            // 1.0 step height so it can walk up those single-block steps while
+            // chasing. No other attribute is touched: knockback resistance stays
+            // 1.0, speed / attack damage keep their ZombieKind values.
+            if (isGiantKind(kind)) {
+                final AttributeInstance stepHeight = living.getAttribute(Attribute.STEP_HEIGHT);
+                if (stepHeight != null) {
+                    stepHeight.setBaseValue(1.0);
+                }
+            }
+            // 2026-12-20 15:5x: the heavy chasers use a 64-block aggro range
+            // (HEAVY_CHASE_RANGE, enforced by tickHeavyChasers / maintainZombies).
+            // Vanilla target goals (Iron Golem's HurtByTargetGoal /
+            // NearestAttackableTargetGoal) drop the target once it is farther
+            // than FOLLOW_RANGE (Mob default 16), which would clear the forced
+            // player target between 16 and 64 blocks; align the attribute with
+            // the heavy chase range. Giant has no goals, so this is a no-op for
+            // it today and only keeps the two families consistent.
+            if (isGiantKind(kind) || kind == ZombieKind.IRON_GOLEM) {
+                final AttributeInstance followRange = living.getAttribute(Attribute.FOLLOW_RANGE);
+                if (followRange != null) {
+                    followRange.setBaseValue(HEAVY_CHASE_RANGE);
+                }
+            }
             if (living instanceof org.bukkit.entity.Ghast ghast) {
                 // Original: Ghasts hang upside down in fixed spots and never move
                 // on their own (only pushed by a Giant / another Ghast's fireball).
@@ -1153,12 +1422,16 @@ public abstract class ZombieManager extends MapRuntime {
                 // up in maintainZombies().
                 squid.setGravity(false);
             }
-            if (living instanceof org.bukkit.entity.Slime slime) {
+            if (living instanceof org.bukkit.entity.AbstractCubeMob cube) {
                 // 2026-12-19 feedback ("史莱姆应该为x轴走路 不是自己跳跃"): the
                 // vanilla Slime AI only moves by hopping. Disable it and walk
-                // them horizontally (plus manual melee) in tickSlimeWalking.
-                slime.setAI(false);
-                slime.setGravity(true);
+                // Slime kinds horizontally (plus manual melee) in tickSlimeWalking.
+                // 2026-12-20 15:5x feedback ("岩浆怪只是偶尔会跳一下 而不是以跳走路"):
+                // the vanilla MagmaCube AI also only hops now and then and barely
+                // closes in. Disable it too; tickSlimeWalking drives MagmaCube
+                // kinds as a continuous hopping walk (plus the same manual melee).
+                cube.setAI(false);
+                cube.setGravity(true);
             }
             living.setRemoveWhenFarAway(false);
             living.setCanPickupItems(false);
@@ -1247,11 +1520,15 @@ public abstract class ZombieManager extends MapRuntime {
             living.getPersistentDataContainer().set(zombieKey, PersistentDataType.STRING, session.getId().toString());
             final UUID trackedId = living.getUniqueId();
             zombies.put(trackedId, new TrackedZombie(living, kind));
-            // Rainbow Zombie: first volley only after one full interval, so a
-            // freshly spawned zombie does not instantly open fire ("隔一段时间").
+            // Rainbow Zombie / Space Blaster family: first volley only after one
+            // full interval, so a freshly spawned zombie does not instantly open
+            // fire ("隔一段时间"). Both families share the deadline map.
             if (kind == ZombieKind.RAINBOW_ZOMBIE) {
                 rainbowVolleyNextAt.put(trackedId,
                         System.currentTimeMillis() + RangedVolleyRules.VOLLEY_INTERVAL_MILLIS);
+            } else if (SpaceBlasterRules.isSpaceBlaster(kind)) {
+                rainbowVolleyNextAt.put(trackedId,
+                        System.currentTimeMillis() + SpaceBlasterRules.VOLLEY_INTERVAL_MILLIS);
             }
             // Growing small blobs: schedule the first growth stage. A size-4
             // blob (e.g. a Mega Blob split child) is already full → no schedule.
@@ -1722,6 +1999,7 @@ public abstract class ZombieManager extends MapRuntime {
                 nextWindowBreak.remove(id);
                 burnUntil.remove(id);
                 zombieNavNext.remove(id);
+                giantNextAttackAt.remove(id);
                 cubeNextGrowAt.remove(id);
                 cubeGrowAttempts.remove(id);
                 megaChainCubes.remove(id);
@@ -1827,9 +2105,52 @@ public abstract class ZombieManager extends MapRuntime {
             if (entity.hasPotionEffect(PotionEffectType.SLOW_FALLING) && entity.isOnGround()) {
                 entity.removePotionEffect(PotionEffectType.SLOW_FALLING);
             }
-            // Rainbow Zombie ranged volley (independent of the window-break
-            // cooldown below, so it keeps firing while it waits on a board).
-            maintainRainbowVolley(entry.getValue(), entity, now);
+            // Hit-scan ranged volleys: Rainbow Zombie (3-bolt volley) and
+            // Space Blaster / Mini Space Blaster (single high-damage bullet).
+            // Independent of the window-break cooldown below, so they keep
+            // firing while they wait on a board.
+            maintainRangedVolley(entry.getValue(), entity, now);
+            // 2026-12-20 15:5x "检查巨人 铁傀儡是否做好了索敌": the four Giant kinds
+            // and the Iron Golem are street-only heavy chasers. They must never
+            // break boards or walk to a window, so they skip the ENTIRE window
+            // block below (both the shared `nearest != null` board-breaking
+            // branch and the nearWin walk-to-board / interior branch) and go
+            // straight for the nearest living participant. The 1-tick
+            // tickHeavyChasers() task keeps the target pinned and gives the
+            // Giants their manual walk + melee; this 500 ms pass re-issues the
+            // navigation path (every 500 ms, same throttle as ordinary mobs).
+            final ZombieKind chaserKind = entry.getValue().kind();
+            if (isGiantKind(chaserKind) || chaserKind == ZombieKind.IRON_GOLEM) {
+                if (entity instanceof org.bukkit.entity.Mob mob) {
+                    final Location chaseLoc = entity.getLocation();
+                    final Player chase = nearestAlivePlayerWithin(chaseLoc, HEAVY_CHASE_RANGE);
+                    if (chase == null) {
+                        // Nobody inside HEAVY_CHASE_RANGE: drop the target and hold.
+                        if (mob.getTarget() != null) {
+                            mob.setTarget(null);
+                        }
+                        if (now >= zombieNavNext.getOrDefault(id, 0L)) {
+                            mob.getPathfinder().stopPathfinding();
+                            zombieNavNext.put(id, now + 500L);
+                        }
+                    } else {
+                        if (!chase.equals(mob.getTarget())) {
+                            mob.setTarget(chase);
+                        }
+                        if (now >= zombieNavNext.getOrDefault(id, 0L)) {
+                            if (isGiantKind(chaserKind) && horizontalDistanceSquared(chaseLoc,
+                                    chase.getLocation()) <= GIANT_STOP_DISTANCE * GIANT_STOP_DISTANCE) {
+                                // Inside the Giant's stop band: stop walking into the player.
+                                mob.getPathfinder().stopPathfinding();
+                            } else {
+                                mob.getPathfinder().moveTo(chase.getLocation(), 1.0);
+                            }
+                            zombieNavNext.put(id, now + 500L);
+                        }
+                    }
+                }
+                continue;
+            }
             if (now < nextWindowBreak.getOrDefault(id, 0L)) {
                 continue;
             }
@@ -1868,6 +2189,16 @@ public abstract class ZombieManager extends MapRuntime {
                     removed = true;
                 }
             } else if (entity instanceof org.bukkit.entity.Mob mob) {
+                // 2026-12-20 15:5x: every cube kind (Slime + MagmaCube) has its
+                // vanilla AI disabled at spawn and is moved by tickSlimeWalking()
+                // (Slime: horizontal glide; MagmaCube: hop walk). getPathfinder()
+                // / setTarget() do nothing useful for them (and a stale path must
+                // not fight the MagmaCube hops), so skip the window-approach /
+                // chase navigation below for cubes. The window-breaking block
+                // above is shared with every zombie and stays unchanged.
+                if (isCubeKind(entry.getValue().kind())) {
+                    continue;
+                }
                 // 2026-12-20 task-25: for Chagluglu the squid is only a rider —
                 // the hidden zombie carrier is the entity that navigates and
                 // targets (the squid's own getPathfinder().moveTo() is never
@@ -1950,6 +2281,209 @@ public abstract class ZombieManager extends MapRuntime {
         }
     }
 
+    // ------------------------- Giant / Iron Golem street chasers (2026-12-20 15:5x)
+
+    /** Squared horizontal (XZ) centre distance between two locations in the same world. */
+    private static double horizontalDistanceSquared(final Location a, final Location b) {
+        final double dx = a.getX() - b.getX();
+        final double dz = a.getZ() - b.getZ();
+        return dx * dx + dz * dz;
+    }
+
+    /**
+     * Nearest living, not-downed participant within {@code maxDistance} blocks
+     * of {@code from}, or null. {@link #nearestAlivePlayer(Location)} has no
+     * distance cap; the heavy chasers use this 64-block aggro range instead
+     * (see {@link #HEAVY_CHASE_RANGE}).
+     */
+    private Player nearestAlivePlayerWithin(final Location from, final double maxDistance) {
+        final Player nearest = nearestAlivePlayer(from);
+        if (nearest == null) {
+            return null;
+        }
+        return nearest.getLocation().distanceSquared(from) <= maxDistance * maxDistance ? nearest : null;
+    }
+
+    /**
+     * 1-tick driver for the street-only heavy melee chasers: the four Giant
+     * kinds (GIANT / GIANT_IRON / GIANT_DIAMOND / RAINBOW_GIANT) and IRON_GOLEM.
+     *
+     * <p>2026-12-20 15:5x user feedback "检查巨人 铁傀儡是否做好了索敌". Both
+     * families are spawned on the street, never at a window, and must always
+     * hunt the nearest living participant inside {@link #HEAVY_CHASE_RANGE}:
+     * {@code maintainZombies()} skips the whole window block for them and
+     * re-issues {@code getPathfinder().moveTo(player)} every 500 ms; this
+     * 1-tick pass keeps the mob target pinned to that player and gives the
+     * Giants their walk + melee.</p>
+     *
+     * <ul>
+     *   <li><b>Iron Golem</b> — vanilla AI is kept. Its {@code MeleeAttackGoal}
+     *       (speed 1.0, follow-target) and {@code MoveTowardsTargetGoal} chase
+     *       and hit {@code mob.getTarget()}; {@code ATTACK_DAMAGE} is set to
+     *       {@link ZombieRoundStats#IRON_GOLEM_MELEE_DAMAGE} (8.0 independent
+     *       melee; the xAlign Attack Power column is 0.0) at spawn and its
+     *       {@code canAttack} allows players (playerCreated=false). Only the
+     *       target is forced here every tick, because the vanilla
+     *       {@code NearestAttackableTargetGoal<Mob>} would otherwise switch
+     *       the target to a nearby hostile mob. No manual golem melee.</li>
+     *   <li><b>Giant</b> — vanilla {@code Giant} / {@code Monster} register no
+     *       goals at all, so {@code setTarget} alone never attacks. When the
+     *       navigation has a path (from {@code maintainZombies}'s 500 ms
+     *       {@code moveTo}) the Giant walks it; when there is no path (a
+     *       3.6 x 10.8 Giant often fails to path on the street / near walls)
+     *       it is direct-driven horizontally toward the player with
+     *       {@link #GIANT_WALK_SPEED} while keeping its current Y velocity so
+     *       gravity still applies. Inside {@link #GIANT_ATTACK_RANGE}
+     *       (horizontal centre distance, 4.5 blocks) with a clear chest-to-eye
+     *       line of sight it lands a manual hit for
+     *       {@link ZombieRoundStats#GIANT_MELEE_DAMAGE} (18.0 = 50.0 base
+     *       Attack Power − 8 × 4.0 Weakness) once per
+     *       {@link #GIANT_ATTACK_COOLDOWN_MILLIS} through
+     *       {@code target.damage(damage, giant)} — the normal player damage
+     *       path (armour, knock-down in {@code GameManager.handleEntityDamage},
+     *       killer name from the tracked Giant kind).</li>
+     * </ul>
+     *
+     * <p>No player inside range: the target is dropped and the Giant / Golem
+     * stops pathing (stays where it is). Never touches Ghast, Chagluglu, cube
+     * mobs or ordinary zombies.</p>
+     */
+    protected void tickHeavyChasers() {
+        if (session == null || cleaningUp || session.getPhase() != GamePhase.RUNNING
+                || zombies.isEmpty()) {
+            return;
+        }
+        final long now = System.currentTimeMillis();
+        for (final TrackedZombie tracked : zombies.values()) {
+            final ZombieKind kind = tracked.kind();
+            final boolean giant = isGiantKind(kind);
+            if (!giant && kind != ZombieKind.IRON_GOLEM) {
+                continue;
+            }
+            final LivingEntity entity = tracked.entity();
+            if (!(entity instanceof org.bukkit.entity.Mob mob)
+                    || entity.isDead() || !entity.isValid()) {
+                continue;
+            }
+            final Location from = entity.getLocation();
+            final Player target = nearestAlivePlayerWithin(from, HEAVY_CHASE_RANGE);
+            if (target == null) {
+                // No living participant within HEAVY_CHASE_RANGE: drop the target
+                // and hold position (no path, no direct drive).
+                if (mob.getTarget() != null) {
+                    mob.setTarget(null);
+                }
+                if (mob.getPathfinder().hasPath()) {
+                    mob.getPathfinder().stopPathfinding();
+                }
+                continue;
+            }
+            // Force the nearest living player every tick. The Iron Golem's vanilla
+            // targetSelector (NearestAttackableTargetGoal<Mob>) otherwise picks a
+            // nearby zombie, and a downed player is a spectator that the plain
+            // "is the current target an online player" check would keep.
+            if (!target.equals(mob.getTarget())) {
+                mob.setTarget(target);
+            }
+            if (!giant) {
+                // Iron Golem: vanilla MeleeAttackGoal / MoveTowardsTargetGoal do
+                // the chasing and the table's melee on mob.getTarget().
+                continue;
+            }
+            // ---- Giant: manual horizontal drive when navigation has no path ----
+            final Vector velocity = entity.getVelocity();
+            final double horizontalSq = horizontalDistanceSquared(from, target.getLocation());
+            if (horizontalSq > GIANT_STOP_DISTANCE * GIANT_STOP_DISTANCE
+                    && entity.isOnGround() && !entity.isInWater()
+                    && !mob.getPathfinder().hasPath()) {
+                // Pathless fallback: walk straight at the player on the ground.
+                // Y is the current velocity's Y (gravity), so the Giant never
+                // floats / is launched upward; it is never driven while falling
+                // (UFO airdrop) or swimming.
+                final Vector flat = new Vector(target.getX() - from.getX(), 0.0,
+                        target.getZ() - from.getZ());
+                if (flat.lengthSquared() > 1.0E-6) {
+                    final Vector step = flat.normalize().multiply(GIANT_WALK_SPEED);
+                    entity.setVelocity(new Vector(step.getX(), velocity.getY(), step.getZ()));
+                    entity.setRotation((float) Math.toDegrees(Math.atan2(-step.getX(), step.getZ())), 0.0f);
+                }
+            }
+            // ---- Giant: manual melee (vanilla Giant has no attack goal) ----
+            if (horizontalSq > GIANT_ATTACK_RANGE * GIANT_ATTACK_RANGE || !entity.isOnGround()) {
+                continue;
+            }
+            final GamePlayer gp = session.getPlayer(target.getUniqueId());
+            if (gp == null || gp.isDowned() || target.isDead() || !target.isOnline()
+                    || target.getGameMode() == GameMode.SPECTATOR
+                    || target.getWorld() != entity.getWorld()
+                    || !giantMeleeLineOfSight(entity, target)) {
+                continue;
+            }
+            final long next = giantNextAttackAt.getOrDefault(entity.getUniqueId(), 0L);
+            if (now < next) {
+                continue;
+            }
+            giantNextAttackAt.put(entity.getUniqueId(), now + GIANT_ATTACK_COOLDOWN_MILLIS);
+            // xAlign: base Attack 50.0 with Weakness 8 -> effective 18.0
+            // (Weakness is a status level, not flat damage; raw 50 would
+            // one-shot players).
+            target.damage(ZombieRoundStats.GIANT_MELEE_DAMAGE, entity);
+        }
+        giantNextAttackAt.keySet().removeIf(id -> !zombies.containsKey(id));
+    }
+
+    /**
+     * Line of sight for a Giant's manual melee: a block ray from the Giant's
+     * chest ({@link #GIANT_LOS_ORIGIN_HEIGHT} blocks above its feet) to the
+     * target's eyes. The vanilla eye-to-eye
+     * {@link LivingEntity#hasLineOfSight(Entity)} starts ~8.7 blocks up for a
+     * Giant and would let it hit over low walls, so the chest ray is used.
+     */
+    private static boolean giantMeleeLineOfSight(final LivingEntity giant, final Player target) {
+        if (giant.getWorld() != target.getWorld()) {
+            return false;
+        }
+        final Location origin = giant.getLocation().add(0.0, GIANT_LOS_ORIGIN_HEIGHT, 0.0);
+        final Vector direction = target.getEyeLocation().toVector().subtract(origin.toVector());
+        final double distance = direction.length();
+        if (distance < 1.0E-4) {
+            return true;
+        }
+        final RayTraceResult hit = giant.getWorld().rayTraceBlocks(origin,
+                direction.multiply(1.0 / distance), distance, org.bukkit.FluidCollisionMode.NEVER, true);
+        return hit == null
+                || hit.getHitPosition().distanceSquared(origin.toVector()) >= distance * distance - 1.0E-4;
+    }
+
+    /**
+     * 2026-12-20 15:5x: keeps the heavy chasers' target on a player. Any
+     * {@link EntityTargetEvent} that would give a tracked Giant / Iron Golem a
+     * non-player target is cancelled; the 1-tick {@link #tickHeavyChasers()}
+     * task itself sets the nearest living participant as target. Without this
+     * the Iron Golem's vanilla {@code NearestAttackableTargetGoal<Mob>}
+     * (randomInterval 5, FOLLOW_RANGE 16) picks a nearby hostile mob and
+     * {@code MeleeAttackGoal} briefly chases that mob instead of the player.
+     * Other zombies, target=null (forget) and target=Player events are
+     * untouched.
+     */
+    public void handleEntityTarget(final EntityTargetEvent event) {
+        if (session == null || cleaningUp || event == null) {
+            return;
+        }
+        final TrackedZombie tracked = zombies.get(event.getEntity().getUniqueId());
+        if (tracked == null) {
+            return;
+        }
+        final ZombieKind kind = tracked.kind();
+        if (!isGiantKind(kind) && kind != ZombieKind.IRON_GOLEM) {
+            return;
+        }
+        final Entity target = event.getTarget();
+        if (target != null && !(target instanceof Player)) {
+            event.setCancelled(true);
+        }
+    }
+
     protected void clearZombies() {
         cancelGiantWarnings();
         cancelRainbowVolleys();
@@ -1973,10 +2507,12 @@ public abstract class ZombieManager extends MapRuntime {
         internalDamageVictims.clear();
         pendingArmorBypass.clear();
         zombieNavNext.clear();
+        giantNextAttackAt.clear();
         cubeNextGrowAt.clear();
         cubeGrowAttempts.clear();
         megaChainCubes.clear();
         cubeRoofCorrected.clear();
+        magmaNextHopAt.clear();
         specialMobNextAt.clear();
         deathKillerNames.clear();
         // 2026-12-20 task-25: the hidden Chagluglu carrier zombies are not in
@@ -2110,6 +2646,7 @@ public abstract class ZombieManager extends MapRuntime {
         removeChaglugluCarrier(entityId);
         nextWindowBreak.remove(entityId);
         burnUntil.remove(entityId);
+        giantNextAttackAt.remove(entityId);
         cubeNextGrowAt.remove(entityId);
         cubeGrowAttempts.remove(entityId);
         clearRainbowVolleyState(entityId);
@@ -2216,17 +2753,60 @@ public abstract class ZombieManager extends MapRuntime {
         return item;
     }
 
-    // -------------------------------------------------- rainbow volley helpers
+    // -------------------------------------------------- hit-scan volley helpers
 
     /**
-     * One tick of the Rainbow Zombie volley state machine: when the zombie's
-     * 5 s cooldown has elapsed, one volley is started at the nearest living
-     * participant within 12 blocks with a clear line of sight. No-op for every
-     * other kind, and never re-enters while a volley is still in flight.
+     * Parameters of one hit-scan volley family. Rainbow Zombie reads its
+     * numbers from {@link RangedVolleyRules}, the Space Blaster family from
+     * {@link SpaceBlasterRules}; the scheduler/ray-trace code below is shared.
      */
-    protected void maintainRainbowVolley(final TrackedZombie tracked, final LivingEntity entity,
-                                         final long now) {
-        if (tracked == null || entity == null || tracked.kind() != ZombieKind.RAINBOW_ZOMBIE) {
+    private record VolleySpec(long intervalMillis, int volleySize, int shotIntervalTicks,
+                              double shotDamage, double spreadDegrees, double maxDistance) {
+        int shotDelayTicks(final int shotIndex) {
+            return Math.max(0, shotIndex) * shotIntervalTicks;
+        }
+    }
+
+    /** Rainbow Zombie volley parameters (unchanged: 5.0 s, 3 bolts, 4 ticks, 3.0 dmg, 2°, 12 blocks). */
+    private static final VolleySpec RAINBOW_VOLLEY_SPEC = new VolleySpec(
+            RangedVolleyRules.VOLLEY_INTERVAL_MILLIS, RangedVolleyRules.VOLLEY_SIZE,
+            RangedVolleyRules.SHOT_INTERVAL_TICKS, RangedVolleyRules.SHOT_DAMAGE,
+            RangedVolleyRules.SPREAD_DEGREES, RangedVolleyRules.MAX_TARGET_DISTANCE);
+
+    /**
+     * Volley parameters for {@code kind}, or null when the kind does not use
+     * the hit-scan volley engine (Rainbow Zombie, Space Blaster, Mini Space
+     * Blaster only).
+     */
+    private static VolleySpec volleySpec(final ZombieKind kind) {
+        if (kind == ZombieKind.RAINBOW_ZOMBIE) {
+            return RAINBOW_VOLLEY_SPEC;
+        }
+        if (SpaceBlasterRules.isSpaceBlaster(kind)) {
+            return new VolleySpec(SpaceBlasterRules.VOLLEY_INTERVAL_MILLIS, SpaceBlasterRules.VOLLEY_SIZE,
+                    SpaceBlasterRules.SHOT_INTERVAL_TICKS, SpaceBlasterRules.shotDamage(kind),
+                    SpaceBlasterRules.SPREAD_DEGREES, SpaceBlasterRules.MAX_TARGET_DISTANCE);
+        }
+        return null;
+    }
+
+    /**
+     * One pass of the hit-scan volley state machine for Rainbow Zombie, Space
+     * Blaster and Mini Space Blaster: when the zombie's cooldown has elapsed,
+     * one volley is started at the nearest living participant within its
+     * effective range with a clear line of sight. No-op for every other kind,
+     * and never re-enters while a volley is still in flight. The actual shot
+     * is delivered from a scheduled task (see {@link #startRainbowVolley}), so
+     * a hit can never run while {@code maintainZombies} is iterating the
+     * tracked zombies.
+     */
+    protected void maintainRangedVolley(final TrackedZombie tracked, final LivingEntity entity,
+                                        final long now) {
+        if (tracked == null || entity == null) {
+            return;
+        }
+        final VolleySpec spec = volleySpec(tracked.kind());
+        if (spec == null) {
             return;
         }
         if (session == null || session.getPhase() != GamePhase.RUNNING) {
@@ -2242,23 +2822,24 @@ public abstract class ZombieManager extends MapRuntime {
         // Move the deadline forward even if there is no target this tick, so a
         // zombie without line of sight waits a full interval instead of
         // re-checking (and potentially firing late) every 10 ticks.
-        rainbowVolleyNextAt.put(id, RangedVolleyRules.nextVolleyAt(now));
-        final Player target = nearestVolleyTarget(entity);
+        rainbowVolleyNextAt.put(id, now + spec.intervalMillis());
+        final Player target = nearestVolleyTarget(entity, spec.maxDistance());
         if (target == null) {
             return;
         }
-        startRainbowVolley(entity, target, id);
+        startRainbowVolley(entity, target, id, spec, tracked.kind());
     }
 
     /**
-     * Nearest living participant within {@link RangedVolleyRules#MAX_TARGET_DISTANCE}
-     * blocks of {@code shooter} that it has a clear line of sight to, or null.
+     * Nearest living participant within {@code maxDistance} blocks of
+     * {@code shooter} that it has a clear line of sight to, or null.
      */
-    private Player nearestVolleyTarget(final LivingEntity shooter) {
+    private Player nearestVolleyTarget(final LivingEntity shooter, final double maxDistance) {
         if (session == null || shooter == null) {
             return null;
         }
         final Location from = shooter.getLocation();
+        final double maxDistanceSq = maxDistance * maxDistance;
         Player best = null;
         double bestDistanceSq = Double.MAX_VALUE;
         for (final GamePlayer gp : session.getPlayers()) {
@@ -2274,7 +2855,7 @@ public abstract class ZombieManager extends MapRuntime {
                 continue;
             }
             final double distanceSq = player.getLocation().distanceSquared(from);
-            if (!RangedVolleyRules.inRange(distanceSq) || distanceSq >= bestDistanceSq) {
+            if (!(distanceSq <= maxDistanceSq) || distanceSq >= bestDistanceSq) {
                 continue;
             }
             if (!shooter.hasLineOfSight(player)) {
@@ -2287,23 +2868,31 @@ public abstract class ZombieManager extends MapRuntime {
     }
 
     /**
-     * Starts one volley against {@code target}: {@link RangedVolleyRules#volleySize()}
-     * rainbow bolts, each scheduled {@link RangedVolleyRules#shotIntervalTicks()}
-     * ticks after the previous one. A per-zombie token invalidates every pending
-     * shot when the zombie dies / the round changes / the session is cleaned up.
+     * Starts one volley against {@code target}: {@code spec.volleySize()} bolts,
+     * each scheduled {@code spec.shotIntervalTicks()} ticks after the previous
+     * one (Rainbow Zombie: 3 rainbow bolts, 4 ticks apart; Space Blaster /
+     * Mini Space Blaster: 1 bullet, 0 tick delay). A per-zombie token
+     * invalidates every pending shot when the zombie dies / the round changes
+     * / the session is cleaned up, and the tracked-entity check in the task
+     * makes sure a dead or removed Space Blaster never fires posthumously.
      */
-    private void startRainbowVolley(final LivingEntity shooter, final Player target, final UUID id) {
+    private void startRainbowVolley(final LivingEntity shooter, final Player target, final UUID id,
+                                    final VolleySpec spec, final ZombieKind kind) {
         rainbowVolleyInFlight.add(id);
         final int token = ++rainbowVolleySequence;
         rainbowVolleyTokens.put(id, token);
         final int generation = waveGeneration;
-        // [remake] light visual/audio cue for the volley start.
-        final Location eye = shooter.getEyeLocation();
-        shooter.getWorld().spawnParticle(Particle.DUST, eye, 10, 0.25, 0.25, 0.25,
-                new Particle.DustOptions(
-                        Color.fromRGB(RainbowArmorPalette.colorAt(rainbowArmorFrame)), 1.0f));
-        playWorldSound(eye, Sound.ENTITY_FIREWORK_ROCKET_LAUNCH, 0.45f, 1.6f);
-        for (int i = 0; i < RangedVolleyRules.volleySize(); i++) {
+        // [remake] light visual/audio cue for the Rainbow volley start. The
+        // Space Blaster family has no wind-up: its muzzle spark and blaster
+        // sound play with the single shot in fireSpaceBlasterBolt().
+        if (kind == ZombieKind.RAINBOW_ZOMBIE) {
+            final Location eye = shooter.getEyeLocation();
+            shooter.getWorld().spawnParticle(Particle.DUST, eye, 10, 0.25, 0.25, 0.25,
+                    new Particle.DustOptions(
+                            Color.fromRGB(RainbowArmorPalette.colorAt(rainbowArmorFrame)), 1.0f));
+            playWorldSound(eye, Sound.ENTITY_FIREWORK_ROCKET_LAUNCH, 0.45f, 1.6f);
+        }
+        for (int i = 0; i < spec.volleySize(); i++) {
             final int shotIndex = i;
             final BukkitTask[] holder = new BukkitTask[1];
             holder[0] = Bukkit.getScheduler().runTaskLater(plugin, () -> {
@@ -2327,13 +2916,55 @@ public abstract class ZombieManager extends MapRuntime {
                     finishRainbowVolley(id, token);
                     return;
                 }
-                fireRainbowBolt(tracked.entity(), target, shotIndex);
-                if (shotIndex >= RangedVolleyRules.volleySize() - 1) {
+                if (kind == ZombieKind.RAINBOW_ZOMBIE) {
+                    fireRainbowBolt(tracked.entity(), target, shotIndex);
+                } else {
+                    fireSpaceBlasterBolt(tracked.entity(), target, spec);
+                }
+                if (shotIndex >= spec.volleySize() - 1) {
                     finishRainbowVolley(id, token);
                 }
-            }, RangedVolleyRules.shotDelayTicks(i));
+            }, spec.shotDelayTicks(i));
             rainbowVolleyTasks.add(holder[0]);
         }
+    }
+
+    /** Result of one hit-scan ray: where the bolt ended and which participant (if any) it hit. */
+    private record BoltTrace(Location impact, Player hitPlayer, boolean hitBlock) {
+    }
+
+    /**
+     * Traces one hit-scan bolt from {@code shooter}'s eyes toward {@code target}'s
+     * eyes with {@code spreadDegrees} of random spread. The ray stops at the
+     * first solid block; the first live session participant within 0.45 blocks
+     * of the remaining line is the one hit (so a player standing in the bullet
+     * path takes the hit, as the Space Blaster source describes). Returns null
+     * only when the aim vector is degenerate. Shared by the Rainbow Zombie
+     * bolt and the Space Blaster / Mini Space Blaster bullet.
+     */
+    private BoltTrace traceHitScanBolt(final LivingEntity shooter, final Player target,
+                                       final double spreadDegrees, final double maxDistance) {
+        final World world = shooter.getWorld();
+        final Location eye = shooter.getEyeLocation();
+        final Vector aim = target.getEyeLocation().toVector().subtract(eye.toVector());
+        if (aim.lengthSquared() < 1.0E-6) {
+            return null;
+        }
+        final Vector direction = spreadDirection(aim.normalize(), spreadDegrees);
+        final RayTraceResult blockHit = world.rayTraceBlocks(eye, direction, maxDistance,
+                FluidCollisionMode.NEVER, true);
+        final double reach = blockHit == null ? maxDistance
+                : Math.max(0.0, blockHit.getHitPosition().distance(eye.toVector()));
+        final RayTraceResult playerHit = world.rayTraceEntities(eye, direction, reach, 0.45,
+                entity -> entity instanceof Player candidate && isVolleyTarget(candidate));
+        if (playerHit != null && playerHit.getHitEntity() instanceof Player hit
+                && isVolleyTarget(hit)) {
+            return new BoltTrace(playerHit.getHitPosition().toLocation(world), hit, false);
+        }
+        if (blockHit != null) {
+            return new BoltTrace(blockHit.getHitPosition().toLocation(world), null, true);
+        }
+        return new BoltTrace(eye.clone().add(direction.clone().multiply(maxDistance)), null, false);
     }
 
     /**
@@ -2348,34 +2979,55 @@ public abstract class ZombieManager extends MapRuntime {
      * downing, damage feedback) is unchanged.</p>
      */
     private void fireRainbowBolt(final LivingEntity shooter, final Player target, final int shotIndex) {
-        final World world = shooter.getWorld();
-        final Location eye = shooter.getEyeLocation();
-        final Vector aim = target.getEyeLocation().toVector().subtract(eye.toVector());
-        if (aim.lengthSquared() < 1.0E-6) {
+        final BoltTrace bolt = traceHitScanBolt(shooter, target,
+                RangedVolleyRules.SPREAD_DEGREES, RangedVolleyRules.MAX_TARGET_DISTANCE);
+        if (bolt == null) {
             return;
         }
-        final Vector direction = spreadDirection(aim.normalize(), RangedVolleyRules.SPREAD_DEGREES);
-        final double maxDistance = RangedVolleyRules.MAX_TARGET_DISTANCE;
-        final RayTraceResult blockHit = world.rayTraceBlocks(eye, direction, maxDistance,
-                FluidCollisionMode.NEVER, true);
-        final double reach = blockHit == null ? maxDistance
-                : Math.max(0.0, blockHit.getHitPosition().distance(eye.toVector()));
-        final RayTraceResult playerHit = world.rayTraceEntities(eye, direction, reach, 0.45,
-                entity -> entity instanceof Player candidate && isVolleyTarget(candidate));
-        final Location impact;
-        if (playerHit != null && playerHit.getHitEntity() instanceof Player hit
-                && isVolleyTarget(hit)) {
-            impact = playerHit.getHitPosition().toLocation(world);
-            hit.damage(RangedVolleyRules.SHOT_DAMAGE, shooter);
-            spawnRainbowBoltBurst(impact);
-        } else if (blockHit != null) {
-            impact = blockHit.getHitPosition().toLocation(world);
-            spawnRainbowBoltBurst(impact);
-        } else {
-            impact = eye.clone().add(direction.clone().multiply(maxDistance));
+        final Location eye = shooter.getEyeLocation();
+        if (bolt.hitPlayer() != null) {
+            bolt.hitPlayer().damage(RangedVolleyRules.SHOT_DAMAGE, shooter);
+            spawnRainbowBoltBurst(bolt.impact());
+        } else if (bolt.hitBlock()) {
+            spawnRainbowBoltBurst(bolt.impact());
         }
-        drawRainbowBolt(eye, impact, shotIndex);
+        drawRainbowBolt(eye, bolt.impact(), shotIndex);
         playWorldSound(eye, Sound.ENTITY_FIREWORK_ROCKET_BLAST, 0.35f, 1.9f);
+    }
+
+    /**
+     * Fires one Space Blaster / Mini Space Blaster bullet (2026-12-20 16:0x
+     * feedback: same bullet style as the Rainbow Zombie but higher single-hit
+     * damage). Hit-scan with no projectile entity, {@link SpaceBlasterRules#SPREAD_DEGREES}
+     * (0°, source: 100% hit rate inside range) and the kind's damage from
+     * {@link SpaceBlasterRules#shotDamage(ZombieKind)}. The ray stops at the
+     * first solid block and hits the first live session participant on the
+     * line (another participant in the bullet path takes the hit); damage goes
+     * through {@link Player#damage(double, org.bukkit.entity.Entity)} with the
+     * zombie as damager, so armor, downing and the "Space Blaster" / "Mini
+     * Space Blaster" knock-down attribution use the normal pipeline. Visuals:
+     * cyan-to-white dust streak + END_ROD core, muzzle spark, cyan/white
+     * impact burst. Sound: {@link Sound#ENTITY_BLAZE_SHOOT} at a high pitch so
+     * it reads as a blaster, distinct from Rainbow's firework blast.
+     */
+    private void fireSpaceBlasterBolt(final LivingEntity shooter, final Player target,
+                                      final VolleySpec spec) {
+        final BoltTrace bolt = traceHitScanBolt(shooter, target, spec.spreadDegrees(), spec.maxDistance());
+        if (bolt == null) {
+            return;
+        }
+        final World world = shooter.getWorld();
+        final Location eye = shooter.getEyeLocation();
+        // [remake] muzzle spark at the Space Core's eye.
+        world.spawnParticle(Particle.END_ROD, eye, 3, 0.05, 0.05, 0.05, 0.01);
+        if (bolt.hitPlayer() != null) {
+            bolt.hitPlayer().damage(spec.shotDamage(), shooter);
+            spawnSpaceBlasterBurst(bolt.impact());
+        } else if (bolt.hitBlock()) {
+            spawnSpaceBlasterBurst(bolt.impact());
+        }
+        drawSpaceBlasterBolt(eye, bolt.impact());
+        playWorldSound(eye, Sound.ENTITY_BLAZE_SHOOT, 0.6f, 1.55f);
     }
 
     /** Whether {@code player} is a live, not-downed participant this volley may hit. */
@@ -2427,16 +3079,71 @@ public abstract class ZombieManager extends MapRuntime {
         }
     }
 
+    /** Space-blaster plasma streak: cyan-to-white DUST_COLOR_TRANSITION with an END_ROD core. */
+    private void drawSpaceBlasterBolt(final Location from, final Location to) {
+        if (from == null || to == null || from.getWorld() == null || to.getWorld() != from.getWorld()) {
+            return;
+        }
+        final World world = from.getWorld();
+        final Vector delta = to.toVector().subtract(from.toVector());
+        final double length = delta.length();
+        if (length < 0.05) {
+            return;
+        }
+        final double spacing = 0.25;
+        final Vector step = delta.clone().normalize().multiply(spacing);
+        final int count = (int) Math.floor(length / spacing);
+        final Location point = from.clone();
+        for (int i = 0; i <= count; i++) {
+            point.add(step);
+            world.spawnParticle(Particle.DUST_COLOR_TRANSITION, point, 1, 0.0, 0.0, 0.0, 0.0,
+                    new Particle.DustTransition(Color.fromRGB(0x66E0FF), Color.fromRGB(0xFFFFFF), 1.1f));
+            if (i % 3 == 0) {
+                world.spawnParticle(Particle.END_ROD, point, 1, 0.0, 0.0, 0.0, 0.0);
+            }
+        }
+    }
+
+    /** Cyan/white impact burst for a Space Blaster bullet (hit-scan, so the hit needs its own cue). */
+    private void spawnSpaceBlasterBurst(final Location at) {
+        if (at == null || at.getWorld() == null) {
+            return;
+        }
+        final World world = at.getWorld();
+        world.spawnParticle(Particle.DUST_COLOR_TRANSITION, at, 10, 0.22, 0.22, 0.22, 0.0,
+                new Particle.DustTransition(Color.fromRGB(0x66E0FF), Color.fromRGB(0xFFFFFF), 1.0f));
+        world.spawnParticle(Particle.END_ROD, at, 5, 0.18, 0.18, 0.18, 0.02);
+        world.spawnParticle(Particle.CRIT, at, 4, 0.2, 0.2, 0.2, 0.05);
+    }
+
     /**
-     * Ground-walk driver for Slime / Magma-Cube zombies (2026-12-19 feedback
-     * "史莱姆应该为x轴走路 不是自己跳跃"): their vanilla AI is disabled at spawn,
-     * so this 1-tick task gives them a horizontal velocity toward the nearest
-     * participant, rotates their body to the walking direction and lands a
-     * manual melee hit every second inside {@link #SLIME_ATTACK_RANGE}.
+     * Ground-walk driver for every cube-mob zombie (Slime + MagmaCube kinds).
      *
-     * <p>Knockback is preserved: while the slime already has significant
-     * horizontal speed (player shotgun knockback) or is still falling, the walk
-     * velocity is not applied so the hit reaction plays out first.</p>
+     * <p>Slime kinds (2026-12-19 feedback "史莱姆应该为x轴走路 不是自己跳跃"):
+     * their vanilla AI is disabled at spawn, so this 1-tick task gives them a
+     * horizontal velocity toward the nearest participant, rotates their body
+     * to the walking direction and lands a manual melee hit every second
+     * inside {@link #SLIME_ATTACK_RANGE}.</p>
+     *
+     * <p>MagmaCube kinds (2026-12-20 15:5x feedback "岩浆怪只是偶尔会跳一下
+     * 而不是以跳走路"): AI is disabled at spawn as well, because the vanilla
+     * MagmaCube AI only hops now and then and barely moves. They are driven
+     * here as a <em>hopping</em> walk: while standing on the ground, once per
+     * hop interval (see {@link #magmaHopIntervalMillis(int)}) they push off
+     * toward the nearest participant with a size-capped hop velocity (see
+     * {@link #magmaHopVelocity(int, Vector)}), rotate to face the hop and land
+     * a manual melee hit with the same cooldown / LOS rules as Slime (reach
+     * widened by the cube's hitbox half-width, see
+     * {@link #magmaAttackRange(int)}). They are never pushed while airborne,
+     * falling or knocked back, so gravity and hit reactions play out first.
+     * The small growing blobs (Size 1→2→4→9), the mega chain children
+     * (15/11/7/3/1/0, MAGMA_BLOB kind) and the 12-block MEGA_MAGMA king all
+     * use this driver.</p>
+     *
+     * <p>Knockback is preserved for both families: while the cube already has
+     * significant horizontal speed (player shotgun knockback) or is still
+     * falling, the walk / hop velocity is not applied so the hit reaction
+     * plays out first.</p>
      */
     protected void tickSlimeWalking() {
         if (session == null || cleaningUp || session.getPhase() != GamePhase.RUNNING
@@ -2446,16 +3153,15 @@ public abstract class ZombieManager extends MapRuntime {
         final long now = System.currentTimeMillis();
         for (final TrackedZombie tracked : zombies.values()) {
             final LivingEntity entity = tracked.entity();
-            if (!(entity instanceof org.bukkit.entity.Slime slime)
+            if (!(entity instanceof org.bukkit.entity.AbstractCubeMob cube)
                     || entity.isDead() || !entity.isValid()) {
                 continue;
             }
             final ZombieKind kind = tracked.kind();
-            if (kind != ZombieKind.BLOB && kind != ZombieKind.MAGMA_BLOB
-                    && kind != ZombieKind.MEGA_BLOB && kind != ZombieKind.MEGA_MAGMA) {
+            if (!isCubeKind(kind)) {
                 continue;
             }
-            final Vector velocity = slime.getVelocity();
+            final Vector velocity = cube.getVelocity();
             if (velocity.getY() < -0.08) {
                 // Still falling (spawn drop / knock-up): keep gravity.
                 continue;
@@ -2464,35 +3170,107 @@ public abstract class ZombieManager extends MapRuntime {
                 // Knockback in progress; do not overwrite the hit reaction.
                 continue;
             }
-            final Player target = nearestSlimeTarget(slime);
+            final Player target = nearestSlimeTarget(cube);
             if (target == null) {
                 continue;
             }
-            final Location from = slime.getLocation();
+            final Location from = cube.getLocation();
             final Vector delta = target.getLocation().toVector().subtract(from.toVector());
             final Vector flat = new Vector(delta.getX(), 0.0, delta.getZ());
-            if (flat.lengthSquared() > 1.0E-6) {
+            final org.bukkit.entity.MagmaCube magma =
+                    cube instanceof org.bukkit.entity.MagmaCube m ? m : null;
+            if (magma != null) {
+                // 2026-12-20 15:5x: MagmaCube hop walk — only from the ground
+                // (never overwrite ascent / descent / knock-up velocity), at
+                // most once per hop interval, toward the nearest player.
+                final UUID id = magma.getUniqueId();
+                if (entity.isOnGround() && flat.lengthSquared() > 1.0E-6
+                        && now >= magmaNextHopAt.getOrDefault(id, 0L)) {
+                    final int size = magma.getSize();
+                    magmaNextHopAt.put(id, now + magmaHopIntervalMillis(size));
+                    magma.setVelocity(magmaHopVelocity(size, flat));
+                    magma.setRotation((float) Math.toDegrees(Math.atan2(-flat.getX(), flat.getZ())), 0.0f);
+                }
+            } else if (flat.lengthSquared() > 1.0E-6) {
+                // Slime kinds: unchanged 2026-12-19 horizontal glide.
                 final Vector step = flat.normalize().multiply(SLIME_WALK_SPEED);
-                slime.setVelocity(new Vector(step.getX(), 0.0, step.getZ()));
-                slime.setRotation((float) Math.toDegrees(Math.atan2(-step.getX(), step.getZ())), 0.0f);
+                cube.setVelocity(new Vector(step.getX(), 0.0, step.getZ()));
+                cube.setRotation((float) Math.toDegrees(Math.atan2(-step.getX(), step.getZ())), 0.0f);
             }
-            if (delta.lengthSquared() > SLIME_ATTACK_RANGE * SLIME_ATTACK_RANGE) {
+            final double attackRange = magma != null ? magmaAttackRange(magma.getSize())
+                    : SLIME_ATTACK_RANGE;
+            if (delta.lengthSquared() > attackRange * attackRange) {
                 continue;
             }
             final GamePlayer gp = session.getPlayer(target.getUniqueId());
             if (gp == null || gp.isDowned() || target.isDead() || !target.isOnline()
                     || target.getGameMode() == GameMode.SPECTATOR
-                    || !slime.hasLineOfSight(target)) {
+                    || !cube.hasLineOfSight(target)) {
                 continue;
             }
-            final long next = slimeNextAttackAt.getOrDefault(slime.getUniqueId(), 0L);
+            final long next = slimeNextAttackAt.getOrDefault(cube.getUniqueId(), 0L);
             if (now < next) {
                 continue;
             }
-            slimeNextAttackAt.put(slime.getUniqueId(), now + SLIME_ATTACK_COOLDOWN_MILLIS);
-            target.damage(kind.attackDamage(), slime);
+            slimeNextAttackAt.put(cube.getUniqueId(), now + SLIME_ATTACK_COOLDOWN_MILLIS);
+            // xAlign gives blob/magma_blob Attack Power 0.0 (not a base melee
+            // attacker); the manual cube melee keeps its own independent
+            // 2.0/3.0 damage so Slime/Magma Blobs do not become harmless.
+            target.damage(CubeSplitRules.meleeAttackDamage(kind), cube);
         }
         slimeNextAttackAt.keySet().removeIf(id -> !zombies.containsKey(id));
+        magmaNextHopAt.keySet().removeIf(id -> !zombies.containsKey(id));
+    }
+
+    /** [remake] ms between two MagmaCube hops for a cube of {@code size}. */
+    private static long magmaHopIntervalMillis(final int size) {
+        if (size >= CubeSplitRules.KING_SIZE) {
+            return MAGMA_HOP_INTERVAL_KING_MILLIS;
+        }
+        if (size >= MAGMA_HOP_LARGE_MIN_SIZE) {
+            return MAGMA_HOP_INTERVAL_LARGE_MILLIS;
+        }
+        return MAGMA_HOP_INTERVAL_MILLIS;
+    }
+
+    /**
+     * [remake] Hop velocity for a MagmaCube of {@code size} toward the
+     * horizontal direction {@code flatDirection}: size-capped horizontal speed
+     * plus a small upward lift (see the MAGMA_HOP_* constants).
+     */
+    private static Vector magmaHopVelocity(final int size, final Vector flatDirection) {
+        final double horizontal;
+        final double lift;
+        if (size >= CubeSplitRules.KING_SIZE) {
+            horizontal = MAGMA_HOP_SPEED_KING;
+            lift = MAGMA_HOP_LIFT_KING;
+        } else if (size >= MAGMA_HOP_LARGE_MIN_SIZE) {
+            horizontal = MAGMA_HOP_SPEED_LARGE;
+            lift = MAGMA_HOP_LIFT_LARGE;
+        } else {
+            horizontal = MAGMA_HOP_SPEED;
+            lift = MAGMA_HOP_LIFT;
+        }
+        final Vector dir = flatDirection.clone().normalize();
+        return new Vector(dir.getX() * horizontal, lift, dir.getZ() * horizontal);
+    }
+
+    /**
+     * [remake] Manual melee reach for a MagmaCube of {@code size}.
+     *
+     * <p>{@link #SLIME_ATTACK_RANGE} is a centre-to-centre distance tuned on a
+     * Size-1 cube (hitbox half-width 0.51). A grown Magma Blob (Size 9, half
+     * width 2.55) or the 12-block Mega Magma (Size 23, half width 6.12) pushes
+     * the player so far from its centre that a plain 2.2 check could never
+     * pass and the manual melee would never land. The reach is therefore
+     * widened by the extra hitbox half-width, keeping the same ~1.4-block
+     * surface gap as the Size-1 baseline. Slime kinds still use the plain
+     * {@link #SLIME_ATTACK_RANGE} (unchanged).</p>
+     */
+    private static double magmaAttackRange(final int size) {
+        final double halfWidth = 0.5 * CubeSpawnSafety.HITBOX_PER_SIZE * (Math.max(0, size) + 1);
+        final double baselineHalfWidth = CubeSpawnSafety.HITBOX_PER_SIZE; // Size 1: 0.51 * (1 + 1) / 2
+        return SLIME_ATTACK_RANGE + Math.max(0.0, halfWidth - baselineHalfWidth);
     }
 
     /** Nearest live, not-downed participant the walking slime should approach. */
@@ -2538,7 +3316,7 @@ public abstract class ZombieManager extends MapRuntime {
                 .add(up.multiply(radius * Math.sin(phi))).normalize();
     }
 
-    /** Clears the in-flight token of a volley when its last shot (or an abort) is reached. */
+    /** Clears the in-flight token of a volley (Rainbow or Space Blaster family) when its last shot (or an abort) is reached. */
     private void finishRainbowVolley(final UUID id, final int token) {
         final Integer current = rainbowVolleyTokens.get(id);
         if (current != null && current.intValue() == token) {
@@ -2547,14 +3325,18 @@ public abstract class ZombieManager extends MapRuntime {
         }
     }
 
-    /** Drops all volley bookkeeping for a zombie that died / was removed. */
+    /**
+     * Drops all volley bookkeeping for a zombie that died / was removed.
+     * Covers Rainbow Zombie and the Space Blaster family alike: both store
+     * their next-shot deadline in the shared {@link #rainbowVolleyNextAt} map.
+     */
     private void clearRainbowVolleyState(final UUID id) {
         rainbowVolleyNextAt.remove(id);
         rainbowVolleyInFlight.remove(id);
         rainbowVolleyTokens.remove(id);
     }
 
-    /** Cancels every pending volley shot and forgets all volley state (round end / cleanup / stop). */
+    /** Cancels every pending volley shot and forgets all volley state for Rainbow + Space Blaster family (round end / cleanup / stop). */
     protected void cancelRainbowVolleys() {
         for (final BukkitTask task : rainbowVolleyTasks) {
             cancelTask(task);
@@ -3819,6 +4601,8 @@ public abstract class ZombieManager extends MapRuntime {
             slimeWalkTask = null;
             cancelTask(ghastVolleyTask);
             ghastVolleyTask = null;
+            cancelTask(heavyChaserTask);
+            heavyChaserTask = null;
             clearDoorHolograms();
             sneakRepairNextAt.clear();
             clearComponentDisplays();
@@ -3902,6 +4686,8 @@ public abstract class ZombieManager extends MapRuntime {
             slimeWalkTask = null;
             cancelTask(ghastVolleyTask);
             ghastVolleyTask = null;
+            cancelTask(heavyChaserTask);
+            heavyChaserTask = null;
             clearDoorHolograms();
             sneakRepairNextAt.clear();
             clearComponentDisplays();
@@ -3964,6 +4750,8 @@ public abstract class ZombieManager extends MapRuntime {
             pendingArmorBypass.clear();
             actionBarUntil.clear();
             slimeNextAttackAt.clear();
+            magmaNextHopAt.clear();
+            giantNextAttackAt.clear();
             removeAllChaglugluCarriers();
             recordedChanges.clear();
             blockChanges.clear();

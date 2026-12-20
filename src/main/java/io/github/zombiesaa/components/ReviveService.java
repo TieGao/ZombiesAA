@@ -1,5 +1,6 @@
 package io.github.zombiesaa.components;
 
+import io.github.zombiesaa.game.GameIntroText;
 import io.github.zombiesaa.game.GamePhase;
 import io.github.zombiesaa.game.GamePlayer;
 import io.github.zombiesaa.game.GameSession;
@@ -25,8 +26,11 @@ import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.scheduler.BukkitTask;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
@@ -43,6 +47,14 @@ import java.util.UUID;
  * {@link GamePlayer#getReviveDurationMillis()} (1.5 s normally, 0.3 s with
  * Quick Revive). Releasing Shift or stepping away interrupts the revive.
  * Right-clicking the corpse does nothing.</p>
+ *
+ * <p><b>Actionbar countdown</b> (2026-12-20 feedback "复活应当有物品栏上方字提示
+ * 救援xxx 还要有0.xs秒数提示"): while a revive is in progress the reviver sees
+ * {@code Reviving <name>... 0.8s} / {@code 正在救援 <name>... 0.8s} above the
+ * hotbar, and the downed teammate sees {@code <name> is reviving you... 0.8s} /
+ * {@code 正在被 <name> 救援... 0.8s}. The 0.x second countdown is refreshed
+ * every tick and cleared when the revive finishes or is interrupted; it
+ * replaces the old {@code "Reviving ... — keep holding Shift..."} chat line.</p>
  *
  * <p><b>25 s revive window → DEAD → next round:</b> a downed player has
  * {@link #REVIVE_WINDOW_SECONDS} seconds to be revived. When the window runs
@@ -381,17 +393,20 @@ public final class ReviveService {
             // No hold-Shift revive can progress outside RUNNING (GAME_OVER
             // keeps the corpses for the pause only). Stop the 1-tick loop; a
             // later onDown() in a new RUNNING round starts it again.
+            clearAllReviveActionBars();
             reviveProgress.clear();
             stopTickTask();
             return;
         }
         final long now = System.currentTimeMillis();
         final Iterator<Map.Entry<UUID, ReviveProgress>> iterator = reviveProgress.entrySet().iterator();
+        final List<Map.Entry<UUID, ReviveProgress>> completed = new ArrayList<>();
         while (iterator.hasNext()) {
             final Map.Entry<UUID, ReviveProgress> entry = iterator.next();
             final UUID reviverId = entry.getKey();
             final ReviveProgress progress = entry.getValue();
             final Player reviver = Bukkit.getPlayer(reviverId);
+            final Player target = Bukkit.getPlayer(progress.target);
             final GamePlayer reviverGp = session.getPlayer(reviverId);
             final GamePlayer targetGp = session.getPlayer(progress.target);
             final boolean stillValid = reviver != null && reviver.isOnline() && reviverGp != null
@@ -400,6 +415,8 @@ public final class ReviveService {
                     && corpseWithinRange(reviver, progress.target);
             if (!stillValid) {
                 iterator.remove();
+                // Do not leave a stale countdown on either player's actionbar.
+                clearReviveActionBars(reviver, target);
                 if (reviver != null && reviver.isOnline() && reviverGp != null
                         && !reviverGp.isDowned()) {
                     M4Runtime.message(reviver, "Revive interrupted.", NamedTextColor.GRAY);
@@ -408,8 +425,25 @@ public final class ReviveService {
             }
             if (now - progress.startedAtMillis >= progress.durationMillis) {
                 iterator.remove();
-                finishRevive(progress.target, reviver);
+                clearReviveActionBars(reviver, target);
+                // Finish after the map iteration: finishRevive() ->
+                // reviveRuntime() -> cancelProgressForTarget() may drop a second
+                // reviver's entry aimed at the same teammate, which would throw a
+                // ConcurrentModificationException from this loop's iterator.
+                completed.add(Map.entry(reviverId, progress));
+                continue;
             }
+            // 2026-12-20 feedback "复活应当有物品栏上方字提示救援xxx 还要有0.xs秒数
+            // 提示": per-tick actionbar countdown for the reviver ("Reviving X... 0.8s")
+            // and the downed teammate ("X is reviving you... 0.8s"), in each player's
+            // own client language. remaining is clamped so it never goes negative.
+            final long remainingMillis = Math.max(0L,
+                    progress.durationMillis - (now - progress.startedAtMillis));
+            sendReviveActionBars(reviver, target, reviverGp.getName(), targetGp.getName(),
+                    remainingMillis);
+        }
+        for (final Map.Entry<UUID, ReviveProgress> done : completed) {
+            finishRevive(done.getValue().target, Bukkit.getPlayer(done.getKey()));
         }
         // Start new hold-Shift revives for living players who are sneaking
         // next to a downed (not DEAD) teammate's corpse.
@@ -429,8 +463,11 @@ public final class ReviveService {
             reviveProgress.put(gp.getUuid(), new ReviveProgress(targetId, now, duration));
             final GamePlayer targetGp = session.getPlayer(targetId);
             final String targetName = targetGp == null ? "teammate" : targetGp.getName();
-            M4Runtime.message(reviver, "Reviving " + targetName + " — keep holding Shift...",
-                    NamedTextColor.YELLOW);
+            // The old "Reviving X — keep holding Shift..." chat line is replaced
+            // by the actionbar countdown; send its first frame immediately so a
+            // 0.3 s Quick Revive still shows 0.3s from the start.
+            sendReviveActionBars(reviver, Bukkit.getPlayer(targetId), gp.getName(), targetName,
+                    duration);
             reviver.playSound(reviver.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.5f, 1.6f);
         }
         // Stop the 1-tick loop once nobody can be revived any more; onDown()
@@ -473,6 +510,86 @@ public final class ReviveService {
             }
         }
         return best;
+    }
+
+    // ------------------------------------------------------------------
+    // Actionbar countdown helpers (pure text + Bukkit delivery)
+    // ------------------------------------------------------------------
+
+    /**
+     * Formats a remaining revive time as {@code "0.8s"} — one decimal place,
+     * never negative. Pure helper so {@code RuntimeSelfTest} can pin the exact
+     * countdown text.
+     */
+    public static String formatRemainingSeconds(final long remainingMillis) {
+        return String.format(Locale.ROOT, "%.1fs", Math.max(0L, remainingMillis) / 1000.0);
+    }
+
+    /**
+     * Actionbar line for the reviver: EN {@code Reviving Ice_Axe... 0.8s},
+     * ZH {@code 正在救援 Ice_Axe... 0.8s}.
+     */
+    public static String reviverActionBarText(final String lang, final String targetName,
+                                              final long remainingMillis) {
+        final String name = displayName(targetName);
+        return GameIntroText.isChinese(lang)
+                ? "正在救援 " + name + "... " + formatRemainingSeconds(remainingMillis)
+                : "Reviving " + name + "... " + formatRemainingSeconds(remainingMillis);
+    }
+
+    /**
+     * Actionbar line for the downed teammate: EN
+     * {@code Ice_Axe is reviving you... 0.8s}, ZH
+     * {@code 正在被 Ice_Axe 救援... 0.8s}.
+     */
+    public static String downedActionBarText(final String lang, final String reviverName,
+                                             final long remainingMillis) {
+        final String name = displayName(reviverName);
+        return GameIntroText.isChinese(lang)
+                ? "正在被 " + name + " 救援... " + formatRemainingSeconds(remainingMillis)
+                : name + " is reviving you... " + formatRemainingSeconds(remainingMillis);
+    }
+
+    private static String displayName(final String name) {
+        return name == null || name.isBlank() ? "teammate" : name;
+    }
+
+    /**
+     * Sends the countdown to the reviver and the downed teammate. A player who
+     * went offline / vanished is skipped; {@code sendActionBar} works for the
+     * downed player's SPECTATOR state too.
+     */
+    private static void sendReviveActionBars(final Player reviver, final Player target,
+                                             final String reviverName, final String targetName,
+                                             final long remainingMillis) {
+        if (reviver != null && reviver.isOnline()) {
+            reviver.sendActionBar(Component.text(
+                    reviverActionBarText(GameIntroText.languageFor(reviver.locale()), targetName,
+                            remainingMillis), NamedTextColor.YELLOW));
+        }
+        if (target != null && target.isOnline()) {
+            target.sendActionBar(Component.text(
+                    downedActionBarText(GameIntroText.languageFor(target.locale()), reviverName,
+                            remainingMillis), NamedTextColor.YELLOW));
+        }
+    }
+
+    /** Clears a finished/interrupted revive prompt so no stale countdown remains. */
+    private static void clearReviveActionBars(final Player reviver, final Player target) {
+        if (reviver != null && reviver.isOnline()) {
+            reviver.sendActionBar(Component.empty());
+        }
+        if (target != null && target.isOnline()) {
+            target.sendActionBar(Component.empty());
+        }
+    }
+
+    /** Clears the actionbar for every in-progress revive (map itself untouched). */
+    private void clearAllReviveActionBars() {
+        for (final Map.Entry<UUID, ReviveProgress> entry : reviveProgress.entrySet()) {
+            clearReviveActionBars(Bukkit.getPlayer(entry.getKey()),
+                    Bukkit.getPlayer(entry.getValue().target));
+        }
     }
 
     private boolean corpseWithinRange(final Player reviver, final UUID targetId) {
@@ -520,6 +637,8 @@ public final class ReviveService {
             final Map.Entry<UUID, ReviveProgress> entry = iterator.next();
             if (entry.getValue().target.equals(targetId)) {
                 iterator.remove();
+                clearReviveActionBars(Bukkit.getPlayer(entry.getKey()),
+                        Bukkit.getPlayer(targetId));
             }
         }
     }
@@ -624,7 +743,11 @@ public final class ReviveService {
         removeMarker(playerId);
         cancelDeadline(playerId);
         cancelProgressForTarget(playerId);
-        reviveProgress.remove(playerId);
+        final ReviveProgress ownProgress = reviveProgress.remove(playerId);
+        if (ownProgress != null) {
+            clearReviveActionBars(Bukkit.getPlayer(playerId),
+                    Bukkit.getPlayer(ownProgress.target));
+        }
     }
 
     void onSessionEnd() {
@@ -639,6 +762,7 @@ public final class ReviveService {
             }
         }
         downDeadlines.clear();
+        clearAllReviveActionBars();
         reviveProgress.clear();
         for (final Mannequin marker : downedMarkers.values()) {
             if (marker != null && marker.isValid()) {

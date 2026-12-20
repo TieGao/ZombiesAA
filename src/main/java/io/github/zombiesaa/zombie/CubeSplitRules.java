@@ -61,6 +61,16 @@ public final class CubeSplitRules {
     public static final double BLOB_FULL_HEALTH = 140.0;
     /** Full-size Magma Blob max health: captured Size-9 magma cube max_health base 206.0. */
     public static final double MAGMA_BLOB_FULL_HEALTH = 206.0;
+    /**
+     * Full-size manual melee damage of a growing Slime Blob. The 2026-12-20
+     * xAlign table gives {@code blob} Attack Power 0.0 (it is not a base
+     * melee attacker); this independent constant keeps the plugin's manual
+     * cube melee at the old playable 2.0 so Slime Blobs do not become
+     * harmless. [remake]
+     */
+    public static final double BLOB_MELEE_DAMAGE = 2.0;
+    /** Full-size manual melee damage of a growing Magma Blob (same rationale as {@link #BLOB_MELEE_DAMAGE}, old 3.0). */
+    public static final double MAGMA_BLOB_MELEE_DAMAGE = 3.0;
     /** [remake] time between two growth stages (1→2, 2→4, 4→9): 5 s each (≈15 s to full size). */
     public static final long GROW_INTERVAL_MILLIS = 5000L;
 
@@ -219,14 +229,33 @@ public final class CubeSplitRules {
     }
 
     /**
-     * Attack damage of a growing small blob at {@code size}: the kind's
-     * placeholder full-size attack scaled linearly by {@code size / FULL_SIZE}
-     * (size / 9) [remake] — blob 2.0/9, 4.0/9, 8.0/9, 2.0 and magma_blob
-     * 1/3, 2/3, 4/3, 3.0 for size 1 / 2 / 4 / 9. (The capture's magma cube NBT
-     * has no attack_damage attribute, so attack stays a placeholder; vanilla
-     * cube melee damage is not driven by this attribute.)
+     * Manual melee damage of a cube kind, independent of
+     * {@link ZombieKind#attackDamage()} (the xAlign table gives blob /
+     * magma_blob / Mega Blob / Mega Magma Attack Power 0.0). Growing blobs
+     * keep their old playable full-size values 2.0 (Slime Blob) / 3.0 (Magma
+     * Blob); the two Mega kings return 0.0 — their threat is the 7-stage
+     * split, not a melee hit. Used by {@code ZombieManager.tickSlimeWalking}
+     * and by {@link #growthAttackDamage}. [remake]
+     */
+    public static double meleeAttackDamage(final ZombieKind kind) {
+        if (kind == ZombieKind.BLOB) {
+            return BLOB_MELEE_DAMAGE;
+        }
+        if (kind == ZombieKind.MAGMA_BLOB) {
+            return MAGMA_BLOB_MELEE_DAMAGE;
+        }
+        return 0.0;
+    }
+
+    /**
+     * Attack damage attribute of a growing small blob at {@code size}: the
+     * independent full-size melee value scaled linearly by
+     * {@code size / FULL_SIZE} (size / 9) [remake] — blob 2.0/9, 4.0/9, 8.0/9,
+     * 2.0 and magma_blob 1/3, 2/3, 4/3, 3.0 for size 1 / 2 / 4 / 9. (The
+     * capture's magma cube NBT has no attack_damage attribute, so this stays
+     * a [remake] value and the manual melee uses {@link #meleeAttackDamage}.)
      */
     public static double growthAttackDamage(final ZombieKind kind, final int size) {
-        return scaledAttackDamage(kind.attackDamage(), FULL_SIZE, size);
+        return scaledAttackDamage(meleeAttackDamage(kind), FULL_SIZE, size);
     }
 }

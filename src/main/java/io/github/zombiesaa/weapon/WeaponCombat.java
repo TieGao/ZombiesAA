@@ -448,14 +448,16 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
 
     /**
      * 2026-12-20 user feedback (“贩卖机交互范围太大，玩家角落会被一直开界面”):
-     * the Perk Vending Machine is an area trigger, so a valid block click alone
-     * is not enough — the player must also stand in front of the panel. Side
-     * and back clicks stay cancelled (no vanilla interaction) but never open
-     * the vending menu. See {@link VendingInteractionRules} for the +Z formula.
+     * a valid block click alone is not enough — the player must also stand in
+     * front of the machine body. Since 15:4x the whole machine is marked (29
+     * exact trigger blocks), and the front test covers the body footprint
+     * rather than only the oak_button column. Side and back clicks stay
+     * cancelled (no vanilla interaction) but never open the vending menu.
+     * See {@link VendingInteractionRules} for the body-box formula.
      */
     private boolean canUseVendingMachine(final Player player, final ComponentDefinition component) {
         return component.type() != ComponentType.PERK_VENDING
-                || VendingInteractionRules.isInFront(component.trigger(),
+                || VendingInteractionRules.isInFront(component,
                         player.getX(), player.getY(), player.getZ());
     }
 
@@ -505,10 +507,11 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
                     m4Runtime.handleComponentClick(player, gp, component.get());
                     return;
                 }
-                // Area triggers (e.g. the Bumper Cars perk vending machine):
-                // only components configured with radius > 0 match nearby
-                // blocks; exact-only machines such as the Ultimate Machine
-                // stay button-only.
+                // Area triggers: only components configured with radius > 0
+                // match nearby blocks; exact-only machines (the Ultimate
+                // Machine, the Lucky Chest and — now that the whole body is
+                // marked — the Bumper Cars perk vending machine) stay
+                // exact-block-only.
                 final Optional<ComponentDefinition> nearby = activeMap.componentNear(pos);
                 if (nearby.isPresent()) {
                     event.setCancelled(true);
