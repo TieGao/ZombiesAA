@@ -172,6 +172,14 @@ public abstract class HudManager extends GameRuntimeBase {
     }
     /** Original sidebar row 1: date in MM/dd/yy (2026-12-19 client capture §一/§六). */
     private static final DateTimeFormatter SIDEBAR_DATE = DateTimeFormatter.ofPattern("MM/dd/yy");
+    /**
+     * Distinct invisible spacer rows for the in-game sidebar (2026-12-20 14:42
+     * feedback: restore the original's two gaps). A scoreboard keys rows by
+     * their exact string; zero-width spaces after the reset code keep both rows
+     * separate even if a client normalises a bare {@code §r} row.
+     */
+    private static final String SIDEBAR_BLANK_ROW_1 = "\u00a7r\u200b";
+    private static final String SIDEBAR_BLANK_ROW_2 = "\u00a7r\u200b\u200b";
 
     protected HudManager(final ZombiesAAPlugin plugin, final WorldManager worldManager) {
         super(plugin, worldManager);
@@ -239,12 +247,12 @@ public abstract class HudManager extends GameRuntimeBase {
                     case RUNNING -> {
                         if (roundTransitionPending) {
                             lines.add(zh
-                                    ? "\u00a7f第" + session.getRound() + "回合 \u00a77已清场"
-                                    : "\u00a7fRound \u00a7a" + session.getRound() + " \u00a77cleared");
+                                    ? "\u00a7c第" + session.getRound() + "回合 \u00a77已清场"
+                                    : "\u00a7cRound " + session.getRound() + " \u00a77cleared");
                         } else {
                             final StringBuilder roundLine = new StringBuilder(zh
-                                    ? "\u00a7f第" + session.getRound() + "回合"
-                                    : "\u00a7fRound \u00a7e" + session.getRound());
+                                    ? "\u00a7c第" + session.getRound() + "回合"
+                                    : "\u00a7cRound " + session.getRound());
                             if (wavesTotal > 0) {
                                 // Round progress stays TEXT in the scoreboard (the
                                 // original never used a bossbar for it).
@@ -253,8 +261,8 @@ public abstract class HudManager extends GameRuntimeBase {
                             }
                             lines.add(roundLine.toString());
                             lines.add(zh
-                                    ? "\u00a7f剩余僵尸：\u00a7c" + session.getRemainingZombies()
-                                    : "\u00a7fZombies Left: \u00a7c" + session.getRemainingZombies());
+                                    ? "\u00a7f剩余僵尸：\u00a7a" + session.getRemainingZombies()
+                                    : "\u00a7fZombies Left: \u00a7a" + session.getRemainingZombies());
                         }
                     }
                     case GAME_OVER -> {
@@ -265,16 +273,16 @@ public abstract class HudManager extends GameRuntimeBase {
                         // Keep the remaining-zombie count that the old GAME_OVER
                         // sidebar already carried via the session state.
                         lines.add(zh
-                                ? "\u00a7f剩余僵尸：\u00a7c" + session.getRemainingZombies()
-                                : "\u00a7fZombies Left: \u00a7c" + session.getRemainingZombies());
+                                ? "\u00a7f剩余僵尸：\u00a7a" + session.getRemainingZombies()
+                                : "\u00a7fZombies Left: \u00a7a" + session.getRemainingZombies());
                     }
                     default -> {
                         // COUNTDOWN is handled in the introPhase branch above.
                     }
                 }
                 // Distinct invisible spacers: a scoreboard keys rows by their
-                // exact string, so BLANK_ROW_1 / BLANK_ROW_2 stay separate.
-                lines.add(GameIntroText.BLANK_ROW_1);
+                // exact string; the zero-width-space variants keep both visible.
+                lines.add(SIDEBAR_BLANK_ROW_1);
                 for (final GamePlayer row : players) {
                     if (row.isDead()) {
                         // 25 s revive window expired: no longer revivable this round.
@@ -283,15 +291,15 @@ public abstract class HudManager extends GameRuntimeBase {
                     } else if (row.isDowned()) {
                         lines.add("\u00a7f" + row.getName() + ": \u00a7cREVIVE");
                     } else {
-                        lines.add("\u00a7f" + row.getName() + ": \u00a7e" + formatGold(row.getGold()));
+                        lines.add("\u00a7f" + row.getName() + ": \u00a76" + formatGold(row.getGold()));
                     }
                 }
-                lines.add(GameIntroText.BLANK_ROW_2);
-                lines.add(zh ? "\u00a7fDifficulty: \u00a7f普通模式" : "\u00a7fDifficulty: \u00a7fNormal");
+                lines.add(SIDEBAR_BLANK_ROW_2);
+                lines.add(zh ? "\u00a7fDifficulty: \u00a7a普通模式" : "\u00a7fDifficulty: \u00a7aNormal");
                 lines.add((zh ? "\u00a7f时间: " : "\u00a7fTime: ")
-                        + "\u00a7e" + formatClock(session.getElapsedMillis(now))
-                        + "\u00a7f Kills: \u00a7e" + gp.getKills());
-                lines.add((zh ? "\u00a7f区域: " : "\u00a7fArea: ") + "\u00a7f"
+                        + "\u00a7a" + formatClock(session.getElapsedMillis(now))
+                        + "\u00a7f Kills: \u00a7a" + gp.getKills());
+                lines.add((zh ? "\u00a7f区域: " : "\u00a7fArea: ") + "\u00a7a"
                         + AARegions.areaAt(player.getLocation().getX(), player.getLocation().getZ()));
             }
             // Sidebar header = the objective's display name: gold bold

@@ -95,8 +95,12 @@ public final class ZombiesAdminTabCompleter implements TabCompleter {
         return Bukkit.getOnlinePlayers().stream().map(Player::getName).collect(Collectors.toList());
     }
 
-    /** Configured rounds 1..30 of the bundled AA map (debug round completion). */
-    private List<String> roundNumbers() {
+    /**
+     * Configured rounds 1..30 of the bundled AA map, used by {@code /zombies
+     * debug round <n>} completion and by the {@code skip}/{@code /skipround}
+     * round-number completion in {@link ZombiesCommand} / {@code ZombiesAAPlugin}.
+     */
+    public static List<String> roundNumbers() {
         final List<String> result = new ArrayList<>();
         for (int r = 1; r <= 30; r++) {
             result.add(Integer.toString(r));

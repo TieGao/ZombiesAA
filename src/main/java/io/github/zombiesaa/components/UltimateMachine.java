@@ -34,7 +34,10 @@ public final class UltimateMachine implements MachineHandler {
                 // 2026-12-20 in-game chat screenshot:
                 // "You have upgraded your Pistol to Ultimate!"
                 player.sendMessage(upgradeMessage(held, result.upgraded()));
-                M4Runtime.playPurchaseSound(player);
+                // 2026-12-20 user feedback: the original Ultimate upgrade plays
+                // only the player level-up jingle, not the note-block purchase
+                // ding, so the success branch replaces playPurchaseSound here.
+                player.playSound(player.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 1.0f, 1.0f);
                 host.game.refreshHud();
             }
             case MAX_TIER -> M4Runtime.message(player, held.getDisplayName() + " is already at its maximum tier.",

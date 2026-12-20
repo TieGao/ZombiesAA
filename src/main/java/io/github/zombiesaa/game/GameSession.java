@@ -357,9 +357,11 @@ public final class GameSession {
     }
 
     /**
-     * Unmodifiable view of the players in the order they were passed to the
-     * constructor. The list itself cannot change; the player objects are
-     * mutable and reflect live gold/weapons/downed state.
+     * Unmodifiable live view of the players in the order they were passed to
+     * the constructor, followed by anyone added later through
+     * {@link #addPlayer(GamePlayer)} (mid-game join). The list cannot be
+     * modified through this view; the player objects are mutable and reflect
+     * live gold/weapons/downed state.
      */
     public List<GamePlayer> getPlayers() {
         return playersView;
@@ -372,6 +374,36 @@ public final class GameSession {
      */
     public GamePlayer getPlayer(final UUID uuid) {
         return uuid == null ? null : playersByUuid.get(uuid);
+    }
+
+    /**
+     * Adds a participant to a session that is already in progress (mid-game
+     * join, e.g. {@code /forcejoin}). The new player joins the end of
+     * {@link #getPlayers()} — {@code playersView} is a live unmodifiable view
+     * of the same list, so every later {@code getPlayers()} call includes the
+     * new player and {@link #aliveCount()} / {@link #isAllDown()} count them
+     * too.
+     *
+     * <p>Refused once the session is {@link GamePhase#GAME_OVER} (a finished
+     * game never accepts more participants) and for a null player or a UUID
+     * that is already a participant. COUNTDOWN and RUNNING both accept new
+     * players. Callers are responsible for the map's max-player limit and for
+     * preparing the Bukkit player (see {@code GameManager#forceJoin}).</p>
+     *
+     * @param player the new participant, non-null
+     * @return {@code true} if the player was added, {@code false} if the
+     *         session is over or the UUID is already a participant
+     */
+    public boolean addPlayer(final GamePlayer player) {
+        if (player == null || phase == GamePhase.GAME_OVER) {
+            return false;
+        }
+        if (playersByUuid.containsKey(player.getUuid())) {
+            return false;
+        }
+        this.players.add(player);
+        this.playersByUuid.put(player.getUuid(), player);
+        return true;
     }
 
     /** Zombies still alive in the current round (never negative). */

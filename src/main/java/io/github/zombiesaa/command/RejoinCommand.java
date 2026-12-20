@@ -1,0 +1,76 @@
+package io.github.zombiesaa.command;
+
+import io.github.zombiesaa.game.GameManager;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import org.bukkit.Bukkit;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandExecutor;
+import org.bukkit.command.CommandSender;
+import org.bukkit.command.TabCompleter;
+import org.bukkit.entity.Player;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Player-facing commands for getting back into the active Zombies game:
+ *
+ * <ul>
+ *   <li>{@code /rejoin} — a participant who quit during RUNNING comes back
+ *       with their saved loadout (see {@link GameManager#rejoin});</li>
+ *   <li>{@code /forcejoin [player]} — join the active game mid-session
+ *       (COUNTDOWN or RUNNING), or restore a participant who quit earlier
+ *       (see {@link GameManager#forceJoin}).</li>
+ * </ul>
+ *
+ * <p>Both commands are registered in {@code plugin.yml} with permission
+ * {@code zombies.play}, so Bukkit refuses players without it before the
+ * executor runs. Targeting another online player with {@code /forcejoin
+ * <player>} additionally requires {@code zombies.admin} for player senders;
+ * the console may always name a player.</p>
+ */
+public final class RejoinCommand implements CommandExecutor, TabCompleter {
+    private final GameManager gameManager;
+
+    public RejoinCommand(final GameManager gameManager) {
+        this.gameManager = gameManager;
+    }
+
+    @Override
+    public boolean onCommand(final CommandSender sender, final Command command,
+                             final String label, final String[] args) {
+        if ("rejoin".equalsIgnoreCase(command.getName())) {
+            if (args.length > 0) {
+                sender.sendMessage(Component.text("Usage: /rejoin", NamedTextColor.YELLOW));
+                return true;
+            }
+            gameManager.rejoin(sender);
+            return true;
+        }
+        // /forcejoin [player]
+        if (args.length > 1) {
+            sender.sendMessage(Component.text("Usage: /forcejoin [player]", NamedTextColor.YELLOW));
+            return true;
+        }
+        gameManager.forceJoin(sender, args.length == 1 ? args[0] : null);
+        return true;
+    }
+
+    @Override
+    public List<String> onTabComplete(final CommandSender sender, final Command command,
+                                      final String alias, final String[] args) {
+        if ("forcejoin".equalsIgnoreCase(command.getName()) && args.length == 1
+                && sender.hasPermission("zombies.admin")) {
+            final String prefix = args[0].toLowerCase();
+            final List<String> names = new ArrayList<>();
+            for (final Player online : Bukkit.getOnlinePlayers()) {
+                if (online.getName().toLowerCase().startsWith(prefix)) {
+                    names.add(online.getName());
+                }
+            }
+            return names;
+        }
+        return List.of();
+    }
+}

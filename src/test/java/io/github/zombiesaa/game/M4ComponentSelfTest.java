@@ -1399,7 +1399,7 @@ public final class M4ComponentSelfTest {
         eq(ComponentType.PERK_VENDING, vending.type(), "real perk vending type");
         eq(new BlockPos(14, 72, -7), vending.trigger(),
                 "real perk vending trigger is the oak_button at (14,72,-7)");
-        eq(4.0, vending.radius(), "real perk vending area radius 4.0");
+        eq(1.5, vending.radius(), "real perk vending area radius 1.5 (front-only interaction)");
         check(!vending.requiresPower(), "real perk vending does not require power in the bundled config");
         check(vending.confirmed(), "real perk vending is confirmed");
         check(vending.perkId().isEmpty(), "perk_vending has no single perk");
@@ -1408,13 +1408,13 @@ public final class M4ComponentSelfTest {
         check(map.componentAt(new BlockPos(14, 72, -6)).isEmpty(),
                 "a block next to the vending button is not an exact trigger");
         eq(vending, map.componentNear(new BlockPos(14, 72, -6)).orElse(null),
-                "block 1 away within radius 4 opens the vending machine");
-        eq(vending, map.componentNear(new BlockPos(18, 72, -7)).orElse(null),
-                "block at exactly radius 4 still matches vending");
-        check(map.componentNear(new BlockPos(19, 72, -7)).isEmpty(),
-                "block beyond radius 4 does not match vending");
-        check(map.componentNear(new BlockPos(14, 77, -7)).isEmpty(),
-                "vertical distance beyond radius 4 does not match vending");
+                "block 1 away within radius 1.5 opens the vending machine");
+        eq(vending, map.componentNear(new BlockPos(15, 72, -6)).orElse(null),
+                "diagonal block at 1.41 (< radius 1.5) still matches vending");
+        check(map.componentNear(new BlockPos(14, 72, -9)).isEmpty(),
+                "block 2 away beyond radius 1.5 does not match vending");
+        check(map.componentNear(new BlockPos(14, 74, -7)).isEmpty(),
+                "vertical distance beyond radius 1.5 does not match vending");
 
         final ComponentDefinition ultimate = map.component("real_ultimate_ferris").orElseThrow();
         eq(new BlockPos(21, 72, 31), ultimate.trigger(),
@@ -1690,9 +1690,12 @@ public final class M4ComponentSelfTest {
     }
 
     /**
-     * G-20/G-21 fixed-round power-up schedule: AA-table derived pattern sets,
-     * boss rounds, the Shopping Spree last-digit cycle, the R61–105 [remake]
-     * extrapolation, and the once-per-game pattern roll.
+     * G-20/G-21 fixed-round power-up schedule (2026-12-20 15:0x user ruling):
+     * three independently locked patterns (Insta Kill 1–2 × Max Ammo 1–2 ×
+     * Shopping Spree 1–3), AA-table derived sets, Insta Kill pattern 2
+     * stopping after R21 (R24 removed), boss rounds, the Max Ammo / Shopping
+     * Spree last-digit rules, the R61–105 [remake] extrapolation, and the
+     * once-per-game roll over all 12 combinations.
      */
     private static void testPowerUpSchedule() {
         // --- Boss rounds (AA archive): R25 Mega Blob, R35 Mega Magma,
@@ -1700,22 +1703,30 @@ public final class M4ComponentSelfTest {
         eq(List.of(25, 35, 56, 57, 101), PowerUpScheduleRules.bossRounds(), "AA boss rounds");
         for (final int r : new int[]{25, 35, 56, 57, 101}) {
             check(PowerUpScheduleRules.isBossRound(r), "R" + r + " is a boss round");
-            check(PowerUpScheduleRules.dropsForRound(r, 1, 1).isEmpty(), "boss R" + r + " drops nothing (hit1/shop1)");
-            check(PowerUpScheduleRules.dropsForRound(r, 2, 3).isEmpty(), "boss R" + r + " drops nothing (hit2/shop3)");
+            check(PowerUpScheduleRules.dropsForRound(r, 1, 1, 1).isEmpty(),
+                    "boss R" + r + " drops nothing (ik1/ma1/shop1)");
+            check(PowerUpScheduleRules.dropsForRound(r, 2, 2, 3).isEmpty(),
+                    "boss R" + r + " drops nothing (ik2/ma2/shop3)");
         }
         check(!PowerUpScheduleRules.isBossRound(24), "R24 is not a boss round");
         check(!PowerUpScheduleRules.isBossRound(55), "R55 is not a boss round");
         check(!PowerUpScheduleRules.isBossRound(102), "R102 is not a boss round");
 
-        // --- Exact AA-table derived sets (also pins the R61–105 [remake] extrapolation).
+        // --- Exact sets (also pins the R61–105 [remake] extrapolation).
         eq(List.of(2, 5, 8, 11, 14, 17, 20, 23), PowerUpScheduleRules.instaKillRounds(1),
-                "Insta Kill pattern 1 rounds (AA table)");
-        eq(List.of(3, 6, 9, 12, 15, 18, 21, 24), PowerUpScheduleRules.instaKillRounds(2),
-                "Insta Kill pattern 2 rounds (AA table)");
+                "Insta Kill pattern 1 rounds (2..23, stops after R23)");
+        eq(List.of(3, 6, 9, 12, 15, 18, 21), PowerUpScheduleRules.instaKillRounds(2),
+                "Insta Kill pattern 2 rounds (3..21, stops after R21 — no R24)");
+        check(!PowerUpScheduleRules.instaKillRounds(1).contains(24),
+                "Insta Kill pattern 1 has no R24");
+        check(!PowerUpScheduleRules.instaKillRounds(2).contains(24),
+                "Insta Kill pattern 2 no longer contains R24");
         eq(List.of(2, 5, 8, 12, 16, 21, 26, 31, 36, 41, 46, 51, 61, 66, 71, 76, 81, 86, 91, 96, 102),
-                PowerUpScheduleRules.maxAmmoRounds(1), "Max Ammo pattern 1 rounds (+ R61–105 extrapolation)");
+                PowerUpScheduleRules.maxAmmoRounds(1),
+                "Max Ammo pattern 1 (early 2,5,8,12,16 then rounds ending 1/6; R102 explicit)");
         eq(List.of(3, 6, 9, 13, 17, 22, 27, 32, 37, 42, 47, 52, 62, 67, 72, 77, 82, 87, 92, 97, 102),
-                PowerUpScheduleRules.maxAmmoRounds(2), "Max Ammo pattern 2 rounds (+ R61–105 extrapolation)");
+                PowerUpScheduleRules.maxAmmoRounds(2),
+                "Max Ammo pattern 2 (early 3,6,9,13,17 then rounds ending 2/7; R102 explicit)");
         eq(List.of(5, 15, 45, 55, 65, 75, 85, 95, 105), PowerUpScheduleRules.shoppingSpreeRounds(1),
                 "Shopping Spree variant 1 (rounds ending in 5, no R25/R35)");
         eq(List.of(6, 16, 26, 36, 46, 66, 76, 86, 96), PowerUpScheduleRules.shoppingSpreeRounds(2),
@@ -1723,131 +1734,235 @@ public final class M4ComponentSelfTest {
         eq(List.of(7, 17, 27, 37, 47, 67, 77, 87, 97), PowerUpScheduleRules.shoppingSpreeRounds(3),
                 "Shopping Spree variant 3 (rounds ending in 7, no R57 boss)");
 
-        // --- dropsForRound cross-checks against the AA table's 秒杀/弹药/购物 labels.
+        // --- Formula checks against the user's authoritative ruling:
+        //   Max Ammo 1 = early 2,5,8,12,16 then every round ending in 1 or 6;
+        //   Max Ammo 2 = early 3,6,9,13,17 then every round ending in 2 or 7;
+        //   Shopping Spree 1/2/3 = every round ending in 5/6/7.
+        // Boss rounds never spawn, and R102 is the AA table's explicit Max Ammo round.
+        for (int round = PowerUpScheduleRules.MIN_ROUND; round <= PowerUpScheduleRules.MAX_ROUND; round++) {
+            if (PowerUpScheduleRules.isBossRound(round)) {
+                continue;
+            }
+            final boolean ma1 = round <= 16 ? List.of(2, 5, 8, 12, 16).contains(round)
+                    : round % 10 == 1 || round % 10 == 6;
+            final boolean ma2 = round <= 17 ? List.of(3, 6, 9, 13, 17).contains(round)
+                    : round % 10 == 2 || round % 10 == 7;
+            check(PowerUpScheduleRules.maxAmmoRounds(1).contains(round) == (ma1 || round == 102),
+                    "Max Ammo pattern 1 follows the 1/6 last-digit rule at R" + round);
+            check(PowerUpScheduleRules.maxAmmoRounds(2).contains(round) == (ma2 || round == 102),
+                    "Max Ammo pattern 2 follows the 2/7 last-digit rule at R" + round);
+            for (int shop = 1; shop <= 3; shop++) {
+                final int lastDigit = shop + 4; // variant 1 → 5, 2 → 6, 3 → 7
+                check(PowerUpScheduleRules.shoppingSpreeRounds(shop).contains(round)
+                                == (round % 10 == lastDigit),
+                        "Shopping Spree variant " + shop + " follows the last-digit rule at R" + round);
+            }
+        }
+
+        // --- dropsForRound cross-checks: each core item follows its OWN pattern.
         eq(List.of(PowerUpType.INSTA_KILL, PowerUpType.MAX_AMMO),
-                PowerUpScheduleRules.dropsForRound(2, 1, 1), "R2 hit1 = Insta Kill + Max Ammo");
+                PowerUpScheduleRules.dropsForRound(2, 1, 1, 1), "R2 ik1/ma1 = Insta Kill + Max Ammo");
         eq(List.of(PowerUpType.INSTA_KILL, PowerUpType.MAX_AMMO),
-                PowerUpScheduleRules.dropsForRound(3, 2, 1), "R3 hit2 = Insta Kill + Max Ammo");
+                PowerUpScheduleRules.dropsForRound(3, 2, 2, 1), "R3 ik2/ma2 = Insta Kill + Max Ammo");
         eq(List.of(PowerUpType.INSTA_KILL, PowerUpType.MAX_AMMO, PowerUpType.SHOPPING_SPREE),
-                PowerUpScheduleRules.dropsForRound(5, 1, 1), "R5 hit1/shop1 = Insta Kill + Max Ammo + Shopping Spree");
+                PowerUpScheduleRules.dropsForRound(5, 1, 1, 1),
+                "R5 ik1/ma1/shop1 = Insta Kill + Max Ammo + Shopping Spree");
         eq(List.of(PowerUpType.INSTA_KILL, PowerUpType.MAX_AMMO, PowerUpType.SHOPPING_SPREE),
-                PowerUpScheduleRules.dropsForRound(6, 2, 2), "R6 hit2/shop2 = Insta Kill + Max Ammo + Shopping Spree");
+                PowerUpScheduleRules.dropsForRound(6, 2, 2, 2),
+                "R6 ik2/ma2/shop2 = Insta Kill + Max Ammo + Shopping Spree");
         eq(List.of(PowerUpType.SHOPPING_SPREE),
-                PowerUpScheduleRules.dropsForRound(7, 1, 3), "R7 is Shopping Spree only (variant 3)");
-        eq(List.of(), PowerUpScheduleRules.dropsForRound(7, 1, 1), "R7 has nothing under shopping variant 1");
-        eq(List.of(PowerUpType.INSTA_KILL), PowerUpScheduleRules.dropsForRound(11, 1, 1), "R11 hit1 = Insta Kill only");
-        eq(List.of(PowerUpType.MAX_AMMO), PowerUpScheduleRules.dropsForRound(12, 1, 1), "R12 hit1 = Max Ammo only");
-        eq(List.of(PowerUpType.INSTA_KILL), PowerUpScheduleRules.dropsForRound(12, 2, 1), "R12 hit2 = Insta Kill only");
-        eq(List.of(PowerUpType.MAX_AMMO), PowerUpScheduleRules.dropsForRound(13, 2, 1), "R13 hit2 = Max Ammo only");
-        eq(List.of(PowerUpType.INSTA_KILL), PowerUpScheduleRules.dropsForRound(14, 1, 1), "R14 hit1 = Insta Kill only");
+                PowerUpScheduleRules.dropsForRound(7, 1, 1, 3), "R7 ik1/ma1/shop3 = Shopping Spree only");
+        eq(List.of(), PowerUpScheduleRules.dropsForRound(7, 1, 1, 1),
+                "R7 has nothing under shopping variant 1");
+        // Independent rolls: Insta Kill and Max Ammo no longer share a hitPattern.
+        eq(List.of(PowerUpType.INSTA_KILL, PowerUpType.MAX_AMMO),
+                PowerUpScheduleRules.dropsForRound(12, 2, 1, 1),
+                "R12 ik2/ma1 = Insta Kill + Max Ammo (IK and Max Ammo lock independently)");
+        eq(List.of(PowerUpType.MAX_AMMO), PowerUpScheduleRules.dropsForRound(12, 1, 1, 1),
+                "R12 ik1/ma1 = Max Ammo only");
+        eq(List.of(PowerUpType.INSTA_KILL), PowerUpScheduleRules.dropsForRound(12, 2, 2, 1),
+                "R12 ik2/ma2 = Insta Kill only");
+        eq(List.of(PowerUpType.MAX_AMMO), PowerUpScheduleRules.dropsForRound(13, 1, 2, 1),
+                "R13 ik1/ma2 = Max Ammo only");
+        eq(List.of(PowerUpType.INSTA_KILL), PowerUpScheduleRules.dropsForRound(14, 1, 1, 1),
+                "R14 ik1/ma1 = Insta Kill only");
         eq(List.of(PowerUpType.INSTA_KILL, PowerUpType.SHOPPING_SPREE),
-                PowerUpScheduleRules.dropsForRound(15, 2, 1), "R15 hit2/shop1 = Insta Kill + Shopping Spree");
+                PowerUpScheduleRules.dropsForRound(15, 2, 2, 1),
+                "R15 ik2/ma2/shop1 = Insta Kill + Shopping Spree");
         eq(List.of(PowerUpType.MAX_AMMO, PowerUpType.SHOPPING_SPREE),
-                PowerUpScheduleRules.dropsForRound(16, 1, 2), "R16 hit1/shop2 = Max Ammo + Shopping Spree");
-        eq(List.of(PowerUpType.INSTA_KILL, PowerUpType.SHOPPING_SPREE),
-                PowerUpScheduleRules.dropsForRound(17, 1, 3), "R17 hit1/shop3 = Insta Kill + Shopping Spree");
+                PowerUpScheduleRules.dropsForRound(16, 1, 1, 2),
+                "R16 ik1/ma1/shop2 = Max Ammo + Shopping Spree");
+        eq(List.of(PowerUpType.INSTA_KILL, PowerUpType.MAX_AMMO, PowerUpType.SHOPPING_SPREE),
+                PowerUpScheduleRules.dropsForRound(17, 1, 2, 3),
+                "R17 ik1/ma2/shop3 = Insta Kill + Max Ammo + Shopping Spree (independent patterns)");
         eq(List.of(PowerUpType.MAX_AMMO, PowerUpType.SHOPPING_SPREE),
-                PowerUpScheduleRules.dropsForRound(17, 2, 3), "R17 hit2/shop3 = Max Ammo + Shopping Spree");
-        eq(List.of(PowerUpType.MAX_AMMO), PowerUpScheduleRules.dropsForRound(21, 1, 1), "R21 hit1 = Max Ammo only");
-        eq(List.of(PowerUpType.INSTA_KILL), PowerUpScheduleRules.dropsForRound(21, 2, 1), "R21 hit2 = Insta Kill only");
-        eq(List.of(PowerUpType.INSTA_KILL), PowerUpScheduleRules.dropsForRound(24, 2, 1), "R24 hit2 = Insta Kill only");
-        eq(List.of(PowerUpType.MAX_AMMO), PowerUpScheduleRules.dropsForRound(26, 1, 1), "R26 hit1 = Max Ammo only");
+                PowerUpScheduleRules.dropsForRound(17, 2, 2, 3),
+                "R17 ik2/ma2/shop3 = Max Ammo + Shopping Spree (IK pattern 2 has no R17)");
+        eq(List.of(PowerUpType.MAX_AMMO), PowerUpScheduleRules.dropsForRound(21, 1, 1, 1),
+                "R21 ik1/ma1 = Max Ammo only");
+        eq(List.of(PowerUpType.INSTA_KILL), PowerUpScheduleRules.dropsForRound(21, 2, 2, 1),
+                "R21 ik2/ma2 = Insta Kill only (last Insta Kill of pattern 2)");
+        eq(List.of(PowerUpType.INSTA_KILL, PowerUpType.MAX_AMMO),
+                PowerUpScheduleRules.dropsForRound(21, 2, 1, 1),
+                "R21 ik2/ma1 = Insta Kill + Max Ammo (independent patterns)");
+        eq(List.of(), PowerUpScheduleRules.dropsForRound(24, 2, 2, 1),
+                "R24 ik2/ma2 = nothing (Insta Kill pattern 2 stops after R21)");
+        eq(List.of(PowerUpType.MAX_AMMO), PowerUpScheduleRules.dropsForRound(26, 1, 1, 1),
+                "R26 ik1/ma1 = Max Ammo only");
         eq(List.of(PowerUpType.MAX_AMMO, PowerUpType.SHOPPING_SPREE),
-                PowerUpScheduleRules.dropsForRound(26, 1, 2), "R26 hit1/shop2 = Max Ammo + Shopping Spree");
+                PowerUpScheduleRules.dropsForRound(26, 1, 1, 2),
+                "R26 ik1/ma1/shop2 = Max Ammo + Shopping Spree");
         eq(List.of(PowerUpType.MAX_AMMO, PowerUpType.SHOPPING_SPREE),
-                PowerUpScheduleRules.dropsForRound(27, 2, 3), "R27 hit2/shop3 = Max Ammo + Shopping Spree");
-        eq(List.of(PowerUpType.MAX_AMMO), PowerUpScheduleRules.dropsForRound(31, 1, 1), "R31 hit1 = Max Ammo only");
-        eq(List.of(PowerUpType.MAX_AMMO), PowerUpScheduleRules.dropsForRound(32, 2, 1), "R32 hit2 = Max Ammo only");
-        eq(List.of(PowerUpType.MAX_AMMO), PowerUpScheduleRules.dropsForRound(41, 1, 1), "R41 hit1 = Max Ammo only");
+                PowerUpScheduleRules.dropsForRound(27, 2, 2, 3),
+                "R27 ik2/ma2/shop3 = Max Ammo + Shopping Spree");
+        eq(List.of(PowerUpType.MAX_AMMO), PowerUpScheduleRules.dropsForRound(31, 1, 1, 1),
+                "R31 ik1/ma1 = Max Ammo only");
+        eq(List.of(PowerUpType.MAX_AMMO), PowerUpScheduleRules.dropsForRound(32, 2, 2, 1),
+                "R32 ik2/ma2 = Max Ammo only");
+        eq(List.of(PowerUpType.MAX_AMMO), PowerUpScheduleRules.dropsForRound(41, 1, 1, 1),
+                "R41 ik1/ma1 = Max Ammo only");
         eq(List.of(PowerUpType.MAX_AMMO, PowerUpType.SHOPPING_SPREE),
-                PowerUpScheduleRules.dropsForRound(47, 2, 3), "R47 hit2/shop3 = Max Ammo + Shopping Spree");
-        eq(List.of(PowerUpType.SHOPPING_SPREE), PowerUpScheduleRules.dropsForRound(45, 1, 1),
-                "R45 = Shopping Spree variant 1 only");
-        eq(List.of(PowerUpType.SHOPPING_SPREE), PowerUpScheduleRules.dropsForRound(45, 2, 1),
-                "R45 hit2 = Shopping Spree only (no Insta Kill after R24)");
-        eq(List.of(), PowerUpScheduleRules.dropsForRound(48, 1, 1), "R48 has no scheduled power-up");
-        eq(List.of(), PowerUpScheduleRules.dropsForRound(52, 1, 1), "R52 hit1 = nothing");
-        eq(List.of(PowerUpType.MAX_AMMO), PowerUpScheduleRules.dropsForRound(52, 2, 1), "R52 hit2 = Max Ammo only");
+                PowerUpScheduleRules.dropsForRound(47, 2, 2, 3),
+                "R47 ik2/ma2/shop3 = Max Ammo + Shopping Spree");
+        eq(List.of(PowerUpType.SHOPPING_SPREE), PowerUpScheduleRules.dropsForRound(45, 1, 1, 1),
+                "R45 ik1/ma1/shop1 = Shopping Spree only");
+        eq(List.of(PowerUpType.SHOPPING_SPREE), PowerUpScheduleRules.dropsForRound(45, 2, 2, 1),
+                "R45 ik2/ma2/shop1 = Shopping Spree only (no Insta Kill after R21)");
+        eq(List.of(), PowerUpScheduleRules.dropsForRound(48, 1, 1, 1),
+                "R48 has no scheduled power-up");
+        eq(List.of(), PowerUpScheduleRules.dropsForRound(52, 1, 1, 1), "R52 ik1/ma1 = nothing");
+        eq(List.of(PowerUpType.MAX_AMMO), PowerUpScheduleRules.dropsForRound(52, 2, 2, 1),
+                "R52 ik2/ma2 = Max Ammo only");
 
         // --- R61–105 [remake] extrapolation.
-        eq(List.of(PowerUpType.MAX_AMMO), PowerUpScheduleRules.dropsForRound(61, 1, 1), "R61 hit1 = extrapolated Max Ammo");
-        eq(List.of(PowerUpType.MAX_AMMO), PowerUpScheduleRules.dropsForRound(62, 2, 1), "R62 hit2 = extrapolated Max Ammo");
-        eq(List.of(PowerUpType.MAX_AMMO), PowerUpScheduleRules.dropsForRound(66, 1, 1), "R66 hit1 = extrapolated Max Ammo");
+        eq(List.of(PowerUpType.MAX_AMMO), PowerUpScheduleRules.dropsForRound(61, 1, 1, 1),
+                "R61 ik1/ma1 = extrapolated Max Ammo");
+        eq(List.of(PowerUpType.MAX_AMMO), PowerUpScheduleRules.dropsForRound(62, 2, 2, 1),
+                "R62 ik2/ma2 = extrapolated Max Ammo");
+        eq(List.of(PowerUpType.MAX_AMMO), PowerUpScheduleRules.dropsForRound(66, 1, 1, 1),
+                "R66 ik1/ma1 = extrapolated Max Ammo");
         eq(List.of(PowerUpType.MAX_AMMO, PowerUpType.SHOPPING_SPREE),
-                PowerUpScheduleRules.dropsForRound(66, 1, 2), "R66 hit1/shop2 = Max Ammo + Shopping Spree");
-        eq(List.of(PowerUpType.SHOPPING_SPREE), PowerUpScheduleRules.dropsForRound(66, 2, 2),
-                "R66 hit2/shop2 = Shopping Spree only");
+                PowerUpScheduleRules.dropsForRound(66, 1, 1, 2),
+                "R66 ik1/ma1/shop2 = Max Ammo + Shopping Spree");
+        eq(List.of(PowerUpType.SHOPPING_SPREE), PowerUpScheduleRules.dropsForRound(66, 2, 2, 2),
+                "R66 ik2/ma2/shop2 = Shopping Spree only");
         eq(List.of(PowerUpType.MAX_AMMO, PowerUpType.SHOPPING_SPREE),
-                PowerUpScheduleRules.dropsForRound(67, 2, 3), "R67 hit2/shop3 = Max Ammo + Shopping Spree");
-        eq(List.of(PowerUpType.MAX_AMMO), PowerUpScheduleRules.dropsForRound(96, 1, 1), "R96 hit1 = extrapolated Max Ammo");
-        eq(List.of(PowerUpType.MAX_AMMO), PowerUpScheduleRules.dropsForRound(97, 2, 1), "R97 hit2 = extrapolated Max Ammo");
-        eq(List.of(PowerUpType.MAX_AMMO), PowerUpScheduleRules.dropsForRound(102, 1, 1), "R102 explicit Max Ammo (hit1)");
-        eq(List.of(PowerUpType.MAX_AMMO), PowerUpScheduleRules.dropsForRound(102, 2, 1), "R102 explicit Max Ammo (hit2)");
-        eq(List.of(PowerUpType.SHOPPING_SPREE), PowerUpScheduleRules.dropsForRound(55, 1, 1),
+                PowerUpScheduleRules.dropsForRound(67, 2, 2, 3),
+                "R67 ik2/ma2/shop3 = Max Ammo + Shopping Spree");
+        eq(List.of(PowerUpType.MAX_AMMO), PowerUpScheduleRules.dropsForRound(96, 1, 1, 1),
+                "R96 ik1/ma1 = extrapolated Max Ammo");
+        eq(List.of(PowerUpType.MAX_AMMO), PowerUpScheduleRules.dropsForRound(97, 2, 2, 1),
+                "R97 ik2/ma2 = extrapolated Max Ammo");
+        eq(List.of(PowerUpType.MAX_AMMO), PowerUpScheduleRules.dropsForRound(102, 1, 1, 1),
+                "R102 explicit Max Ammo (ik1/ma1)");
+        eq(List.of(PowerUpType.MAX_AMMO), PowerUpScheduleRules.dropsForRound(102, 2, 2, 1),
+                "R102 explicit Max Ammo (ik2/ma2)");
+        eq(List.of(PowerUpType.SHOPPING_SPREE), PowerUpScheduleRules.dropsForRound(55, 1, 1, 1),
                 "R55 = Shopping Spree variant 1 (Fandom last-digit rule, [remake])");
-        eq(List.of(PowerUpType.SHOPPING_SPREE), PowerUpScheduleRules.dropsForRound(105, 1, 1),
+        eq(List.of(PowerUpType.SHOPPING_SPREE), PowerUpScheduleRules.dropsForRound(105, 1, 1, 1),
                 "R105 = Shopping Spree variant 1 (last-digit rule, [remake])");
-        eq(List.of(), PowerUpScheduleRules.dropsForRound(101, 1, 1), "R101 World Ender boss round = nothing");
-        eq(List.of(PowerUpType.SHOPPING_SPREE), PowerUpScheduleRules.dropsForRound(75, 2, 1),
-                "R75 hit2 = Shopping Spree variant 1 only");
+        eq(List.of(), PowerUpScheduleRules.dropsForRound(101, 1, 1, 1),
+                "R101 World Ender boss round = nothing");
+        eq(List.of(PowerUpType.SHOPPING_SPREE), PowerUpScheduleRules.dropsForRound(75, 2, 2, 1),
+                "R75 ik2/ma2/shop1 = Shopping Spree variant 1 only");
 
-        // --- Fixed schedule boundary: only IK / Max Ammo / Shopping Spree; no IK after R24;
-        // Double Gold / Carpenter / Bonus Gold are never scheduled; no duplicates.
+        // --- Fixed schedule boundary: only IK / Max Ammo / Shopping Spree; no
+        // Insta Kill after R21 for pattern 2 or after R23 for any pattern;
+        // R24 is empty; Double Gold / Carpenter / Bonus Gold are never
+        // scheduled; no duplicates.
         final java.util.Set<PowerUpType> allowed = java.util.EnumSet.of(
                 PowerUpType.INSTA_KILL, PowerUpType.MAX_AMMO, PowerUpType.SHOPPING_SPREE);
         for (int round = PowerUpScheduleRules.MIN_ROUND; round <= PowerUpScheduleRules.MAX_ROUND; round++) {
-            for (int hit = 1; hit <= 2; hit++) {
-                for (int shop = 1; shop <= 3; shop++) {
-                    final List<PowerUpType> drops = PowerUpScheduleRules.dropsForRound(round, hit, shop);
-                    if (PowerUpScheduleRules.isBossRound(round)) {
-                        check(drops.isEmpty(), "boss round R" + round + " never schedules drops");
-                    }
-                    check(allowed.containsAll(drops), "R" + round + " only schedules IK/MA/SS");
-                    check(java.util.Set.copyOf(drops).size() == drops.size(), "R" + round + " drops are duplicate-free");
-                    if (round > 24) {
-                        check(!drops.contains(PowerUpType.INSTA_KILL), "no Insta Kill after R24 (R" + round + ")");
+            for (int ik = 1; ik <= 2; ik++) {
+                for (int ma = 1; ma <= 2; ma++) {
+                    for (int shop = 1; shop <= 3; shop++) {
+                        final List<PowerUpType> drops =
+                                PowerUpScheduleRules.dropsForRound(round, ik, ma, shop);
+                        if (PowerUpScheduleRules.isBossRound(round)) {
+                            check(drops.isEmpty(), "boss round R" + round + " never schedules drops");
+                        }
+                        check(allowed.containsAll(drops), "R" + round + " only schedules IK/MA/SS");
+                        check(java.util.Set.copyOf(drops).size() == drops.size(),
+                                "R" + round + " drops are duplicate-free");
+                        if (ik == 2 && round > 21) {
+                            check(!drops.contains(PowerUpType.INSTA_KILL),
+                                    "no Insta Kill after R21 for pattern 2 (R" + round + ")");
+                        }
+                        if (round > 23) {
+                            check(!drops.contains(PowerUpType.INSTA_KILL),
+                                    "no Insta Kill after R23 (R" + round + ")");
+                        }
+                        if (round == 24) {
+                            check(drops.isEmpty(), "R24 schedules nothing (ik" + ik + "/ma" + ma
+                                    + "/shop" + shop + ")");
+                        }
                     }
                 }
             }
         }
-        check(PowerUpScheduleRules.dropsForRound(0, 1, 1).isEmpty(), "R0 schedules nothing");
-        check(PowerUpScheduleRules.dropsForRound(106, 1, 1).isEmpty(), "R106 schedules nothing");
+        check(PowerUpScheduleRules.dropsForRound(0, 1, 1, 1).isEmpty(), "R0 schedules nothing");
+        check(PowerUpScheduleRules.dropsForRound(106, 1, 1, 1).isEmpty(), "R106 schedules nothing");
 
-        // --- Locked pattern roll: ranges, all variants reachable, validation.
-        boolean sawHit1 = false;
-        boolean sawHit2 = false;
-        boolean sawShop1 = false;
-        boolean sawShop2 = false;
-        boolean sawShop3 = false;
+        // --- Locked pattern roll: ranges, all 12 combinations reachable, validation.
+        final boolean[][][] seen = new boolean[2][2][3];
         final java.util.Random random = new java.util.Random(20261220L);
-        for (int i = 0; i < 64; i++) {
+        for (int i = 0; i < 96; i++) {
             final PowerUpScheduleRules.Pattern pattern = PowerUpScheduleRules.rollPattern(random);
-            check(pattern.hitPattern() >= 1 && pattern.hitPattern() <= 2, "rolled hit pattern is 1 or 2");
+            check(pattern.instaKillPattern() >= 1 && pattern.instaKillPattern() <= 2,
+                    "rolled instaKillPattern is 1 or 2");
+            check(pattern.maxAmmoPattern() >= 1 && pattern.maxAmmoPattern() <= 2,
+                    "rolled maxAmmoPattern is 1 or 2");
             check(pattern.shoppingPattern() >= 1 && pattern.shoppingPattern() <= 3,
-                    "rolled shopping pattern is 1..3");
-            sawHit1 |= pattern.hitPattern() == 1;
-            sawHit2 |= pattern.hitPattern() == 2;
-            sawShop1 |= pattern.shoppingPattern() == 1;
-            sawShop2 |= pattern.shoppingPattern() == 2;
-            sawShop3 |= pattern.shoppingPattern() == 3;
-            for (final int r : new int[]{5, 6, 17, 45, 66, 102}) {
+                    "rolled shoppingPattern is 1..3");
+            seen[pattern.instaKillPattern() - 1][pattern.maxAmmoPattern() - 1]
+                    [pattern.shoppingPattern() - 1] = true;
+            for (final int r : new int[]{2, 12, 17, 24, 66, 102}) {
                 eq(PowerUpScheduleRules.dropsForRound(r, pattern),
-                        PowerUpScheduleRules.dropsForRound(r, pattern.hitPattern(), pattern.shoppingPattern()),
-                        "Pattern overload matches the 3-arg form (R" + r + ")");
+                        PowerUpScheduleRules.dropsForRound(r, pattern.instaKillPattern(),
+                                pattern.maxAmmoPattern(), pattern.shoppingPattern()),
+                        "Pattern overload matches the 4-arg form (R" + r + ")");
             }
         }
-        check(sawHit1 && sawHit2, "roll reaches both hit patterns");
-        check(sawShop1 && sawShop2 && sawShop3, "roll reaches all three shopping variants");
-        expectThrows(IllegalArgumentException.class, () -> new PowerUpScheduleRules.Pattern(0, 1),
-                "hit pattern 0 rejected");
-        expectThrows(IllegalArgumentException.class, () -> new PowerUpScheduleRules.Pattern(3, 1),
-                "hit pattern 3 rejected");
-        expectThrows(IllegalArgumentException.class, () -> new PowerUpScheduleRules.Pattern(1, 4),
-                "shopping pattern 4 rejected");
+        for (int ik = 0; ik < 2; ik++) {
+            for (int ma = 0; ma < 2; ma++) {
+                for (int shop = 0; shop < 3; shop++) {
+                    check(seen[ik][ma][shop], "roll reaches ik" + (ik + 1) + "/ma" + (ma + 1)
+                            + "/shop" + (shop + 1));
+                }
+            }
+        }
+        expectThrows(IllegalArgumentException.class, () -> new PowerUpScheduleRules.Pattern(0, 1, 1),
+                "instaKillPattern 0 rejected");
+        expectThrows(IllegalArgumentException.class, () -> new PowerUpScheduleRules.Pattern(3, 1, 1),
+                "instaKillPattern 3 rejected");
+        expectThrows(IllegalArgumentException.class, () -> new PowerUpScheduleRules.Pattern(1, 0, 1),
+                "maxAmmoPattern 0 rejected");
+        expectThrows(IllegalArgumentException.class, () -> new PowerUpScheduleRules.Pattern(1, 3, 1),
+                "maxAmmoPattern 3 rejected");
+        expectThrows(IllegalArgumentException.class, () -> new PowerUpScheduleRules.Pattern(1, 1, 0),
+                "shoppingPattern 0 rejected");
+        expectThrows(IllegalArgumentException.class, () -> new PowerUpScheduleRules.Pattern(1, 1, 4),
+                "shoppingPattern 4 rejected");
+        expectThrows(IllegalArgumentException.class, () -> PowerUpScheduleRules.instaKillRounds(0),
+                "instaKillRounds(0) rejected");
         expectThrows(IllegalArgumentException.class, () -> PowerUpScheduleRules.instaKillRounds(3),
                 "instaKillRounds(3) rejected");
+        expectThrows(IllegalArgumentException.class, () -> PowerUpScheduleRules.maxAmmoRounds(0),
+                "maxAmmoRounds(0) rejected");
+        expectThrows(IllegalArgumentException.class, () -> PowerUpScheduleRules.maxAmmoRounds(3),
+                "maxAmmoRounds(3) rejected");
         expectThrows(IllegalArgumentException.class, () -> PowerUpScheduleRules.shoppingSpreeRounds(0),
                 "shoppingSpreeRounds(0) rejected");
+        expectThrows(IllegalArgumentException.class, () -> PowerUpScheduleRules.shoppingSpreeRounds(4),
+                "shoppingSpreeRounds(4) rejected");
+        expectThrows(IllegalArgumentException.class, () -> PowerUpScheduleRules.dropsForRound(2, null),
+                "dropsForRound(round, null) rejected");
+        expectThrows(IllegalArgumentException.class, () -> PowerUpScheduleRules.dropsForRound(2, 3, 1, 1),
+                "dropsForRound with instaKillPattern 3 rejected");
+        expectThrows(IllegalArgumentException.class, () -> PowerUpScheduleRules.dropsForRound(2, 1, 3, 1),
+                "dropsForRound with maxAmmoPattern 3 rejected");
+        expectThrows(IllegalArgumentException.class, () -> PowerUpScheduleRules.dropsForRound(2, 1, 1, 4),
+                "dropsForRound with shoppingPattern 4 rejected");
         expectThrows(IllegalArgumentException.class, () -> PowerUpScheduleRules.rollPattern(null),
                 "rollPattern(null) rejected");
     }

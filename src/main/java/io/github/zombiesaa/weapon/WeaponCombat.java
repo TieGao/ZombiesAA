@@ -30,6 +30,7 @@ import io.github.zombiesaa.map.MapLoader;
 import io.github.zombiesaa.map.RoundDefinition;
 import io.github.zombiesaa.map.SpawnPointDefinition;
 import io.github.zombiesaa.map.SpawnPos;
+import io.github.zombiesaa.map.VendingInteractionRules;
 import io.github.zombiesaa.map.WindowDefinition;
 import io.github.zombiesaa.weapon.HeldFireCadence;
 import io.github.zombiesaa.weapon.WeaponItemFactory;
@@ -166,7 +167,9 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
      * 1-tick task: writes the current magazine ammo into each weapon item's
      * stack count (the number rendered on the hotbar slot, matching Hypixel's
      * "ammo from weapon quantity" display) and drives the held weapon's
-     * vanilla durability bar as the reload completion animation.
+     * vanilla durability bar: the reload completion fill while reloading and
+     * the empty/red max-1 "out of ammo" bar when a firearm's magazine is empty
+     * (see {@link #weaponBarDamage}).
      */
     /** Counts 1-tick task runs; the rainbow armour palette advances every 2 ticks (100 ms). */
     private int rainbowArmorTickCounter;
@@ -249,13 +252,18 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
      * touched. The item count is the current magazine (infinite/melee weapons
      * stay at 1; a 0-round magazine is clamped to 1 because Minecraft cannot
      * render a zero-count stack -- HUD text still shows the exact 0/reserve).
-     * Damage is 0 (bar hidden) outside a reload; during a reload it runs from
-     * max-1 down to 1, making the durability bar fill from empty to full as
-     * the reload progresses. The bar is updated for EVERY hotbar weapon whose
-     * own state is reloading -- including weapons temporarily switched away
-     * from -- so the fill bar stays visible in its slot and continues to
-     * completion instead of disappearing when another item is held. The bar
-     * vanishes when that weapon's reload reaches 100% and damage returns to 0.
+     * Damage follows {@link #weaponBarDamage}: 0 (bar hidden) while the
+     * magazine holds rounds; during a reload it runs from max-1 down to 1,
+     * making the durability bar fill from empty to full as the reload
+     * progresses; once the reload completes (and is settled) it returns to 0;
+     * and a firearm whose magazine is empty while it is NOT reloading shows
+     * the out-of-ammo bar at max-1 (empty/red), including when the reserve is
+     * also 0. The bar is updated for EVERY hotbar weapon -- including weapons
+     * temporarily switched away from -- so both the reload fill bar and the
+     * out-of-ammo bar stay visible in their own slot. Buying/refilling/
+     * upgrading a weapon gives a fresh item with a full magazine (damage 0),
+     * and the lobby snapshot restore puts the pre-session items back, so the
+     * out-of-ammo bar never survives a refill, upgrade or session cleanup.
      */
     protected void syncWeaponItems(final Player player, final GamePlayer gp, final long now) {
         for (int slot = 0; slot < 9; slot++) {
@@ -273,13 +281,7 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
             }
             final int desiredAmount = type.isInfiniteAmmo()
                     ? 1 : Math.max(1, Math.min(64, state.getAmmoInMagazine()));
-            int desiredDamage = 0;
-            if (state.isReloading(now) && type.getReloadMillis() > 0L) {
-                final long remaining = state.getReloadRemainingMillis(now);
-                final double progress = 1.0 - Math.min(1.0,
-                        Math.max(0.0, (double) remaining / (double) type.getReloadMillis()));
-                desiredDamage = reloadBarDamage(item, progress);
-            }
+            final int desiredDamage = weaponBarDamage(type, state, now, item);
             if (item.getAmount() == desiredAmount && currentItemDamage(item) == desiredDamage) {
                 continue;
             }
@@ -318,6 +320,88 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
         final double p = Math.min(1.0, Math.max(0.0, progress));
         final int damage = (int) Math.round((max - 1) * (1.0 - p));
         return Math.max(1, Math.min(max - 1, damage));
+    }
+
+    /**
+     * Desired durability damage for one tagged weapon item at {@code now} --
+     * the single pure rule behind {@link #syncWeaponItems}. Never mutates
+     * {@code state} or {@code item}.
+     *
+     * <ul>
+     *   <li>Reloading (and the weapon actually has a reload time): the reload
+     *       fill bar, {@link #reloadBarDamage(ItemStack, double)} from max-1 at
+     *       progress 0 down to 1 at progress 1.</li>
+     *   <li>Firearm with an empty magazine that is not reloading (reserve 0,
+     *       or an idle empty gun that still has reserve): the out-of-ammo bar
+     *       {@link #emptyMagazineBarDamage(ItemStack)} = max-1, i.e. the bar
+     *       completely empty/red (the "-1 durability" effect). A reload that
+     *       has reached its completion time but has not been settled yet is
+     *       excluded: see {@link #reloadSettlementPending}.</li>
+     *   <li>Everything else (magazine &gt; 0, melee Knife/Puncher, materials
+     *       without durability): 0, the bar hidden.</li>
+     * </ul>
+     */
+    public static int weaponBarDamage(final WeaponType type, final WeaponState state,
+                                      final long now, final ItemStack item) {
+        if (type == null || state == null || item == null) {
+            return 0;
+        }
+        if (state.isReloading(now)) {
+            if (type.getReloadMillis() <= 0L) {
+                return 0;
+            }
+            final long remaining = state.getReloadRemainingMillis(now);
+            final double progress = 1.0 - Math.min(1.0,
+                    Math.max(0.0, (double) remaining / (double) type.getReloadMillis()));
+            return reloadBarDamage(item, progress);
+        }
+        if (type.isFirearm() && state.getAmmoInMagazine() <= 0
+                && !reloadSettlementPending(state, now)) {
+            return emptyMagazineBarDamage(item);
+        }
+        return 0;
+    }
+
+    /**
+     * Durability damage for the out-of-ammo bar: a firearm with an empty
+     * magazine shows the bar completely empty -- damage {@code max-1}
+     * (remaining durability 1), the same look the reload fill animation starts
+     * from at progress 0 ("-1 durability" effect). Materials without a usable
+     * durability bar ({@code max <= 1}) return 0 so they are never touched;
+     * {@code null} also returns 0. Pure helper: only the item's material is
+     * read, no state is modified. The firearm-only rule (melee Knife/Puncher
+     * never get a bar) lives in {@link #weaponBarDamage}; this helper is just
+     * the item-only max-1 mapping, mirroring
+     * {@link #reloadBarDamage(ItemStack, double)} at progress 0.
+     */
+    public static int emptyMagazineBarDamage(final ItemStack item) {
+        if (item == null) {
+            return 0;
+        }
+        return reloadBarDamage(item, 0.0);
+    }
+
+    /**
+     * True only for the short window in which an empty-magazine firearm's
+     * reload has already reached its completion time but
+     * {@link WeaponState#tick(long)} has not settled it yet. Settlement runs on
+     * the 10-tick HUD task ({@code tickSession}) while
+     * {@link #syncWeaponItems} runs every tick, so for a few ticks
+     * {@link WeaponState#isReloading(long)} already reports {@code false}
+     * while {@link WeaponState#getAmmoInMagazine()} still reads 0. Those ticks
+     * must keep the bar hidden (damage 0) instead of flashing the out-of-ammo
+     * max-1 bar just before the reloaded rounds arrive.
+     *
+     * <p>Uses pure queries only: with an empty magazine and positive reserve,
+     * {@link WeaponState#canReload(long)} is {@code true} for a truly idle
+     * weapon and {@code false} once a due reload is evaluated as settled
+     * (settlement fills the magazine and/or spends the remaining reserve).</p>
+     */
+    private static boolean reloadSettlementPending(final WeaponState state, final long now) {
+        return !state.isReloading(now)
+                && state.getAmmoInMagazine() <= 0
+                && state.getReserveAmmo() > 0
+                && !state.canReload(now);
     }
 
     // ------------------------------------------------------------- interaction
@@ -362,6 +446,19 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
         player.sendMessage(Component.text("Right-click the armor stand to buy armor.", NamedTextColor.YELLOW));
     }
 
+    /**
+     * 2026-12-20 user feedback (“贩卖机交互范围太大，玩家角落会被一直开界面”):
+     * the Perk Vending Machine is an area trigger, so a valid block click alone
+     * is not enough — the player must also stand in front of the panel. Side
+     * and back clicks stay cancelled (no vanilla interaction) but never open
+     * the vending menu. See {@link VendingInteractionRules} for the +Z formula.
+     */
+    private boolean canUseVendingMachine(final Player player, final ComponentDefinition component) {
+        return component.type() != ComponentType.PERK_VENDING
+                || VendingInteractionRules.isInFront(component.trigger(),
+                        player.getX(), player.getY(), player.getZ());
+    }
+
     public void handleInteract(final PlayerInteractEvent event) {
         if (session == null || cleaningUp) {
             return;
@@ -402,6 +499,9 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
                         hintArmorStandPurchase(player);
                         return;
                     }
+                    if (!canUseVendingMachine(player, component.get())) {
+                        return;
+                    }
                     m4Runtime.handleComponentClick(player, gp, component.get());
                     return;
                 }
@@ -416,6 +516,9 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
                         // Same rule for the real Park Entrance armor shop's
                         // radius-3 area trigger: no more buying from thin air.
                         hintArmorStandPurchase(player);
+                        return;
+                    }
+                    if (!canUseVendingMachine(player, nearby.get())) {
                         return;
                     }
                     m4Runtime.handleComponentClick(player, gp, nearby.get());
@@ -911,9 +1014,11 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
 
     /**
      * Called at HIGHEST priority for item durability changes. Weapon items use
-     * their durability bar exclusively for the reload completion animation, so
-     * ordinary melee use (Puncher/Knife) and any other source must not consume
-     * or break that bar.
+     * their durability bar exclusively for runtime-driven visuals (the reload
+     * fill animation and the out-of-ammo empty bar written by
+     * {@link #syncWeaponItems}), so ordinary melee use (Puncher/Knife) and any
+     * other source must not consume or break that bar: real durability loss is
+     * still cancelled here.
      */
     public void handlePlayerItemDamage(final PlayerItemDamageEvent event) {
         if (session == null || cleaningUp) {

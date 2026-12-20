@@ -5,50 +5,64 @@ import java.util.List;
 import java.util.random.RandomGenerator;
 
 /**
- * Alien Arcadium's <b>fixed-round power-up schedule</b> (gaps G-20/G-21).
+ * Alien Arcadium's <b>fixed-round power-up schedule</b> (gaps G-20/G-21,
+ * revised by the user's 2026-12-20 15:0x authoritative ruling from
+ * NoMoreZombies {@code powerup_patterns.json} / {@code PowerupDetect.java} and
+ * ShowSpawnTime {@code PowerupPredict}).
  * Pure JDK only: the M4 self-test loads this class without the Paper API.
  *
- * <p>Source of truth: {@code 02_数值表/AA全回合刷怪表.md} (the AA-specific
- * per-round note column, R1–R60, ~30 rows with {@code 秒杀 / 弹药 / 购物狂欢
- * （规律N）}); <b>not</b> the Dead End table. The per-item "(规律N)" labels
- * were cross-checked row by row against the derived sets below: for every
- * annotated round, the items listed for pattern N equal exactly the items the
- * pattern-N sets below put in that round. See
- * {@code verify/2026-12-20_powerup_schedule.md} for the full derivation table.</p>
+ * <p>The AA-specific {@code 02_数值表/AA全回合刷怪表.md} per-round note column
+ * (R1–R60, ~30 rows with {@code 秒杀 / 弹药 / 购物狂欢（规律N）}) is the
+ * in-archive cross-check; see {@code verify/2026-12-20_powerup_schedule.md} for
+ * the derivation table. The earlier reading that Insta Kill and Max Ammo
+ * shared one {@code hitPattern} is <b>superseded</b>: the user's ruling says
+ * the three core power-ups each lock their <b>own</b> pattern independently at
+ * game start (2 × 2 × 3 = 12 equally likely combinations).</p>
  *
- * <h2>Locked pattern</h2>
- * Two independent rolls are made once per game session and stay fixed for the
- * whole run ({@link #rollPattern(RandomGenerator)}):
+ * <h2>Locked patterns (three independent rolls)</h2>
+ * Each is rolled once per game session and stays fixed for the whole run
+ * ({@link #rollPattern(RandomGenerator)}):
  * <ul>
- *   <li>{@code hitPattern} 1 or 2 — governs <b>Insta Kill</b> and <b>Max
- *       Ammo</b>; the AA table is consistent with one shared pattern for both
- *       (e.g. R12 = 秒杀（规律2）/ 弹药（规律1）: pattern 1 → Max Ammo only,
- *       pattern 2 → Insta Kill only).</li>
- *   <li>{@code shoppingPattern} 1, 2 or 3 — which of the rounds 5 / 6 / 7
- *       Shopping Spree first appears on; afterwards it is "guaranteed to
- *       appear on rounds ending with the respective number" (Fandom Wiki:
- *       found on round 6 → 6, 16, 26, 36 …), except boss rounds.</li>
+ *   <li>{@code instaKillPattern} 1 or 2 — <b>Insta Kill</b> only:
+ *       <ul>
+ *         <li>pattern 1: 2, 5, 8, 11, 14, 17, 20, 23 (every 3 rounds from R2;
+ *             <b>stops after R23</b>);</li>
+ *         <li>pattern 2: 3, 6, 9, 12, 15, 18, 21 (every 3 rounds from R3;
+ *             <b>stops after R21</b>, so R24 no longer has Insta Kill and
+ *             R25+ never has it).</li>
+ *       </ul></li>
+ *   <li>{@code maxAmmoPattern} 1 or 2 — <b>Max Ammo</b> only:
+ *       <ul>
+ *         <li>pattern 1: early 2, 5, 8, 12, 16, then every round whose last
+ *             digit is 1 or 6 (21, 26, 31, 36, 41, 46, 51, … 96);</li>
+ *         <li>pattern 2: early 3, 6, 9, 13, 17, then every round whose last
+ *             digit is 2 or 7 (22, 27, 32, 37, 42, 47, 52, … 97).</li>
+ *       </ul>
+ *       Boss rounds are skipped; R102 is kept for both patterns because the AA
+ *       table explicitly notes {@code 刷新弹药补给} there [remake].</li>
+ *   <li>{@code shoppingPattern} 1, 2 or 3 — <b>Shopping Spree</b> only: first
+ *       appears on round 5 / 6 / 7 and afterwards on every round ending with
+ *       the respective last digit (1 → …5, 2 → …6, 3 → …7), except boss
+ *       rounds.</li>
  * </ul>
  *
  * <h2>What is deliberately NOT scheduled</h2>
- * Double Gold, Carpenter and Bonus Gold never appear in the AA table's item
- * column, so there is no round schedule evidence for them and they are NOT
- * invented here. They remain reachable only through the optional per-kill
- * random extra drop (config {@code game.power-up-drop-chance}, default 0) or
- * the debug commands. (Fandom says Bonus Gold appears randomly in rounds 1–15
- * once per game, but gives no rate; left for a later, evidence-backed pass.)
+ * Double Gold, Carpenter and Bonus Gold have no fixed-round table: per the
+ * user's ruling they are <b>per-zombie-kill random drops</b>. They never
+ * appear in {@link #dropsForRound} and are produced only by
+ * {@code PowerUpService.trySpawnDropOnKill} (config
+ * {@code game.power-up-drop-chance}, default 0.10), where Bonus Gold is
+ * limited to rounds 1–15 and once per game.
  *
  * <h2>R61–105 extrapolation [remake]</h2>
  * The archive has no item column for R61–105. Policy:
  * <ul>
- *   <li><b>Insta Kill</b>: none. The table lists Insta Kill up to R24 only and
- *       R25–R60 (where the notes do list other items) never mention it, so the
- *       sequence is treated as finished after R24.</li>
- *   <li><b>Max Ammo</b>: continue the observed +5 cadence past the last
- *       sourced rounds (pattern 1: R51 = 12, 16, 21, 26 … 51; pattern 2:
- *       R52 = 13, 17, 22 … 52), skipping boss rounds. In addition R102's table
- *       note explicitly says {@code 刷新弹药补给} (no pattern tag) → Max Ammo
- *       for both patterns [remake interpretation].</li>
+ *   <li><b>Insta Kill</b>: none. Pattern 1 ends after R23 and pattern 2 ends
+ *       after R21, so R25–R105 never have Insta Kill.</li>
+ *   <li><b>Max Ammo</b>: the user's last-digit rule continues past the last
+ *       sourced rounds (pattern 1: every round ending in 1 or 6; pattern 2:
+ *       every round ending in 2 or 7), skipping boss rounds. R102's table note
+ *       explicitly says {@code 刷新弹药补给} → Max Ammo for both patterns.</li>
  *   <li><b>Shopping Spree</b>: the last-digit cycle continues to R105 (variant
  *       1: rounds ending in 5 except R25/R35; variant 2: ending in 6; variant
  *       3: ending in 7), skipping boss rounds. Note: the AA table does not
@@ -71,25 +85,34 @@ public final class PowerUpScheduleRules {
     /** AA archive boss rounds; see the class Javadoc. Sorted ascending. */
     private static final List<Integer> BOSS_ROUNDS = List.of(25, 35, 56, 57, 101);
 
-    /** Insta Kill, pattern 1: AA table R2, R5, R8, R11, R14, R17, R20, R23. */
+    /**
+     * Insta Kill, pattern 1: R2, R5, R8, R11, R14, R17, R20, R23 (every 3
+     * rounds from R2). Stops after R23.
+     */
     private static final List<Integer> INSTA_KILL_PATTERN_1 =
             List.of(2, 5, 8, 11, 14, 17, 20, 23);
-    /** Insta Kill, pattern 2: AA table R3, R6, R9, R12, R15, R18, R21, R24. */
+    /**
+     * Insta Kill, pattern 2: R3, R6, R9, R12, R15, R18, R21 (every 3 rounds
+     * from R3). Stops after R21 — R24 is intentionally absent (2026-12-20
+     * 15:0x ruling: the old list wrongly included 24).
+     */
     private static final List<Integer> INSTA_KILL_PATTERN_2 =
-            List.of(3, 6, 9, 12, 15, 18, 21, 24);
+            List.of(3, 6, 9, 12, 15, 18, 21);
 
     /**
-     * Max Ammo, pattern 1: AA table R2,5,8,12,16,21,26,31,36,41,46,51;
-     * R61–105 extrapolated [remake] 61,66,71,76,81,86,91,96; R102 explicit
-     * "刷新弹药补给" [remake interpretation].
+     * Max Ammo, pattern 1: early R2, 5, 8, 12, 16, then every round ending in
+     * 1 or 6: 21, 26, 31, 36, 41, 46, 51, 61, 66, 71, 76, 81, 86, 91, 96;
+     * plus R102, the AA table's explicit {@code 刷新弹药补给} round [remake].
+     * Boss rounds (56, 101) are skipped.
      */
     private static final List<Integer> MAX_AMMO_PATTERN_1 = List.of(
             2, 5, 8, 12, 16, 21, 26, 31, 36, 41, 46, 51,
             61, 66, 71, 76, 81, 86, 91, 96, 102);
     /**
-     * Max Ammo, pattern 2: AA table R3,6,9,13,17,22,27,32,37,42,47,52;
-     * R61–105 extrapolated [remake] 62,67,72,77,82,87,92,97 (+ R102, which is
-     * also the natural +5 continuation from R52: 52, 57 boss, 62 … 102).
+     * Max Ammo, pattern 2: early R3, 6, 9, 13, 17, then every round ending in
+     * 2 or 7: 22, 27, 32, 37, 42, 47, 52, 62, 67, 72, 77, 82, 87, 92, 97,
+     * 102. R102 is both the natural +5 continuation and the table's explicit
+     * {@code 刷新弹药补给} round. Boss rounds (57, 101) are skipped.
      */
     private static final List<Integer> MAX_AMMO_PATTERN_2 = List.of(
             3, 6, 9, 13, 17, 22, 27, 32, 37, 42, 47, 52,
@@ -97,7 +120,7 @@ public final class PowerUpScheduleRules {
 
     /**
      * Shopping Spree, variant 1 (first appears on R5): rounds ending in 5,
-     * except R25/R35 (boss) → 5,15,45 from the table, 55..105 extrapolated
+     * except R25/R35 (boss) → 5, 15, 45 from the table, 55..105 extrapolated
      * [remake per the Fandom "rounds ending with the respective number" rule].
      */
     private static final List<Integer> SHOPPING_PATTERN_1 =
@@ -113,32 +136,44 @@ public final class PowerUpScheduleRules {
     }
 
     /**
-     * One game's locked schedule: the shared Insta Kill / Max Ammo pattern
-     * ({@code hitPattern} 1 or 2) and the Shopping Spree variant
-     * ({@code shoppingPattern} 1, 2 or 3, i.e. first appears on round 5, 6 or 7).
+     * One game's locked schedule: three <b>independent</b> patterns rolled
+     * once at game start and fixed for the whole run.
+     *
+     * @param instaKillPattern 1 or 2 — Insta Kill only (pattern 1 ends after
+     *                         R23, pattern 2 after R21)
+     * @param maxAmmoPattern   1 or 2 — Max Ammo only (last digit 1/6 or 2/7
+     *                         after the early rounds)
+     * @param shoppingPattern  1, 2 or 3 — Shopping Spree only (first appears
+     *                         on round 5, 6 or 7; then every round ending with
+     *                         that digit)
      */
-    public record Pattern(int hitPattern, int shoppingPattern) {
+    public record Pattern(int instaKillPattern, int maxAmmoPattern, int shoppingPattern) {
         public Pattern {
-            if (hitPattern < 1 || hitPattern > 2) {
-                throw new IllegalArgumentException("hitPattern must be 1 or 2: " + hitPattern);
+            if (instaKillPattern < 1 || instaKillPattern > 2) {
+                throw new IllegalArgumentException(
+                        "instaKillPattern must be 1 or 2: " + instaKillPattern);
+            }
+            if (maxAmmoPattern < 1 || maxAmmoPattern > 2) {
+                throw new IllegalArgumentException(
+                        "maxAmmoPattern must be 1 or 2: " + maxAmmoPattern);
             }
             if (shoppingPattern < 1 || shoppingPattern > 3) {
-                throw new IllegalArgumentException("shoppingPattern must be 1, 2 or 3: " + shoppingPattern);
+                throw new IllegalArgumentException(
+                        "shoppingPattern must be 1, 2 or 3: " + shoppingPattern);
             }
         }
     }
 
     /**
-     * Rolls the whole-game locked pattern once at game start. Insta Kill / Max
-     * Ammo: uniform 1 or 2. Shopping Spree: uniform 1, 2 or 3 (equivalent to
-     * the original "randomly appears on rounds 5, 6 or 7 and then repeats on
-     * rounds ending with that number").
+     * Rolls the whole-game locked schedule once at game start. The three
+     * patterns are rolled independently and uniformly: Insta Kill 1–2 × Max
+     * Ammo 1–2 × Shopping Spree 1–3 → 12 equally likely combinations.
      */
     public static Pattern rollPattern(final RandomGenerator random) {
         if (random == null) {
             throw new IllegalArgumentException("random must not be null");
         }
-        return new Pattern(random.nextInt(2) + 1, random.nextInt(3) + 1);
+        return new Pattern(random.nextInt(2) + 1, random.nextInt(2) + 1, random.nextInt(3) + 1);
     }
 
     /** True for an AA boss round: no power-up spawns and floor drops are cleared. */
@@ -151,21 +186,30 @@ public final class PowerUpScheduleRules {
         return BOSS_ROUNDS;
     }
 
-    /** Insta Kill rounds for the locked hit pattern (1 or 2). Sorted, immutable. */
-    public static List<Integer> instaKillRounds(final int hitPattern) {
-        return switch (hitPattern) {
+    /**
+     * Insta Kill rounds for the locked {@code instaKillPattern} (1 or 2).
+     * Pattern 1 ends after R23; pattern 2 ends after R21. Sorted, immutable.
+     */
+    public static List<Integer> instaKillRounds(final int instaKillPattern) {
+        return switch (instaKillPattern) {
             case 1 -> INSTA_KILL_PATTERN_1;
             case 2 -> INSTA_KILL_PATTERN_2;
-            default -> throw new IllegalArgumentException("hitPattern must be 1 or 2: " + hitPattern);
+            default -> throw new IllegalArgumentException(
+                    "instaKillPattern must be 1 or 2: " + instaKillPattern);
         };
     }
 
-    /** Max Ammo rounds for the locked hit pattern (1 or 2). Sorted, immutable. */
-    public static List<Integer> maxAmmoRounds(final int hitPattern) {
-        return switch (hitPattern) {
+    /**
+     * Max Ammo rounds for the locked {@code maxAmmoPattern} (1 or 2): pattern
+     * 1 = early 2,5,8,12,16 then every round ending in 1 or 6; pattern 2 =
+     * early 3,6,9,13,17 then every round ending in 2 or 7. Sorted, immutable.
+     */
+    public static List<Integer> maxAmmoRounds(final int maxAmmoPattern) {
+        return switch (maxAmmoPattern) {
             case 1 -> MAX_AMMO_PATTERN_1;
             case 2 -> MAX_AMMO_PATTERN_2;
-            default -> throw new IllegalArgumentException("hitPattern must be 1 or 2: " + hitPattern);
+            default -> throw new IllegalArgumentException(
+                    "maxAmmoPattern must be 1 or 2: " + maxAmmoPattern);
         };
     }
 
@@ -186,34 +230,38 @@ public final class PowerUpScheduleRules {
 
     /**
      * The power-ups that spawn on the floor at the start of {@code round} for a
-     * game locked to {@code pattern}. Order: Insta Kill, Max Ammo, Shopping
+     * game locked to {@code pattern}. Each of the three core power-ups is
+     * decided by its own pattern field; order: Insta Kill, Max Ammo, Shopping
      * Spree (the AA table's item order).
      *
      * <p>Empty for boss rounds, for out-of-range rounds, and for rounds with no
      * scheduled item. Double Gold / Carpenter / Bonus Gold are never returned
-     * (no fixed-round evidence — see the class Javadoc).</p>
+     * (they are per-kill random drops — see the class Javadoc).</p>
      */
     public static List<PowerUpType> dropsForRound(final int round, final Pattern pattern) {
         if (pattern == null) {
             throw new IllegalArgumentException("pattern must not be null");
         }
-        return dropsForRound(round, pattern.hitPattern(), pattern.shoppingPattern());
+        return dropsForRound(round, pattern.instaKillPattern(), pattern.maxAmmoPattern(),
+                pattern.shoppingPattern());
     }
 
     /**
      * Convenience overload of {@link #dropsForRound(int, Pattern)} taking the
-     * two locked variants directly.
+     * three independent locked patterns directly: {@code instaKillPattern}
+     * (1–2), {@code maxAmmoPattern} (1–2) and {@code shoppingPattern} (1–3).
      */
-    public static List<PowerUpType> dropsForRound(final int round, final int hitPattern,
+    public static List<PowerUpType> dropsForRound(final int round, final int instaKillPattern,
+                                                  final int maxAmmoPattern,
                                                   final int shoppingPattern) {
         if (round < MIN_ROUND || round > MAX_ROUND || isBossRound(round)) {
             return List.of();
         }
         final List<PowerUpType> drops = new ArrayList<>(3);
-        if (instaKillRounds(hitPattern).contains(round)) {
+        if (instaKillRounds(instaKillPattern).contains(round)) {
             drops.add(PowerUpType.INSTA_KILL);
         }
-        if (maxAmmoRounds(hitPattern).contains(round)) {
+        if (maxAmmoRounds(maxAmmoPattern).contains(round)) {
             drops.add(PowerUpType.MAX_AMMO);
         }
         if (shoppingSpreeRounds(shoppingPattern).contains(round)) {

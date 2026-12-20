@@ -363,7 +363,9 @@ public abstract class MapRuntime extends HudManager {
                 for (final Player online : onlineParticipants()) {
                     // 2026-12-20 sound fidelity: the original door is wood, so
                     // use the wooden-door creak (was BLOCK_IRON_DOOR_OPEN).
-                    online.playSound(online.getLocation(), Sound.BLOCK_WOODEN_DOOR_OPEN, 1.0f, 1.0f);
+                    // 2026-12-20 14:5x xAlign in-game listening: wooden_door.open
+                    // with pitch 2.0 (volume stays 1.0).
+                    online.playSound(online.getLocation(), Sound.BLOCK_WOODEN_DOOR_OPEN, 1.0f, 2.0f);
                 }
                 plugin.getLogger().fine("[door] opened " + door.id() + " by " + player.getName()
                         + " for " + result.cost() + " G (blocks=" + door.blocks().size() + ")");
@@ -479,10 +481,12 @@ public abstract class MapRuntime extends HudManager {
      * hold sneak for 1 s → one board repaired and +10 G.
      *
      * <ul>
-     *   <li><b>Range about 1 m</b> ({@link WindowRepairRules#withinRepairRange}):
-     *       horizontal distance to the repair-trigger block centre ≤ 1.0, feet
-     *       on the trigger's floor / the floor right next to it. Replaces the
-     *       old 2.5-block radius.</li>
+     *   <li><b>Repair carpet plus one block around it</b>
+     *       ({@link WindowRepairRules#withinRepairRange}): horizontal distance
+     *       to the repair-trigger block centre ≤ 2.0 (the 1×3 AA carpet ends are
+     *       at 1.0, the user-required ring outside it at 2.0), feet on the
+     *       trigger's floor / the floor right next to it. Replaces the old
+     *       1.0-block centre-only radius.</li>
      *   <li><b>Blocked only by a zombie that can break this window</b>
      *       ({@link #windowUnderAttack} → {@link WindowRepairRules#canBreakWindow}):
      *       a live tracked zombie on the EXTERIOR side within
@@ -534,10 +538,10 @@ public abstract class MapRuntime extends HudManager {
                 windowRepairStates.remove(window.id());
                 continue;
             }
-            // Eligible = online participant, sneaking, not downed, within 1 m of
-            // this window's repair trigger. Ordered nearest-first (ties keep the
-            // session participant order), so a free window goes to the closest
-            // sneaker.
+            // Eligible = online participant, sneaking, not downed, within the
+            // repair reach of this window's trigger (the 1×3 carpet plus one
+            // block around it). Ordered nearest-first (ties keep the session
+            // participant order), so a free window goes to the closest sneaker.
             final BlockPos trigger = window.trigger();
             final List<UUID> candidates = new ArrayList<>();
             for (final GamePlayer gp : session.getPlayers()) {
@@ -824,14 +828,15 @@ public abstract class MapRuntime extends HudManager {
             // the X/Z exactly at the trigger centroid — only the Y offset was
             // wrong. Do NOT re-anchor horizontally.
             final Location displayBase = loc.clone();
-            // 2026-12-20 13:5x feedback: the Bumper Cars vending machine's
-            // trigger is the oak_button at (14,72,-7), one block in front of the
-            // machine body (x13..16, z-9..-8, top ~y75). Its hologram must sit
-            // above the machine head, not at the button's y72. Scan a 3x3 column
-            // around the trigger for the machine top and put the display one
-            // block above it (about y76 in the current map).
-            if (component.type() == ComponentType.PERK_VENDING) {
-                displayBase.setY(vendingHologramY(displayBase));
+            // 2026-12-20 14:5x user feedback: `/setblock 15 76 -8` — the Bumper
+            // Cars vending machine's hologram must sit exactly at block
+            // (15,76,-8), i.e. display center (15.5, 76.0, -7.5), instead of
+            // following the oak_button trigger at (14,72,-7).
+            final boolean vendingHologram = component.type() == ComponentType.PERK_VENDING;
+            if (vendingHologram) {
+                displayBase.setX(15.5);
+                displayBase.setY(76.0);
+                displayBase.setZ(-7.5);
             }
             final boolean armorShop = component.type() == ComponentType.ARMOR_SHOP;
             final Material icon = switch (component.type()) {
@@ -841,7 +846,9 @@ public abstract class MapRuntime extends HudManager {
                 case ARMOR_SHOP -> null;
                 case PERK_MACHINE, PERK_VENDING -> Material.ENCHANTED_BOOK;
                 case ULTIMATE_MACHINE -> Material.ANVIL;
-                case LUCKY_CHEST -> Material.CHEST;
+                // 2026-12-20 14:4x: the Lucky Chest's own double chest is the
+                // machine body — remove the extra floating CHEST drop icon.
+                case LUCKY_CHEST -> null;
                 case TEAM_MACHINE -> Material.COMPARATOR;
                 case POWER_SWITCH -> Material.LEVER;
                 case AMMO_REFILL -> Material.ARROW;
@@ -885,8 +892,11 @@ public abstract class MapRuntime extends HudManager {
             // The Armor Shop has no drop Item any more (icon == null below), so
             // its marker would sit exactly on the gear stand at triggerY and be
             // swallowed by the model; ARMOR_LABEL_LIFT raises it above the head.
-            final double labelOffset = (solidTrigger ? 1.0 : 0.0)
-                    + (armorShop ? ARMOR_LABEL_LIFT : 0.0);
+            // The vending hologram has an exact user-specified block, so keep
+            // its price line at y76.0 / name line at y76.25 regardless of the
+            // block under it; every other machine keeps the existing offset.
+            final double labelOffset = vendingHologram ? 0.0
+                    : (solidTrigger ? 1.0 : 0.0) + (armorShop ? ARMOR_LABEL_LIFT : 0.0);
             try {
                 // 2026-12-20 13:5x feedback: use the exact Lucky Chest floating
                 // text style — two independent invisible marker ArmorStands with
@@ -1018,33 +1028,6 @@ public abstract class MapRuntime extends HudManager {
     /** Name-line colour: dark purple for Vending / Lucky / Carpenter-class machines, green otherwise. */
     private static NamedTextColor nameColor(final ComponentHologramText.Hologram hologram) {
         return hologram.purpleName() ? NamedTextColor.DARK_PURPLE : NamedTextColor.GREEN;
-    }
-
-    /**
-     * Y of the vending machine's hologram: scan a 3x3 column around its button
-     * trigger for the highest machine block and return one block above it.
-     * Current Bumper Cars body (x13..16, z-9..-8) tops out at y75 → y76.
-     */
-    private double vendingHologramY(final Location base) {
-        final int bx = base.getBlockX();
-        final int bz = base.getBlockZ();
-        final int bottom = base.getBlockY();
-        int top = bottom;
-        boolean found = false;
-        for (int dx = -1; dx <= 1; dx++) {
-            for (int dz = -1; dz <= 1; dz++) {
-                for (int y = bottom + 5; y >= bottom; y--) {
-                    if (!activeWorld.getBlockAt(bx + dx, y, bz + dz).getType().isAir()) {
-                        if (y > top) {
-                            top = y;
-                            found = true;
-                        }
-                        break;
-                    }
-                }
-            }
-        }
-        return found ? top + 1.0 : base.getY() + 4.0;
     }
 
     protected void clearComponentDisplays() {
@@ -1361,7 +1344,7 @@ public abstract class MapRuntime extends HudManager {
             final BlockPos pos = new BlockPos(hit.getHitBlock().getX(),
                     hit.getHitBlock().getY(), hit.getHitBlock().getZ());
             final ComponentDefinition component = componentFor(pos);
-            if (component != null) {
+            if (component != null && canInteractWithComponent(player, component)) {
                 return new InteractionHint("component:" + component.id(),
                         MapInterfaceText.componentHint(component.type()));
             }
@@ -1402,7 +1385,14 @@ public abstract class MapRuntime extends HudManager {
         return near.isPresent() && near.get().confirmed() ? near.get() : null;
     }
 
-    /** Nearest confirmed component within its own interaction radius (or 2.5 blocks). */
+    /**
+     * Nearest confirmed component within its own interaction radius (or 2.5
+     * blocks for the ordinary area machines). The Perk Vending Machine is the
+     * exception: it only counts while the player is standing in front of the
+     * panel (see {@link VendingInteractionRules}) and never falls back to the
+     * generic 2.5-block proximity halo — the old behaviour kept the
+     * “Right-click to open!” prompt alive from the side / corner.
+     */
     private ComponentDefinition nearestComponent(final Player player) {
         ComponentDefinition best = null;
         double bestDistance = Double.MAX_VALUE;
@@ -1412,17 +1402,39 @@ public abstract class MapRuntime extends HudManager {
                 continue;
             }
             final BlockPos trigger = component.trigger();
-            final double radius = Math.max(2.5, component.radius());
             final double dx = loc.getX() - trigger.centerX();
             final double dy = loc.getY() - trigger.y();
             final double dz = loc.getZ() - trigger.centerZ();
             final double distance = dx * dx + dy * dy + dz * dz;
+            if (component.type() == ComponentType.PERK_VENDING) {
+                if (canInteractWithComponent(player, component) && distance < bestDistance) {
+                    bestDistance = distance;
+                    best = component;
+                }
+                continue;
+            }
+            final double radius = Math.max(2.5, component.radius());
             if (distance <= radius * radius && distance < bestDistance) {
                 bestDistance = distance;
                 best = component;
             }
         }
         return best;
+    }
+
+    /**
+     * 2026-12-20 user feedback: the Perk Vending Machine prompt must only show
+     * when the player actually stands in front of the panel. Shared with the
+     * click handler's rule ({@link VendingInteractionRules}) so hint and action
+     * always agree; every other component type is unaffected.
+     */
+    private static boolean canInteractWithComponent(final Player player, final ComponentDefinition component) {
+        if (player == null || component == null) {
+            return false;
+        }
+        return component.type() != ComponentType.PERK_VENDING
+                || VendingInteractionRules.isInFront(component.trigger(),
+                        player.getX(), player.getY(), player.getZ());
     }
 
     /** Door whose trigger/body block was hit by the ray trace. */

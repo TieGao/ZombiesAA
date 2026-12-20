@@ -6,6 +6,7 @@ import io.github.zombiesaa.map.RoundDefinition;
 import io.github.zombiesaa.map.WaveDefinition;
 import io.github.zombiesaa.zombie.CubeSplitRules;
 import io.github.zombiesaa.zombie.CubeSpawnSafety;
+import io.github.zombiesaa.zombie.DamageReductionRules;
 import io.github.zombiesaa.zombie.EndgameRules;
 import io.github.zombiesaa.zombie.GiantWarningSequence;
 import io.github.zombiesaa.zombie.RainbowArmorPalette;
@@ -208,11 +209,11 @@ public final class M5RoundSelfTest {
             {"eye_hunter:75", "iron_golem:12", "giant_diamond:4"},
             {"blob:44", "iron_golem:12", "giant_diamond:4", "magma_blob:22"},
             {"clown:55", "iron_golem:12", "giant_diamond:4"},
-            {"clown:20", "iron_golem:54", "giant_diamond:4", "the_old_one:2"},
-            {"space_blaster:33", "clown:17", "iron_golem:15", "giant_diamond:5", "magma_blob:25", "the_old_one:2"},
+            {"clown:20", "iron_golem:54", "rainbow_giant:4", "the_old_one:2"},
+            {"space_blaster:33", "clown:17", "iron_golem:15", "rainbow_giant:5", "magma_blob:25", "the_old_one:2"},
             {"iron_golem:24", "mega_blob:1"},
             {"iron_golem:24", "mega_magma:1"},
-            {"clown:22", "iron_golem:54", "giant_diamond:6", "the_old_one:5"},
+            {"clown:22", "iron_golem:54", "rainbow_giant:6", "the_old_one:5"},
             {"the_old_one:13"},
             {"the_old_one:2", "mini_space_blaster:60"}};
 
@@ -231,16 +232,16 @@ public final class M5RoundSelfTest {
 
     /**
      * Per-wave offsets (seconds) R61-R105 (mod ticks/20).  All R61-R100 cycles
-     * are 6 waves @10/14/18/22/26/30s except R75/R76 (mod ticks 540/640 ->
-     * 27s/32s, the archive's template says 26s/30s) and the R101-R105 final
-     * rounds (@5s, one wave).
+     * are 6 waves @10/14/18/22/26/30s except R76 (mod ticks 540/640 -> 27s/32s)
+     * and the R101-R105 final rounds (@5s, one wave). R75 was corrected from
+     * the mod 27/32s to 26/30s by the user's 2026-12-20 Giant spec.
      */
     static final int[][] R61_105_DELAYS = {
             {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30},
             {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30},
             {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30},
             {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30},
-            {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 27, 32},
+            {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30},
             {10, 14, 18, 22, 27, 32}, {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30},
             {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30},
             {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30},
@@ -409,7 +410,8 @@ public final class M5RoundSelfTest {
         eq(0.0, ZombieKind.BLAZE.attackDamage(), "Blaze no melee damage (attack 0)");
         eq(80.0, ZombieKind.FIRE_LORD.maxHealth(), "Fire Lord [remake] HP 80");
         eq(50.0, ZombieKind.MOLTEN_ZOMBIE.maxHealth(), "Molten Zombie [remake] HP 50");
-        eq(150.0, ZombieKind.RAINBOW_GIANT.maxHealth(), "Rainbow Giant [remake] HP 150 (gold giant tier)");
+        eq(650.0, ZombieKind.RAINBOW_GIANT.maxHealth(),
+                "Rainbow Giant default HP 650 (R54 anchor; per-round values via ZombieRoundStats)");
         eq(20.0, ZombieKind.DA_BOMB.maxHealth(), "Da Bomb [remake] HP 20");
         eq(40.0, ZombieKind.GUARDIAN_ZOMBIE.maxHealth(), "Guardian Zombie [remake] HP 40");
         eq(500.0, ZombieKind.WORLD_ENDER.maxHealth(), "World Ender HP 500 (archived NamuWiki cross-check)");
@@ -662,12 +664,18 @@ public final class M5RoundSelfTest {
         eq(13, map.round(59).orElseThrow().zombies().get(ZombieKind.THE_OLD_ONE), "R59 all 13 are the_old_one");
         eq(2, map.round(60).orElseThrow().zombies().get(ZombieKind.THE_OLD_ONE), "R60 the_old_one = 2");
 
-        // GIANT progression: generic 巨人 / 彩虹巨人 both map to giant_diamond (three
-        // armoured giants only; ZombieManager.isGiantKind keeps them on street points)
+        // GIANT progression (2026-12-20 15:2x authoritative spec): R30–53 are
+        // giant_diamond; R54–100 are rainbow_giant (R54/R55/R58 were wrongly
+        // giant_diamond before the spec fix).
         eq(3, map.round(36).orElseThrow().zombies().get(ZombieKind.GIANT_DIAMOND), "R36 giant (diamond) = 3");
         eq(9, map.round(44).orElseThrow().zombies().get(ZombieKind.GIANT_DIAMOND), "R44 giant (diamond) = 9");
-        eq(4, map.round(54).orElseThrow().zombies().get(ZombieKind.GIANT_DIAMOND), "R54 giant (diamond) = 4");
-        eq(6, map.round(58).orElseThrow().zombies().get(ZombieKind.GIANT_DIAMOND), "R58 giant (diamond) = 6");
+        eq(4, map.round(54).orElseThrow().zombies().get(ZombieKind.RAINBOW_GIANT), "R54 rainbow giant = 4");
+        eq(5, map.round(55).orElseThrow().zombies().get(ZombieKind.RAINBOW_GIANT), "R55 rainbow giant = 5");
+        eq(6, map.round(58).orElseThrow().zombies().get(ZombieKind.RAINBOW_GIANT), "R58 rainbow giant = 6");
+        eq(0, map.round(54).orElseThrow().zombies().getOrDefault(ZombieKind.GIANT_DIAMOND, 0),
+                "R54 no longer lists giant_diamond");
+        eq(0, map.round(58).orElseThrow().zombies().getOrDefault(ZombieKind.GIANT_DIAMOND, 0),
+                "R58 no longer lists giant_diamond");
 
         // WINDOW-only new species
         eq(60, map.round(48).orElseThrow().zombies().get(ZombieKind.CHARGED_CREEPER), "R48 charged creeper = 60");
@@ -694,7 +702,8 @@ public final class M5RoundSelfTest {
      * cycle templates: new kinds (zombie_wolf, blaze, fire_lord, molten_zombie,
      * rainbow_giant, da_bomb, guardian_zombie, world_ender), the multi-species
      * WINDOW estimates, the X0 six-wave structure, the mod-vs-archive number
-     * differences (R71/R74/R87/R99 totals; R75/R76 27/32s), and the R101-R105
+     * differences (R71/R74/R87/R99 totals; R76 27/32s; R75 corrected to 26/30s
+     * by the 2026-12-20 Giant spec), and the R101-R105
      * final rounds.  The generic per-round loop above already pins every
      * total / wave count / offset / kind total for all 105 rounds.
      */
@@ -761,9 +770,10 @@ public final class M5RoundSelfTest {
         eq(1, at(map, 65, 5, ZombieKind.RAINBOW_GIANT), "R65 rainbow giant at 30s");
         eq(6, at(map, 65, 1, ZombieKind.BLAZE), "R65 blaze wave 2 = 6");
         eq(86, map.round(75).orElseThrow().totalZombies(), "R75 total 86");
-        eq(27, map.round(75).orElseThrow().waves().get(4).atSeconds(), "R75 wave 5 at 27s (mod ticks 540)");
-        eq(32, map.round(75).orElseThrow().lastWaveSeconds(), "R75 last wave at 32s (mod ticks 640)");
-        eq(1, at(map, 75, 5, ZombieKind.RAINBOW_GIANT), "R75 rainbow giant at 32s");
+        eq(26, map.round(75).orElseThrow().waves().get(4).atSeconds(), "R75 wave 5 at 26s (2026-12-20 Giant spec)");
+        eq(30, map.round(75).orElseThrow().lastWaveSeconds(), "R75 last wave at 30s (2026-12-20 Giant spec)");
+        eq(1, at(map, 75, 4, ZombieKind.RAINBOW_GIANT), "R75 rainbow giant at 26s");
+        eq(1, at(map, 75, 5, ZombieKind.RAINBOW_GIANT), "R75 rainbow giant at 30s");
         eq(3, map.round(85).orElseThrow().zombies().get(ZombieKind.RAINBOW_GIANT), "R85 rainbow giant = 3");
         eq(3, map.round(95).orElseThrow().zombies().get(ZombieKind.RAINBOW_GIANT), "R95 rainbow giant = 3");
 
@@ -863,11 +873,13 @@ public final class M5RoundSelfTest {
                 && map.round(105).orElseThrow().note().contains("通关"),
                 "R105 note records the You Win! / clear condition");
 
-        // Source notes name the cycle / mod ticks (spot checks incl. R75/R76 27/32s).
+        // Source notes name the cycle / mod ticks (spot checks; R75 uses the
+        // corrected 22/26/30s from the 2026-12-20 Giant spec, R76 keeps 27/32s).
         check(map.round(61).orElseThrow().note().contains("循环模板 X1"), "R61 note names template X1");
         check(map.round(70).orElseThrow().note().contains("X0")
                 && map.round(70).orElseThrow().note().contains("10s 首波"), "R70 note explains the 6th (10s) wave");
-        check(map.round(75).orElseThrow().note().contains("22/27/32s"), "R75 note uses mod giant ticks 22/27/32s");
+        check(map.round(75).orElseThrow().note().contains("22/26/30s"),
+                "R75 note uses the corrected giant times 22/26/30s");
         check(map.round(89).orElseThrow().note().contains("守卫者僵尸替换眼球猎手"), "R89 note names the X9b guardian swap");
     }
 
@@ -1344,6 +1356,78 @@ public final class M5RoundSelfTest {
                 "Mini Space Blaster constant 250 HP (Fandom R60+)");
         eq(null, ZombieRoundStats.mainHandForRound(ZombieKind.THE_OLD_ONE, 59),
                 "The Old One keeps its appearance diamond sword");
+
+        // ---- 2026-12-20 15:2x authoritative Giant spec ----
+        // Base health per round: R15/R20 gold 105; R22/R24 iron 130; diamond
+        // R30 170 / R36 210 / R38 260 / R42 400 / R47 420; rainbow R54 650,
+        // R65–80 700, R85–90 750, R95 700, R100 750.
+        eq(105.0, ZombieRoundStats.maxHealth(ZombieKind.GIANT, 15), "R15 gold Giant HP 105");
+        eq(105.0, ZombieRoundStats.maxHealth(ZombieKind.GIANT, 20), "R20 gold Giant HP 105");
+        eq(130.0, ZombieRoundStats.maxHealth(ZombieKind.GIANT_IRON, 22), "R22 iron Giant HP 130");
+        eq(130.0, ZombieRoundStats.maxHealth(ZombieKind.GIANT_IRON, 24), "R24 iron Giant HP 130");
+        eq(170.0, ZombieRoundStats.maxHealth(ZombieKind.GIANT_DIAMOND, 30), "R30 diamond Giant HP 170");
+        eq(210.0, ZombieRoundStats.maxHealth(ZombieKind.GIANT_DIAMOND, 36), "R36 diamond Giant HP 210");
+        eq(260.0, ZombieRoundStats.maxHealth(ZombieKind.GIANT_DIAMOND, 38), "R38 diamond Giant HP 260");
+        eq(400.0, ZombieRoundStats.maxHealth(ZombieKind.GIANT_DIAMOND, 42), "R42 diamond Giant HP 400");
+        eq(420.0, ZombieRoundStats.maxHealth(ZombieKind.GIANT_DIAMOND, 47), "R47 diamond Giant HP 420");
+        // Unlisted diamond rounds step at the nearest lower anchor.
+        eq(170.0, ZombieRoundStats.maxHealth(ZombieKind.GIANT_DIAMOND, 33), "R33 diamond Giant default 170 (R30–35)");
+        eq(210.0, ZombieRoundStats.maxHealth(ZombieKind.GIANT_DIAMOND, 37), "R37 diamond Giant 210 (R36 anchor)");
+        eq(260.0, ZombieRoundStats.maxHealth(ZombieKind.GIANT_DIAMOND, 40), "R40 diamond Giant 260 (R38 anchor)");
+        eq(400.0, ZombieRoundStats.maxHealth(ZombieKind.GIANT_DIAMOND, 45), "R45 diamond Giant 400 (R42 anchor)");
+        eq(420.0, ZombieRoundStats.maxHealth(ZombieKind.GIANT_DIAMOND, 53), "R53 diamond Giant 420 (R47 anchor)");
+        eq(650.0, ZombieRoundStats.maxHealth(ZombieKind.RAINBOW_GIANT, 54), "R54 rainbow Giant HP 650");
+        eq(650.0, ZombieRoundStats.maxHealth(ZombieKind.RAINBOW_GIANT, 55), "R55 rainbow Giant default 650");
+        eq(650.0, ZombieRoundStats.maxHealth(ZombieKind.RAINBOW_GIANT, 58), "R58 rainbow Giant default 650");
+        eq(700.0, ZombieRoundStats.maxHealth(ZombieKind.RAINBOW_GIANT, 65), "R65 rainbow Giant HP 700");
+        eq(700.0, ZombieRoundStats.maxHealth(ZombieKind.RAINBOW_GIANT, 70), "R70 rainbow Giant HP 700");
+        eq(700.0, ZombieRoundStats.maxHealth(ZombieKind.RAINBOW_GIANT, 75), "R75 rainbow Giant HP 700");
+        eq(700.0, ZombieRoundStats.maxHealth(ZombieKind.RAINBOW_GIANT, 80), "R80 rainbow Giant HP 700");
+        eq(750.0, ZombieRoundStats.maxHealth(ZombieKind.RAINBOW_GIANT, 85), "R85 rainbow Giant HP 750");
+        eq(750.0, ZombieRoundStats.maxHealth(ZombieKind.RAINBOW_GIANT, 90), "R90 rainbow Giant HP 750");
+        eq(700.0, ZombieRoundStats.maxHealth(ZombieKind.RAINBOW_GIANT, 95), "R95 rainbow Giant HP 700");
+        eq(750.0, ZombieRoundStats.maxHealth(ZombieKind.RAINBOW_GIANT, 100), "R100 rainbow Giant HP 750");
+        // Defence points: gold 9 / iron 15 / diamond 20 / rainbow leather 7 ->
+        // flat 1.8 reduction 36% / 60% / 80% / 28%; non-Giants return -1.
+        eq(9.0, ZombieRoundStats.defensePoints(ZombieKind.GIANT), "gold Giant defence 9");
+        eq(15.0, ZombieRoundStats.defensePoints(ZombieKind.GIANT_IRON), "iron Giant defence 15");
+        eq(20.0, ZombieRoundStats.defensePoints(ZombieKind.GIANT_DIAMOND), "diamond Giant defence 20");
+        eq(7.0, ZombieRoundStats.defensePoints(ZombieKind.RAINBOW_GIANT), "rainbow Giant defence 7");
+        eq(-1.0, ZombieRoundStats.defensePoints(ZombieKind.ALIEN), "non-Giant: no defence table");
+        eq(-1.0, ZombieRoundStats.defensePoints(ZombieKind.WORLD_ENDER), "World Ender keeps the ARMOR=20 attribute path");
+        eq(-1.0, ZombieRoundStats.defensePoints(ZombieKind.MEGA_MAGMA), "Mega Magma keeps the custom 90-armor path");
+        check(Math.abs(DamageReductionRules.armorReductionFactor(9.0, 6.0, 0.0) - 0.36) < 1e-9, "9 defence -> 36%");
+        check(Math.abs(DamageReductionRules.armorReductionFactor(15.0, 6.0, 0.0) - 0.60) < 1e-9, "15 defence -> 60%");
+        check(Math.abs(DamageReductionRules.armorReductionFactor(20.0, 6.0, 0.0) - 0.80) < 1e-9, "20 defence -> 80%");
+        check(Math.abs(DamageReductionRules.armorReductionFactor(7.0, 6.0, 0.0) - 0.28) < 1e-9, "7 defence -> 28%");
+        check(ZombieRoundStats.isGiantKind(ZombieKind.GIANT) && ZombieRoundStats.isGiantKind(ZombieKind.GIANT_IRON)
+                && ZombieRoundStats.isGiantKind(ZombieKind.GIANT_DIAMOND)
+                && ZombieRoundStats.isGiantKind(ZombieKind.RAINBOW_GIANT)
+                && !ZombieRoundStats.isGiantKind(ZombieKind.GHAST), "isGiantKind = the four Giant kinds only");
+        // Weapons: ordinary Giants are empty-handed; Rainbow Giant golden sword
+        // by default, diamond for R85 wave index 5 / 30 s, R95 wave indices 4–5
+        // (26 s / 30 s) and all R90 / R100.
+        eq(null, ZombieRoundStats.mainHandForRound(ZombieKind.GIANT, 15), "gold Giant empty-handed");
+        eq(null, ZombieRoundStats.mainHandForRound(ZombieKind.GIANT_IRON, 22), "iron Giant empty-handed");
+        eq(null, ZombieRoundStats.mainHandForRound(ZombieKind.GIANT_DIAMOND, 30), "diamond Giant empty-handed");
+        eq("GOLDEN_SWORD", ZombieRoundStats.mainHandForRound(ZombieKind.RAINBOW_GIANT, 54), "R54 rainbow Giant golden sword");
+        eq("GOLDEN_SWORD", ZombieRoundStats.mainHandForRound(ZombieKind.RAINBOW_GIANT, 55, 0, 10), "R55 rainbow Giant golden sword");
+        eq("GOLDEN_SWORD", ZombieRoundStats.mainHandForRound(ZombieKind.RAINBOW_GIANT, 58, 3, 37), "R58 rainbow Giant golden sword");
+        eq("GOLDEN_SWORD", ZombieRoundStats.mainHandForRound(ZombieKind.RAINBOW_GIANT, 65, 3, 22), "R65 rainbow Giant golden sword");
+        eq("GOLDEN_SWORD", ZombieRoundStats.mainHandForRound(ZombieKind.RAINBOW_GIANT, 75, 4, 26), "R75 rainbow Giant golden sword");
+        eq("GOLDEN_SWORD", ZombieRoundStats.mainHandForRound(ZombieKind.RAINBOW_GIANT, 80, 5, 30), "R80 rainbow Giant golden sword");
+        eq("GOLDEN_SWORD", ZombieRoundStats.mainHandForRound(ZombieKind.RAINBOW_GIANT, 85, 3, 22), "R85 first rainbow Giant (22 s) golden sword");
+        eq("GOLDEN_SWORD", ZombieRoundStats.mainHandForRound(ZombieKind.RAINBOW_GIANT, 85, 4, 26), "R85 second rainbow Giant (26 s) golden sword");
+        eq("DIAMOND_SWORD", ZombieRoundStats.mainHandForRound(ZombieKind.RAINBOW_GIANT, 85, 5, 30), "R85 last rainbow Giant (30 s) diamond sword");
+        for (final int w : new int[] {3, 4, 5}) {
+            eq("DIAMOND_SWORD", ZombieRoundStats.mainHandForRound(ZombieKind.RAINBOW_GIANT, 90, w, 22 + (w - 3) * 4),
+                    "R90 rainbow Giant wave " + w + " diamond sword");
+            eq("DIAMOND_SWORD", ZombieRoundStats.mainHandForRound(ZombieKind.RAINBOW_GIANT, 100, w, 22 + (w - 3) * 4),
+                    "R100 rainbow Giant wave " + w + " diamond sword");
+        }
+        eq("GOLDEN_SWORD", ZombieRoundStats.mainHandForRound(ZombieKind.RAINBOW_GIANT, 95, 3, 22), "R95 first rainbow Giant (22 s) golden sword");
+        eq("DIAMOND_SWORD", ZombieRoundStats.mainHandForRound(ZombieKind.RAINBOW_GIANT, 95, 4, 26), "R95 second rainbow Giant (26 s) diamond sword");
+        eq("DIAMOND_SWORD", ZombieRoundStats.mainHandForRound(ZombieKind.RAINBOW_GIANT, 95, 5, 30), "R95 third rainbow Giant (30 s) diamond sword");
     }
 
     // ------------------------------------------- remaining counter for splits

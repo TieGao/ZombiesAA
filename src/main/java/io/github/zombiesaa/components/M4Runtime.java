@@ -236,9 +236,11 @@ public final class M4Runtime implements Listener {
      * (2026-12-20 user listening check: crisp note-block ding at pitch 2.0;
      * {@code 10_武器音效与特效/游戏事件音效考证.md} §3C "其它悬浮物品购买 =
      * BLOCK_NOTE_BLOCK_PLING pitch 2"). Covers Armor Shop, Weapon Shop
-     * (buy + refill), Ammo Refill, Ultimate Machine, Team Machine
-     * (Ammo / Revive / Wrath) and the single-perk Perk Machine. Volume 0.9 and
-     * the exact pitch are [remake] values; volume is kept modest.
+     * (buy + refill), Ammo Refill, Team Machine (Ammo / Revive / Wrath) and
+     * the single-perk Perk Machine. The Ultimate Machine is intentionally not
+     * covered: its success plays only the player level-up jingle (see
+     * {@link UltimateMachine}). Volume 0.9 and the exact pitch are [remake]
+     * values; volume is kept modest.
      *
      * <p>Perk Vending Machine (AA Bumper Cars, the all-perks menu) is the one
      * exception: it uses {@link #playVendingPurchaseSound(Player)} (firework
@@ -446,7 +448,13 @@ public final class M4Runtime implements Listener {
     // Armor and perk visual application
     // ------------------------------------------------------------------
 
-    void applyArmor(final Player player, final GamePlayer gp) {
+    /**
+     * Re-applies the unbreakable armor pieces for {@code gp.getArmorTier()} to
+     * the player's armor slots (no-op when no tier was bought). Public so
+     * {@code GameManager}'s /rejoin and /forcejoin restore paths reuse the
+     * exact same piece mapping as the Armor Shop and ReviveService.
+     */
+    public void applyArmor(final Player player, final GamePlayer gp) {
         final ArmorTier tier = gp.getArmorTier();
         if (tier == null) {
             return;

@@ -53,9 +53,26 @@ public enum ZombieKind {
     GHAST("ghast", "Ghast", 24.0, 3.0, 0.10, true),
     CHAGLUGLU("chagluglu", "Chagluglu", 16.0, 2.0, 0.23, false),
     IRON_GOLEM("iron_golem", "Iron Golem", 100.0, 8.0, 0.25, false),
-    GIANT("giant", "Giant", 150.0, 10.0, 0.26, false),
-    GIANT_IRON("giant_iron", "Giant (Iron)", 180.0, 10.0, 0.26, false),
-    GIANT_DIAMOND("giant_diamond", "Giant (Diamond)", 220.0, 12.0, 0.26, false),
+    /**
+     * Giant (gold armour: chest + leggings + boots, no helmet; R15/R20).
+     * 2026-12-20 15:2x authoritative Giant spec: base health 105, defence
+     * points 9 (flat 1.8 rule → 36%), empty-handed. The value here is the
+     * gold-Giant default; {@link ZombieRoundStats#maxHealth(ZombieKind, int)}
+     * is the per-round entry actually used at spawn.
+     */
+    GIANT("giant", "Giant", 105.0, 10.0, 0.26, false),
+    /**
+     * Giant (full iron armour; R22/R24). Base health 130, defence points 15
+     * (flat 1.8 rule → 60%), empty-handed.
+     */
+    GIANT_IRON("giant_iron", "Giant (Iron)", 130.0, 10.0, 0.26, false),
+    /**
+     * Giant (full diamond armour; R30–53). Base health is per-round
+     * (R30 170 / R36 210 / R38 260 / R42 400 / R47 420, see
+     * {@link ZombieRoundStats#maxHealth(ZombieKind, int)}; 170 is the R30
+     * default), defence points 20 (flat 1.8 rule → 80%), empty-handed.
+     */
+    GIANT_DIAMOND("giant_diamond", "Giant (Diamond)", 170.0, 12.0, 0.26, false),
     /**
      * Magma Blob (WINDOW/SLIME spawn class, R26-97). Spawns at Size 1 and grows
      * 1→2→4→9 (no death split). The user's 2026-12-20 WorldTools capture shows
@@ -147,16 +164,23 @@ public enum ZombieKind {
      */
     MOLTEN_ZOMBIE("molten_zombie", "Molten Zombie", 50.0, 8.0, 0.25, false),
     /**
-     * Rainbow Giant (GIANT spawn class, R54-100; dedicated kind from R61+).
-     * Wiki: like a Giant with rainbow leather armour and a golden sword,
-     * upgraded to a diamond sword from R85 / R90 / R95 onwards. HP 150 /
-     * attack 10.0 / speed 0.26 are [remake] placeholders matched to the gold
-     * {@link #GIANT}; the appearance keeps the golden sword (the per-round
-     * diamond sword upgrades are not modelled). Included in
+     * Rainbow Giant (GIANT spawn class, R54–100; dedicated kind from R54 in
+     * aa.yml after the 2026-12-20 spec fix: R54/R55/R58 were wrongly
+     * {@code giant_diamond}). Rainbow-dyed leather armour (3/4 set: chest +
+     * leggings + boots, recoloured every 2 ticks) + sword. Base health is
+     * per-round (R54 650; R65–80 700; R85–90 750; R95 700; R100 750, see
+     * {@link ZombieRoundStats#maxHealth(ZombieKind, int)}; 650 is the R54
+     * default), defence points 7 (flat 1.8 rule → 28%).
+     *
+     * <p>Weapon (2026-12-20 spec, applied at spawn by
+     * {@link ZombieRoundStats#mainHandForRound(ZombieKind, int, int, int)}):
+     * golden sword by default; diamond sword for R85's last Giant (30 s),
+     * R95's last two Giants (26 s, 30 s) and every R90 / R100 Rainbow Giant.
+     * Attack 10.0 / speed 0.26 stay as before. Included in
      * {@code ZombieManager.isGiantKind} so it uses the Giant street points and
-     * the 9 s Giant warning.
+     * the 9 s Giant warning.</p>
      */
-    RAINBOW_GIANT("rainbow_giant", "Rainbow Giant", 150.0, 10.0, 0.26, false),
+    RAINBOW_GIANT("rainbow_giant", "Rainbow Giant", 650.0, 10.0, 0.26, false),
     /**
      * Da Bomb / Boom (WINDOW spawn class, R66-98). Wiki: a baby zombie with a
      * black bomb on its head that explodes on death; appearance da_bomb =

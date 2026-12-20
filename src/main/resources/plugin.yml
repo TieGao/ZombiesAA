@@ -7,7 +7,7 @@ description: Alien Arcadium remake - multi-world loader, party system and M2 min
 commands:
   zombies:
     description: Zombies multi-world, map and game admin commands
-    usage: /zombies <worlds|tp <player> <key>|spawn <key>|start <map> [player...]  (no player list = your party)|stop|forcestart|status|gui [player]|reload|debug ...|selftest>
+    usage: /zombies <worlds|tp <player> <key>|spawn <key>|start <map> [player...]  (no player list = your party)|stop|forcestart|rejoin|forcejoin [player]|skip [round]|status|gui [player]|reload|debug ...|selftest>
     aliases: [zb]
     permission: zombies.admin
   forcestart:
@@ -15,6 +15,18 @@ commands:
     usage: /forcestart
     aliases: [fs]
     permission: zombies.admin
+  rejoin:
+    description: Rejoin the active Zombies game after disconnecting
+    usage: /rejoin
+    permission: zombies.play
+  forcejoin:
+    description: Join the active Zombies game mid-session, or rejoin after quitting
+    usage: /forcejoin [player]
+    permission: zombies.play
+  skipround:
+    description: Skip the current Zombies round, or jump to a specific round
+    usage: /skipround [round]
+    permission: zombies.play
   zgui:
     description: Open the quick item/perk/weapon admin container menu
     usage: /zgui [player]
@@ -35,5 +47,5 @@ permissions:
     description: Allows Zombies admin commands
     default: op
   zombies.play:
-    description: Allows using /party
+    description: Allows using /party and the player Zombies commands (/rejoin, /forcejoin, /skipround)
     default: true

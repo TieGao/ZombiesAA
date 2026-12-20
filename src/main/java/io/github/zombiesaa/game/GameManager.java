@@ -35,6 +35,7 @@ import io.github.zombiesaa.weapon.ShotBehavior;
 import io.github.zombiesaa.zombie.ZombieKind;
 import io.github.zombiesaa.zombie.CubeSplitRules;
 import io.github.zombiesaa.zombie.DamageReductionRules;
+import io.github.zombiesaa.zombie.ZombieRoundStats;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.title.Title;
@@ -132,6 +133,27 @@ public final class GameManager extends DebugCommands {
      * language; re-rolled each time {@link #beginCountdown()} runs.
      */
     private int introQuoteIndex;
+
+    /**
+     * In-game state of a participant who quit during RUNNING, keyed by UUID,
+     * so {@code /rejoin} (or {@code /forcejoin} for a quitter) can put the
+     * exact loadout back. Captured in {@link #handlePlayerQuit} BEFORE the
+     * lobby snapshot overwrites the inventory and before
+     * {@code markPlayerDowned} clears perks; consumed on rejoin; cleared when
+     * the session ends ({@link #cleanupSession} / {@link #abortSetup}) and at
+     * the start of every new game.
+     */
+    private final Map<UUID, RejoinState> rejoinInventories = new LinkedHashMap<>();
+
+    /**
+     * What a RUNNING quitter takes out of the game: the deep-cloned inventory
+     * (armor pieces and off-hand included, since they are part of
+     * {@code PlayerInventory.getContents()}), the held hotbar slot, and the
+     * perk state that quitting would otherwise wipe via
+     * {@code GamePlayer.markDowned()} → {@code clearPerks()}.
+     */
+    private record RejoinState(ItemStack[] contents, int heldSlot, Set<PerkType> perks, int extraHealthTier) {
+    }
 
     public GameManager(final ZombiesAAPlugin plugin, final WorldManager worldManager) {
         super(plugin, worldManager);
@@ -278,6 +300,8 @@ public final class GameManager extends DebugCommands {
                 spawnPos.yaw(), spawnPos.pitch());
 
         readTimingConfig();
+        // A brand-new game never inherits a previous game's /rejoin loadouts.
+        rejoinInventories.clear();
         try {
             // Load the chunks synchronously so the first spawn/teleport is deterministic.
             world.getChunkAt(spawn);
@@ -359,6 +383,24 @@ public final class GameManager extends DebugCommands {
             ghastVolleyTask = null;
             resetWaveState();
         }
+    }
+
+    /**
+     * Session end: drop every saved /rejoin loadout before the normal cleanup
+     * runs (the snapshots of the players still in the game are restored by the
+     * superclass as usual).
+     */
+    @Override
+    protected void cleanupSession(final String reason) {
+        rejoinInventories.clear();
+        super.cleanupSession(reason);
+    }
+
+    /** Failed start rollback: nothing saved for /rejoin may outlive the attempt. */
+    @Override
+    protected void abortSetup() {
+        rejoinInventories.clear();
+        super.abortSetup();
     }
 
     /** Prints a deterministic, RCON-friendly status snapshot. */
@@ -518,11 +560,13 @@ public final class GameManager extends DebugCommands {
                 plugin.getConfig().getDouble("game.window-break-interval-seconds", 1.5)) * 1000.0);
         windowBreakRadius = Math.max(0.5,
                 plugin.getConfig().getDouble("game.window-break-radius", WINDOW_BREAK_RADIUS_DEFAULT));
-        // task-27: the fixed-round schedule (PowerUpScheduleRules) is the main
-        // power-up source; the per-kill random drop is only an optional extra
-        // and defaults to OFF (0.0). See config.yml.
+        // 2026-12-20 15:0x user ruling: the three core power-ups (Insta Kill /
+        // Max Ammo / Shopping Spree) follow the fixed-round schedule
+        // (PowerUpScheduleRules, three independently locked patterns); the
+        // per-kill random drop only produces Double Gold / Carpenter / Bonus
+        // Gold and is enabled by default at 0.10. See config.yml.
         powerUpDropChance = Math.max(0.0, Math.min(1.0,
-                plugin.getConfig().getDouble("game.power-up-drop-chance", 0.0)));
+                plugin.getConfig().getDouble("game.power-up-drop-chance", 0.10)));
         powerUpDropLifetimeSeconds = clampInt(
                 plugin.getConfig().getInt("game.power-up-drop-lifetime-seconds", 30), 5, 300);
     }
@@ -690,6 +734,302 @@ public final class GameManager extends DebugCommands {
         return true;
     }
 
+    // -------------------------------------------------------- rejoin / forcejoin
+
+    /**
+     * {@code /rejoin}: puts a participant who quit during RUNNING back into the
+     * current game.
+     *
+     * <p>Allowed only when the sender is a player, an active session exists,
+     * the sender is one of its participants ({@code session.getPlayer(uuid) !=
+     * null}), the sender is not currently in the game (no snapshot) and the
+     * session is RUNNING. COUNTDOWN quits cancel the session and GAME_OVER
+     * refuses rejoin. On success the player's session state (gold, kills,
+     * weapons/ammo, armor, skill, saved inventory + held slot, perks) is back,
+     * the downed/dead flag left by the quit is cleared, and
+     * {@code <name> rejoined the game!} is broadcast in gold.</p>
+     */
+    public boolean rejoin(final CommandSender sender) {
+        if (!(sender instanceof final Player player)) {
+            send(sender, "Only players can use /rejoin.", NamedTextColor.RED);
+            return false;
+        }
+        if (session == null) {
+            send(sender, "There is no active game to rejoin.", NamedTextColor.RED);
+            return false;
+        }
+        final GamePlayer gp = session.getPlayer(player.getUniqueId());
+        if (gp == null) {
+            send(sender, "You are not a player in the current game.", NamedTextColor.RED);
+            return false;
+        }
+        if (snapshots.containsKey(player.getUniqueId())) {
+            send(sender, "You are already in the game.", NamedTextColor.YELLOW);
+            return false;
+        }
+        if (session.getPhase() != GamePhase.RUNNING) {
+            send(sender, session.getPhase() == GamePhase.GAME_OVER
+                    ? "The game is already over; you can no longer rejoin."
+                    : "You can only rejoin while the game is running.", NamedTextColor.RED);
+            return false;
+        }
+        if (activeSpawn == null) {
+            send(sender, "The game arena is not ready yet.", NamedTextColor.RED);
+            return false;
+        }
+        restoreRejoiningPlayer(player, gp);
+        broadcast(gp.getName() + " rejoined the game!", NamedTextColor.GOLD);
+        return true;
+    }
+
+    /**
+     * {@code /forcejoin [player]}: joins the active session mid-game.
+     *
+     * <p>With no argument a player joins as themselves; with an argument (or
+     * from the console, which must pass a name) the named online player is
+     * used — a non-admin player may only target themselves. COUNTDOWN and
+     * RUNNING accept new participants (a COUNTDOWN joiner simply starts with
+     * the team); GAME_OVER refuses. A participant who quit earlier goes
+     * through the same restore path as {@link #rejoin} (only while RUNNING,
+     * restoring their saved inventory), while a brand-new participant is added
+     * through {@link GameSession#addPlayer(GamePlayer)} with the default
+     * starting loadout. New joiners are refused with "The game is full." once
+     * {@code session.getPlayers().size() >= activeMap.maxPlayers()}. A join
+     * broadcasts {@code <name> joined the game!} in gold.</p>
+     */
+    public boolean forceJoin(final CommandSender sender, final String rawTarget) {
+        final Player target;
+        if (rawTarget == null || rawTarget.isBlank()) {
+            if (!(sender instanceof final Player self)) {
+                send(sender, "Usage: /forcejoin <player>", NamedTextColor.YELLOW);
+                return false;
+            }
+            target = self;
+        } else {
+            final Player named = Bukkit.getPlayerExact(rawTarget.trim());
+            if (named == null || !named.isOnline()) {
+                send(sender, "Player not online: " + rawTarget, NamedTextColor.RED);
+                return false;
+            }
+            if (sender instanceof final Player self && !self.getUniqueId().equals(named.getUniqueId())
+                    && !sender.hasPermission("zombies.admin")) {
+                send(sender, "You can only use /forcejoin on yourself.", NamedTextColor.RED);
+                return false;
+            }
+            target = named;
+        }
+        if (session == null) {
+            send(sender, "There is no active game to join.", NamedTextColor.RED);
+            return false;
+        }
+        final UUID id = target.getUniqueId();
+        final GamePlayer gp = session.getPlayer(id);
+        if (gp != null) {
+            if (snapshots.containsKey(id)) {
+                send(sender, target.getName() + " is already in the game.", NamedTextColor.YELLOW);
+                return false;
+            }
+            // Quit earlier in this session: same restore path as /rejoin.
+            if (session.getPhase() != GamePhase.RUNNING) {
+                send(sender, session.getPhase() == GamePhase.GAME_OVER
+                        ? "The game is over; " + target.getName() + " can no longer rejoin."
+                        : "Rejoining is only possible while the game is running.", NamedTextColor.RED);
+                return false;
+            }
+            if (activeSpawn == null) {
+                send(sender, "The game arena is not ready yet.", NamedTextColor.RED);
+                return false;
+            }
+            restoreRejoiningPlayer(target, gp);
+            broadcast(gp.getName() + " rejoined the game!", NamedTextColor.GOLD);
+            if (sender != target) {
+                send(sender, gp.getName() + " rejoined the game.", NamedTextColor.GREEN);
+            }
+            return true;
+        }
+        // A brand-new participant.
+        if (session.getPhase() == GamePhase.GAME_OVER) {
+            send(sender, "The game is over; you can no longer join.", NamedTextColor.RED);
+            return false;
+        }
+        if (activeMap == null || activeSpawn == null) {
+            send(sender, "The game arena is not ready yet.", NamedTextColor.RED);
+            return false;
+        }
+        if (session.getPlayers().size() >= activeMap.maxPlayers()) {
+            send(sender, "The game is full.", NamedTextColor.RED);
+            return false;
+        }
+        snapshots.put(id, PlayerSnapshot.capture(target));
+        preparePlayer(target, activeSpawn);
+        final GamePlayer joined = new GamePlayer(id, target.getName());
+        if (!session.addPlayer(joined)) {
+            // Practically unreachable (gp == null was checked above): undo.
+            final PlayerSnapshot rollback = snapshots.remove(id);
+            if (rollback != null) {
+                rollback.restore(target, null);
+            }
+            send(sender, target.getName() + " could not be added to the game.", NamedTextColor.RED);
+            return false;
+        }
+        syncPerkEffects(target, joined);
+        updateHud();
+        broadcast(joined.getName() + " joined the game!", NamedTextColor.GOLD);
+        if (sender != target) {
+            send(sender, joined.getName() + " joined the game.", NamedTextColor.GREEN);
+        }
+        return true;
+    }
+
+    /**
+     * Saves the RUNNING quitter's in-game loadout + perk state before the lobby
+     * snapshot restore overwrites the inventory and before
+     * {@code markPlayerDowned} wipes perks. Only a player who is actually in
+     * the game (has a snapshot) is saved: a player who already quit, then
+     * logged back into the lobby and quits again, keeps the earlier game
+     * save. Quitting again after a rejoin saves the new state.
+     */
+    private void saveRejoinState(final Player player, final GamePlayer gp) {
+        final UUID id = gp.getUuid();
+        if (!snapshots.containsKey(id)) {
+            return;
+        }
+        final ItemStack[] raw = player.getInventory().getContents();
+        final ItemStack[] copy = new ItemStack[raw.length];
+        for (int i = 0; i < raw.length; i++) {
+            copy[i] = raw[i] == null ? null : raw[i].clone();
+        }
+        rejoinInventories.put(id, new RejoinState(copy, player.getInventory().getHeldItemSlot(),
+                new LinkedHashSet<>(gp.getPerks()), gp.getExtraHealthTier()));
+    }
+
+    /**
+     * Shared by {@link #rejoin} and {@link #forceJoin} for a participant who
+     * quit earlier: captures the player's current lobby state as the new
+     * snapshot, clears the downed/dead flag left by the quit, restores the
+     * saved perk state and loadout (or keeps preparePlayer's default
+     * Knife + Pistol loadout when nothing was saved), re-applies armor/perk
+     * effects + max health and rebuilds the HUD.
+     */
+    private void restoreRejoiningPlayer(final Player player, final GamePlayer gp) {
+        final UUID id = gp.getUuid();
+        snapshots.put(id, PlayerSnapshot.capture(player));
+        final RejoinState saved = rejoinInventories.remove(id);
+        gp.reviveAtRoundStart();
+        if (saved != null) {
+            // markPlayerDowned -> GamePlayer.markDowned() cleared the perks when
+            // the player quit; a rejoin restores the state they left with.
+            for (final PerkType perk : saved.perks()) {
+                if (perk != PerkType.EXTRA_HEALTH) {
+                    gp.grantPerk(perk);
+                }
+            }
+            for (int i = 0; i < saved.extraHealthTier(); i++) {
+                gp.grantPerk(PerkType.EXTRA_HEALTH);
+            }
+        }
+        preparePlayer(player, activeSpawn);
+        if (saved != null) {
+            final ItemStack[] raw = saved.contents();
+            final ItemStack[] copy = new ItemStack[raw.length];
+            for (int i = 0; i < raw.length; i++) {
+                copy[i] = raw[i] == null ? null : raw[i].clone();
+            }
+            player.getInventory().setContents(copy);
+            player.getInventory().setHeldItemSlot(Math.max(0, Math.min(8, saved.heldSlot())));
+        }
+        syncPerkEffects(player, gp);
+        player.setHealth(gp.getMaxHealth());
+        m4Runtime.applyArmor(player, gp);
+        updateHud();
+    }
+
+    // -------------------------------------------------------------- skip round
+
+    /**
+     * {@code /skipround [round]} and {@code /zombies skip [round]}: jump the
+     * running game to another round through {@link #jumpToRound(int)}, the same
+     * wave-scheduler path used by {@code /zombies debug round}.
+     *
+     * <p>With {@code targetRound == null} the current round is skipped and the
+     * next one ({@code session.getRound() + 1}) starts. A round number in
+     * {@code 1..maxRound} jumps straight to that round, forward or backward;
+     * naming the round the game is already on is a no-op with a yellow hint.
+     * Only a RUNNING session can be skipped. A player sender must be a
+     * participant of the current game ({@code session.getPlayer(uuid) != null}),
+     * unless they hold {@code zombies.admin} (ops); the console is always
+     * allowed. Any participant may start a skip without a vote.</p>
+     *
+     * <p>{@code jumpToRound} cancels pending wave/round tasks (including a
+     * {@code startNextRound} queued in the round-clear gap), clears every live
+     * zombie and spawns the target round through {@code spawnRound}, so no
+     * gold or kill is credited, the cumulative round clock keeps running and
+     * the normal red ROUND banner + Wither sound still appear. This method
+     * deliberately does not call {@code showTitleAll}, so that banner is not
+     * overwritten. On success the team receives a gold chat line in their own
+     * client language: {@code Skipped to round N!} / {@code 已跳过至第 N 回合！}.</p>
+     */
+    public void skipRound(final CommandSender sender, final Integer targetRound) {
+        if (session == null || session.getPhase() != GamePhase.RUNNING) {
+            send(sender, "There is no running game to skip a round in.", NamedTextColor.RED);
+            return;
+        }
+        if (sender instanceof final Player player
+                && session.getPlayer(player.getUniqueId()) == null
+                && !sender.hasPermission("zombies.admin")) {
+            send(sender, "Only players in the current game can skip rounds.", NamedTextColor.RED);
+            return;
+        }
+        final int current = session.getRound();
+        final int max = activeMap == null ? 0 : activeMap.maxRound();
+        final int target;
+        if (targetRound == null) {
+            // No argument: skip the current round -> the next round.
+            target = current + 1;
+            if (activeMap == null || activeMap.round(target).isEmpty()) {
+                if (activeMap != null && current >= activeMap.maxRound()) {
+                    send(sender, "Round " + current + " is the last round; there is no round to skip to.",
+                            NamedTextColor.RED);
+                } else {
+                    send(sender, "No such round: " + target + " (configured 1.." + max + ").",
+                            NamedTextColor.RED);
+                }
+                return;
+            }
+        } else {
+            target = targetRound;
+            if (activeMap == null || activeMap.round(target).isEmpty()) {
+                send(sender, "No such round: " + target + " (configured 1.." + max + ").",
+                        NamedTextColor.RED);
+                return;
+            }
+            if (target == current) {
+                send(sender, "Already on round " + current + "; nothing to skip.", NamedTextColor.YELLOW);
+                return;
+            }
+        }
+        if (!jumpToRound(target)) {
+            send(sender, "Could not skip to round " + target + ".", NamedTextColor.RED);
+            return;
+        }
+        // spawnRound inside jumpToRound has already shown the normal red ROUND
+        // banner; only a gold chat line is added here, localised per client.
+        for (final Player player : onlineParticipants()) {
+            final String language = GameIntroText.languageFor(player.locale());
+            final String message = GameIntroText.isChinese(language)
+                    ? "已跳过至第 " + target + " 回合！"
+                    : "Skipped to round " + target + "!";
+            player.sendMessage(Component.text(message, NamedTextColor.GOLD));
+        }
+        // Participants already got the broadcast above; console / non-playing
+        // admins get a separate green confirmation.
+        final boolean senderIsParticipant = sender instanceof final Player player
+                && session.getPlayer(player.getUniqueId()) != null;
+        if (!senderIsParticipant) {
+            send(sender, "Skipped from round " + current + " to round " + target + ".", NamedTextColor.GREEN);
+        }
+    }
+
     // ------------------------------------------------------------------- HUD
 
     private void startHudTask() {
@@ -832,6 +1172,15 @@ public final class GameManager extends DebugCommands {
      *       factor and {@code ARMOR} becomes {@code -(base - bypass) * factor}.
      *       Ordinary pistol 6: leather 8 → 32% → 4.08, chain 14 → 56% → 2.64,
      *       iron 17 → 68% → 1.92; World Ender 20+ → 80% cap.</li>
+     *   <li><b>Giants (gold / iron / diamond / rainbow; task-29, 2026-12-20)</b>
+     *       — the authoritative defence points come from
+     *       {@link ZombieRoundStats#defensePoints(ZombieKind)} instead of the
+     *       ARMOR attribute: gold 9 → 36%, iron 15 → 60%, diamond 20 → 80%,
+     *       rainbow leather 7 → 28% (the vanilla innate + equipment sums
+     *       11/15/19/8 are not the original defence points). The ARMOR
+     *       modifier is still {@code -(base - bypass) * factor}, so the
+     *       critical 1.5x share keeps ignoring armor. No other tracked zombie
+     *       is affected.</li>
      *   <li><b>Mega Magma family</b> (kind {@code MEGA_MAGMA} or a flagged
      *       {@code MAGMA_BLOB} in {@code megaChainCubes}, {@code AbstractCubeMob})
      *       — the custom G-07 layer uses {@code CubeSplitRules.megaMagmaArmor(size)}
@@ -937,8 +1286,22 @@ public final class GameManager extends DebugCommands {
         if (!event.isApplicable(EntityDamageEvent.DamageModifier.ARMOR)) {
             return;
         }
-        final AttributeInstance armorAttr = living.getAttribute(Attribute.ARMOR);
-        final double armorPoints = armorAttr == null ? 0.0 : Math.max(0.0, armorAttr.getValue());
+        // 2026-12-20 task-29: Giant forms use the authoritative defence table
+        // (gold 9 / iron 15 / diamond 20 / rainbow leather 7 → 36% / 60% /
+        // 80% / 28% under min(20, defence) / 25) instead of the ARMOR
+        // attribute: the vanilla innate + equipment sums (gold 11 / iron 15 /
+        // diamond 19 / leather 8 with innate 2) are NOT the original defence
+        // points. Only the four Giant kinds are affected; every other tracked
+        // zombie (World Ender included), the Mega Magma branch above and
+        // players are unchanged.
+        final double giantDefense = ZombieRoundStats.defensePoints(kind);
+        final double armorPoints;
+        if (giantDefense >= 0.0) {
+            armorPoints = giantDefense;
+        } else {
+            final AttributeInstance armorAttr = living.getAttribute(Attribute.ARMOR);
+            armorPoints = armorAttr == null ? 0.0 : Math.max(0.0, armorAttr.getValue());
+        }
         final double factor = DamageReductionRules.armorReductionFactor(armorPoints, base, 0.0);
         event.setDamage(EntityDamageEvent.DamageModifier.ARMOR,
                 -Math.max(0.0, base - bypass) * factor);
@@ -1025,6 +1388,12 @@ public final class GameManager extends DebugCommands {
         final GamePlayer gp = session.getPlayer(id);
         if (gp == null) {
             return;
+        }
+        // RUNNING quitters keep their in-game loadout + perks so /rejoin (or
+        // /forcejoin) can restore them. Must happen before the lobby snapshot
+        // overwrites the inventory and before markPlayerDowned clears perks.
+        if (session.getPhase() == GamePhase.RUNNING) {
+            saveRejoinState(player, gp);
         }
         m4Runtime.onPlayerQuit(id);
         final PlayerSnapshot snapshot = snapshots.remove(id);

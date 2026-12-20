@@ -43,28 +43,33 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * Power-ups: applying the six AA team effects, the per-kill glowing hover
  * display (type-specific item model with a PDC tag), pickup handling, timed
- * expiry and debug hooks. The <b>main drop rule is now the AA fixed-round
- * schedule</b> (task-27,
- * {@link PowerUpScheduleRules}): on the first tick of each new RUNNING round
- * this service spawns the table's Insta Kill / Max Ammo / Shopping Spree drops
- * (several may coexist in one round), and a boss round clears every drop
- * instead. The legacy per-kill random drop is only an optional extra
- * ({@code game.power-up-drop-chance}, default 0); while it is enabled it keeps
- * at most one unclaimed drop and does not offer Bonus Gold after round 15 or
- * once used. Drops near a window are moved to that window's repair strip so
- * they stay reachable.
+ * expiry and debug hooks. Drops come from two sources:
+ * <ul>
+ *   <li><b>Fixed-round schedule</b> ({@link PowerUpScheduleRules}, 2026-12-20
+ *       15:0x user ruling): on the first tick of each new RUNNING round this
+ *       service spawns the table's Insta Kill / Max Ammo / Shopping Spree drops
+ *       (several may coexist in one round). The three core power-ups each lock
+ *       their <b>own</b> pattern independently at game start (Insta Kill 1–2,
+ *       Max Ammo 1–2, Shopping Spree 1–3); a boss round clears every drop
+ *       instead.</li>
+ *   <li><b>Per-kill random drop</b> ({@code game.power-up-drop-chance}, default
+ *       0.10): the only natural source of the other three power-ups — Double
+ *       Gold, Carpenter and Bonus Gold (no fixed-round table). It keeps at most
+ *       one unclaimed drop at a time and does not offer Bonus Gold after round
+ *       15 or once used.</li>
+ * </ul>
+ * Drops near a window are moved to that window's repair strip so they stay
+ * reachable.
  *
  * <p>Presentation follows {@code 07_图片资料/原版默认UI/Power-up拾取标题横幅样式.md}
  * (§1 ground label, §2.1 pickup chat banner, §2.3 pickup sound, §四 remake
@@ -86,9 +91,10 @@ import java.util.concurrent.ThreadLocalRandom;
  * {@code verify/2026-12-19_powerup_drop_styles.md}.</p>
  *
  * <p>Fixed-round schedule (2026-12-20, gap G-20/G-21, see
- * {@code verify/2026-12-20_powerup_schedule.md}): the game locks a pattern
- * once per session ({@link PowerUpScheduleRules#rollPattern}); {@link #tick(long)}
- * detects a round change and applies {@link PowerUpScheduleRules#dropsForRound}.
+ * {@code verify/2026-12-20_powerup_schedule.md}): the game locks its three
+ * independent patterns once per session
+ * ({@link PowerUpScheduleRules#rollPattern}); {@link #tick(long)} detects a
+ * round change and applies {@link PowerUpScheduleRules#dropsForRound}.
  * The hook deliberately lives here (driven by the existing M4 HUD tick) so
  * ZombieManager's round/death code paths need no edits. All drops still use
  * {@link #spawnPowerUpDrop} (2-block-high hover item display, separate floating
@@ -106,6 +112,15 @@ public final class PowerUpService {
     private static final long DROP_FLASH_PERIOD_MILLIS = 500L;
     /** Longest text line the floating title may use before wrapping. */
     private static final int DROP_TITLE_LINE_WIDTH = 200;
+    /**
+     * Minimum wall-clock gap between the per-kill prune sweeps in
+     * {@link #trySpawnDropOnKill}. Kills can arrive in huge bursts (round
+     * clears, slime splits); throttling bounds the prune work to at most one
+     * sweep per 500 ms no matter how many zombies die. The HUD tick still
+     * prunes stale entries every 0.5 s through
+     * {@link #updatePowerUpDropDisplays(long)}.
+     */
+    private static final long PRUNE_INTERVAL_MILLIS = 500L;
     /**
      * Placeholder profile name for the textured power-up heads. Paper 26.2's
      * {@code CraftPlayerProfile.createAuthLibProfile} (called by
@@ -128,10 +143,24 @@ public final class PowerUpService {
             {0.0, 0.0}, {2.0, 0.0}, {-2.0, 0.0}, {0.0, 2.0}, {0.0, -2.0},
             {2.0, 2.0}, {-2.0, 2.0}, {2.0, -2.0}, {-2.0, -2.0}
     };
+    /**
+     * Per-kill random drop candidates (2026-12-20 15:0x user ruling): only the
+     * three power-ups that have no fixed-round table — Double Gold, Carpenter
+     * and Bonus Gold. Insta Kill / Max Ammo / Shopping Spree come exclusively
+     * from the locked round schedule ({@link PowerUpScheduleRules}).
+     */
+    private static final List<PowerUpType> RANDOM_DROP_TYPES = List.of(
+            PowerUpType.DOUBLE_GOLD, PowerUpType.CARPENTER, PowerUpType.BONUS_GOLD);
 
     private final M4Runtime host;
     private final NamespacedKey powerUpKey;
     private final Map<UUID, DropState> powerUpDrops = new HashMap<>();
+    /**
+     * Wall-clock time of the last throttled per-kill prune
+     * ({@link #trySpawnDropOnKill}); 0 means "never". Reset by
+     * {@link #clearDrops()} and {@link #onSessionEnd()}.
+     */
+    private long lastPruneAtMillis;
     /** Locked whole-game schedule: rolled once when a new session is first seen. */
     private UUID scheduleSessionId;
     private PowerUpScheduleRules.Pattern schedulePattern;
@@ -376,13 +405,14 @@ public final class PowerUpService {
     // ------------------------------------------------------------------
 
     /**
-     * Called when a tracked zombie dies: the <b>optional extra random drop</b>
-     * ({@code game.power-up-drop-chance}, default 0 = off). With a positive
-     * {@code dropChance} (0..1) one random AA power-up item is dropped at the
-     * death spot when no drop is currently on the floor. Since task-27 the main
-     * rule is the fixed-round schedule ({@link #maybeApplyRoundSchedule}); this
-     * hook only adds random extras (and is the only source of Double Gold /
-     * Carpenter / Bonus Gold while enabled, as those have no fixed-round data).
+     * Called when a tracked zombie dies: the per-kill <b>random drop</b>
+     * ({@code game.power-up-drop-chance}, default 0.10). With a positive
+     * {@code dropChance} (0..1) one random item out of Double Gold / Carpenter
+     * / Bonus Gold is dropped at the death spot when no drop is currently on
+     * the floor. The three core power-ups (Insta Kill / Max Ammo / Shopping
+     * Spree) are never rolled here — they only come from the fixed-round
+     * schedule ({@link #maybeApplyRoundSchedule}). Bonus Gold is skipped once
+     * used this game or after round 15.
      */
     public void onZombieKilled(final Location deathLocation, final double dropChance, final int lifetimeSeconds) {
         try {
@@ -403,16 +433,38 @@ public final class PowerUpService {
     private void trySpawnDropOnKill(final Location deathLocation, final double dropChance,
                                     final int lifetimeSeconds) {
         final GameSession session = host.game.currentSession();
-        prunePowerUpDrops();
+        // Cheap guards first: without a RUNNING session, a world or a positive
+        // chance there is nothing to prune and nothing to roll. This also keeps
+        // the hot death path free of any entity lookup in the common case.
         if (session == null || session.getPhase() != GamePhase.RUNNING || deathLocation == null
-                || deathLocation.getWorld() == null || dropChance <= 0.0 || !powerUpDrops.isEmpty()) {
+                || deathLocation.getWorld() == null || dropChance <= 0.0) {
             return;
+        }
+        // Only a non-empty tracking map can hold stale entries, so an empty map
+        // skips the prune entirely and falls through to the roll below (this is
+        // what spawns a new drop when the floor is empty). A non-empty map is
+        // pruned at most once per PRUNE_INTERVAL_MILLIS; if a tracked drop is
+        // still alive after the (possibly skipped) prune, keep the existing
+        // "at most one unclaimed random drop" gate and return.
+        if (!powerUpDrops.isEmpty()) {
+            final long now = System.currentTimeMillis();
+            if (now - lastPruneAtMillis >= PRUNE_INTERVAL_MILLIS) {
+                lastPruneAtMillis = now;
+                prunePowerUpDrops();
+            }
+            if (!powerUpDrops.isEmpty()) {
+                return;
+            }
         }
         if (ThreadLocalRandom.current().nextDouble() >= Math.min(1.0, dropChance)) {
             return;
         }
-        final List<PowerUpType> candidates = new ArrayList<>();
-        for (final PowerUpType type : PowerUpType.values()) {
+        // Only the three power-ups without a fixed-round table can drop
+        // randomly: Double Gold, Carpenter and Bonus Gold. Insta Kill / Max
+        // Ammo / Shopping Spree come exclusively from the locked round
+        // schedule (PowerUpScheduleRules), never from this per-kill roll.
+        final List<PowerUpType> candidates = new ArrayList<>(RANDOM_DROP_TYPES.size());
+        for (final PowerUpType type : RANDOM_DROP_TYPES) {
             if (type == PowerUpType.BONUS_GOLD
                     && (session.hasUsedBonusGold() || session.getRound() > 15)) {
                 continue;
@@ -679,23 +731,20 @@ public final class PowerUpService {
      * Drops can be removed externally (chunk unload, world edit, another
      * cleanup); forget states whose {@link ItemDisplay} no longer exists and
      * remove their orphaned titles.
+     *
+     * <p>2026-12-20 Watchdog fix: iterate only the tracked entries and resolve
+     * each UUID directly with {@link Bukkit#getEntity(UUID)} (an O(1) server
+     * entity lookup) instead of scanning every loaded entity of the world with
+     * {@code world.getEntitiesByClass(ItemDisplay.class)}. Cost is O(tracked
+     * drops) — a handful at most — never O(world entities).
      */
     private void prunePowerUpDrops() {
-        final World world = host.game.activeWorld();
-        if (world == null) {
-            powerUpDrops.clear();
-            return;
-        }
-        final Set<UUID> loaded = new HashSet<>();
-        for (final ItemDisplay display : world.getEntitiesByClass(ItemDisplay.class)) {
-            if (display.isValid() && isPowerUpEntity(display)) {
-                loaded.add(display.getUniqueId());
-            }
-        }
         final Iterator<Map.Entry<UUID, DropState>> iterator = powerUpDrops.entrySet().iterator();
         while (iterator.hasNext()) {
             final Map.Entry<UUID, DropState> entry = iterator.next();
-            if (!loaded.contains(entry.getKey())) {
+            final org.bukkit.entity.Entity entity = Bukkit.getEntity(entry.getKey());
+            if (entity == null || !entity.isValid() || entity.isDead()
+                    || !(entity instanceof ItemDisplay)) {
                 removeDropTitle(entry.getValue());
                 iterator.remove();
             }
@@ -768,12 +817,6 @@ public final class PowerUpService {
                 && stack.getItemMeta().getPersistentDataContainer().has(powerUpKey, PersistentDataType.STRING);
     }
 
-    /** True when the entity carries the power-up PDC identity tag (display or legacy item). */
-    private boolean isPowerUpEntity(final org.bukkit.entity.Entity entity) {
-        return entity != null && entity.isValid()
-                && entity.getPersistentDataContainer().has(powerUpKey, PersistentDataType.STRING);
-    }
-
     // ------------------------------------------------------------------
     // Tick / lifecycle
     // ------------------------------------------------------------------
@@ -818,10 +861,10 @@ public final class PowerUpService {
      * tick of each new round while RUNNING.
      *
      * <ul>
-     *   <li>A brand-new session rolls and locks its pattern once
-     *       ({@link PowerUpScheduleRules#rollPattern}: Insta Kill / Max Ammo
-     *       pattern 1 or 2 + Shopping Spree variant 1–3). It stays fixed for
-     *       the rest of that game and is logged once.</li>
+     *   <li>A brand-new session rolls and locks its three independent patterns
+     *       once ({@link PowerUpScheduleRules#rollPattern}: Insta Kill 1–2, Max
+     *       Ammo 1–2, Shopping Spree 1–3 — 12 equally likely combinations).
+     *       They stay fixed for the rest of that game and are logged once.</li>
      *   <li>Each round number is handled exactly once. A boss round despawns
      *       every power-up drop on the floor and spawns nothing.</li>
      *   <li>Otherwise every item of
@@ -842,7 +885,8 @@ public final class PowerUpService {
             schedulePattern = PowerUpScheduleRules.rollPattern(ThreadLocalRandom.current());
             lastScheduledRound = -1;
             host.plugin.getLogger().info("[powerup] schedule locked for session " + sessionId
-                    + ": hitPattern=" + schedulePattern.hitPattern()
+                    + ": instaKillPattern=" + schedulePattern.instaKillPattern()
+                    + " maxAmmoPattern=" + schedulePattern.maxAmmoPattern()
                     + " shoppingPattern=" + schedulePattern.shoppingPattern());
         }
         final int round = session.getRound();
@@ -871,8 +915,10 @@ public final class PowerUpService {
         for (int i = 0; i < scheduled.size(); i++) {
             spawnPowerUpDrop(safeDropSpot(base, i), scheduled.get(i), lifetimeSeconds);
         }
-        host.plugin.getLogger().info("[powerup] round " + round + " schedule (hit="
-                + schedulePattern.hitPattern() + ", shopping=" + schedulePattern.shoppingPattern()
+        host.plugin.getLogger().info("[powerup] round " + round + " schedule (instaKill="
+                + schedulePattern.instaKillPattern() + ", maxAmmo="
+                + schedulePattern.maxAmmoPattern() + ", shopping="
+                + schedulePattern.shoppingPattern()
                 + ") spawned " + scheduled);
     }
 
@@ -929,6 +975,7 @@ public final class PowerUpService {
             }
         }
         powerUpDrops.clear();
+        lastPruneAtMillis = 0L;
         final World world = host.game.activeWorld();
         if (world != null) {
             removed += sweepTagged(world.getEntitiesByClass(ItemDisplay.class));
@@ -1065,6 +1112,7 @@ public final class PowerUpService {
             removeDropTitle(entry.getValue());
         }
         powerUpDrops.clear();
+        lastPruneAtMillis = 0L;
         // Also sweep by PDC, so an entity that unloaded and lost its UUID
         // tracking entry cannot survive the session in a loaded chunk.
         for (final World world : Bukkit.getWorlds()) {

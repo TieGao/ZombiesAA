@@ -13,6 +13,7 @@ import io.github.zombiesaa.components.ComponentType;
 import io.github.zombiesaa.components.PowerUpDisplayRules;
 import io.github.zombiesaa.weapon.WeaponItemFactory;
 import io.github.zombiesaa.weapon.WeaponCombat;
+import io.github.zombiesaa.weapon.WeaponState;
 import io.github.zombiesaa.weapon.WeaponType;
 import io.github.zombiesaa.zombie.CubeSplitRules;
 import io.github.zombiesaa.zombie.DamageReductionRules;
@@ -20,6 +21,7 @@ import io.github.zombiesaa.zombie.InstaKillRules;
 import io.github.zombiesaa.zombie.ZombieAppearance;
 import io.github.zombiesaa.zombie.ZombieHead;
 import io.github.zombiesaa.zombie.ZombieKind;
+import io.github.zombiesaa.zombie.ZombieRoundStats;
 import io.papermc.paper.datacomponent.DataComponentTypes;
 import io.papermc.paper.datacomponent.item.Consumable;
 import io.papermc.paper.datacomponent.item.UseEffects;
@@ -246,7 +248,7 @@ final class RuntimeSelfTest {
                 {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30},
                 {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30},
                 {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30},
-                {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 27, 32},
+                {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30},
                 {10, 14, 18, 22, 27, 32}, {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30},
                 {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30},
                 {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30}, {10, 14, 18, 22, 26, 30},
@@ -765,6 +767,58 @@ final class RuntimeSelfTest {
                 "flat 1.8: 7->28%, 11->44%, 12->48%, 15->60%, 20->80%; 8->32% (6 dmg -> 4.08), "
                         + "14->56%, 17->68% (6 dmg -> 1.92); crit bypass 8/90 armor -> 9.0");
 
+        // 2026-12-20 15:2x task-29: Giant spec (HP per round, defence points,
+        // main-hand sword by round/wave, Insta-Kill immunity). Pure rules; the
+        // spawn-time wiring is ZombieRoundStats.maxHealth /
+        // mainHandForRound(ZombieKind,int,int,int), ZombieManager.spawnZombieAt
+        // (KNOCKBACK_RESISTANCE=1.0) and GameManager.applySessionArmorRules
+        // (defensePoints → flat 1.8 factor).
+        final boolean giantSpecOk =
+                ZombieRoundStats.maxHealth(ZombieKind.GIANT, 15) == 105.0
+                && ZombieRoundStats.maxHealth(ZombieKind.GIANT, 20) == 105.0
+                && ZombieRoundStats.maxHealth(ZombieKind.GIANT_IRON, 22) == 130.0
+                && ZombieRoundStats.maxHealth(ZombieKind.GIANT_IRON, 24) == 130.0
+                && ZombieRoundStats.maxHealth(ZombieKind.GIANT_DIAMOND, 30) == 170.0
+                && ZombieRoundStats.maxHealth(ZombieKind.GIANT_DIAMOND, 36) == 210.0
+                && ZombieRoundStats.maxHealth(ZombieKind.GIANT_DIAMOND, 38) == 260.0
+                && ZombieRoundStats.maxHealth(ZombieKind.GIANT_DIAMOND, 42) == 400.0
+                && ZombieRoundStats.maxHealth(ZombieKind.GIANT_DIAMOND, 47) == 420.0
+                && ZombieRoundStats.maxHealth(ZombieKind.RAINBOW_GIANT, 54) == 650.0
+                && ZombieRoundStats.maxHealth(ZombieKind.RAINBOW_GIANT, 65) == 700.0
+                && ZombieRoundStats.maxHealth(ZombieKind.RAINBOW_GIANT, 80) == 700.0
+                && ZombieRoundStats.maxHealth(ZombieKind.RAINBOW_GIANT, 85) == 750.0
+                && ZombieRoundStats.maxHealth(ZombieKind.RAINBOW_GIANT, 90) == 750.0
+                && ZombieRoundStats.maxHealth(ZombieKind.RAINBOW_GIANT, 95) == 700.0
+                && ZombieRoundStats.maxHealth(ZombieKind.RAINBOW_GIANT, 100) == 750.0
+                && ZombieRoundStats.defensePoints(ZombieKind.GIANT) == 9.0
+                && ZombieRoundStats.defensePoints(ZombieKind.GIANT_IRON) == 15.0
+                && ZombieRoundStats.defensePoints(ZombieKind.GIANT_DIAMOND) == 20.0
+                && ZombieRoundStats.defensePoints(ZombieKind.RAINBOW_GIANT) == 7.0
+                && ZombieRoundStats.defensePoints(ZombieKind.ALIEN) < 0.0
+                && ZombieRoundStats.defensePoints(ZombieKind.WORLD_ENDER) < 0.0
+                && ZombieRoundStats.defensePoints(ZombieKind.MEGA_MAGMA) < 0.0
+                && Math.abs(DamageReductionRules.armorReductionFactor(9.0, 6.0, 0.0) - 0.36) < 1e-9
+                && Math.abs(DamageReductionRules.armorReductionFactor(15.0, 6.0, 0.0) - 0.60) < 1e-9
+                && Math.abs(DamageReductionRules.armorReductionFactor(20.0, 6.0, 0.0) - 0.80) < 1e-9
+                && Math.abs(DamageReductionRules.armorReductionFactor(7.0, 6.0, 0.0) - 0.28) < 1e-9
+                && "GOLDEN_SWORD".equals(ZombieRoundStats.mainHandForRound(ZombieKind.RAINBOW_GIANT, 54, 1, 20))
+                && "GOLDEN_SWORD".equals(ZombieRoundStats.mainHandForRound(ZombieKind.RAINBOW_GIANT, 85, 4, 26))
+                && "DIAMOND_SWORD".equals(ZombieRoundStats.mainHandForRound(ZombieKind.RAINBOW_GIANT, 85, 5, 30))
+                && "DIAMOND_SWORD".equals(ZombieRoundStats.mainHandForRound(ZombieKind.RAINBOW_GIANT, 90, 4, 26))
+                && "GOLDEN_SWORD".equals(ZombieRoundStats.mainHandForRound(ZombieKind.RAINBOW_GIANT, 95, 3, 22))
+                && "DIAMOND_SWORD".equals(ZombieRoundStats.mainHandForRound(ZombieKind.RAINBOW_GIANT, 95, 4, 26))
+                && "DIAMOND_SWORD".equals(ZombieRoundStats.mainHandForRound(ZombieKind.RAINBOW_GIANT, 100, 5, 30))
+                && ZombieRoundStats.mainHandForRound(ZombieKind.GIANT, 15) == null
+                && ZombieRoundStats.mainHandForRound(ZombieKind.GIANT_IRON, 22) == null
+                && ZombieRoundStats.mainHandForRound(ZombieKind.GIANT_DIAMOND, 30) == null
+                && InstaKillRules.isImmune(ZombieKind.GIANT)
+                && InstaKillRules.isImmune(ZombieKind.GIANT_IRON)
+                && InstaKillRules.isImmune(ZombieKind.GIANT_DIAMOND)
+                && InstaKillRules.isImmune(ZombieKind.RAINBOW_GIANT);
+        check(lines, counts, "giant.spec", giantSpecOk,
+                "HP 105/130/170-210-260-400-420/650-700-750-700-750; defence 9/15/20/7 -> 36/60/80/28%; "
+                        + "R85 w5 / R95 w4-5 / R90+R100 diamond swords, ordinary Giants empty-handed; Insta-Kill immune");
+
         // 2026-12-20 10:42 task-40: critical hit = 1.5x base damage that
         // ignores armor (the full 1.5x lands) + 1.5x gold. Pure assertions only
         // (no server state); armorModifierAfterBypass is a kept legacy helper
@@ -909,6 +963,17 @@ final class RuntimeSelfTest {
                             && helmet.getItemMeta() instanceof SkullMeta sm && sm.getPlayerProfile() != null
                             && sm.getPlayerProfile().getProperties().stream().anyMatch(pr ->
                             "textures".equals(pr.getName()) && skin.head().textureValue().equals(pr.getValue()));
+                }
+                if (ZombieRoundStats.isGiantKind(kind)) {
+                    // 2026-12-20 task-29 Giant armour (authoritative table):
+                    // gold = chest+legs+boots with NO helmet; iron / diamond =
+                    // a full set including the helmet.
+                    final ItemStack helmet = eq == null ? null : eq.getHelmet();
+                    final Material expectedHelmet = kind == ZombieKind.GIANT_IRON ? Material.IRON_HELMET
+                            : kind == ZombieKind.GIANT_DIAMOND ? Material.DIAMOND_HELMET : null;
+                    ok &= expectedHelmet == null
+                            ? (helmet == null || helmet.getType().isAir())
+                            : (helmet != null && helmet.getType() == expectedHelmet);
                 }
                 if (living instanceof Zombie zombie) {
                     ok &= skin.baby() == zombie.isBaby();
@@ -1556,6 +1621,271 @@ final class RuntimeSelfTest {
                 PowerUpDisplayRules.isWithinPickupRange(0.0, 72.0, 0.0, 0.0, 70.0, 0.0)
                         && !PowerUpDisplayRules.isWithinPickupRange(0.0, 72.0, 0.0, 2.0, 70.0, 0.0),
                 "player 2.0 below the item allowed; horizontal 2.0 blocks rejected");
+
+        // ---- 2026-12-20 15:0x batch: Lucky Chest merged display layout --------
+        // The chest now reuses MapRuntime's static name/price marker lines and
+        // moves the reward item down to the chest mouth (y=71 -> 71.9). The
+        // legacy lucky.display.layout above still covers the retained old
+        // helpers; this check locks the actual merged runtime geometry.
+        final double mergedRollingItemY = io.github.zombiesaa.components.LuckyChestDisplayRules
+                .rollingItemY(71.0);
+        final double mergedRollItemLineY = io.github.zombiesaa.components.LuckyChestDisplayRules
+                .rollItemLineY(71.0);
+        final double mergedStaticPriceY = io.github.zombiesaa.components.LuckyChestDisplayRules
+                .staticPriceY(71.0);
+        final double mergedStaticNameY = io.github.zombiesaa.components.LuckyChestDisplayRules
+                .staticNameY(71.0);
+        final double mergedClaimTextY = io.github.zombiesaa.components.LuckyChestDisplayRules
+                .claimTextY(71.0);
+        final boolean mergedLuckyLayoutOk =
+                Math.abs(mergedRollingItemY - 71.9) < 1e-9
+                        && Math.abs(mergedRollItemLineY - 71.72) < 1e-9
+                        && Math.abs(mergedStaticPriceY - 72.0) < 1e-9
+                        && Math.abs(mergedStaticNameY - 72.25) < 1e-9
+                        && Math.abs(mergedClaimTextY - 72.53) < 1e-9
+                        && Math.abs((mergedStaticPriceY - mergedRollItemLineY) - 0.28) < 1e-9
+                        && Math.abs((mergedStaticNameY - mergedStaticPriceY) - 0.25) < 1e-9
+                        && Math.abs((mergedClaimTextY - mergedStaticNameY) - 0.28) < 1e-9
+                        && mergedRollingItemY < mergedRollItemLineY
+                        && mergedRollItemLineY < mergedStaticPriceY
+                        && mergedStaticPriceY < mergedStaticNameY
+                        && mergedStaticNameY < mergedClaimTextY
+                        && Math.abs(mergedRollingItemY
+                                - (io.github.zombiesaa.components.LuckyChestDisplayRules
+                                        .floatingItemY(71.0) - 1.0)) < 1e-9
+                        && io.github.zombiesaa.components.LuckyChestDisplayRules
+                                .ROLL_ITEM_ABOVE_CHEST == 0.9
+                        && io.github.zombiesaa.components.LuckyChestDisplayRules
+                                .STATIC_PRICE_ABOVE_CHEST == 1.0
+                        && io.github.zombiesaa.components.LuckyChestDisplayRules
+                                .STATIC_NAME_ABOVE_CHEST == 1.25
+                        && io.github.zombiesaa.components.LuckyChestDisplayRules
+                                .ROLL_ITEM_LINE_BELOW_PRICE == 0.28
+                        && io.github.zombiesaa.components.LuckyChestDisplayRules
+                                .CLAIM_TEXT_ABOVE_NAME == 0.28;
+        check(lines, counts, "lucky.display.merged_layout", mergedLuckyLayoutOk,
+                "rollingItemY=" + mergedRollingItemY + " rollItemLineY=" + mergedRollItemLineY
+                        + " staticPriceY=" + mergedStaticPriceY + " staticNameY=" + mergedStaticNameY
+                        + " claimTextY=" + mergedClaimTextY
+                        + " gaps=" + (mergedStaticPriceY - mergedRollItemLineY) + "/"
+                        + (mergedStaticNameY - mergedStaticPriceY) + "/"
+                        + (mergedClaimTextY - mergedStaticNameY));
+
+        // ---- 2026-12-20 15:0x batch: vending machine front-side rule ---------
+        // Trigger = oak_button at (14,72,-7), machine faces +Z. +Z is front;
+        // side/back/far clicks never open the menu, hugging the panel (front
+        // 0.4 > VENDING_FRONT_MARGIN 0.25) still does, and the vertical
+        // tolerance is one block around trigger Y.
+        final boolean vendingFrontOk =
+                io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                        14, 72, -7, 14.5, 72.0, -5.5)       // straight in front, 1.0 block
+                        && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                14, 72, -7, 14.5, 72.0, -6.6)   // hugging the panel, front 0.4
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                14, 72, -7, 16.5, 72.0, -7.5)   // beside the machine
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                14, 72, -7, 14.5, 72.0, -8.5)   // behind the machine
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                14, 72, -7, 14.5, 72.0, -4.5)   // 2.0 blocks away (> 1.5 range)
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                14, 72, -7, 16.0, 72.0, -6.0)   // diagonal behind the 90-degree wedge
+                        && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                14, 72, -7, 14.5, 73.0, -5.5)   // one block higher, within tolerance
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                14, 72, -7, 14.5, 74.5, -5.5)   // too high (2.5 > 1.0)
+                        && io.github.zombiesaa.map.VendingInteractionRules
+                                .VENDING_INTERACTION_RANGE == 1.5
+                        && io.github.zombiesaa.map.VendingInteractionRules
+                                .VENDING_FRONT_MARGIN == 0.25
+                        && io.github.zombiesaa.map.VendingInteractionRules
+                                .VENDING_VERTICAL_TOLERANCE == 1.0
+                        && io.github.zombiesaa.map.VendingInteractionRules
+                                .VENDING_FRONT_SLOPE == 1.0;
+        check(lines, counts, "vending.front_rule", vendingFrontOk,
+                "front1.0=true hug0.4=true side=false back=false far2.0=false diag=false"
+                        + " y+1=true y+2.5=false range=1.5 frontMargin=0.25 vTol=1.0 slope=1.0");
+        final BlockPos vendingTrigger = new BlockPos(14, 72, -7);
+        final ComponentDefinition vendingDef = new ComponentDefinition(
+                "selftest_vending", ComponentType.PERK_VENDING, "Perk Vending Machine", vendingTrigger,
+                "", "", 0L, 0, 0.0, List.of(), false, false, "");
+        final ComponentDefinition nonVendingDef = new ComponentDefinition(
+                "selftest_ammo", ComponentType.AMMO_REFILL, "Ammo Refill", vendingTrigger,
+                "", "", 0L, 0, 0.0, List.of(), false, false, "");
+        check(lines, counts, "vending.component_overload",
+                io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                        vendingDef, 14.5, 72.0, -5.5)
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                nonVendingDef, 14.5, 72.0, -5.5)
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                (ComponentDefinition) null, 14.5, 72.0, -5.5)
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                (BlockPos) null, 14.5, 72.0, -5.5)
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingTrigger, 14.5, 72.0, -8.5),
+                "vending component front=true nonVending=false nullComponent=false"
+                        + " nullTrigger=false triggerOverload back=false");
+
+        // ---- 2026-12-20 15:0x batch: window repair reach 2.0 ------------------
+        // AA repair carpet: trigger (-14,71,7); 2.0 horizontal blocks from the
+        // trigger centre are inclusive (+Z outside the carpet), 2.1 is not.
+        check(lines, counts, "windowrepair.range_2",
+                io.github.zombiesaa.map.WindowRepairRules.WINDOW_REPAIR_RANGE == 2.0
+                        && io.github.zombiesaa.map.WindowRepairRules.withinRepairRange(
+                                -13.5, 71.0, 9.5, -14, 71, 7)      // +Z 2.0 blocks, inclusive
+                        && !io.github.zombiesaa.map.WindowRepairRules.withinRepairRange(
+                                -11.4, 71.0, 7.5, -14, 71, 7)      // +X 2.1 blocks
+                        && io.github.zombiesaa.map.WindowRepairRules.withinRepairRange(
+                                -14.5, 71.0, 7.5, -14, 71, 7)      // carpet centre, 1.0 block
+                        && !io.github.zombiesaa.map.WindowRepairRules.withinRepairRange(
+                                -13.5, 74.0, 7.5, -14, 71, 7),     // two floors above the carpet
+                "range=" + io.github.zombiesaa.map.WindowRepairRules.WINDOW_REPAIR_RANGE
+                        + " z+2.0=true x+2.1=false centre=true y+2.0=false");
+
+        // ---- 2026-12-20 15:0x batch: empty-magazine durability bar ------------
+        // emptyMagazineBarDamage is the item-only max-1 mapping: null and
+        // non-durable materials (max <= 1) -> 0, durable firearm item -> max-1.
+        final ItemStack pistolItem = weapons.create(WeaponType.PISTOL);
+        final int pistolMax = pistolItem.getType().getMaxDurability();
+        final ItemStack nonDurableItem = new ItemStack(Material.STICK);
+        final ItemStack knifeItem = weapons.create(WeaponType.KNIFE);
+        final int emptyBar = WeaponCombat.emptyMagazineBarDamage(pistolItem);
+        final boolean emptyBarHelperOk =
+                pistolMax > 1
+                        && emptyBar == pistolMax - 1
+                        && WeaponCombat.emptyMagazineBarDamage(null) == 0
+                        && WeaponCombat.emptyMagazineBarDamage(nonDurableItem) == 0
+                        && nonDurableItem.getType().getMaxDurability() <= 1
+                        && WeaponCombat.emptyMagazineBarDamage(new ItemStack(Material.WOODEN_HOE))
+                                == pistolMax - 1;
+        check(lines, counts, "weapon.empty_magazine_bar", emptyBarHelperOk,
+                "pistolMax=" + pistolMax + " emptyBar=" + emptyBar + " null=0 stick(max="
+                        + nonDurableItem.getType().getMaxDurability() + ")=0 rawWoodenHoe="
+                        + WeaponCombat.emptyMagazineBarDamage(new ItemStack(Material.WOODEN_HOE)));
+
+        // weaponBarDamage branches, using only the public WeaponState API:
+        // a full magazine -> 0; an idle empty magazine (with or without
+        // reserve) -> max-1; an active reload -> reloadBarDamage(progress);
+        // the due-but-not-yet-ticked settlement window -> 0 (no flash);
+        // after tick / KNIFE / after refill / null args -> 0.
+        final long weaponBarT0 = 100_000L;
+        final WeaponState freshPistol = new WeaponState(WeaponType.PISTOL);
+        final int freshBar = WeaponCombat.weaponBarDamage(
+                WeaponType.PISTOL, freshPistol, weaponBarT0, pistolItem);
+        final WeaponState emptyWithReserve = new WeaponState(WeaponType.PISTOL);
+        final int drained = emptyWithReserve.consumeAmmo(WeaponType.PISTOL.getMagazineSize());
+        final int emptyWithReserveBar = WeaponCombat.weaponBarDamage(
+                WeaponType.PISTOL, emptyWithReserve, weaponBarT0, pistolItem);
+        // Drain the reserve to 0 through 30 real reload cycles (10 rounds each).
+        final WeaponState dryPistol = new WeaponState(WeaponType.PISTOL);
+        boolean dryCyclesOk = true;
+        long dryNow = weaponBarT0;
+        for (int cycle = 0; cycle < 30; cycle++) {
+            if (dryPistol.consumeAmmo(WeaponType.PISTOL.getMagazineSize())
+                    != WeaponType.PISTOL.getMagazineSize()) {
+                dryCyclesOk = false;
+            }
+            if (!dryPistol.beginReload(dryNow)) {
+                dryCyclesOk = false;
+            }
+            dryNow += WeaponType.PISTOL.getReloadMillis();
+            if (!dryPistol.tick(dryNow)) {
+                dryCyclesOk = false;
+            }
+        }
+        final int dryDrain = dryPistol.consumeAmmo(WeaponType.PISTOL.getMagazineSize());
+        dryCyclesOk = dryCyclesOk && dryDrain == WeaponType.PISTOL.getMagazineSize()
+                && dryPistol.getAmmoInMagazine() == 0 && dryPistol.getReserveAmmo() == 0;
+        final int dryBar = WeaponCombat.weaponBarDamage(
+                WeaponType.PISTOL, dryPistol, dryNow, pistolItem);
+        // Reload progress fill bar.
+        final WeaponState reloading = new WeaponState(WeaponType.PISTOL);
+        reloading.consumeAmmo(5);
+        final long reloadStart = weaponBarT0 + 10_000L;
+        final boolean reloadStarted = reloading.beginReload(reloadStart);
+        final long reloadMillis = WeaponType.PISTOL.getReloadMillis();
+        final long reloadAtOneMs = reloadStart + 1L;
+        final int reloadBarStart = WeaponCombat.weaponBarDamage(
+                WeaponType.PISTOL, reloading, reloadAtOneMs, pistolItem);
+        final double progressAtOneMs = 1.0 - Math.min(1.0, Math.max(0.0,
+                (double) reloading.getReloadRemainingMillis(reloadAtOneMs) / (double) reloadMillis));
+        final int expectedReloadBarOneMs = WeaponCombat.reloadBarDamage(pistolItem, progressAtOneMs);
+        final long reloadHalf = reloadStart + reloadMillis / 2L;
+        final int reloadBarHalf = WeaponCombat.weaponBarDamage(
+                WeaponType.PISTOL, reloading, reloadHalf, pistolItem);
+        final double progressAtHalf = 1.0 - Math.min(1.0, Math.max(0.0,
+                (double) reloading.getReloadRemainingMillis(reloadHalf) / (double) reloadMillis));
+        final int expectedReloadBarHalf = WeaponCombat.reloadBarDamage(pistolItem, progressAtHalf);
+        // Reload reached its completion time but tick() has not settled it yet.
+        final WeaponState pending = new WeaponState(WeaponType.PISTOL);
+        pending.consumeAmmo(WeaponType.PISTOL.getMagazineSize());
+        final long pendingStart = weaponBarT0 + 20_000L;
+        final boolean pendingStarted = pending.beginReload(pendingStart);
+        final long pendingComplete = pendingStart + reloadMillis;
+        final int pendingBarBefore = WeaponCombat.weaponBarDamage(
+                WeaponType.PISTOL, pending, pendingComplete - 1L, pistolItem);
+        final boolean pendingIsReloading = pending.isReloading(pendingComplete);
+        final int pendingBarAtComplete = WeaponCombat.weaponBarDamage(
+                WeaponType.PISTOL, pending, pendingComplete, pistolItem);
+        final boolean pendingSettled = pending.tick(pendingComplete);
+        final int pendingBarAfterTick = WeaponCombat.weaponBarDamage(
+                WeaponType.PISTOL, pending, pendingComplete, pistolItem);
+        // KNIFE (melee, unlimited) never gets a bar even with a durable item.
+        final WeaponState knife = new WeaponState(WeaponType.KNIFE);
+        final int knifeBar = WeaponCombat.weaponBarDamage(
+                WeaponType.KNIFE, knife, weaponBarT0, knifeItem);
+        // refill() restores a full magazine and hides the bar, even mid-reload.
+        final WeaponState refilled = new WeaponState(WeaponType.PISTOL);
+        refilled.consumeAmmo(WeaponType.PISTOL.getMagazineSize());
+        final int refilledBefore = WeaponCombat.weaponBarDamage(
+                WeaponType.PISTOL, refilled, weaponBarT0, pistolItem);
+        final boolean refillReloadStarted = refilled.beginReload(weaponBarT0);
+        final int refilledMidReload = WeaponCombat.weaponBarDamage(
+                WeaponType.PISTOL, refilled, weaponBarT0 + 100L, pistolItem);
+        refilled.refill();
+        final int refilledAfter = WeaponCombat.weaponBarDamage(
+                WeaponType.PISTOL, refilled, weaponBarT0 + 100L, pistolItem);
+        // null arguments and a non-durable item on an empty firearm all -> 0.
+        final int nullBar = WeaponCombat.weaponBarDamage(null, freshPistol, weaponBarT0, pistolItem)
+                + WeaponCombat.weaponBarDamage(WeaponType.PISTOL, null, weaponBarT0, pistolItem)
+                + WeaponCombat.weaponBarDamage(WeaponType.PISTOL, emptyWithReserve, weaponBarT0, null)
+                + WeaponCombat.weaponBarDamage(WeaponType.PISTOL, emptyWithReserve, weaponBarT0,
+                        nonDurableItem);
+        final boolean barBranchesOk =
+                freshBar == 0
+                        && drained == WeaponType.PISTOL.getMagazineSize()
+                        && emptyWithReserve.getAmmoInMagazine() == 0
+                        && emptyWithReserve.getReserveAmmo() > 0
+                        && emptyWithReserveBar == pistolMax - 1
+                        && dryCyclesOk
+                        && dryBar == pistolMax - 1
+                        && reloadStarted
+                        && reloadBarStart > 0 && reloadBarStart <= pistolMax - 1
+                        && reloadBarStart == expectedReloadBarOneMs
+                        && reloadBarHalf > 0 && reloadBarHalf <= pistolMax - 1
+                        && reloadBarHalf == expectedReloadBarHalf
+                        && reloadBarHalf < reloadBarStart
+                        && pendingStarted
+                        && !pendingIsReloading
+                        && pendingBarBefore > 0 && pendingBarBefore <= pistolMax - 1
+                        && pendingBarAtComplete == 0
+                        && pendingSettled
+                        && pending.getAmmoInMagazine() == WeaponType.PISTOL.getMagazineSize()
+                        && pendingBarAfterTick == 0
+                        && knifeBar == 0
+                        && refilledBefore == pistolMax - 1
+                        && refillReloadStarted
+                        && refilledMidReload > 0 && refilledMidReload <= pistolMax - 1
+                        && refilledAfter == 0
+                        && nullBar == 0;
+        check(lines, counts, "weapon.bar_damage.branches", barBranchesOk,
+                "full=" + freshBar + " empty(reserve=" + emptyWithReserve.getReserveAmmo() + ")="
+                        + emptyWithReserveBar + " dryCyclesOk=" + dryCyclesOk + " dry(reserve="
+                        + dryPistol.getReserveAmmo() + ")=" + dryBar
+                        + " reload@1ms=" + reloadBarStart + " reload@half=" + reloadBarHalf
+                        + " pendingBefore=" + pendingBarBefore + " pending@complete="
+                        + pendingBarAtComplete + " afterTick=" + pendingBarAfterTick
+                        + " knife=" + knifeBar + " refill(before/mid/after)=" + refilledBefore
+                        + "/" + refilledMidReload + "/" + refilledAfter + " null=" + nullBar);
 
         lines.add("RUNTIME_SELFTEST_PASS=" + counts[0] + " FAIL=" + counts[1]);
         return lines;

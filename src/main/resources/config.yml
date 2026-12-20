@@ -50,14 +50,19 @@ game:
   # the exterior side blocks the repair, interior zombies do not.)
   window-break-interval-seconds: 1.5
   window-break-radius: 2.5
-  # Power-up drops: the AA fixed-round schedule (Insta Kill / Max Ammo /
-  # Shopping Spree on their table rounds; see PowerUpScheduleRules) is the main
-  # rule since 2026-12-20 and needs no config.
-  # game.power-up-drop-chance is only an OPTIONAL extra random per-zombie-kill
-  # drop: 0 = off (default; the old M2/M3 placeholder used 0.10). While enabled
-  # at most one unclaimed drop is kept at a time; Bonus Gold is not offered
-  # after round 15 or once used, and Double Gold / Carpenter / Bonus Gold can
-  # only come from this random extra (no fixed-round data for them).
-  power-up-drop-chance: 0.0
+  # Power-up drops (2026-12-20 15:0x user ruling):
+  #   • The three CORE power-ups follow the fixed-round schedule and need no
+  #     config (see PowerUpScheduleRules): Insta Kill (pattern 1:
+  #     2,5,8,11,14,17,20,23; pattern 2: 3,6,9,12,15,18,21 — stops after R21),
+  #     Max Ammo (pattern 1: 2,5,8,12,16 then every round ending in 1 or 6;
+  #     pattern 2: 3,6,9,13,17 then every round ending in 2 or 7) and
+  #     Shopping Spree (rounds ending in 5 / 6 / 7). Each of the three locks
+  #     its own pattern independently at game start (2 × 2 × 3 = 12 combos).
+  #   • This key only controls the per-zombie-kill RANDOM drop of the other
+  #     three power-ups — Double Gold, Carpenter and Bonus Gold (no fixed-round
+  #     table). 0.10 = 10% chance per kill (default); 0 disables random drops.
+  #     At most one unclaimed drop is kept at a time, and Bonus Gold is not
+  #     offered after round 15 or once used this game.
+  power-up-drop-chance: 0.10
   # An unclaimed power-up drop despawns after this many seconds.
   power-up-drop-lifetime-seconds: 30

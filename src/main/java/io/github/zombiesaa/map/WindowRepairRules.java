@@ -15,12 +15,15 @@ import java.util.UUID;
  *   <li><b>1 s per board, +10 G</b> — {@link #WINDOW_REPAIR_INTERVAL_MILLIS}:
  *       first board after 1 s of continuous sneaking, then one board per second
  *       while Shift stays held.</li>
- *   <li><b>within about 1 m</b> — the player must be within
- *       {@link #WINDOW_REPAIR_RANGE} of the window's repair trigger
+ *   <li><b>the repair carpet plus one block around it</b> — the player must be
+ *       within {@link #WINDOW_REPAIR_RANGE} of the window's repair trigger
  *       ({@link #withinRepairRange}): horizontal distance to the trigger block
- *       centre (x+0.5, z+0.5) at most 1.0, with a vertical tolerance around the
- *       floor above the trigger block (standing on the carpet or on the floor
- *       right next to it both work).</li>
+ *       centre (x+0.5, z+0.5) at most 2.0. The AA repair carpet is 1×3 with the
+ *       trigger in the middle, so the two carpet ends sit at 1.0 and the
+ *       user-required “one block outside the carpet” positions sit at 2.0.
+ *       The vertical tolerance around the floor above the trigger block is
+ *       unchanged (standing on the carpet or on the floor right next to it
+ *       both work).</li>
  *   <li><b>enemies inside do NOT block; enemies that can break the window DO</b>
  *       — “적들이 창문을 부술 수 있는 상태에서는 수리되지 않는다”. A live
  *       tracked zombie blocks a window only when it is NOT on the interior side
@@ -40,8 +43,15 @@ import java.util.UUID;
  * sneaker, ties by participant order); non-owners being silently ignored.</p>
  */
 public final class WindowRepairRules {
-    /** NamuWiki: repair reach about 1 m (horizontal distance to the trigger block centre). */
-    public static final double WINDOW_REPAIR_RANGE = 1.0;
+    /**
+     * Repair reach: horizontal distance to the trigger block centre. The AA
+     * repair carpet is a 1×3 row with the trigger in the middle: the two carpet
+     * ends are at 1.0, and the user-required “one block outside the carpet”
+     * positions are at 2.0. 2.0 is inclusive at the boundary. (NamuWiki says
+     * “about 1 m”, but the actual AA map needs the surrounding ring too —
+     * 2026-12-20 user correction: “站在地毯上 + 地毯外扩一格都能修”.)
+     */
+    public static final double WINDOW_REPAIR_RANGE = 2.0;
 
     /**
      * Vertical tolerance around the floor above the trigger block. The trigger
@@ -59,20 +69,21 @@ public final class WindowRepairRules {
     }
 
     /**
-     * Whether a player with feet at ({@code px, py, pz}) is within the ~1 m
-     * repair reach of the trigger block ({@code triggerX/Y/Z}): horizontal
-     * distance to the trigger block centre (x+0.5, z+0.5) ≤ 1.0 and feet Y
+     * Whether a player with feet at ({@code px, py, pz}) is within the repair
+     * reach of the trigger block ({@code triggerX/Y/Z}): horizontal distance
+     * to the trigger block centre (x+0.5, z+0.5) ≤ 2.0 and feet Y
      * within {@link #WINDOW_REPAIR_VERTICAL_TOLERANCE} of the floor above the
      * trigger block ({@code triggerY + 1}).
      *
      * <p>Verified geometry of the AA repair carpets: trigger
      * {@code light_gray_carpet} at (-14,71,7), floor block below at y=70,
-     * carpet row along z, air at (-13,71,7) over a stone floor at y=70.
-     * Standing on the carpet: feet Y ≈ 71.0625, |Δ to 72| = 0.9375 → in range
-     * when horizontal distance ≤ 1.0. Standing on the adjacent stone block at
-     * (-13, 71, 7): feet Y = 71.0, |Δ| = 1.0 → in range while within 1.0
-     * horizontally of the trigger centre (x ≤ -12.5); standing one block
-     * further away or on another floor → out of range.</p>
+     * carpet row along z at (-14,71,6), (-14,71,7), (-14,71,8), air at
+     * (-13,71,7) over a stone floor at y=70. Standing on the carpet: feet Y ≈
+     * 71.0625, |Δ to 72| = 0.9375 → in range when horizontal distance ≤ 2.0.
+     * The far carpet ends are 1.0 away from the trigger centre, and the block
+     * just past either end (-14,71,5) / (-14,71,9) has feet Y = 71.0,
+     * |Δ| = 1.0 and horizontal distance 2.0 → in range (inclusive). Standing
+     * one block further away (3.0) or on another floor → out of range.</p>
      */
     public static boolean withinRepairRange(final double px, final double py, final double pz,
                                             final int triggerX, final int triggerY, final int triggerZ) {

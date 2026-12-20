@@ -35,6 +35,7 @@ import io.github.zombiesaa.weapon.WeaponType;
 import io.github.zombiesaa.weapon.ShotBehavior;
 import io.github.zombiesaa.zombie.InstaKillRules;
 import io.github.zombiesaa.zombie.ZombieKind;
+import io.github.zombiesaa.zombie.ZombieRoundStats;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.title.Title;
@@ -444,11 +445,23 @@ public abstract class GameRuntimeBase {
 
     /**
      * Wall-clock ms when the current round started (set by
-     * {@code ZombieManager.spawnRound}). Used for the every-10-rounds
-     * "clear time" chat line; 0 means no round is in progress. Reset by
-     * {@link #resetWaveState()} on game over / session cleanup.
+     * {@code ZombieManager.spawnRound}). 0 means no round is in progress.
+     * Reset by {@link #resetWaveState()} on game over / session cleanup.
      */
     protected long roundStartedAtMillis;
+
+    /**
+     * Wall-clock ms when round 1 of the current game started (set once by
+     * {@code ZombieManager.spawnRound} on the first round of the session and
+     * never overwritten by later rounds). The every-10-rounds "clear time"
+     * chat line reports {@code now - roundsClockStartedAtMillis}, i.e. the
+     * cumulative time of all rounds cleared so far (2026-12-20 feedback:
+     * "每 10 回合汇报用时是前面所有回合的用时，而不是当前这一个回合的用时").
+     * 0 means the clock is not running. Reset by {@link #resetWaveState()} on
+     * game over / session cleanup / abort / shutdown so each new game starts
+     * from a fresh clock.
+     */
+    protected long roundsClockStartedAtMillis;
 
     /** True while the current round still has waves waiting to be released. */
     protected boolean hasPendingWaves() {
@@ -567,10 +580,28 @@ public abstract class GameRuntimeBase {
         return String.format(Locale.ROOT, "%.1f", damage);
     }
 
-    /** Pushes a struck zombie away from the attacker (Puncher multi-target knockback). */
-    protected static void applyKnockback(final Player attacker, final LivingEntity target,
-                                       final double strength) {
-        if (attacker == null || target == null || !target.isValid()) {
+    /**
+     * True when {@code entity} is a tracked Giant (gold / iron / diamond /
+     * rainbow) — the four kinds that are immune to gun / skill / Puncher
+     * knockback for the whole game (2026-12-20 task-29).
+     */
+    protected boolean isTrackedGiant(final Entity entity) {
+        if (entity == null) {
+            return false;
+        }
+        final TrackedZombie tracked = zombies.get(entity.getUniqueId());
+        return tracked != null && ZombieRoundStats.isGiantKind(tracked.kind());
+    }
+
+    /**
+     * Pushes a struck zombie away from the attacker (Puncher multi-target
+     * knockback). Giants (gold / iron / diamond / rainbow) are immune to gun /
+     * skill / Puncher knockback for the whole game (2026-12-20 task-29), so
+     * this helper never moves them; every other zombie is pushed as before.
+     */
+    protected void applyKnockback(final Player attacker, final LivingEntity target,
+                                  final double strength) {
+        if (attacker == null || target == null || !target.isValid() || isTrackedGiant(target)) {
             return;
         }
         Vector direction = target.getLocation().toVector().subtract(attacker.getLocation().toVector());
@@ -671,15 +702,27 @@ public abstract class GameRuntimeBase {
         // withInstaKill below, but the bypass stays the ORIGINAL critical
         // damage (not amplified).
         final double bypass = Math.max(0.0, Math.min(armorBypassAmount, Math.max(0.0, amount)));
+        // 2026-12-20 task-29: Giants are immune to gun / skill / Puncher
+        // knockback. KNOCKBACK_RESISTANCE = 1.0 (set at spawn) should already
+        // turn the vanilla knockback of target.damage(...) into a no-op;
+        // snapshot the velocity and restore it afterwards as the authoritative
+        // guard (a pre-hit falling velocity is kept, any hit-induced push is
+        // undone before the next movement tick).
+        final boolean giant = isTrackedGiant(target);
+        final Vector velocityBeforeHit = giant ? target.getVelocity() : null;
         internalDamageVictims.add(victimId);
         if (bypass > 0.0) {
             pendingArmorBypass.put(victimId, bypass);
         }
         try {
             target.damage(withInstaKill(target, amount, now), attacker);
-            // Vanilla damage from a player source nudges the victim upward; the
-            // original game only pushes zombies back along the ground.
-            if (target.isValid() && target.getVelocity().getY() > 0.0) {
+            if (giant) {
+                if (target.isValid()) {
+                    target.setVelocity(velocityBeforeHit);
+                }
+            } else if (target.isValid() && target.getVelocity().getY() > 0.0) {
+                // Vanilla damage from a player source nudges the victim upward; the
+                // original game only pushes zombies back along the ground.
                 final Vector v = target.getVelocity();
                 target.setVelocity(new Vector(v.getX(), 0.0, v.getZ()));
             }
@@ -929,5 +972,6 @@ public abstract class GameRuntimeBase {
         wavesTotal = 0;
         wavesReleased = new boolean[0];
         roundStartedAtMillis = 0L;
+        roundsClockStartedAtMillis = 0L;
     }
 }

@@ -14,7 +14,8 @@ import java.util.UUID;
 
 /**
  * Dependency-free self-test for the 2026-12-20 NamuWiki window-repair rules
- * ({@link WindowRepairRules}): ~1 m repair range, the "can break this window"
+ * ({@link WindowRepairRules}): 2.0 repair reach (the 1×3 repair carpet plus one
+ * block around it), the "can break this window"
  * blocker (interior/distant enemies never block), and the per-window single
  * owner + 1 s board timer (multi-player squatting does not speed it up).
  *
@@ -53,25 +54,31 @@ public final class WindowRepairRulesSelfTest {
 
     private static void testRepairRange() {
         // AA repair carpet at (-14,71,7): 3D centre (-13.5, 71.5, 7.5); stone floor
-        // at y=70; breathing space at (-13,71,7) over the stone floor; the carpet
-        // row continues along z: (-14,71,6), (-14,71,8) are carpets too.
-        eq(1.0, WindowRepairRules.WINDOW_REPAIR_RANGE, "repair range constant is 1.0 m");
+        // at y=70; the carpet row continues along z: (-14,71,6), (-14,71,7),
+        // (-14,71,8). 2026-12-20 user correction: repairing must also work one
+        // block outside either end of that 1×3 carpet (z=5 and z=9).
+        eq(2.0, WindowRepairRules.WINDOW_REPAIR_RANGE,
+                "repair range constant is 2.0 blocks (carpet + one block around it)");
         eq(1000L, WindowRepairRules.WINDOW_REPAIR_INTERVAL_MILLIS, "repair interval is 1 s per board");
 
         check(WindowRepairRules.withinRepairRange(-13.5, 71.0625, 7.5, -14, 71, 7),
-                "standing on the repair carpet (feet 71.0625) is within 1 m");
+                "standing on the centre repair carpet (feet 71.0625) is in range");
         check(WindowRepairRules.withinRepairRange(-13.0, 71.0625, 7.5, -14, 71, 7),
-                "carpet edge (0.5 horizontal) is within 1 m");
+                "carpet edge (0.5 horizontal) is in range");
         check(WindowRepairRules.withinRepairRange(-12.5, 71.0, 7.5, -14, 71, 7),
-                "standing on the adjacent stone block centre (1.0 horizontal) is within 1 m");
-        check(!WindowRepairRules.withinRepairRange(-12.4, 71.0, 7.5, -14, 71, 7),
-                "standing 1.1 blocks from the trigger centre is out of range");
-        check(!WindowRepairRules.withinRepairRange(-13.5, 71.0625, 8.6, -14, 71, 7),
-                "1.1 blocks along z is out of range");
-        check(WindowRepairRules.withinRepairRange(-13.5, 71.0625, 8.5, -14, 71, 7),
-                "neighbouring carpet block along the window (z distance 1.0) is in range");
-        check(!WindowRepairRules.withinRepairRange(-11.5, 71.0625, 7.5, -14, 71, 7),
-                "2.0 blocks from the trigger (old 2.5 radius would have accepted) is now out of range");
+                "standing on the adjacent stone block centre (1.0 horizontal) is in range");
+        check(WindowRepairRules.withinRepairRange(-11.5, 71.0, 7.5, -14, 71, 7),
+                "2.0 blocks from the trigger centre (inclusive boundary) is in range");
+        check(!WindowRepairRules.withinRepairRange(-11.4, 71.0, 7.5, -14, 71, 7),
+                "2.1 blocks from the trigger centre is out of range");
+        check(WindowRepairRules.withinRepairRange(-13.5, 71.0625, 6.5, -14, 71, 7),
+                "far carpet end along -z (1.0) is in range");
+        check(WindowRepairRules.withinRepairRange(-13.5, 71.0, 9.5, -14, 71, 7),
+                "one block beyond the +z carpet end (2.0) is in range");
+        check(WindowRepairRules.withinRepairRange(-13.5, 71.0, 5.5, -14, 71, 7),
+                "one block beyond the -z carpet end (2.0) is in range");
+        check(!WindowRepairRules.withinRepairRange(-13.5, 71.0, 9.6, -14, 71, 7),
+                "2.1 blocks beyond the trigger centre along z is out of range");
         check(!WindowRepairRules.withinRepairRange(-13.5, 73.5, 7.5, -14, 71, 7),
                 "a player on another floor (feet 73.5) is out of range");
         check(!WindowRepairRules.withinRepairRange(-13.5, 70.0, 7.5, -14, 71, 7),
@@ -80,10 +87,12 @@ public final class WindowRepairRulesSelfTest {
                 "trigger at y=72: standing on its carpet (feet 72.0625) is in range");
         check(WindowRepairRules.withinRepairRange(1.5, 73.0, 0.5, 0, 72, 0),
                 "trigger at y=72: adjacent floor block centre (feet 73.0, 1.0 horizontal) is in range");
+        check(WindowRepairRules.withinRepairRange(2.5, 73.0, 0.5, 0, 72, 0),
+                "trigger at y=72: 2.0 blocks horizontally is in range");
+        check(!WindowRepairRules.withinRepairRange(2.6, 73.0, 0.5, 0, 72, 0),
+                "trigger at y=72: 2.1 blocks horizontally is out of range");
         check(!WindowRepairRules.withinRepairRange(0.5, 74.5, 0.5, 0, 72, 0),
                 "trigger at y=72: two floors above is out of range");
-        check(!WindowRepairRules.withinRepairRange(0.5, 73.5, 2.0, 0, 72, 0),
-                "trigger at y=72: 1.5 blocks horizontally is out of range");
     }
 
     // ------------------------------------------------------------ break reach

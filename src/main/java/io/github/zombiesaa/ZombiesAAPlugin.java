@@ -4,6 +4,7 @@ import io.github.zombiesaa.game.GameListener;
 import io.github.zombiesaa.game.GameManager;
 import io.github.zombiesaa.game.HealthRegenManager;
 import io.github.zombiesaa.command.QuickMenu;
+import io.github.zombiesaa.command.RejoinCommand;
 import io.github.zombiesaa.command.ZombiesCommand;
 import io.github.zombiesaa.command.ZombiesAdminTabCompleter;
 import io.github.zombiesaa.lobby.LobbyManager;
@@ -13,8 +14,12 @@ import io.github.zombiesaa.mark.MarkManager;
 import io.github.zombiesaa.party.PartyCommand;
 import io.github.zombiesaa.party.PartyListener;
 import io.github.zombiesaa.party.PartyManager;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.plugin.java.JavaPlugin;
+
+import java.util.List;
 
 public final class ZombiesAAPlugin extends JavaPlugin {
     private WorldManager worldManager;
@@ -74,6 +79,47 @@ public final class ZombiesAAPlugin extends JavaPlugin {
         final PluginCommand forceStart = requireCommand("forcestart");
         forceStart.setExecutor((sender, command, label, args) -> gameManager.forceStart(sender));
 
+        // 2026-12-20 feedback ("加入 forcejoin 和 rejoin 功能"): /rejoin puts a
+        // participant who quit during RUNNING back into the game with their
+        // saved loadout; /forcejoin [player] joins the active session mid-game
+        // (or restores a quitter through the same path). Permission zombies.play
+        // is enforced by plugin.yml; targeting another player with /forcejoin
+        // needs zombies.admin for player senders (checked in GameManager).
+        final PluginCommand rejoin = requireCommand("rejoin");
+        final PluginCommand forceJoin = requireCommand("forcejoin");
+        final RejoinCommand rejoinExecutor = new RejoinCommand(gameManager);
+        rejoin.setExecutor(rejoinExecutor);
+        forceJoin.setExecutor(rejoinExecutor);
+        forceJoin.setTabCompleter(rejoinExecutor);
+
+        // 2026-12-20 feedback ("加入跳过回合功能(跳过当前回合 跳到指定回合)"):
+        // /skipround [round] skips the current round (no argument) or jumps to
+        // a specific round 1..maxRound; /zombies skip [round] is the same
+        // handler. Permission zombies.play is enforced by plugin.yml; the
+        // RUNNING / participant / bounds checks live in GameManager.skipRound.
+        final PluginCommand skipRound = requireCommand("skipround");
+        skipRound.setExecutor((sender, command, label, args) -> {
+            if (args.length > 1) {
+                sender.sendMessage(Component.text("Usage: /skipround [round]", NamedTextColor.YELLOW));
+                return true;
+            }
+            Integer target = null;
+            if (args.length == 1) {
+                try {
+                    target = Integer.valueOf(args[0].trim());
+                } catch (final NumberFormatException ex) {
+                    sender.sendMessage(Component.text("Round number must be an integer.", NamedTextColor.RED));
+                    return true;
+                }
+            }
+            gameManager.skipRound(sender, target);
+            return true;
+        });
+        skipRound.setTabCompleter((sender, command, alias, args) -> args.length == 1
+                ? ZombiesAdminTabCompleter.roundNumbers().stream()
+                        .filter(value -> value.startsWith(args[0].trim())).toList()
+                : List.of());
+
         final PluginCommand zgui = requireCommand("zgui");
         zgui.setExecutor(quickMenu);
         zgui.setTabCompleter(quickMenu);
@@ -88,7 +134,7 @@ public final class ZombiesAAPlugin extends JavaPlugin {
         zombiesMark.setExecutor(markExecutor);
         zombiesMark.setTabCompleter(markExecutor);
 
-        getLogger().info("ZombiesAA enabled; commands: /zombies (alias /zb), /forcestart (alias /fs), /zgui (aliases /zg, /zmenu), /party, /zombiesmark (alias /zm); loaded worlds: "
+        getLogger().info("ZombiesAA enabled; commands: /zombies (alias /zb), /forcestart (alias /fs), /rejoin, /forcejoin [player], /skipround [round], /zgui (aliases /zg, /zmenu), /party, /zombiesmark (alias /zm); loaded worlds: "
                 + worldManager.loadedWorldKeys() + "; AA gameplay=" + gameManager.isGameMap("aa"));
     }
 

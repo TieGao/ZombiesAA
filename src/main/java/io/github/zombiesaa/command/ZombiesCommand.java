@@ -56,6 +56,9 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
             case "start" -> start(sender, args);
             case "stop" -> gameManager.stopGame(sender);
             case "forcestart" -> gameManager.forceStart(sender);
+            case "rejoin" -> gameManager.rejoin(sender);
+            case "forcejoin" -> gameManager.forceJoin(sender, args.length > 1 ? args[1] : null);
+            case "skip" -> skip(sender, args);
             case "status" -> gameManager.sendStatus(sender);
             case "gui" -> gui(sender, args);
             case "debug" -> debug(sender, args);
@@ -166,8 +169,26 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
 
     private static void sendUsage(final CommandSender sender) {
         sender.sendMessage(Component.text(
-                "Usage: /zombies <worlds|tp <player> <key>|spawn <key>|start <map> [player...]  (empty = your party)|stop|forcestart|status|gui [player]|reload|selftest|debug ...>",
+                "Usage: /zombies <worlds|tp <player> <key>|spawn <key>|start <map> [player...]  (empty = your party)|stop|forcestart|rejoin|forcejoin [player]|skip [round]|status|gui [player]|reload|selftest|debug ...>",
                 NamedTextColor.YELLOW));
+    }
+
+    /** {@code /zombies skip [round]}: same semantics as {@code /skipround [round]}. */
+    private void skip(final CommandSender sender, final String[] args) {
+        if (args.length > 2) {
+            sender.sendMessage(Component.text("Usage: /zombies skip [round]", NamedTextColor.YELLOW));
+            return;
+        }
+        Integer target = null;
+        if (args.length == 2) {
+            try {
+                target = Integer.valueOf(args[1].trim());
+            } catch (final NumberFormatException ex) {
+                sender.sendMessage(Component.text("Round number must be an integer.", NamedTextColor.RED));
+                return;
+            }
+        }
+        gameManager.skipRound(sender, target);
     }
 
     private void gui(final CommandSender sender, final String[] args) {
@@ -313,7 +334,13 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
                                       final String alias, final String[] args) {
         if (args.length == 1) {
             return filter(List.of("worlds", "spawn", "tp", "start", "stop", "forcestart", "status", "gui",
-                    "reload", "debug", "selftest"), args[0]);
+                    "rejoin", "forcejoin", "skip", "reload", "debug", "selftest"), args[0]);
+        }
+        if (args.length == 2 && args[0].equalsIgnoreCase("forcejoin")) {
+            return filter(Bukkit.getOnlinePlayers().stream().map(Player::getName).toList(), args[1]);
+        }
+        if (args.length == 2 && args[0].equalsIgnoreCase("skip")) {
+            return filter(ZombiesAdminTabCompleter.roundNumbers(), args[1]);
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("gui")) {
             return filter(Bukkit.getOnlinePlayers().stream().map(Player::getName).toList(), args[1]);

@@ -210,7 +210,7 @@ public final class ZombieAppearance {
         register(new Builder("chagluglu", "Chagluglu", EntityType.SQUID)
                 .note("§3 squid floating at ~2m").build(), "chgluglu");
         register(new Builder("ghast", "Ghast", EntityType.GHAST)
-                .note("§3 ghast (upside-down spawn rotation not applied)").build());
+                .note("§3 ghast: vanilla Dinnerbone name-tag flip (hidden name), fixed pose, no AI").build());
         register(new Builder("iron_golem", "Iron Golem", EntityType.IRON_GOLEM)
                 .note("§3 vanilla iron golem").build());
         register(new Builder("charged_creeper", "Charged Creeper", EntityType.CREEPER)
@@ -254,21 +254,23 @@ public final class ZombieAppearance {
         register(new Builder("giant", "Giant", EntityType.GIANT)
                 .chestplate(Material.GOLDEN_CHESTPLATE).leggings(Material.GOLDEN_LEGGINGS)
                 .boots(Material.GOLDEN_BOOTS)
-                .note("§4 giant: gold armour stage (rounds 15/20)").build(),
+                .note("§4 giant: gold armour stage (rounds 15/20) — chest+legs+boots, NO helmet, empty-handed; HP 105 / defence 9 (ZombieRoundStats)").build(),
                 "giant_gold", "giant_zombie");
         register(new Builder("giant_iron", "Giant (Iron)", EntityType.GIANT)
+                .helmet(Material.IRON_HELMET)
                 .chestplate(Material.IRON_CHESTPLATE).leggings(Material.IRON_LEGGINGS)
                 .boots(Material.IRON_BOOTS)
-                .note("§4 iron-armour giant stage (rounds 22/24 in the archive)").build());
+                .note("§4 iron-armour giant stage (rounds 22/24): FULL iron set (helmet+chest+legs+boots), empty-handed; HP 130 / defence 15 (ZombieRoundStats)").build());
         register(new Builder("giant_diamond", "Giant (Diamond)", EntityType.GIANT)
+                .helmet(Material.DIAMOND_HELMET)
                 .chestplate(Material.DIAMOND_CHESTPLATE).leggings(Material.DIAMOND_LEGGINGS)
                 .boots(Material.DIAMOND_BOOTS)
-                .note("§4 diamond-armour giant stage (round 30+)").build());
+                .note("§4 diamond-armour giant stage (rounds 30–53): FULL diamond set (helmet+chest+legs+boots), empty-handed; HP per round 170/210/260/400/420 / defence 20 (ZombieRoundStats)").build());
         register(new Builder("rainbow_giant", "Rainbow Giant", EntityType.GIANT)
                 .chestplate(Material.LEATHER_CHESTPLATE).leggings(Material.LEATHER_LEGGINGS)
                 .boots(Material.LEATHER_BOOTS).rainbowArmor(true)
                 .mainHand(Material.GOLDEN_SWORD)
-                .note("§tofix3 Rainbow Giant: rainbow leather armour (DYE_AURORA) + golden sword (lower defence than regular giants)").build());
+                .note("§tofix3 Rainbow Giant (R54–100): rainbow leather armour (DYE_AURORA, 3/4 set) + golden sword default; diamond sword by round+wave at spawn (R85 last, R95 last two, all R90/R100 — ZombieRoundStats); HP 650/700/750, defence 7").build());
         register(new Builder("molten_zombie", "Molten Zombie", EntityType.ZOMBIE)
                 .head(ZombieHead.FIRE_GOLEM)
                 .chestplate(Material.LEATHER_CHESTPLATE).leggings(Material.LEATHER_LEGGINGS)

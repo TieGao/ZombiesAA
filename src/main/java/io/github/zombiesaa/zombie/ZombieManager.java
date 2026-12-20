@@ -130,6 +130,8 @@ public abstract class ZombieManager extends MapRuntime {
         super(plugin, worldManager);
         // 2026-12-20 gap G-05: PDC tag on every fireball our Ghast volleys spawn.
         this.ghastFireballKey = new NamespacedKey(plugin, "aa_ghast_fireball");
+        // 2026-12-20 task-25: PDC marker on every hidden Chagluglu carrier zombie (value = squid UUID).
+        this.chaglugluCarrierKey = new NamespacedKey(plugin, "aa_chagluglu_carrier");
     }
     // ----------------------------------------------------------------- rounds
 
@@ -142,6 +144,18 @@ public abstract class ZombieManager extends MapRuntime {
 
     /** Spawn-point rotation index inside the current round (reset for each round). */
     protected int roundSpawnIndex;
+
+    /**
+     * Wave context of the wave currently being released (main thread only;
+     * {@code -1} outside {@link #spawnWave}). {@link #spawnWave} sets these
+     * around its synchronous spawn loop and {@link #spawnZombieAt} reads them
+     * for the Rainbow Giant sword choice: R85's last Giant (wave index 5 /
+     * 30 s), R95's last two (wave indices 4–5 / 26 s, 30 s) and every R90 /
+     * R100 Rainbow Giant hold a diamond sword instead of the golden sword
+     * (see {@link ZombieRoundStats#mainHandForRound(ZombieKind, int, int, int)}).
+     */
+    protected int spawningWaveIndex = -1;
+    protected int spawningWaveAtSeconds = -1;
 
     /**
      * Growing small blobs (blob / magma_blob) -> epoch ms of their next growth
@@ -173,6 +187,16 @@ public abstract class ZombieManager extends MapRuntime {
 
     /** Feet Y above which a non-king cube is considered to have left the arena floor (roof). */
     private static final int CUBE_ROOF_FEET_MAX_Y = 75;
+
+    /**
+     * 2026-12-20 15:2x user feedback: "巨型史莱姆没有刷在场地中心 刷错了 应当刷在这里
+     * /setblock 0 72 12". The two gigantic cube kings (Mega Blob / Mega Magma) now
+     * spawn at this fixed arena-centre block (0,72,12): feet = block centre
+     * (0.5, 72.0, 12.5). No random street point, no ±1 jitter.
+     */
+    private static final double MEGA_CUBE_SPAWN_X = 0.5;
+    private static final double MEGA_CUBE_SPAWN_Y = 72.0;
+    private static final double MEGA_CUBE_SPAWN_Z = 12.5;
 
     // -------------------------------------- R61+ special mobs (G-02, 2026-12-20)
     /**
@@ -220,6 +244,27 @@ public abstract class ZombieManager extends MapRuntime {
     /** Slime-kind zombie UUID -> epoch ms of its next manual melee hit. */
     private final Map<UUID, Long> slimeNextAttackAt = new HashMap<>();
 
+    // ------------------------------------------ Chagluglu zombie carrier (task-25)
+    /**
+     * 2026-12-20 15:0x feedback ("Changluglu似乎应该套个僵尸移动 总之现在它们
+     * 躺平在窗户里 不会移动"): Chagluglu is a Squid, and a squid's pathfinder
+     * only navigates in water, so on land {@code getPathfinder().moveTo()} did
+     * nothing and the tracked squid stayed at its window spawn point. Every
+     * CHAGLUGLU squid is therefore paired with a hidden, invulnerable, silent
+     * zombie "carrier" spawned at the same spot; the squid is the carrier's
+     * passenger (riding on the zombie's head, ~2 m above the ground) and the
+     * carrier does the walking, window approach and melee like any other
+     * zombie (see {@link #attachChaglugluCarrier}). This map holds
+     * squid UUID -> carrier UUID. Carriers are NOT in {@code zombies}: they are
+     * not counted in remainingZombies, never drop loot / pay kill gold and
+     * cannot be damaged. The pair is always cleaned up together (see
+     * {@link #removeChaglugluCarrier} / {@link #removeAllChaglugluCarriers}).
+     */
+    private final Map<UUID, UUID> chaglugluCarriers = new HashMap<>();
+
+    /** PDC marker on every hidden Chagluglu carrier zombie, holding its squid's UUID (safety net for orphaned carriers). */
+    private final NamespacedKey chaglugluCarrierKey;
+
     // ----------------------------------- Ghast triple fireball (2026-12-20 G-05)
     /**
      * Per-Ghast volley scheduler state for {@link #tickGhastVolleys()}.
@@ -242,6 +287,18 @@ public abstract class ZombieManager extends MapRuntime {
 
     /** PDC marker set on every fireball spawned by our Ghast volleys (identifies them even after the Ghast dies). */
     private final NamespacedKey ghastFireballKey;
+
+    /**
+     * 2026-12-20 15:1x clarification ("恶魂应当能够看向玩家 是我表述不够清楚"):
+     * Ghasts are NOT frozen facing their spawn direction any more. Every tick
+     * {@link #lookGhastAtPlayer(org.bukkit.entity.Ghast)} turns a tracked
+     * Ghast's body yaw toward the nearest living player by at most this many
+     * degrees, like the vanilla Ghast look goal. The Dinnerbone upside-down
+     * look (custom name), the stationary body (no gravity / no AI / no
+     * navigation / no window breaking) and the triple fireball volley are
+     * unchanged; the [remake] 10 deg/tick step is not from the original.
+     */
+    private static final float GHAST_LOOK_MAX_YAW_STEP_DEGREES = 10.0f;
 
     // ------------------------------------ R101-R105 endgame (2026-12-20 G-01)
     /** Tracked World Ender UUID while the R101 boss is alive / its wipe is pending, else null. */
@@ -339,7 +396,16 @@ public abstract class ZombieManager extends MapRuntime {
         wavesReleased = new boolean[round.waveCount()];
         roundSpawnIndex = 0;
         final int generation = waveGeneration;
-        roundStartedAtMillis = System.currentTimeMillis();
+        final long now = System.currentTimeMillis();
+        roundStartedAtMillis = now;
+        if (roundsClockStartedAtMillis <= 0L) {
+            // 2026-12-20 15:0x feedback: the every-10-rounds "clear time" is the
+            // cumulative time of ALL rounds cleared so far, not just the current
+            // round. Stamp the clock once when round 1 of this game actually
+            // starts; later rounds (and debug jumpToRound) must not overwrite it.
+            // resetWaveState() clears it on new game / cleanup / game over / abort.
+            roundsClockStartedAtMillis = now;
+        }
         final long roundStartMillis = roundStartedAtMillis;
         // ETA of the first wave for the HUD (all current rounds start at
         // at=10s, so without this the HUD would show "next in 1s" for 10s).
@@ -467,15 +533,29 @@ public abstract class ZombieManager extends MapRuntime {
         // their 3 street points). The earlier "whole first wave airdrop" for
         // R12+ was too broad (it would have dropped e.g. R30's diamond giant).
         final boolean ufoAllowed = UfoDropRules.isDropRound(roundNumber);
-        for (final ZombieKind kind : ZombieKind.values()) {
-            final int count = wave.zombies().getOrDefault(kind, 0);
-            for (int i = 0; i < count; i++) {
-                if (UfoDropRules.isAirdropKind(kind) && ufoAllowed) {
-                    spawnUfoDropZombie(kind);
-                } else {
-                    spawnZombie(kind, roundSpawnIndex++);
+        // 2026-12-20 task-29: expose this wave's index / scheduled offset to
+        // spawnZombieAt (Rainbow Giant sword choice: R85 last, R95 last two,
+        // all R90/R100). Spawning is synchronous on the main thread; the
+        // previous values are restored in finally so nested / unrelated spawns
+        // are unaffected (outside spawnWave the fields stay -1).
+        final int previousWaveIndex = spawningWaveIndex;
+        final int previousWaveAtSeconds = spawningWaveAtSeconds;
+        spawningWaveIndex = waveIndex;
+        spawningWaveAtSeconds = wave.atSeconds();
+        try {
+            for (final ZombieKind kind : ZombieKind.values()) {
+                final int count = wave.zombies().getOrDefault(kind, 0);
+                for (int i = 0; i < count; i++) {
+                    if (UfoDropRules.isAirdropKind(kind) && ufoAllowed) {
+                        spawnUfoDropZombie(kind);
+                    } else {
+                        spawnZombie(kind, roundSpawnIndex++);
+                    }
                 }
             }
+        } finally {
+            spawningWaveIndex = previousWaveIndex;
+            spawningWaveAtSeconds = previousWaveAtSeconds;
         }
         // ETA of the next pending wave, measured from the moment this wave
         // actually fired (tracks tick lag better than start + at).
@@ -558,8 +638,14 @@ public abstract class ZombieManager extends MapRuntime {
         // Cube mobs (blob / magma_blob / mega_blob / mega_magma) need a spawn
         // column that fits their size — a tiny blob that will later grow, or a
         // 12-block Mega king, must not be dropped into a wall (2026-12-19 18:21
-        // "Slime Blob suffocated in a wall"). They only use the street points.
-        if (isCubeKind(kind)) {
+        // "Slime Blob suffocated in a wall"). Small cubes only use the street
+        // points; the two Mega kings are pinned to the arena centre (0,72,12)
+        // instead (2026-12-20 15:2x user feedback "巨型史莱姆没有刷在场地中心
+        // 刷错了 应当刷在这里 /setblock 0 72 12"), falling back to the old
+        // random street logic (with a WARNING) only when the centre has no room.
+        if (isLargeCube(kind)) {
+            location = pickMegaCubeSpawnLocation(kind, location, points, index);
+        } else if (isCubeKind(kind)) {
             location = pickCubeSpawnLocation(kind, location, points, index);
         }
         // The wave/round total already counts this zombie; a failed spawn discards it.
@@ -640,7 +726,14 @@ public abstract class ZombieManager extends MapRuntime {
                 }
             }
             if (clear) {
-                return new Location(activeWorld, x + 0.5, y, z + 0.5, 0.0f, 180.0f);
+                // 2026-12-20 15:0x: yaw 0 / pitch 0. The old pitch 180 was an
+                // attempt to flip the Ghast by spawn rotation and never worked;
+                // the upside-down look is now the vanilla "Dinnerbone" name-tag
+                // easter egg (see spawnZombieAt), which needs a level body.
+                // 2026-12-20 15:1x: yaw 0 is only the initial facing; the Ghast
+                // then turns toward the nearest living player every tick in
+                // lookGhastAtPlayer(), pitch stays 0.
+                return new Location(activeWorld, x + 0.5, y, z + 0.5, 0.0f, 0.0f);
             }
         }
         return null;
@@ -698,6 +791,45 @@ public abstract class ZombieManager extends MapRuntime {
         }
         final ZombieAppearance skin = ZombieAppearance.of(kind);
         return skin == null ? 0 : skin.slimeSize();
+    }
+
+    /**
+     * 2026-12-20 15:2x user feedback: "巨型史莱姆没有刷在场地中心 刷错了 应当刷在这里
+     * /setblock 0 72 12". The two gigantic cube kings (Mega Blob / Mega Magma, R25/
+     * R56 etc.) spawn at the fixed arena-centre block (0,72,12) → feet
+     * {@code (0.5, 72.0, 12.5)}. There is NO random street point and NO ±1 jitter.
+     *
+     * <p>The 13×13×13 footprint is still validated by
+     * {@link #findCubeSpace(Location, int, boolean)} ({@code requireInterior=false}):
+     * if the centre column is obstructed the search may nudge the spawn up to
+     * {@link CubeSpawnSafety#MAX_RELOCATE_UP_BLOCKS} blocks upward (logged). If no
+     * column at the centre fits at all, the original random street logic
+     * ({@link #pickCubeSpawnLocation}) is used as a fallback and a WARNING is
+     * logged.</p>
+     */
+    private Location pickMegaCubeSpawnLocation(final ZombieKind kind, final Location streetPreferred,
+                                               final List<SpawnPointDefinition> points, final int index) {
+        final Location center = new Location(activeWorld, MEGA_CUBE_SPAWN_X, MEGA_CUBE_SPAWN_Y,
+                MEGA_CUBE_SPAWN_Z);
+        final int size = cubeSpawnSize(kind);
+        if (size <= 0) {
+            return center;
+        }
+        final Location safe = findCubeSpace(center, size, false);
+        if (safe != null) {
+            if (safe.getBlockY() != (int) Math.floor(MEGA_CUBE_SPAWN_Y)) {
+                plugin.getLogger().info("[cube] arena centre (0,72,12) is obstructed for " + kind.id()
+                        + " (size " + size + "); nudged up to y=" + safe.getBlockY());
+            } else {
+                plugin.getLogger().fine("[cube] " + kind.id() + " spawns at the arena centre (0,72,12)");
+            }
+            return safe;
+        }
+        final int edge = CubeSpawnSafety.edgeBlocks(size);
+        plugin.getLogger().warning("[cube] arena centre (0,72,12) has no room for " + kind.id()
+                + " (size " + size + ", footprint " + edge + "x" + CubeSpawnSafety.heightBlocks(size)
+                + "x" + edge + "); falling back to the random street spawn");
+        return pickCubeSpawnLocation(kind, streetPreferred, points, index);
     }
 
     /**
@@ -982,12 +1114,35 @@ public abstract class ZombieManager extends MapRuntime {
                     armor.setBaseValue(EndgameRules.WORLD_ENDER_ARMOR);
                 }
             }
+            // 2026-12-20 task-29: every Giant form (gold / iron / diamond /
+            // rainbow) is immune to gun / skill / Puncher knockback for the
+            // whole game. KNOCKBACK_RESISTANCE = 1.0 makes vanilla damage
+            // knockback zero (this covers the primary melee Puncher hit, whose
+            // velocity is applied by the server after our
+            // EntityDamageByEntityEvent); GameRuntimeBase.applyKnockback and
+            // damageZombieFromSession carry the matching plugin-side guards.
+            // The Giant defence points (9/15/20/7) are NOT taken from the
+            // ARMOR attribute — GameManager.applySessionArmorRules reads
+            // ZombieRoundStats.defensePoints(kind) for these four kinds.
+            if (ZombieRoundStats.isGiantKind(kind)) {
+                final AttributeInstance knockbackResistance =
+                        living.getAttribute(Attribute.KNOCKBACK_RESISTANCE);
+                if (knockbackResistance != null) {
+                    knockbackResistance.setBaseValue(1.0);
+                }
+            }
             if (living instanceof org.bukkit.entity.Ghast ghast) {
                 // Original: Ghasts hang upside down in fixed spots and never move
                 // on their own (only pushed by a Giant / another Ghast's fireball).
                 // 2026-12-20 gap G-05: disabling the vanilla AI also disables the
                 // vanilla Ghast fireball goal, so the triple-fireball attack is
                 // the plugin's own tickGhastVolleys() (see FireballRules).
+                // 2026-12-20 15:0x feedback: the upside-down look comes from the
+                // vanilla "Dinnerbone" name-tag easter egg (set after the shared
+                // red display name below). 2026-12-20 15:1x clarification: the
+                // Ghast DOES face players again; its body yaw is turned every
+                // tick by lookGhastAtPlayer() from tickGhastVolleys() while the
+                // body itself still never moves / navigates / breaks windows.
                 ghast.setGravity(false);
                 ghast.setAI(false);
             }
@@ -1031,9 +1186,15 @@ public abstract class ZombieManager extends MapRuntime {
             }
             // tofix3: round-dependent melee weapon for Alien / Space Grunt
             // (wood axe → R8 stone axe → R9 iron axe; stone sword → R18 iron → R29 diamond).
+            // 2026-12-20 task-29: Rainbow Giant golden sword by default, diamond
+            // sword for R85's last Giant (wave index 5 / 30 s), R95's last two
+            // (wave indices 4–5 / 26 s, 30 s) and all R90/R100 (spawningWave*
+            // is the wave context set by spawnWave around its spawn loop).
+            // Ordinary Giants keep their empty main hand (no override).
             if (equipment != null) {
                 final String weaponName = ZombieRoundStats.mainHandForRound(kind,
-                        session == null ? 1 : session.getRound());
+                        session == null ? 1 : session.getRound(),
+                        spawningWaveIndex, spawningWaveAtSeconds);
                 if (weaponName != null) {
                     equipment.setItemInMainHand(new ItemStack(Material.valueOf(weaponName)));
                 }
@@ -1054,7 +1215,29 @@ public abstract class ZombieManager extends MapRuntime {
             }
             living.customName(Component.text(kind.displayName(), NamedTextColor.RED));
             living.setCustomNameVisible(true);
-            if (living instanceof Mob mob) {
+            // 2026-12-20 15:0x feedback ("ghast没有用命名牌之类的方式倒立" +
+            // "且恶魂不会看向玩家"): override the generic red display name for
+            // Ghasts only. Vanilla's name-tag easter egg renders any mob whose
+            // custom name is exactly "Dinnerbone" (or "Grumm") upside-down
+            // (LivingEntityRenderer flips the model 180° around Z). The name
+            // must be a plain, unstyled Component (a red/bold name is not the
+            // easter egg), and it is hidden so no "Dinnerbone" nameplate shows.
+            if (living instanceof org.bukkit.entity.Ghast ghast) {
+                ghast.customName(Component.text("Dinnerbone"));
+                ghast.setCustomNameVisible(false);
+                // Stationary upside-down statue: no awareness and no mob
+                // target. No spawn pose is recorded or pinned any more — the
+                // Ghast turns to face the nearest living player every tick via
+                // lookGhastAtPlayer() (2026-12-20 15:1x clarification "恶魂应当
+                // 能够看向玩家"), and that helper keeps pitch at 0 so the body
+                // stays level and the Dinnerbone Z-flip is a clean upside-down
+                // render (the old spawn-point pitch 180 is deliberately not
+                // kept: it never flipped the Ghast and would fight the
+                // easter-egg flip if a renderer ever applied pitch).
+                ghast.setAware(false);
+                ghast.setTarget(null);
+            }
+            if (living instanceof Mob mob && !(living instanceof org.bukkit.entity.Ghast)) {
                 mob.setAware(true);
                 final Player target = nearestAlivePlayer(location);
                 if (target != null) {
@@ -1076,6 +1259,20 @@ public abstract class ZombieManager extends MapRuntime {
                     && CubeSplitRules.nextGrowthSize(cube.getSize()) > 0) {
                 cubeNextGrowAt.put(trackedId, System.currentTimeMillis() + CubeSplitRules.GROW_INTERVAL_MILLIS);
             }
+            // 2026-12-20 task-25: Chagluglu is a squid, which cannot pathfind on
+            // land. Pair it with a hidden zombie carrier that carries the squid
+            // on its head and does the chasing (attachChaglugluCarrier). If no
+            // carrier can be created the squid is removed again and the spawn is
+            // reported as failed, so the caller's discardRemainingZombie() keeps
+            // the remaining-zombie count consistent.
+            if (kind == ZombieKind.CHAGLUGLU && living instanceof org.bukkit.entity.Squid squid
+                    && !attachChaglugluCarrier(squid, kind, location)) {
+                zombies.remove(trackedId);
+                if (living.isValid()) {
+                    living.remove();
+                }
+                return null;
+            }
             return living;
         } catch (final RuntimeException ex) {
             plugin.getLogger().log(Level.WARNING, "Failed to spawn zombie " + kind + " at " + location, ex);
@@ -1086,6 +1283,201 @@ public abstract class ZombieManager extends MapRuntime {
             }
             return null;
         }
+    }
+
+    // ------------------------------------------ Chagluglu zombie carrier (task-25)
+    //
+    // 2026-12-20 15:0x feedback ("Changluglu似乎应该套个僵尸移动 总之现在它们
+    // 躺平在窗户里 不会移动"): a Squid's pathfinder only navigates in water, so
+    // on land the tracked squid never moved from its window spawn point. Each
+    // CHAGLUGLU squid now rides a hidden zombie carrier that walks, targets
+    // players and melees exactly like any other zombie; the squid follows as
+    // its passenger (~2 m above the ground). Carriers are NOT in `zombies`.
+
+    /**
+     * Spawns and configures the hidden zombie carrier for a Chagluglu squid and
+     * mounts the squid on it. The carrier gets the kind's movement speed and
+     * melee attack damage, no equipment, no visible name and a hidden
+     * "Chagluglu" display name; it is stamped with {@link #chaglugluCarrierKey}
+     * and recorded in {@link #chaglugluCarriers}. On failure the half-created
+     * carrier is removed and {@code false} is returned (the caller then undoes
+     * the squid spawn so the remaining-zombie count stays consistent).
+     */
+    private boolean attachChaglugluCarrier(final org.bukkit.entity.Squid squid, final ZombieKind kind,
+                                           final Location location) {
+        final World world = location.getWorld();
+        if (world == null) {
+            return false;
+        }
+        Entity spawnedCarrier = null;
+        try {
+            spawnedCarrier = world.spawnEntity(location, EntityType.ZOMBIE);
+            if (!(spawnedCarrier instanceof Zombie carrier)) {
+                if (spawnedCarrier != null) {
+                    spawnedCarrier.remove();
+                }
+                return false;
+            }
+            // Always an adult: a baby zombie variant (world difficulty / capture
+            // state) would carry the squid far lower than the intended ~2 m.
+            carrier.setAdult();
+            carrier.setShouldBurnInDay(false);
+            carrier.setInvisible(true);
+            carrier.setSilent(true);
+            carrier.setInvulnerable(true);
+            carrier.setCanPickupItems(false);
+            carrier.setPersistent(true);
+            carrier.setRemoveWhenFarAway(false);
+            carrier.setAI(true);
+            carrier.setAware(true);
+            carrier.setGravity(true);
+            carrier.setFireTicks(0);
+            // No visible nameplate; the hidden name is only a readable fallback
+            // for killerDisplayName() (which resolves the pair explicitly).
+            carrier.customName(Component.text(kind.displayName(), NamedTextColor.RED));
+            carrier.setCustomNameVisible(false);
+            final EntityEquipment carrierEquipment = carrier.getEquipment();
+            if (carrierEquipment != null) {
+                carrierEquipment.clear();
+                for (final EquipmentSlot slot : EquipmentSlot.values()) {
+                    carrierEquipment.setDropChance(slot, 0.0f);
+                }
+            }
+            final AttributeInstance carrierAttack = carrier.getAttribute(Attribute.ATTACK_DAMAGE);
+            if (carrierAttack != null) {
+                // Same provisional melee damage as the kind table, so the
+                // invisible zombie fights exactly like a normal zombie would
+                // (the squid itself cannot attack on land).
+                carrierAttack.setBaseValue(kind.attackDamage());
+            }
+            final AttributeInstance carrierSpeed = carrier.getAttribute(Attribute.MOVEMENT_SPEED);
+            if (carrierSpeed != null) {
+                carrierSpeed.setBaseValue(kind.movementSpeed());
+            }
+            carrier.getPersistentDataContainer().set(chaglugluCarrierKey,
+                    PersistentDataType.STRING, squid.getUniqueId().toString());
+            // The squid rides on the carrier's head; the zombie's pathfinder then
+            // moves the squid for free (passengers follow their vehicle).
+            if (!carrier.addPassenger(squid)) {
+                carrier.remove();
+                return false;
+            }
+            chaglugluCarriers.put(squid.getUniqueId(), carrier.getUniqueId());
+            return true;
+        } catch (final RuntimeException ex) {
+            plugin.getLogger().log(Level.WARNING,
+                    "Failed to spawn the hidden Chagluglu carrier at " + location, ex);
+            if (spawnedCarrier != null && spawnedCarrier.isValid()) {
+                spawnedCarrier.remove();
+            }
+            return false;
+        }
+    }
+
+    /** The carrier entity paired with a Chagluglu squid, or null when it is gone / not loaded. */
+    private Entity chaglugluCarrierEntity(final UUID squidId) {
+        final UUID carrierId = squidId == null ? null : chaglugluCarriers.get(squidId);
+        return carrierId == null ? null : Bukkit.getEntity(carrierId);
+    }
+
+    /** True while the Chagluglu squid still has a valid, living carrier zombie. */
+    private boolean hasValidChaglugluCarrier(final UUID squidId) {
+        final Entity carrier = chaglugluCarrierEntity(squidId);
+        return carrier != null && carrier.isValid() && !carrier.isDead();
+    }
+
+    /** True when {@code entity} is a hidden Chagluglu carrier zombie (live map or PDC marker). */
+    private boolean isChaglugluCarrier(final Entity entity) {
+        if (entity == null) {
+            return false;
+        }
+        if (chaglugluCarriers.containsValue(entity.getUniqueId())) {
+            return true;
+        }
+        return entity.getPersistentDataContainer().has(chaglugluCarrierKey, PersistentDataType.STRING);
+    }
+
+    /**
+     * Removes the hidden carrier zombie paired with {@code squidId} (if any)
+     * and forgets the pair. Called whenever a tracked Chagluglu squid dies or
+     * is removed; a no-op for every other kind and when already cleaned up.
+     */
+    private void removeChaglugluCarrier(final UUID squidId) {
+        if (squidId == null) {
+            return;
+        }
+        final UUID carrierId = chaglugluCarriers.remove(squidId);
+        if (carrierId == null) {
+            return;
+        }
+        final Entity carrier = Bukkit.getEntity(carrierId);
+        if (carrier != null && carrier.isValid()) {
+            carrier.remove();
+        }
+    }
+
+    /** Removes every paired carrier zombie and clears the map (clearZombies / cleanup finally). */
+    private void removeAllChaglugluCarriers() {
+        if (chaglugluCarriers.isEmpty()) {
+            return;
+        }
+        final Set<UUID> carrierIds = new HashSet<>(chaglugluCarriers.values());
+        chaglugluCarriers.clear();
+        for (final UUID carrierId : carrierIds) {
+            final Entity carrier = Bukkit.getEntity(carrierId);
+            if (carrier != null && carrier.isValid()) {
+                carrier.remove();
+            }
+        }
+    }
+
+    /**
+     * A hidden carrier zombie died without its squid: the squid is the tracked
+     * Chagluglu and must not be left behind. It is killed through the normal
+     * EntityDeathEvent flow ({@link #handleEntityDeath}) so drop clearing,
+     * remaining-zombie accounting and the round-clear check all run as usual
+     * (the no-killer branch discards it: the carrier is invulnerable, so no
+     * player ever gets kill credit for it). If the damage does not go through,
+     * the next {@link #maintainZombies} pass sees the lost carrier and removes
+     * the squid through its invalid-entity branch.
+     */
+    private void handleChaglugluCarrierDeath(final Entity dead) {
+        if (dead == null || dead instanceof Player) {
+            return;
+        }
+        final UUID carrierId = dead.getUniqueId();
+        UUID squidId = null;
+        for (final Map.Entry<UUID, UUID> pair : chaglugluCarriers.entrySet()) {
+            if (pair.getValue().equals(carrierId)) {
+                squidId = pair.getKey();
+                break;
+            }
+        }
+        if (squidId == null && dead.getPersistentDataContainer()
+                .has(chaglugluCarrierKey, PersistentDataType.STRING)) {
+            final String tagged = dead.getPersistentDataContainer()
+                    .get(chaglugluCarrierKey, PersistentDataType.STRING);
+            if (tagged == null) {
+                return;
+            }
+            try {
+                squidId = UUID.fromString(tagged);
+            } catch (final IllegalArgumentException ignored) {
+                return;
+            }
+        }
+        if (squidId == null) {
+            return;
+        }
+        chaglugluCarriers.remove(squidId);
+        zombieNavNext.remove(squidId);
+        final Entity squid = Bukkit.getEntity(squidId);
+        if (!(squid instanceof LivingEntity living) || !living.isValid() || living.isDead()
+                || !zombies.containsKey(squidId)) {
+            return;
+        }
+        living.setNoDamageTicks(0);
+        living.damage(Math.max(1.0, living.getHealth() + 1.0));
     }
 
     protected void onRoundCleared() {
@@ -1121,15 +1513,22 @@ public abstract class ZombieManager extends MapRuntime {
     /**
      * Every 10th cleared round (10, 20, ... — never the final victory round,
      * which returns from {@link #onRoundCleared()} before this is reached)
-     * announces how long the round took. Chat is used instead of a title
-     * because the next round's red ROUND banner shows one tick later and
-     * would overwrite a title immediately.
+     * announces the cumulative time of all rounds cleared so far: from the
+     * start of round 1 of this game until round {@code round} was cleared
+     * (2026-12-20 15:0x feedback: "每 10 回合汇报用时是前面所有回合的用时，
+     * 而不是当前这一个回合的用时"). Chat is used instead of a title because
+     * the next round's red ROUND banner shows one tick later and would
+     * overwrite a title immediately.
      */
     private void broadcastRoundClearTime(final int round) {
-        if (round <= 0 || round % 10 != 0 || roundStartedAtMillis <= 0L) {
+        if (round <= 0 || round % 10 != 0 || roundsClockStartedAtMillis <= 0L) {
             return;
         }
-        final String time = formatRoundClearTime(System.currentTimeMillis() - roundStartedAtMillis);
+        // Math.max guards a wall clock that jumped backwards (e.g. NTP): never
+        // report a negative duration. The cumulative clock is started in
+        // spawnRound and cleared by resetWaveState().
+        final String time = formatRoundClearTime(
+                Math.max(0L, System.currentTimeMillis() - roundsClockStartedAtMillis));
         for (final Player player : onlineParticipants()) {
             final String language = GameIntroText.languageFor(player.locale());
             final String message = GameIntroText.isChinese(language)
@@ -1192,12 +1591,14 @@ public abstract class ZombieManager extends MapRuntime {
 
     /**
      * Red round-start banner in each player's client language plus the Wither
-     * spawn roar (1.0 volume / 1.0 pitch) for the whole team. The title exists
-     * for roughly one second, like the original screenshot.
+     * spawn roar (1.0 volume / 0.5 pitch) for the whole team. 2026-12-20
+     * feedback ("跨回合字的时间提升至 4s"): the title now lives for 4.0 s
+     * (500 ms fade-in / 3000 ms stay / 500 ms fade-out), matching the door
+     * title timing.
      */
     private void showRoundBanner(final int roundNumber) {
-        final Title.Times times = Title.Times.times(Duration.ofMillis(150),
-                Duration.ofMillis(900), Duration.ofMillis(250));
+        final Title.Times times = Title.Times.times(Duration.ofMillis(500),
+                Duration.ofMillis(3000), Duration.ofMillis(500));
         for (final Player player : onlineParticipants()) {
             if (player == null || !player.isOnline()) {
                 continue;
@@ -1207,7 +1608,7 @@ public abstract class ZombieManager extends MapRuntime {
                     Component.text(MapInterfaceText.roundTitle(roundNumber, language), NamedTextColor.RED),
                     Component.empty(), times);
             player.showTitle(title);
-            player.playSound(player.getLocation(), Sound.ENTITY_WITHER_SPAWN, 1.0f, 1.0f);
+            player.playSound(player.getLocation(), Sound.ENTITY_WITHER_SPAWN, 1.0f, 0.5f);
         }
     }
 
@@ -1294,6 +1695,14 @@ public abstract class ZombieManager extends MapRuntime {
             final Map.Entry<UUID, TrackedZombie> entry = iterator.next();
             final UUID id = entry.getKey();
             final LivingEntity entity = entry.getValue().entity();
+            // 2026-12-20 task-25: Chagluglu is a squid riding a hidden zombie
+            // carrier (see attachChaglugluCarrier). The squid's own pathfinder
+            // does nothing on land; the carrier does the walking. If the
+            // carrier died or vanished without a death event, the squid must
+            // not be left behind as a "lying flat" orphan: settle the pair
+            // through this invalid branch (no kill credit / drops).
+            final boolean chagluglu = entry.getValue().kind() == ZombieKind.CHAGLUGLU;
+            final boolean carrierLost = chagluglu && !hasValidChaglugluCarrier(id);
             // 2026-12-19 18:31: one blob fell out of the map (y=-27) and soft-
             // locked the round at ZOMBIES_LEFT=1. Any tracked zombie below the
             // arena safe floor is recycled through the normal death accounting
@@ -1302,10 +1711,13 @@ public abstract class ZombieManager extends MapRuntime {
             final boolean fallen = entity.isValid() && !entity.isDead()
                     && CubeSpawnSafety.isFallen(entity.getLocation().getY(),
                             CubeSpawnSafety.DEFAULT_SAFE_MIN_Y);
-            if (!entity.isValid() || entity.isDead() || fallen) {
-                if (fallen && entity.isValid()) {
+            if (!entity.isValid() || entity.isDead() || fallen || carrierLost) {
+                if ((fallen || carrierLost) && entity.isValid()) {
                     entity.remove();
                 }
+                // Drop the paired hidden carrier as well (no-op for every other
+                // kind and when the death event already removed it).
+                removeChaglugluCarrier(id);
                 iterator.remove();
                 nextWindowBreak.remove(id);
                 burnUntil.remove(id);
@@ -1319,6 +1731,16 @@ public abstract class ZombieManager extends MapRuntime {
                     removed = true;
                 }
                 continue;
+            }
+            // 2026-12-20 task-25: self-heal a separated pair. If the squid ever
+            // got dismounted while its carrier is still alive it would float in
+            // place again ("lying flat"), so re-seat it on the carrier's head.
+            if (chagluglu && entity instanceof org.bukkit.entity.Squid squid
+                    && squid.getVehicle() == null) {
+                final Entity carrier = chaglugluCarrierEntity(id);
+                if (carrier instanceof Mob carrierMob) {
+                    carrierMob.addPassenger(squid);
+                }
             }
             // 2026-12-20 11:0x user feedback ("仍然会出现史莱姆刷在房顶上的问题"):
             // spawn-time validation alone cannot fix a cube that already climbed
@@ -1370,6 +1792,19 @@ public abstract class ZombieManager extends MapRuntime {
                 // Legacy guard: only unconditionally clear fire when it was
                 // not applied by our Flamethrower (daylight/burning hazards).
                 entity.setFireTicks(0);
+            }
+            // 2026-12-20 15:0x feedback + 15:1x clarification ("恶魂应当能够看向
+            // 玩家"): a Ghast is a stationary, upside-down statue that DOES face
+            // the nearest living player. Skip ALL window-breaking,
+            // retargetToPlayer() and getPathfinder().moveTo() logic below so it
+            // never moves, navigates or breaks boards; it keeps no mob target
+            // (setTarget(null) at spawn). Its body yaw is turned every tick in
+            // tickGhastVolleys() -> lookGhastAtPlayer() (this HUD-period loop
+            // is too coarse for a smooth turn). Its only attack stays the
+            // plugin's own triple volley (fireGhastFireball aims with an
+            // eye -> target vector and never reads the entity rotation).
+            if (entity instanceof org.bukkit.entity.Ghast) {
+                continue;
             }
             if (entity instanceof org.bukkit.entity.Squid squid
                     && (squid.getRemainingAir() < squid.getMaximumAir() || squid.hasGravity())) {
@@ -1433,6 +1868,28 @@ public abstract class ZombieManager extends MapRuntime {
                     removed = true;
                 }
             } else if (entity instanceof org.bukkit.entity.Mob mob) {
+                // 2026-12-20 task-25: for Chagluglu the squid is only a rider —
+                // the hidden zombie carrier is the entity that navigates and
+                // targets (the squid's own getPathfinder().moveTo() is never
+                // called: a squid's pathfinder only works in water). Everything
+                // below is the same logic as for any other zombie, just applied
+                // to the carrier and from the carrier's own feet position.
+                final Mob navigator;
+                final Location navLoc;
+                if (chagluglu) {
+                    final Entity carrierEntity = chaglugluCarrierEntity(id);
+                    if (!(carrierEntity instanceof Mob carrierMob) || !carrierMob.isValid()
+                            || carrierMob.isDead()) {
+                        // Carrier just vanished; the invalid branch above settles
+                        // the pair on the next pass. Never drive the squid itself.
+                        continue;
+                    }
+                    navigator = carrierMob;
+                    navLoc = carrierMob.getLocation();
+                } else {
+                    navigator = mob;
+                    navLoc = entity.getLocation();
+                }
                 // Not touching an intact board right now. Decide by which side of
                 // the nearest window the monster is on:
                 //  * outside  -> walk to the nearest intact board to break it; once
@@ -1440,30 +1897,30 @@ public abstract class ZombieManager extends MapRuntime {
                 //               to the interior trigger (pathfinding only -- never
                 //               teleport the monster into the doorway);
                 //  * inside   -> hunt the nearest player.
-                final WindowRuntime nearWin = nearestWindowTo(entity.getLocation(), 16.0);
-                if (nearWin != null && !isInteriorSide(nearWin, entity.getLocation())) {
+                final WindowRuntime nearWin = nearestWindowTo(navLoc, 16.0);
+                if (nearWin != null && !isInteriorSide(nearWin, navLoc)) {
                     if (now >= zombieNavNext.getOrDefault(id, 0L)) {
                         if (nearWin.remainingIntact() == 0) {
                             final Location inside = interiorWindowSpot(nearWin);
                             if (inside != null) {
-                                mob.getPathfinder().moveTo(inside, 1.0);
+                                navigator.getPathfinder().moveTo(inside, 1.0);
                                 zombieNavNext.put(id, now + 500L);
                             }
                         } else {
-                            final int idx = nearWin.nearestIntact(entity.getLocation());
+                            final int idx = nearWin.nearestIntact(navLoc);
                             if (idx >= 0) {
                                 final BlockPos bp = nearWin.positions.get(idx);
-                                mob.getPathfinder().moveTo(
+                                navigator.getPathfinder().moveTo(
                                         new Location(activeWorld, bp.centerX(), bp.y(), bp.centerZ()), 1.0);
                                 zombieNavNext.put(id, now + 500L);
                             }
                         }
                     }
                 } else {
-                    retargetToPlayer(mob, entity.getLocation());
-                    final Player chase = nearestAlivePlayer(entity.getLocation());
+                    retargetToPlayer(navigator, navLoc);
+                    final Player chase = nearestAlivePlayer(navLoc);
                     if (chase != null && now >= zombieNavNext.getOrDefault(id, 0L)) {
-                        mob.getPathfinder().moveTo(chase.getLocation(), 1.0);
+                        navigator.getPathfinder().moveTo(chase.getLocation(), 1.0);
                         zombieNavNext.put(id, now + 500L);
                     }
                 }
@@ -1476,7 +1933,12 @@ public abstract class ZombieManager extends MapRuntime {
 
     /** Keeps a monster's target on a live player instead of another mob. */
     protected void retargetToPlayer(final Mob mob, final Location loc) {
-        if (mob == null) {
+        // Ghasts are never given a mob target: they are stationary (no AI / no
+        // navigation) and are turned toward the nearest living player manually
+        // by lookGhastAtPlayer() (2026-12-20 15:1x clarification "恶魂应当能够
+        // 看向玩家"). maintainZombies() already skips them before this call;
+        // this guard keeps that invariant if the helper is ever reused.
+        if (mob == null || mob instanceof org.bukkit.entity.Ghast) {
             return;
         }
         final Entity current = mob.getTarget();
@@ -1517,6 +1979,10 @@ public abstract class ZombieManager extends MapRuntime {
         cubeRoofCorrected.clear();
         specialMobNextAt.clear();
         deathKillerNames.clear();
+        // 2026-12-20 task-25: the hidden Chagluglu carrier zombies are not in
+        // `zombies`; remove every pair (even one whose squid already vanished)
+        // and forget the mapping before the tracked entities are removed.
+        removeAllChaglugluCarriers();
         for (final TrackedZombie tracked : snapshot) {
             if (tracked.entity().isValid()) {
                 tracked.entity().remove();
@@ -1529,8 +1995,12 @@ public abstract class ZombieManager extends MapRuntime {
             final String sessionId = session.getId().toString();
             for (final Entity entity : activeWorld.getEntities()) {
                 if (entity instanceof LivingEntity living
-                        && sessionId.equals(living.getPersistentDataContainer()
-                        .get(zombieKey, PersistentDataType.STRING))) {
+                        && (sessionId.equals(living.getPersistentDataContainer()
+                        .get(zombieKey, PersistentDataType.STRING))
+                        // 2026-12-20 task-25: orphaned Chagluglu carriers carry
+                        // their own PDC marker (value = squid UUID).
+                        || living.getPersistentDataContainer().has(
+                                chaglugluCarrierKey, PersistentDataType.STRING))) {
                     living.remove();
                 }
             }
@@ -1601,6 +2071,19 @@ public abstract class ZombieManager extends MapRuntime {
         if (tracked != null) {
             return tracked.kind().displayName();
         }
+        // 2026-12-20 task-25: the hidden Chagluglu carrier zombie is not tracked;
+        // when its melee knocks a player down the kill must still be attributed
+        // to "Chagluglu" rather than the vanilla entity name "Zombie".
+        if (isChaglugluCarrier(entity)) {
+            return ZombieKind.CHAGLUGLU.displayName();
+        }
+        // 2026-12-20: every session Ghast is renamed "Dinnerbone" for the
+        // upside-down easter egg, so its plain entity name is not a player-facing
+        // killer name. A fireball that lands after its shooter died (or any
+        // other untracked Ghast source) must still be attributed to "Ghast".
+        if (entity instanceof org.bukkit.entity.Ghast) {
+            return ZombieKind.GHAST.displayName();
+        }
         final String name = entity.getName();
         return name == null || name.isBlank() ? "Unknown" : name;
     }
@@ -1615,8 +2098,16 @@ public abstract class ZombieManager extends MapRuntime {
         final UUID entityId = event.getEntity().getUniqueId();
         final TrackedZombie tracked = zombies.remove(entityId);
         if (tracked == null) {
+            // 2026-12-20 task-25: hidden Chagluglu carrier zombies are not in
+            // `zombies`. If a carrier dies (void, /kill, ...) its squid must not
+            // be left behind: settle the tracked squid through its normal death
+            // flow (see handleChaglugluCarrierDeath).
+            handleChaglugluCarrierDeath(event.getEntity());
             return;
         }
+        // 2026-12-20 task-25: a tracked Chagluglu squid died -> remove its
+        // hidden carrier zombie together with it.
+        removeChaglugluCarrier(entityId);
         nextWindowBreak.remove(entityId);
         burnUntil.remove(entityId);
         cubeNextGrowAt.remove(entityId);
@@ -2133,6 +2624,16 @@ public abstract class ZombieManager extends MapRuntime {
      * king's children are flagged and never grow; an ordinary blob grows
      * 1→2→4 and never splits. Paper's own delayed split
      * ({@code SlimeSplitEvent}) is still cancelled for every tagged cube.</p>
+    *
+    * <p>2026-12-20 15:14 cascade fix: a split child is only spawned at a column
+    * validated by {@link #findCubeSpace(Location, int)} — first the preferred
+    * ring spot around the dead cube, then {@link #SPLIT_CHILD_SEARCH_RADII}
+    * around {@code base} (8 directions). No validated column means the child is
+    * skipped completely (no spawn, no {@code remainingZombies} increment, no
+    * {@link #megaChainCubes} flag). Kings and chain children that die from an
+    * environmental cause (suffocation, cramming, fall, void, fire, ...) never
+    * split again; only combat kills continue the 7-stage chain. The children's
+    * spawn velocity is horizontal only (Y = 0).</p>
      */
     protected void splitCubeOnDeath(final ZombieKind kind, final LivingEntity dead) {
         if (dead == null) {
@@ -2145,6 +2646,17 @@ public abstract class ZombieManager extends MapRuntime {
         }
         if (!chainChild && !CubeSplitRules.splitsOnDeath(kind)) {
             return; // only the kings + their flagged chain children split
+        }
+        // 2026-12-20 15:14 incident (17,913 suffocation + 1,506 cramming deaths):
+        // a king or chain child that died from the environment must not split
+        // again, or every suffocating child spawns 2–4 more children inside the
+        // same wall. The chain flag was already removed above. Combat kills
+        // (player weapons, Iron Golem melee, projectiles, ...) keep the chain.
+        final EntityDamageEvent.DamageCause deathCause = splitDeathCause(dead);
+        if (isEnvironmentalDeathCause(deathCause)) {
+            plugin.getLogger().fine("[cube] " + kind.id() + " at " + dead.getLocation()
+                    + " died from " + deathCause + " (environmental); split skipped");
+            return;
         }
         if (!(dead instanceof org.bukkit.entity.AbstractCubeMob cube)) {
             return; // covers both Slime and MagmaCube (siblings in Paper 26.2)
@@ -2167,15 +2679,23 @@ public abstract class ZombieManager extends MapRuntime {
         final double childAttack = Math.max(0.01,
                 CubeSplitRules.scaledAttackDamage(parentAttack, parentSize, childSize));
         int spawned = 0;
+        int skipped = 0;
+        final Set<String> usedSplitColumns = new HashSet<>();
         for (int i = 0; i < count; i++) {
             final double angle = Math.PI * 2.0 * i / count + random.nextDouble() * 0.6;
             final double radius = 0.3 + random.nextDouble() * 0.6;
             final Location childLocation = base.clone().add(Math.cos(angle) * radius, 0.0, Math.sin(angle) * radius);
-            // Best-effort: raise a big child to a column that fits its new body
-            // instead of birthing it inside a wall.
-            final Location safeChild = findCubeSpace(childLocation, childSize);
-            final LivingEntity child = spawnZombieAt(childKind,
-                    safeChild != null ? safeChild : childLocation, childSize, childHealth, childAttack);
+            // 2026-12-20 15:14 incident: NEVER spawn at an unvalidated location.
+            // The preferred ring spot is used when findCubeSpace accepts it;
+            // otherwise the search fans out around `base`. No column at all ->
+            // skip the child completely: no spawn, no remaining-zombie count and
+            // no chain flag, so it can never suffocate and split again.
+            final Location safeChild = findSplitChildSpace(base, childLocation, childSize, usedSplitColumns);
+            if (safeChild == null) {
+                skipped++;
+                continue;
+            }
+            final LivingEntity child = spawnZombieAt(childKind, safeChild, childSize, childHealth, childAttack);
             if (child == null) {
                 continue;
             }
@@ -2197,20 +2717,116 @@ public abstract class ZombieManager extends MapRuntime {
             // refuses, undo the spawn.
             if (!session.addRemainingZombies(1)) {
                 zombies.remove(child.getUniqueId());
+                removeChaglugluCarrier(child.getUniqueId());
                 megaChainCubes.remove(child.getUniqueId());
                 if (child.isValid()) {
                     child.remove();
                 }
                 continue;
             }
-            // Vanilla-like pop: small outward/upward velocity for the children.
-            child.setVelocity(new Vector(Math.cos(angle) * 0.18, 0.22, Math.sin(angle) * 0.18));
+            // Vanilla-like pop, horizontal only: the old +0.22 upward kick pushed
+            // children into ceilings/walls (suffocation). Keep the small outward
+            // nudge along the ground.
+            child.setVelocity(new Vector(Math.cos(angle) * 0.18, 0.0, Math.sin(angle) * 0.18));
             spawned++;
+        }
+        if (skipped > 0) {
+            plugin.getLogger().fine("[cube] split of " + kind.id() + " at " + base + " (child size "
+                    + childSize + "): spawned " + spawned + ", skipped " + skipped + " of " + count
+                    + " child(ren) — no validated column");
         }
         if (spawned > 0) {
             playWorldSound(base, magmaFamily
                             ? Sound.ENTITY_MAGMA_CUBE_SQUISH_SMALL : Sound.ENTITY_SLIME_SQUISH_SMALL,
                     0.55f, 0.9f + random.nextFloat() * 0.25f);
+        }
+    }
+
+    /**
+     * Candidate radii (blocks from the dying cube's feet) tried in the eight
+     * compass directions when the preferred split spot has no room. 0.5–4.0
+     * covers the block columns around {@code base} that still lie inside a Mega
+     * king's validated 13×13 footprint for the size-15 children, and further out
+     * for the smaller stages.
+     */
+    private static final double[] SPLIT_CHILD_SEARCH_RADII = {0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0};
+
+    /**
+     * Validated spawn column for one split child (2026-12-20 15:14 cascade fix):
+     * the preferred ring spot around the dead cube when
+     * {@link #findCubeSpace(Location, int)} accepts it, otherwise eight compass
+     * directions at {@link #SPLIT_CHILD_SEARCH_RADII}. Columns already handed to
+     * an earlier child of the same split are skipped so the 2–4 children do not
+     * all pile onto one fallback column. Returns {@code null} when nothing fits
+     * — the caller then skips the child instead of spawning it in a wall.
+     */
+    private Location findSplitChildSpace(final Location base, final Location preferred,
+                                         final int childSize, final Set<String> usedColumns) {
+        final Location first = findCubeSpace(preferred, childSize);
+        if (first != null && usedColumns.add(splitColumnKey(first))) {
+            return first;
+        }
+        for (final double radius : SPLIT_CHILD_SEARCH_RADII) {
+            for (int dir = 0; dir < 8; dir++) {
+                final double heading = Math.PI * 2.0 * dir / 8.0;
+                final Location candidate = base.clone().add(
+                        Math.cos(heading) * radius, 0.0, Math.sin(heading) * radius);
+                final Location safe = findCubeSpace(candidate, childSize);
+                if (safe != null && usedColumns.add(splitColumnKey(safe))) {
+                    return safe;
+                }
+            }
+        }
+        return null;
+    }
+
+    /** Block-column key (block X/Y/Z) used to keep one split's children apart. */
+    private static String splitColumnKey(final Location location) {
+        return (int) Math.floor(location.getX()) + ":" + (int) Math.floor(location.getY())
+                + ":" + (int) Math.floor(location.getZ());
+    }
+
+    /** The last damage cause that killed {@code dead}, or null when unknown. */
+    private static EntityDamageEvent.DamageCause splitDeathCause(final LivingEntity dead) {
+        final EntityDamageEvent last = dead.getLastDamageCause();
+        return last == null ? null : last.getCause();
+    }
+
+    /**
+     * Causes that count as an environmental (non-combat) death: a Mega Blob /
+     * Mega Magma king or chain child dying this way must never split (the
+     * 2026-12-20 15:14 cascade was driven by SUFFOCATION and CRAMMING deaths).
+     * Combat kills (ENTITY_ATTACK, PROJECTILE, ...) and unknown causes keep the
+     * normal 7-stage split.
+     */
+    private static boolean isEnvironmentalDeathCause(final EntityDamageEvent.DamageCause cause) {
+        if (cause == null) {
+            return false;
+        }
+        switch (cause) {
+            case SUFFOCATION:
+            case DROWNING:
+            case FALL:
+            case VOID:
+            case CRAMMING:
+            case STARVATION:
+            case FIRE_TICK:
+            case FIRE:
+            case LAVA:
+            case HOT_FLOOR:
+            case CAMPFIRE:
+            case MELTING:
+            case FREEZE:
+            case DRYOUT:
+            case CONTACT:
+            case FLY_INTO_WALL:
+            case FALLING_BLOCK:
+            case WORLD_BORDER:
+            case SUICIDE:
+            case KILL:
+                return true;
+            default:
+                return false;
         }
     }
 
@@ -2306,6 +2922,7 @@ public abstract class ZombieManager extends MapRuntime {
         }
         if (!session.addRemainingZombies(1)) {
             zombies.remove(worm.getUniqueId());
+            removeChaglugluCarrier(worm.getUniqueId());
             if (worm.isValid()) {
                 worm.remove();
             }
@@ -2439,6 +3056,13 @@ public abstract class ZombieManager extends MapRuntime {
      * nothing and retries after 250 ms. Dead / removed Ghasts are pruned here
      * and in {@link #clearZombies()}; the task itself is cancelled in
      * {@code cleanupSession} / {@code abortSetup} / {@code shutdown}.
+     *
+     * <p>2026-12-20 15:1x clarification ("恶魂应当能够看向玩家"): the same 1-tick
+     * loop also turns every living tracked Ghast's body yaw toward the nearest
+     * living player via {@link #lookGhastAtPlayer(org.bukkit.entity.Ghast)},
+     * before the volley cooldown checks, so the Ghast keeps facing the player
+     * between volleys. Looking does not affect aiming: fireGhastFireball()
+     * uses an eye -> target vector, never the entity rotation.</p>
      */
     protected void tickGhastVolleys() {
         if (session == null || cleaningUp || activeWorld == null) {
@@ -2467,6 +3091,16 @@ public abstract class ZombieManager extends MapRuntime {
             final LivingEntity ghast = tracked.entity();
             if (ghast == null || !ghast.isValid() || ghast.isDead()) {
                 continue;
+            }
+            // 2026-12-20 15:1x clarification ("恶魂应当能够看向玩家"): this 1-tick
+            // task is the tightest loop over tracked Ghasts, so the Ghast turns
+            // to face the nearest living player here — BEFORE the volley
+            // cooldown check below, so it keeps looking while no shot is due.
+            // Looking does not affect aiming: the volley picks its victim from
+            // the nearest alive player and fireGhastFireball() aims with an
+            // eye -> target vector, never with the entity rotation.
+            if (ghast instanceof org.bukkit.entity.Ghast ghastEntity) {
+                lookGhastAtPlayer(ghastEntity);
             }
             final GhastVolleyState state = ghastVolleys.computeIfAbsent(entry.getKey(), id -> {
                 final GhastVolleyState fresh = new GhastVolleyState();
@@ -2505,6 +3139,68 @@ public abstract class ZombieManager extends MapRuntime {
         // existing 1-tick task (started with the session HUD tasks, cancelled
         // on every cleanup), so no extra Bukkit task is needed.
         tickSpecialMobs(System.currentTimeMillis());
+    }
+
+    /**
+     * Turns a tracked Ghast's body yaw toward the nearest living player
+     * (2026-12-20 15:1x clarification "恶魂应当能够看向玩家"). Called every tick
+     * from {@link #tickGhastVolleys()} for every living tracked Ghast, before
+     * the volley cooldown check.
+     *
+     * <p>Target: {@link #nearestAlivePlayer(Location)} — the closest online,
+     * non-spectator, non-downed session participant in the Ghast's own world.
+     * The look is NOT limited to the 48-block fireball range: the Ghast faces
+     * the nearest player at any distance (the volley still only fires inside
+     * {@link FireballRules#GHAST_TARGET_RANGE}).</p>
+     *
+     * <p>Formula: {@code targetYaw = (float) (Math.toDegrees(Math.atan2(
+     * target.z - ghast.z, target.x - ghast.x)) - 90.0)} (Minecraft yaw:
+     * 0 = +Z, 90 = -X, -90 = +X). [remake] Smooth turn like the vanilla Ghast
+     * look goal: the yaw difference is wrapped into [-180, 180) and the body
+     * turns at most {@link #GHAST_LOOK_MAX_YAW_STEP_DEGREES} (10°) per tick
+     * toward it, then {@code ghast.setRotation(newYaw, 0.0f)}. Pitch is always
+     * 0 (the vanilla Ghast look goal only turns the body yaw, and a level body
+     * keeps the Dinnerbone Z-flip a clean upside-down render).</p>
+     *
+     * <p>No target (nobody alive in this world) or a player exactly above /
+     * below the Ghast (horizontal delta ~0, yaw undefined): the current
+     * facing is kept unchanged.</p>
+     */
+    private void lookGhastAtPlayer(final org.bukkit.entity.Ghast ghast) {
+        final Location from = ghast.getLocation();
+        final Player target = nearestAlivePlayer(from);
+        if (target == null) {
+            return;
+        }
+        final Location to = target.getLocation();
+        final double dx = to.getX() - from.getX();
+        final double dz = to.getZ() - from.getZ();
+        if (dx * dx + dz * dz < 1.0e-6) {
+            return;
+        }
+        final float targetYaw = (float) (Math.toDegrees(Math.atan2(dz, dx)) - 90.0);
+        final float currentYaw = from.getYaw();
+        final float delta = wrapDegrees(targetYaw - currentYaw);
+        final float step = Math.max(-GHAST_LOOK_MAX_YAW_STEP_DEGREES,
+                Math.min(GHAST_LOOK_MAX_YAW_STEP_DEGREES, delta));
+        float newYaw = currentYaw + step;
+        if (newYaw >= 180.0f) {
+            newYaw -= 360.0f;
+        } else if (newYaw < -180.0f) {
+            newYaw += 360.0f;
+        }
+        ghast.setRotation(newYaw, 0.0f);
+    }
+
+    /** Wraps an angle difference in degrees into [-180, 180) so turns take the short way round. */
+    private static float wrapDegrees(final float degrees) {
+        float wrapped = degrees % 360.0f;
+        if (wrapped >= 180.0f) {
+            wrapped -= 360.0f;
+        } else if (wrapped < -180.0f) {
+            wrapped += 360.0f;
+        }
+        return wrapped;
     }
 
     /**
@@ -2658,6 +3354,7 @@ public abstract class ZombieManager extends MapRuntime {
         cubeNextGrowAt.remove(zombieId);
         cubeGrowAttempts.remove(zombieId);
         megaChainCubes.remove(zombieId);
+        removeChaglugluCarrier(zombieId);
         clearRainbowVolleyState(zombieId);
         ghastVolleys.remove(zombieId);
         if (session == null || session.getPhase() != GamePhase.RUNNING) {
@@ -2759,6 +3456,7 @@ public abstract class ZombieManager extends MapRuntime {
             // Count the child FIRST; undo everything if the counter refuses.
             if (!session.addRemainingZombies(1)) {
                 zombies.remove(child.getUniqueId());
+                removeChaglugluCarrier(child.getUniqueId());
                 cubeNextGrowAt.remove(child.getUniqueId());
                 cubeGrowAttempts.remove(child.getUniqueId());
                 clearRainbowVolleyState(child.getUniqueId());
@@ -3159,6 +3857,7 @@ public abstract class ZombieManager extends MapRuntime {
             internalDamageVictims.clear();
             pendingArmorBypass.clear();
             actionBarUntil.clear();
+            removeAllChaglugluCarriers();
             recordedChanges.clear();
             blockChanges.clear();
             session = null;
@@ -3265,6 +3964,7 @@ public abstract class ZombieManager extends MapRuntime {
             pendingArmorBypass.clear();
             actionBarUntil.clear();
             slimeNextAttackAt.clear();
+            removeAllChaglugluCarriers();
             recordedChanges.clear();
             blockChanges.clear();
             session = null;
