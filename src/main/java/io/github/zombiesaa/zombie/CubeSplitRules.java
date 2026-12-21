@@ -71,6 +71,18 @@ public final class CubeSplitRules {
     /** Bound for the random roll passed to {@link #childCount(int)} ({@code random.nextInt(3)}). */
     public static final int CHILD_ROLL_BOUND = 3;
 
+    /**
+     * 2026-12-21 21:5x server-safety cap: maximum number of <b>live</b> Mega
+     * chain cubes (king + flagged children) allowed at the same time. The
+     * documented 2–4 branching chain reaches 1093 cubes on average and 5461 in
+     * the worst case from a single king; that both tanks the server and makes
+     * every boss fight look like an endless multiplication ("越打越多"). Once
+     * the cap is reached, further splits are skipped (the dying cube just
+     * dies), so the round still clears. [remake]: the user gave no cap value —
+     * this is a performance guard, not an authoritative game number.
+     */
+    public static final int MAX_LIVE_CHAIN_CUBES = 80;
+
     // -------------------------------------------------------- small blob growth (task-37)
     /** Slime Blob growth stages: NBT Size 0..8 (cap 8), one size per stage. */
     public static final int[] BLOB_GROWTH_SIZES = {0, 1, 2, 3, 4, 5, 6, 7, 8};

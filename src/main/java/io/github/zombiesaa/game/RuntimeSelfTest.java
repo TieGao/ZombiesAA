@@ -1568,7 +1568,7 @@ final class RuntimeSelfTest {
                 ComponentType.WEAPON_SHOP, "Rifle", "", "rifle", 500L, null, 0, 1, true);
         check(lines, counts, "m4.hologram.weapon_shop_rifle_owned",
                 "Rifle".equals(rifleOwnedHologram.name())
-                        && "Unlocked".equals(rifleOwnedHologram.price()),
+                        && "Refill Ammo 400 Gold".equals(rifleOwnedHologram.price()),
                 "name=" + rifleOwnedHologram.name() + " price=" + rifleOwnedHologram.price());
         // 2026-12-20 screenshot fidelity: round / game-over banners and the
         // original five-line window-repair chat (C-4). Pure text only.

@@ -157,7 +157,14 @@ public final class ComponentHologramText {
                 final long price = cost > 0L ? cost : WeaponShopRules.DEFAULT_WEAPON_PRICE;
                 // 2026-12-20 screenshot 02_11.47.50: a family the nearest player
                 // already owns reads "Unlocked" instead of a price.
-                yield new Hologram(name, ownsWeapon ? unlocked : gold(price, lang), false);
+                // 2026-12-21 21:4x user: an owned weapon shop must instead show
+                // the ammo-refill option and its price (补充弹药 + 价格), not
+                // "已解锁": WeaponShopRules refills an owned family for the flat
+                // AmmoRefillRules.WEAPON_SHOP_REFILL_COST (400 G).
+                yield new Hologram(name, ownsWeapon
+                        ? (zh ? "补充弹药 " : "Refill Ammo ")
+                                + gold(AmmoRefillRules.WEAPON_SHOP_REFILL_COST, lang)
+                        : gold(price, lang), false);
             }
         };
     }

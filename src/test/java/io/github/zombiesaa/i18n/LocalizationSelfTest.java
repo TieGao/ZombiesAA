@@ -598,12 +598,12 @@ public final class LocalizationSelfTest {
         eq("500 金币", ComponentHologramText.hologram(
                 ComponentType.WEAPON_SHOP, "fallback", "", "rifle", 500L, null, 0, 1, false, "zh").price(),
                 "hologram ZH weapon shop price");
-        eq("Unlocked", ComponentHologramText.hologram(
+        eq("Refill Ammo 400 Gold", ComponentHologramText.hologram(
                 ComponentType.WEAPON_SHOP, "fallback", "", "rifle", 500L, null, 0, 1, true).price(),
-                "hologram EN weapon shop owned");
-        eq("已解锁", ComponentHologramText.hologram(
+                "hologram EN weapon shop owned -> ammo refill + price (2026-12-21)");
+        eq("补充弹药 400 金币", ComponentHologramText.hologram(
                 ComponentType.WEAPON_SHOP, "fallback", "", "rifle", 500L, null, 0, 1, true, "zh").price(),
-                "hologram ZH weapon shop owned");
+                "hologram ZH weapon shop owned -> 补充弹药 + 价格 (2026-12-21)");
 
         eq("Power Switch", ComponentHologramText.hologram(
                 ComponentType.POWER_SWITCH, "", "", "", 0L, null, 0, 1, false).name(),

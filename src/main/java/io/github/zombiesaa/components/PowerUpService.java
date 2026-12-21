@@ -2,6 +2,7 @@ package io.github.zombiesaa.components;
 
 import com.destroystokyo.paper.profile.PlayerProfile;
 import com.destroystokyo.paper.profile.ProfileProperty;
+import io.github.zombiesaa.game.GameFeedbackText;
 import io.github.zombiesaa.game.GamePhase;
 import io.github.zombiesaa.game.GamePlayer;
 import io.github.zombiesaa.game.GameSession;
@@ -259,6 +260,23 @@ public final class PowerUpService {
                 // player name is aqua &b per the 2026-12-20 in-game screenshot.
                 final String playerName = source != null ? source.getName() : "Someone";
                 broadcastMessage(session, lang -> pickupAnnouncement(lang, playerName, type));
+                // 2026-12-21 21:4x user: the gold added by Bonus Gold (额外金钱)
+                // and Carpenter (木匠) must also be shown in the chat bar, like
+                // every other gold gain. Both are team-wide credits
+                // (GameSession.addGoldToAll), so every online participant gets
+                // the +<gold> Gold line in their own language; the amount is the
+                // already-doubled goldPerPlayer (Double Gold applies).
+                final long goldAward = result.goldPerPlayer();
+                if (goldAward > 0L) {
+                    for (final GamePlayer gp : session.getPlayers()) {
+                        final Player recipient = Bukkit.getPlayer(gp.getUuid());
+                        if (recipient != null && recipient.isOnline()) {
+                            M4Runtime.message(recipient, lang -> Component.text(
+                                    GameFeedbackText.goldLine(lang, goldAward, false),
+                                    NamedTextColor.GOLD));
+                        }
+                    }
+                }
                 if (source != null) {
                     playPickupSound(source, type);
                     showPickupSubtitle(source, type);

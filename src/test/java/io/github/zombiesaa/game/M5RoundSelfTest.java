@@ -1170,6 +1170,15 @@ public final class M5RoundSelfTest {
         check(CubeSplitRules.splits(23), "stage 1 splits");
         check(CubeSplitRules.splits(1), "stage 6 (size 1) splits into size 0");
         check(!CubeSplitRules.splits(0), "stage 7 (size 0) does not split");
+        // 2026-12-21 21:5x server-safety cap: the raw 2-4 tree is 1093 cubes on
+        // average (worst case 5461) from one king; the cap keeps a single boss
+        // fight bounded so it can never look like an endless multiplication.
+        check(CubeSplitRules.MAX_LIVE_CHAIN_CUBES > 0,
+                "chain live cap is positive");
+        check(CubeSplitRules.MAX_LIVE_CHAIN_CUBES <= 200,
+                "chain live cap bounds one boss fight (<= 200 cubes)");
+        check(CubeSplitRules.MAX_LIVE_CHAIN_CUBES < 1093,
+                "chain live cap is below the average full 2-4 tree (1093)");
         eq(900.0, CubeSplitRules.splitHealth(23), "stage 1 hp 900");
         eq(324.0, CubeSplitRules.splitHealth(15), "stage 2 hp 324");
         eq(144.0, CubeSplitRules.splitHealth(11), "stage 3 hp 144");

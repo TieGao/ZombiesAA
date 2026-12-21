@@ -339,6 +339,30 @@ public abstract class ZombieManager extends MapRuntime {
     /** MagmaCube UUID -> epoch ms of its next hop (see tickSlimeWalking). */
     private final Map<UUID, Long> magmaNextHopAt = new HashMap<>();
 
+    // ------------------------------- 2026-12-21 21:5x cube stuck-escape state
+    // User: "小的自行成长的slime/magma 巨型slime magma boss分裂的小个体仍然不会
+    // 自行向玩家移动". The glide/hop driver above only overwrites velocity while
+    // the cube is not already moving fast; a cube wedged in a pile of split
+    // children (or against a wall) keeps a large cramming/probe velocity and
+    // therefore never gets a new direction, so it never walks toward the player.
+    // These maps sample each cube's position and remember how long it has been
+    // stuck; a stuck cube force-drives (and after a while teleports one block
+    // toward the target) so it always escapes the pile.
+    /** Cube UUID -> last sampled position for horizontal stuck detection. */
+    private final Map<UUID, Location> cubeLastSamplePos = new HashMap<>();
+    /** Cube UUID -> epoch ms since which the cube has not moved (stuck timer). */
+    private final Map<UUID, Long> cubeStuckSince = new HashMap<>();
+    /** Cube UUID -> epoch ms of the next position sample. */
+    private final Map<UUID, Long> cubeNextSampleAt = new HashMap<>();
+    private static final long CUBE_SAMPLE_INTERVAL_MILLIS = 500L;
+    /** Horizontal displacement below this over one sample = "not moving". */
+    private static final double CUBE_STUCK_MIN_MOVE = 0.12;
+    /** Stuck at least this long -> ignore the knockback/falling velocity guards. */
+    private static final long CUBE_STUCK_FORCE_MILLIS = 750L;
+    /** Stuck at least this long -> teleport one step toward the target. */
+    private static final long CUBE_STUCK_TELEPORT_MILLIS = 2_500L;
+    private static final double CUBE_STUCK_TELEPORT_STEP = 1.0;
+
     // ---------------------------------------- Giant / Iron Golem street chasers
     // 2026-12-20 15:5x user feedback "检查巨人 铁傀儡是否做好了索敌": the four
     // Giant kinds (gold / iron / diamond / rainbow) and the Iron Golem are
@@ -2918,6 +2942,7 @@ public abstract class ZombieManager extends MapRuntime {
                 cubeGrowAttempts.remove(id);
                 megaChainCubes.remove(id);
                 fixedMagmaCubes.remove(id);
+                clearCubeStuckState(id);
                 cubeRoofCorrected.remove(id);
                 clearRainbowVolleyState(id);
                 clearMobRangedState(id, entry.getValue().kind());
@@ -3661,6 +3686,9 @@ public abstract class ZombieManager extends MapRuntime {
         fixedMagmaCubes.clear();
         cubeRoofCorrected.clear();
         magmaNextHopAt.clear();
+        cubeLastSamplePos.clear();
+        cubeStuckSince.clear();
+        cubeNextSampleAt.clear();
         specialMobNextAt.clear();
         deathKillerNames.clear();
         // Task-52: removed zombies can no longer drop their scheduled power-up;
@@ -3817,6 +3845,7 @@ public abstract class ZombieManager extends MapRuntime {
         spawnWaveContext.remove(entityId);
         cubeNextGrowAt.remove(entityId);
         cubeGrowAttempts.remove(entityId);
+        clearCubeStuckState(entityId);
         fixedMagmaCubes.remove(entityId);
         clearRainbowVolleyState(entityId);
         clearMobRangedState(entityId, tracked.kind());
@@ -4343,33 +4372,51 @@ public abstract class ZombieManager extends MapRuntime {
             final boolean stationary = ZombieRoundStats.isStationaryKind(kind);
             final boolean chainCube = megaChainCubes.contains(cube.getUniqueId());
             final boolean fixedMagmaCube = fixedMagmaCubes.contains(cube.getUniqueId());
+            final Player target = nearestSlimeTarget(cube);
+            final Location from = cube.getLocation();
+            final Vector delta = target == null ? new Vector()
+                    : target.getLocation().toVector().subtract(from.toVector());
+            final Vector flat = new Vector(delta.getX(), 0.0, delta.getZ());
+            // 2026-12-21 21:5x: stuck detection runs before the velocity guards,
+            // so a cube wedged in a pile (constant cramming velocity, or a large
+            // slow-fall Y) is still sampled and can force-drive out.
+            final long stuckMillis = updateCubeStuck(cube, now);
+            final boolean forceMove = stuckMillis >= CUBE_STUCK_FORCE_MILLIS
+                    && target != null && flat.lengthSquared() > 1.0E-6;
             final Vector velocity = cube.getVelocity();
-            if (velocity.getY() < -0.08) {
+            if (!forceMove && velocity.getY() < -0.08) {
                 // Still falling (spawn drop / knock-up): keep gravity.
                 continue;
             }
-            if (Math.hypot(velocity.getX(), velocity.getZ()) > 0.30 + 1.0E-6) {
+            if (!forceMove && Math.hypot(velocity.getX(), velocity.getZ()) > 0.30 + 1.0E-6) {
                 // Knockback in progress; do not overwrite the hit reaction.
                 // The tiny epsilon lets a full-grown Slime's own 0.30 cruise
                 // velocity through (hypot of a normalized ×0.30 vector can
                 // otherwise round to 0.30000000000000004 and freeze it).
                 continue;
             }
-            final Player target = nearestSlimeTarget(cube);
             if (target == null) {
                 continue;
             }
-            final Location from = cube.getLocation();
-            final Vector delta = target.getLocation().toVector().subtract(from.toVector());
-            final Vector flat = new Vector(delta.getX(), 0.0, delta.getZ());
             final org.bukkit.entity.MagmaCube magma =
                     cube instanceof org.bukkit.entity.MagmaCube m ? m : null;
+            if (forceMove && stuckMillis >= CUBE_STUCK_TELEPORT_MILLIS) {
+                // Escape hatch for a small cube that literally cannot move
+                // (buried under a mountain of split children): one safe block
+                // toward the target. Large bodies are left to the forced hop.
+                if (cube.getSize() <= 5 && teleportStuckCubeToward(cube, flat)) {
+                    continue;
+                }
+            }
             if (magma != null) {
                 // 2026-12-20 15:5x: MagmaCube hop walk — only from the ground
                 // (never overwrite ascent / descent / knock-up velocity), at
                 // most once per hop interval, toward the nearest player.
+                // 2026-12-21 21:5x: a stuck cube hops even when not on the
+                // ground (it is standing on other cubes), otherwise a pile
+                // would never disperse.
                 final UUID id = magma.getUniqueId();
-                if (entity.isOnGround() && flat.lengthSquared() > 1.0E-6
+                if ((entity.isOnGround() || forceMove) && flat.lengthSquared() > 1.0E-6
                         && now >= magmaNextHopAt.getOrDefault(id, 0L)) {
                     final int size = magma.getSize();
                     magmaNextHopAt.put(id, now + magmaHopIntervalMillis(size));
@@ -4449,6 +4496,83 @@ public abstract class ZombieManager extends MapRuntime {
         }
         slimeNextAttackAt.keySet().removeIf(id -> !zombies.containsKey(id));
         magmaNextHopAt.keySet().removeIf(id -> !zombies.containsKey(id));
+        cubeLastSamplePos.keySet().removeIf(id -> !zombies.containsKey(id));
+        cubeStuckSince.keySet().removeIf(id -> !zombies.containsKey(id));
+        cubeNextSampleAt.keySet().removeIf(id -> !zombies.containsKey(id));
+    }
+
+    /**
+     * 2026-12-21 21:5x stuck detection for the cube walk driver: samples the
+     * cube's horizontal position once per {@link #CUBE_SAMPLE_INTERVAL_MILLIS}
+     * and returns how many milliseconds it has been stuck (moved less than
+     * {@link #CUBE_STUCK_MIN_MOVE}). Returns 0 on the first sample / after any
+     * sufficiently large movement.
+     */
+    private long updateCubeStuck(final org.bukkit.entity.AbstractCubeMob cube, final long now) {
+        final UUID id = cube.getUniqueId();
+        if (now < cubeNextSampleAt.getOrDefault(id, 0L)) {
+            return now - cubeStuckSince.getOrDefault(id, now);
+        }
+        cubeNextSampleAt.put(id, now + CUBE_SAMPLE_INTERVAL_MILLIS);
+        final Location current = cube.getLocation();
+        final Location last = cubeLastSamplePos.put(id, current);
+        if (last != null && last.getWorld() == current.getWorld()) {
+            final double moved = Math.hypot(current.getX() - last.getX(), current.getZ() - last.getZ());
+            if (moved < CUBE_STUCK_MIN_MOVE) {
+                cubeStuckSince.putIfAbsent(id, now);
+            } else {
+                cubeStuckSince.remove(id);
+            }
+        }
+        return now - cubeStuckSince.getOrDefault(id, now);
+    }
+
+    /** Drops the 2026-12-21 cube stuck-detection state for one entity. */
+    private void clearCubeStuckState(final UUID id) {
+        if (id == null) {
+            return;
+        }
+        cubeLastSamplePos.remove(id);
+        cubeStuckSince.remove(id);
+        cubeNextSampleAt.remove(id);
+    }
+
+    /**
+     * 2026-12-21 21:5x: one-block safe teleport toward the target for a small
+     * cube that has been stuck for {@link #CUBE_STUCK_TELEPORT_MILLIS}. Only
+     * used for Size &lt;= 5 (a 12-block king must never be teleported); scans
+     * the same column one up/down for passable feet + head and a solid floor.
+     * Returns true when the cube was moved.
+     */
+    private boolean teleportStuckCubeToward(final org.bukkit.entity.AbstractCubeMob cube,
+                                            final Vector flat) {
+        if (cube == null || flat.lengthSquared() < 1.0E-6) {
+            return false;
+        }
+        final Location from = cube.getLocation();
+        final org.bukkit.World world = from.getWorld();
+        if (world == null) {
+            return false;
+        }
+        final Vector dir = flat.clone().normalize().multiply(CUBE_STUCK_TELEPORT_STEP);
+        final Location candidate = from.clone().add(dir);
+        final int bx = candidate.getBlockX();
+        final int bz = candidate.getBlockZ();
+        final int baseY = from.getBlockY();
+        for (final int dy : new int[] {0, 1, -1, 2}) {
+            final int feetY = baseY + dy;
+            final org.bukkit.block.Block feet = world.getBlockAt(bx, feetY, bz);
+            final org.bukkit.block.Block head = world.getBlockAt(bx, feetY + 1, bz);
+            final org.bukkit.block.Block floor = world.getBlockAt(bx, feetY - 1, bz);
+            if (feet.isPassable() && head.isPassable() && floor.getType().isSolid()) {
+                final Location spot = new Location(world, bx + 0.5, feetY, bz + 0.5);
+                cube.teleport(spot);
+                cubeStuckSince.remove(cube.getUniqueId());
+                cubeLastSamplePos.put(cube.getUniqueId(), spot);
+                return true;
+            }
+        }
+        return false;
     }
 
     /** [remake] ms between two MagmaCube hops for a cube of {@code size}. */
@@ -4992,6 +5116,20 @@ public abstract class ZombieManager extends MapRuntime {
         if (childSize < 0) {
             return; // terminal stage (Size 0), or a size that is not on the chain
         }
+        // 2026-12-21 21:5x user: "分裂到最小状态不再分裂 现在仍然会越打越多".
+        // The 2–4 branching chain is 1093 cubes on average / 5461 worst case
+        // from a single king, which floods the server and makes every fight
+        // *look* like an endless multiplication. Server-safety cap [remake]:
+        // once this many chain cubes (king + flagged children) are alive, the
+        // remaining splits of this death are skipped and the dying cube just
+        // dies normally. The round still clears because skipped children are
+        // never counted in remainingZombies.
+        if (liveChainCubes() >= CubeSplitRules.MAX_LIVE_CHAIN_CUBES) {
+            plugin.getLogger().fine("[cube] " + kind.id() + " at " + dead.getLocation()
+                    + " split skipped: live chain cube cap "
+                    + CubeSplitRules.MAX_LIVE_CHAIN_CUBES + " reached");
+            return;
+        }
         final boolean magmaFamily = kind == ZombieKind.MEGA_MAGMA || kind == ZombieKind.MAGMA_BLOB;
         final ZombieKind childKind = magmaFamily ? ZombieKind.MAGMA_BLOB : ZombieKind.BLOB;
         final ThreadLocalRandom random = ThreadLocalRandom.current();
@@ -5023,6 +5161,14 @@ public abstract class ZombieManager extends MapRuntime {
             }
             final LivingEntity child = spawnZombieAt(childKind, safeChild, childSize, childHealth, childAttack);
             if (child == null) {
+                continue;
+            }
+            if (liveChainCubes() > CubeSplitRules.MAX_LIVE_CHAIN_CUBES) {
+                // Another split in the same tick filled the cap: drop this one.
+                zombies.remove(child.getUniqueId());
+                if (child.isValid()) {
+                    child.remove();
+                }
                 continue;
             }
             // Flag the chain child and make sure it never takes the growth path.
@@ -5066,6 +5212,25 @@ public abstract class ZombieManager extends MapRuntime {
                             ? Sound.ENTITY_MAGMA_CUBE_SQUISH_SMALL : Sound.ENTITY_SLIME_SQUISH_SMALL,
                     0.55f, 0.9f + random.nextFloat() * 0.25f);
         }
+    }
+
+    /**
+     * Number of live Mega-chain cubes (the two kings plus every flagged chain
+     * child) currently tracked. Used by the 2026-12-21 server-safety cap in
+     * {@link #splitCubeOnDeath}.
+     */
+    private int liveChainCubes() {
+        int count = 0;
+        for (final TrackedZombie tracked : zombies.values()) {
+            final ZombieKind kind = tracked.kind();
+            if (kind == ZombieKind.MEGA_BLOB || kind == ZombieKind.MEGA_MAGMA) {
+                count++;
+            } else if (megaChainCubes.contains(tracked.entity() == null
+                    ? null : tracked.entity().getUniqueId())) {
+                count++;
+            }
+        }
+        return count;
     }
 
     /**
@@ -5856,6 +6021,7 @@ public abstract class ZombieManager extends MapRuntime {
         cubeGrowAttempts.remove(zombieId);
         megaChainCubes.remove(zombieId);
         fixedMagmaCubes.remove(zombieId);
+        clearCubeStuckState(zombieId);
         removeChaglugluCarrier(zombieId);
         clearRainbowVolleyState(zombieId);
         clearMobRangedState(zombieId, tracked.kind());

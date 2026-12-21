@@ -1391,6 +1391,12 @@ public abstract class MapRuntime extends HudManager {
                 if (p == null || !p.isOnline()) {
                     continue;
                 }
+                // 2026-12-21 21:26 incident: same cross-world guard as
+                // updateComponentLabelVisibility — a participant still in the
+                // lobby/overworld must not make distance() throw.
+                if (display.pos().getWorld() != p.getWorld()) {
+                    continue;
+                }
                 final double d = p.getLocation().distanceSquared(display.pos());
                 if (d < bestDist) {
                     bestDist = d;
@@ -1436,9 +1442,18 @@ public abstract class MapRuntime extends HudManager {
             if (p == null || !p.isOnline()) {
                 continue;
             }
+            // 2026-12-21 21:26 incident (Task #27 tickSession): a participant
+            // standing in another world (lobby/overworld during a session) made
+            // label.pos().distanceSquared(p.getLocation()) throw
+            // "Cannot measure distance between zombiesaa and overworld", which
+            // aborted the whole HUD tick (maintainZombies never ran). Only a
+            // label in the player's own world may be measured for that player.
             ComponentLabel best = null;
             double bestDist = 6.0 * 6.0;
             for (final ComponentLabel label : componentLabels) {
+                if (label.pos().getWorld() != p.getWorld()) {
+                    continue;
+                }
                 final double d = label.pos().distanceSquared(p.getLocation());
                 if (d < bestDist) {
                     bestDist = d;
