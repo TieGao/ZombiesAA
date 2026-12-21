@@ -256,13 +256,19 @@ public final class HeavyMobRulesSelfTest {
         eq(50.0, ZombieRoundStats.GIANT_BASE_ATTACK, "Giant base Attack Power stays 50.0");
         eq(8L, ZombieRoundStats.GIANT_WEAKNESS_LEVEL, "Giant Weakness stays level 8");
 
-        // Iron Golem: xAlign table 0.0; task-21 manual melee 1.0–2.0 from Strength.
+        // Iron Golem: xAlign table 0.0; manual melee 1.0–2.0 from Strength,
+        // which comes from the user-authoritative 18-row per-round / per-wave
+        // carry-forward table (2026-12-21 18:30).
         eq(0.0, ZombieKind.IRON_GOLEM.attackDamage(), "Iron Golem xAlign Attack Power table value stays 0.0");
         eq(0.0, ZombieRoundStats.effectiveAttackDamage(ZombieKind.IRON_GOLEM),
                 "Iron Golem ATTACK_DAMAGE attribute stays 0.0 (manual melee)");
-        eq(1.0, StrengthRules.ironGolemMeleeDamage(31, -1, -1), "Iron Golem melee floor 1.0 at R31");
+        eq(1.0, StrengthRules.ironGolemMeleeDamage(31, 1, 22), "Iron Golem melee floor 1.0 at R31 W2");
         eq(2.0, StrengthRules.ironGolemMeleeDamage(54, -1, -1), "Iron Golem melee cap 2.0 at R54");
         eq(1.2, StrengthRules.ironGolemMeleeDamage(41, 1, 21), "Iron Golem R41 W2 melee 1.2");
+        eq(1.0, StrengthRules.ironGolemMeleeDamage(41, 0, 10), "Iron Golem R41 W1 melee 1.0");
+        eq(1.2, StrengthRules.ironGolemMeleeDamage(47, 2, 30), "Iron Golem R47 W3 melee 1.2");
+        eq(1.2, StrengthRules.ironGolemMeleeDamage(52, 2, 34), "Iron Golem R52 W3 melee 1.2");
+        eq(1.44, StrengthRules.ironGolemMeleeDamage(78, -1, -1), "Iron Golem R78 melee 1.44");
 
         // Rainbow Giant defence 7 -> 28% under the flat 1.8 formula.
         eq(7.0, ZombieRoundStats.RAINBOW_GIANT_DEFENSE, "Rainbow Giant defence points stay 7.0");

@@ -13,6 +13,13 @@ package io.github.zombiesaa.zombie;
  * no-round-context / self-test default (for most late kinds it is their first
  * anchor; early kinds keep a low round-1 default so R1 is not inflated).</p>
  *
+ * <p><b>Iron Golem exception (user-authoritative table, 2026-12-21 18:30).</b>
+ * Iron Golem HP, speed and Strength no longer interpolate. They come from an
+ * 18-row per-round / per-wave carry-forward table in {@link StrengthRules}:
+ * {@link #maxHealth(ZombieKind, int)} is Wave 1, while
+ * {@link #maxHealth(ZombieKind, int, int, int)} takes the spawn wave context
+ * (see that overload and {@link StrengthRules} for the row lookup).</p>
+ *
  * <p>Alien (普通僵尸, kind id {@code alien}) keeps the older tofix3 anchors:
  * Round 8 = 22, Round 11 = 25, Round 15 = 30, Round 17 = 34, Round 50 = 80 HP,
  * stepping at each anchor round. Space Grunt is not in the xAlign table and
@@ -210,9 +217,13 @@ public static double effectiveAttackDamage(final ZombieKind kind) {
      *   <li>Da Bomb: {@code 0.45} → {@code 0.495}. The handoff has no transition
      *       round; round 86 (its medium HP anchor) is a [remake]
      *       reconstruction.</li>
-     *   <li>Iron Golem: the handoff lists the contexts R20W2 / R31W2 / R41 /
-     *       R41W2 but no numeric values, so every round/wave keeps the current
-     *       {@link ZombieKind#movementSpeed()} {@code 0.25} [remake/pending].</li>
+     *   <li>Iron Golem: authoritative per-round / per-wave carry-forward table
+     *       (user 2026-12-21 18:30) resolved by
+     *       {@link StrengthRules#ironGolemSpeed(int, int, int)}: R20 W2
+     *       {@code 0.35}, R31 W2 {@code 0.36}, R41 W1 {@code 0.35}, R41 W2
+     *       {@code 0.36}, R46 {@code 0.36}, R54 {@code 0.37}, R68 {@code 0.37};
+     *       no interpolation. Wave rules match HP / Strength (0-based waveIndex,
+     *       waveAtSeconds fallback, otherwise Wave 1); see {@link StrengthRules}.</li>
      * </ul>
      *
      * <p>All other kinds keep {@link ZombieKind#movementSpeed()}
@@ -222,7 +233,8 @@ public static double effectiveAttackDamage(final ZombieKind kind) {
      *                       as {@link #mainHandForRound(ZombieKind, int, int, int)}),
      *                       or {@code -1} when there is no wave context
      * @param waveAtSeconds  scheduled wave offset from round start, or {@code -1};
-     *                       used only as a fallback for Pig Zombie's R16 waves
+     *                       fallback when {@code waveIndex < 0} (Pig Zombie R16
+     *                       waves and the Iron Golem authoritative table)
      */
     public static double movementSpeed(final ZombieKind kind, final int roundNumber,
                                        final int waveIndex, final int waveAtSeconds) {
@@ -258,8 +270,9 @@ public static double effectiveAttackDamage(final ZombieKind kind) {
                 // Task-21: 0.35→0.36 (step round R45 documented assumption).
                 return StrengthRules.clownSpeed(round);
             case IRON_GOLEM:
-                // Task-21: 0.35→0.36→0.37 (R31/R46/R68 documented assumption).
-                return StrengthRules.ironGolemSpeed(round);
+                // User-authoritative per-round/per-wave carry-forward table
+                // (2026-12-21 18:30); see StrengthRules#ironGolemSpeed.
+                return StrengthRules.ironGolemSpeed(round, waveIndex, waveAtSeconds);
             case BLAZE:
                 // Task-21 authoritative: Blaze speed 0.7 (vanilla-like hover AI).
                 return 0.70;
@@ -368,9 +381,29 @@ public static double effectiveAttackDamage(final ZombieKind kind) {
 
     /**
      * Max health a regular (non-overridden) spawn of {@code kind} has at
-     * {@code roundNumber}.
+     * {@code roundNumber}, with no wave context. Equivalent to
+     * {@code maxHealth(kind, roundNumber, -1, -1)} (Iron Golem → Wave 1).
+     */
+    public static double maxHealth(final ZombieKind kind, final int roundNumber) {
+        return maxHealth(kind, roundNumber, -1, -1);
+    }
+
+    /**
+     * Max health a regular (non-overridden) spawn of {@code kind} has at
+     * {@code roundNumber}, with the spawn wave context.
      *
-     * <p><b>Interpolation rule (2026-12-20 xAlign anchors).</b> The anchor
+     * <p><b>Iron Golem (user-authoritative table, 2026-12-21 18:30).</b> Iron
+     * Golem HP is a discrete 18-row per-round / per-wave carry-forward table in
+     * {@link StrengthRules#ironGolemHealth(int, int, int)} — no interpolation:
+     * the last row not later than {@code (round, wave)} applies. R20 W2 150,
+     * R31 W2 175 (W3 carries 175), R41 W1 150 / W2 200 (W3 carries 200),
+     * R46 250, R47 W1–W2 250 / W3 200, R48–R51 250, R52 W1–W2 250 / W3 200,
+     * R53 250, R54 300, R68 400, R78 400; rounds 1–19 → 150, rounds 101+ →
+     * 400. Wave context: 0-based {@code waveIndex} (or {@code waveAtSeconds}
+     * when {@code waveIndex < 0}); neither → Wave 1. Every other kind ignores
+     * the wave parameters and equals {@code maxHealth(kind, roundNumber)}.</p>
+     *
+     * <p><b>Interpolation rule for all other kinds (2026-12-20 xAlign anchors).</b> The anchor
      * values below are exact at their rounds. Between two anchors the value is
      * linearly interpolated. Below the first anchor it is linearly
      * interpolated from {@link ZombieKind#maxHealth()} at round 1 (so early
@@ -385,9 +418,10 @@ public static double effectiveAttackDamage(final ZombieKind kind) {
      * Blob R47 150; Sentinel R45 40 / R65 80 / R75 100 / R85 110 / R95 120;
  * Clown R13 40 / R20 45 / R29 55 / R45 75 / R53 83 / R69 105 / R82 110 /
  * R92 115 (task-21 authoritative); Ghast R40 170 / R45 210;
- * Chagluglu R19 20 / R27 30 / R40 40 / R49 50 (task-21);
- * Iron Golem R31 150 / R41 175 / R46 200 / R54 250 / R68 300 / R78 400
- * (task-21 authoritative, supersedes the older partial anchors);
+     * Chagluglu R19 20 / R27 30 / R40 40 / R49 50 (task-21);
+     * Iron Golem: see the authoritative per-round / per-wave table above
+     * (replaces the old interpolated R31 150 / R41 175 / R46 200 / R54 250 /
+     * R68 300 / R78 400 anchors);
      * Magma Blob R47 250 / R81 260 / R91 270; The Old One R40 250 / R64 650 /
      * R102 900 (paper variant); Charged Creeper R48 90 / R83 110 / R93 120;
      * Mini Space Blaster R60 250; Zombie Wolf R61 200 / R71 230 / R81 240 /
@@ -403,8 +437,14 @@ public static double effectiveAttackDamage(final ZombieKind kind) {
      * 250 HP (same anchor; base 50 at R26+). The round anchors above (incl.
      * Magma R81/R91 260/270) therefore only apply to a non-growth debug /
      * round-table probe until growth HP is made round-aware separately.</p>
+     *
+     * @param waveIndex      0-based wave index within the round, or {@code -1}
+     *                       when there is no wave context
+     * @param waveAtSeconds  scheduled wave offset from round start, or
+     *                       {@code -1}; fallback when {@code waveIndex < 0}
      */
-    public static double maxHealth(final ZombieKind kind, final int roundNumber) {
+    public static double maxHealth(final ZombieKind kind, final int roundNumber,
+                                   final int waveIndex, final int waveAtSeconds) {
         if (kind == ZombieKind.ALIEN) {
             if (roundNumber >= 50) {
                 return 80.0;
@@ -497,10 +537,9 @@ public static double effectiveAttackDamage(final ZombieKind kind) {
                 // Task-21 authoritative 20→30→40→50 at R19/R27/R40/R49.
                 return StrengthRules.chaglugluHealth(roundNumber);
             case IRON_GOLEM:
-                // Task-21 authoritative 150→175→200→250→300→400 at the
-                // appearing rounds R31/R41/R46/R54/R68/R78 (supersedes the
-                // older partial R46 250 / R54 300 / R68 400 anchors).
-                return StrengthRules.ironGolemHealth(roundNumber);
+                // User-authoritative 18-row per-round/per-wave carry-forward
+                // table (2026-12-21 18:30); no interpolation.
+                return StrengthRules.ironGolemHealth(roundNumber, waveIndex, waveAtSeconds);
             case MAGMA_BLOB:
                 return anchoredHealth(kind, roundNumber, 47, 250.0, 81, 260.0, 91, 270.0);
             case THE_OLD_ONE:

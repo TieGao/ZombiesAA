@@ -974,11 +974,21 @@ final class RuntimeSelfTest {
                 && ZombieRoundStats.maxHealth(ZombieKind.CLOWN, 92) == 115.0
                 && ZombieRoundStats.maxHealth(ZombieKind.GHAST, 40) == 170.0
                 && ZombieRoundStats.maxHealth(ZombieKind.GHAST, 45) == 210.0
-                // task-21 (user 2026-12-21 11:05): Iron Golem HP sequence
-                // 150/175/200/250/300/400 at R31/41/46/54/68/78 supersedes the
-                // older partial anchors R46 250 / R54 300 / R68 400.
-                && ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 68) == 300.0
+                // 2026-12-21 18:30 user-authoritative Iron Golem per-round /
+                // per-wave carry-forward table (no interpolation): 2-arg
+                // maxHealth is Wave 1; the 4-arg overload takes the spawn
+                // wave context (R41 W1 150 vs W2 200, R47 W3 200 vs W1 250,
+                // R52 W3 200, R68 W2 400).
+                && ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 31) == 150.0
+                && ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 54) == 300.0
+                && ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 68) == 400.0
                 && ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 78) == 400.0
+                && ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 41, 0, 10) == 150.0
+                && ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 41, 1, 21) == 200.0
+                && ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 47, 2, 30) == 200.0
+                && ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 47, 0, 10) == 250.0
+                && ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 52, 2, 34) == 200.0
+                && ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 68, 1, 14) == 400.0
                 && ZombieRoundStats.maxHealth(ZombieKind.THE_OLD_ONE, 64) == 650.0
                 && ZombieRoundStats.maxHealth(ZombieKind.THE_OLD_ONE, 102) == 900.0
                 && ZombieRoundStats.maxHealth(ZombieKind.ZOMBIE_WOLF, 91) == 250.0
@@ -1001,7 +1011,7 @@ final class RuntimeSelfTest {
                 && CubeSplitRules.meleeAttackDamage(ZombieKind.MAGMA_BLOB) == 3.0;
         check(lines, counts, "xalign.stats", xalignStatsOk,
                 "EyeHunter 100/130, Pig 30, Worm 100/130, Sentinel 40/120, Clown 115, Ghast 170/210, "
-                + "Golem 300@R68/400@R78, OldOne 650/900, Wolf 250, DaBomb 100, WorldEnder 500; "
+                + "Golem 400@R68/400@R78 (W-aware R41 W1 150/W2 200, R47/R52 W3 200), OldOne 650/900, Wolf 250, DaBomb 100, WorldEnder 500; "
                         + "speed 0.38/0.36/0.465; attack 5/3/6; Giant 50 base -> 18 effective (Weakness 8)");
 
         // 2026-12-20 10:42 task-40: critical hit = 1.5x base damage that

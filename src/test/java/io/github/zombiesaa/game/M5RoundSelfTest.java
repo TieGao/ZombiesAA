@@ -368,6 +368,7 @@ public final class M5RoundSelfTest {
         testMovementSpeedRules();
         testTask36Rules();
         testTask21Rules();
+        testIronGolemAuthoritativeTable();
         testTask38HeavyMobRules();
         testEndgameRules();
         testMapMirrorsMatch();
@@ -1740,12 +1741,38 @@ public final class M5RoundSelfTest {
         eq(55.0, ZombieRoundStats.maxHealth(ZombieKind.CLOWN, 29), "R29 Clown HP 55");
         eq(20.0, ZombieRoundStats.maxHealth(ZombieKind.CHAGLUGLU, 19), "R19 Chagluglu HP 20");
         eq(30.0, ZombieRoundStats.maxHealth(ZombieKind.CHAGLUGLU, 27), "R27 Chagluglu HP 30");
-        eq(150.0, ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 31), "R31 Iron Golem HP 150");
-        eq(175.0, ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 41), "R41 Iron Golem HP 175");
-        eq(200.0, ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 46), "R46 Iron Golem HP 200");
-        eq(250.0, ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 54), "R54 Iron Golem HP 250");
-        eq(300.0, ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 68), "R68 Iron Golem HP 300");
-        eq(400.0, ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 78), "R78 Iron Golem HP 400");
+        // 2026-12-21 18:30 user-authoritative Iron Golem per-round / per-wave
+        // table (carry-forward, no interpolation): the 2-arg maxHealth is
+        // Wave 1, so R31 = R20 W2 row (150) and R41 = R41 W1 (150).
+        eq(150.0, ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 31),
+                "R31 W1 Iron Golem HP 150 (carries R20 W2 row)");
+        eq(150.0, ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 41), "R41 W1 Iron Golem HP 150");
+        eq(250.0, ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 46), "R46 W1 Iron Golem HP 250");
+        eq(300.0, ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 54), "R54 W1 Iron Golem HP 300");
+        eq(400.0, ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 68), "R68 W1 Iron Golem HP 400");
+        eq(400.0, ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 78), "R78 W1 Iron Golem HP 400");
+        // Wave-aware 4-arg maxHealth: R41 W1 150 vs W2/W3 200; R47/R52 W3 200
+        // vs W1/W2 250; R31 W2 175 carried to W3 / R32; R68 400.
+        eq(150.0, ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 41, 0, 10),
+                "R41 W1 golem HP 150 (4-arg)");
+        eq(200.0, ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 41, 1, 21),
+                "R41 W2 golem HP 200 (4-arg)");
+        eq(200.0, ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 41, 2, 32),
+                "R41 W3 golem HP 200 (carries W2 row)");
+        eq(200.0, ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 47, 2, 30),
+                "R47 W3 golem HP 200");
+        eq(250.0, ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 47, 0, 10),
+                "R47 W1 golem HP 250 (carries R46 row)");
+        eq(200.0, ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 52, 2, 34),
+                "R52 W3 golem HP 200");
+        eq(250.0, ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 52, 0, 10),
+                "R52 W1 golem HP 250 (carries R48 row)");
+        eq(175.0, ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 31, 1, 22),
+                "R31 W2 golem HP 175");
+        eq(175.0, ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 32, 1, 21),
+                "R32 W2 golem HP 175 (carries R31 W2 row)");
+        eq(400.0, ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 68, 1, 14),
+                "R68 W2 golem HP 400");
         eq(250.0, ZombieRoundStats.maxHealth(ZombieKind.MAGMA_BLOB, 47), "R47 Magma Blob HP 250");
         eq(260.0, ZombieRoundStats.maxHealth(ZombieKind.MAGMA_BLOB, 81), "R81 Magma Blob HP 260");
         eq(270.0, ZombieRoundStats.maxHealth(ZombieKind.MAGMA_BLOB, 91), "R91 Magma Blob HP 270");
@@ -1954,18 +1981,31 @@ public final class M5RoundSelfTest {
                 "Da Bomb R86 steps to 0.495 [remake step]");
         eq(0.495, ZombieRoundStats.movementSpeed(ZombieKind.DA_BOMB, 96), "Da Bomb R96 holds 0.495");
 
-        // Task-21 authoritative speeds: Iron Golem 0.35→0.36→0.37 (step rounds
-        // aligned to R31/R46/R68 documented assumption), Chagluglu
+        // 2026-12-21 18:30 user-authoritative Iron Golem per-round / per-wave
+        // speed table (carry-forward, no interpolation); Chagluglu
         // 0.37→0.38→0.39, Clown 0.35→0.36, Blaze fixed 0.70.
-        eq(0.35, ZombieRoundStats.movementSpeed(ZombieKind.IRON_GOLEM, 31, 1, 22),
-                "Iron Golem R31 speed 0.35");
-        eq(0.35 + (0.36 - 0.35) * 10.0 / 15.0,
-                ZombieRoundStats.movementSpeed(ZombieKind.IRON_GOLEM, 41, 1, 21),
-                "Iron Golem R41 speed interpolates 0.35->0.36 (R31->R46 anchors)");
+        eq(0.36, ZombieRoundStats.movementSpeed(ZombieKind.IRON_GOLEM, 31, 1, 22),
+                "Iron Golem R31 W2 speed 0.36");
+        eq(0.35, ZombieRoundStats.movementSpeed(ZombieKind.IRON_GOLEM, 41, 0, 10),
+                "Iron Golem R41 W1 speed 0.35");
+        eq(0.36, ZombieRoundStats.movementSpeed(ZombieKind.IRON_GOLEM, 41, 1, 21),
+                "Iron Golem R41 W2 speed 0.36 (step, no interpolation)");
         eq(0.36, ZombieRoundStats.movementSpeed(ZombieKind.IRON_GOLEM, 46),
                 "Iron Golem R46 speed 0.36");
+        eq(0.37, ZombieRoundStats.movementSpeed(ZombieKind.IRON_GOLEM, 54),
+                "Iron Golem R54 speed 0.37");
         eq(0.37, ZombieRoundStats.movementSpeed(ZombieKind.IRON_GOLEM, 68),
                 "Iron Golem R68 speed 0.37");
+        eq(0.36, ZombieRoundStats.movementSpeed(ZombieKind.IRON_GOLEM, 45),
+                "Iron Golem R45 speed 0.36 (carries R41 W2 row)");
+        eq(0.36, ZombieRoundStats.movementSpeed(ZombieKind.IRON_GOLEM, 47, 2, 30),
+                "Iron Golem R47 W3 speed 0.36");
+        eq(0.36, ZombieRoundStats.movementSpeed(ZombieKind.IRON_GOLEM, 53),
+                "Iron Golem R53 speed 0.36");
+        eq(0.37, ZombieRoundStats.movementSpeed(ZombieKind.IRON_GOLEM, 55),
+                "Iron Golem R55 speed 0.37 (carries R54 row)");
+        eq(0.37, ZombieRoundStats.movementSpeed(ZombieKind.IRON_GOLEM, 70),
+                "Iron Golem R70 speed 0.37");
         eq(0.37, ZombieRoundStats.movementSpeed(ZombieKind.CHAGLUGLU, 19),
                 "Chagluglu R19 speed 0.37");
         eq(0.38, ZombieRoundStats.movementSpeed(ZombieKind.CHAGLUGLU, 40),
@@ -2121,27 +2161,61 @@ public final class M5RoundSelfTest {
                 "Blaze is not a stationary kind (task-21 vanilla-like behaviour)");
         eq(0.70, ZombieKind.BLAZE.movementSpeed(), "Blaze kind speed 0.70");
 
-        // ---- Iron Golem authoritative Strength / melee / knockback ----
-        eq(80.0, StrengthRules.ironGolemStrength(31, -1, -1), "Iron Golem Strength R31 = 80");
+        // ---- Iron Golem authoritative per-round / per-wave Strength / melee /
+        // knockback (user 2026-12-21 18:30: 18-row carry-forward table, no
+        // interpolation, wave-aware). R41 W1 is 0 (melee 1.0), not the W2 120.
+        eq(0.0, StrengthRules.ironGolemStrength(20, 1, 15), "Iron Golem R20 W2 Strength 0");
+        eq(0.0, StrengthRules.ironGolemStrength(30, -1, -1),
+                "Iron Golem R30 W1 Strength 0 (carries R20 W2 row)");
+        eq(0.0, StrengthRules.ironGolemStrength(31, -1, -1),
+                "Iron Golem R31 W1 Strength 0 (carries R20 W2 row)");
+        eq(80.0, StrengthRules.ironGolemStrength(31, 1, 22), "Iron Golem Strength R31 W2 = 80");
+        eq(0.0, StrengthRules.ironGolemStrength(41, 0, 10),
+                "Iron Golem R41 W1 Strength 0 (melee 1.0)");
         eq(120.0, StrengthRules.ironGolemStrength(41, 1, 21),
                 "Iron Golem Strength R41 W2 = 120");
-        eq(120.0, StrengthRules.ironGolemStrength(41, -1, -1),
-                "Iron Golem R41 anchor applies to every R41 wave (only W2 record)");
+        eq(120.0, StrengthRules.ironGolemStrength(41, 2, 32),
+                "Iron Golem Strength R41 W3 = 120 (carries W2 row)");
         eq(150.0, StrengthRules.ironGolemStrength(46, -1, -1), "Iron Golem Strength R46 = 150");
+        eq(150.0, StrengthRules.ironGolemStrength(47, 0, 10),
+                "Iron Golem R47 W1 Strength 150 (carries R46 row)");
+        eq(120.0, StrengthRules.ironGolemStrength(47, 2, 30), "Iron Golem R47 W3 Strength 120");
+        eq(150.0, StrengthRules.ironGolemStrength(52, 0, 10),
+                "Iron Golem R52 W1 Strength 150 (carries R48 row)");
+        eq(120.0, StrengthRules.ironGolemStrength(52, 2, 34), "Iron Golem R52 W3 Strength 120");
+        eq(150.0, StrengthRules.ironGolemStrength(53, -1, -1), "Iron Golem Strength R53 = 150");
         eq(200.0, StrengthRules.ironGolemStrength(54, -1, -1), "Iron Golem Strength R54 = 200");
+        eq(200.0, StrengthRules.ironGolemStrength(55, -1, -1), "Iron Golem Strength R55 = 200");
         eq(44.0, StrengthRules.ironGolemStrength(68, -1, -1), "Iron Golem Strength R68 = 44");
+        eq(44.0, StrengthRules.ironGolemStrength(70, -1, -1), "Iron Golem Strength R70 = 44");
         eq(144.0, StrengthRules.ironGolemStrength(78, -1, -1), "Iron Golem Strength R78 = 144");
-        eq(80.0, StrengthRules.ironGolemStrength(1, -1, -1), "Iron Golem Strength clamps below R31");
-        eq(144.0, StrengthRules.ironGolemStrength(105, -1, -1), "Iron Golem Strength clamps above R78");
-        eq(1.0, StrengthRules.ironGolemMeleeDamage(31, -1, -1),
-                "Iron Golem melee R31 = max(1.0, 80/100) = 1.0");
+        eq(144.0, StrengthRules.ironGolemStrength(100, -1, -1), "Iron Golem Strength R100 = 144");
+        eq(0.0, StrengthRules.ironGolemStrength(1, -1, -1),
+                "Iron Golem Strength below R20 W2 clamps to the first row (0)");
+        eq(144.0, StrengthRules.ironGolemStrength(105, -1, -1),
+                "Iron Golem Strength above R100 holds the last row (144)");
+        eq(1.0, StrengthRules.ironGolemMeleeDamage(31, 1, 22),
+                "Iron Golem melee R31 W2 = max(1.0, 80/100) = 1.0");
+        eq(1.0, StrengthRules.ironGolemMeleeDamage(41, 0, 10),
+                "Iron Golem melee R41 W1 = max(1.0, 0/100) = 1.0");
         eq(1.2, StrengthRules.ironGolemMeleeDamage(41, 1, 21),
                 "Iron Golem melee R41 W2 = 1.2");
+        eq(1.2, StrengthRules.ironGolemMeleeDamage(41, 2, 32),
+                "Iron Golem melee R41 W3 = 1.2");
         eq(1.5, StrengthRules.ironGolemMeleeDamage(46, -1, -1), "Iron Golem melee R46 = 1.5");
+        eq(1.5, StrengthRules.ironGolemMeleeDamage(47, 0, 10), "Iron Golem melee R47 W1 = 1.5");
+        eq(1.2, StrengthRules.ironGolemMeleeDamage(47, 2, 30), "Iron Golem melee R47 W3 = 1.2");
+        eq(1.5, StrengthRules.ironGolemMeleeDamage(52, 0, 10), "Iron Golem melee R52 W1 = 1.5");
+        eq(1.2, StrengthRules.ironGolemMeleeDamage(52, 2, 34), "Iron Golem melee R52 W3 = 1.2");
+        eq(1.5, StrengthRules.ironGolemMeleeDamage(53, -1, -1), "Iron Golem melee R53 = 1.5");
         eq(2.0, StrengthRules.ironGolemMeleeDamage(54, -1, -1), "Iron Golem melee R54 = 2.0");
+        eq(2.0, StrengthRules.ironGolemMeleeDamage(55, -1, -1), "Iron Golem melee R55 = 2.0");
         eq(1.0, StrengthRules.ironGolemMeleeDamage(68, -1, -1),
                 "Iron Golem melee R68 = max(1.0, 0.44) = 1.0");
+        eq(1.0, StrengthRules.ironGolemMeleeDamage(70, -1, -1),
+                "Iron Golem melee R70 = max(1.0, 0.44) = 1.0");
         eq(1.44, StrengthRules.ironGolemMeleeDamage(78, -1, -1), "Iron Golem melee R78 = 1.44");
+        eq(1.44, StrengthRules.ironGolemMeleeDamage(100, -1, -1), "Iron Golem melee R100 = 1.44");
         eq(0.8, StrengthRules.IRON_GOLEM_KNOCKBACK_Y, "Iron Golem Vy 0.8 blocks/tick");
         eq(0.4, StrengthRules.IRON_GOLEM_KNOCKBACK_XZ, "Iron Golem Vxz 0.4 blocks/tick");
         eq(ZombieRoundStats.NO_GIANT_DEFENSE_TABLE,
@@ -2158,6 +2232,134 @@ public final class M5RoundSelfTest {
                         && UfoDropRules.isFixedSpawnKind(ZombieKind.GHAST)
                         && !UfoDropRules.isFixedSpawnKind(ZombieKind.ALIEN),
                 "UFO fixed-spawn exclusion covers Ghast/Blaze/Mega kings/R101 boss only");
+    }
+
+    /**
+     * 2026-12-21 18:30 user-authoritative Iron Golem per-round / per-wave table:
+     * 18 rows (Round, Wave, HP, Speed, Strength) with carry-forward lookup and
+     * no interpolation. Wave context: 0-based waveIndex wins; when it is -1,
+     * waveAtSeconds maps through the round's aa.yml wave offsets; neither means
+     * Wave 1. Each row is asserted through StrengthRules (row number, HP,
+     * speed, Strength, melee) and the wave-aware ZombieRoundStats.maxHealth /
+     * movementSpeed overloads.
+     */
+    private static void testIronGolemAuthoritativeTable() {
+        // Row order = authoritative table order: (round, wave, HP, speed, Strength).
+        final int[][] roundsWaves = {
+                {20, 2}, {31, 2}, {41, 1}, {41, 2}, {46, 1}, {47, 3}, {48, 1}, {52, 3},
+                {53, 1}, {54, 1}, {68, 1}, {70, 1}, {78, 1}, {80, 1}, {88, 1}, {90, 1},
+                {98, 1}, {100, 1}
+        };
+        final double[][] stats = {
+                {150.0, 0.35, 0.0}, {175.0, 0.36, 80.0}, {150.0, 0.35, 0.0}, {200.0, 0.36, 120.0},
+                {250.0, 0.36, 150.0}, {200.0, 0.36, 120.0}, {250.0, 0.36, 150.0}, {200.0, 0.36, 120.0},
+                {250.0, 0.36, 150.0}, {300.0, 0.37, 200.0}, {400.0, 0.37, 44.0}, {400.0, 0.37, 44.0},
+                {400.0, 0.37, 144.0}, {400.0, 0.37, 144.0}, {400.0, 0.37, 144.0}, {400.0, 0.37, 144.0},
+                {400.0, 0.37, 144.0}, {400.0, 0.37, 144.0}
+        };
+        eq(18, roundsWaves.length, "Iron Golem authoritative table has 18 rows");
+        eq(roundsWaves.length, stats.length, "Iron Golem table columns align");
+        for (int i = 0; i < roundsWaves.length; i++) {
+            final int round = roundsWaves[i][0];
+            // 1+ rows are stored as Wave 1 → waveIndex 0.
+            final int waveIndex = roundsWaves[i][1] - 1;
+            final String label = "Iron Golem row " + (i + 1) + " (R" + round + " W"
+                    + roundsWaves[i][1] + ")";
+            golemRow(label, round, waveIndex, -1, i + 1,
+                    stats[i][0], stats[i][1], stats[i][2]);
+        }
+
+        // Carry-forward between rows: unlisted rounds / waves hold the previous
+        // row's values (no interpolation). Fields: round, waveIndex, waveAtSeconds,
+        // expected row #, HP, speed, Strength.
+        final double[][] carry = {
+                {32, 1, 21, 2, 175.0, 0.36, 80.0},    // R32 W2 → R31 W2
+                {34, 2, -1, 2, 175.0, 0.36, 80.0},    // R34 W3 → R31 W2
+                {42, 0, -1, 4, 200.0, 0.36, 120.0},   // R42 W1 → R41 W2
+                {45, 1, -1, 4, 200.0, 0.36, 120.0},   // R45 W2 → R41 W2
+                {47, 0, 10, 5, 250.0, 0.36, 150.0},   // R47 W1 → R46
+                {47, 1, 20, 5, 250.0, 0.36, 150.0},   // R47 W2 → R46
+                {55, 0, -1, 10, 300.0, 0.37, 200.0},  // R55 W1 → R54
+                {56, 2, -1, 10, 300.0, 0.37, 200.0},  // R56 W3 → R54
+                {58, 2, -1, 10, 300.0, 0.37, 200.0},  // R58 W3 → R54
+                {70, 1, -1, 12, 400.0, 0.37, 44.0},   // R70 W2 → R70 (own row, same values as R68)
+                {88, 1, -1, 15, 400.0, 0.37, 144.0},  // R88 W2 → R88 (own row)
+                {98, 4, -1, 17, 400.0, 0.37, 144.0},  // R98 W5 → R98 (own row)
+                {1, -1, -1, 1, 150.0, 0.35, 0.0},     // below first row → row 1
+                {105, -1, -1, 18, 400.0, 0.37, 144.0} // above last row → row 18
+        };
+        for (final double[] c : carry) {
+            golemRow("Iron Golem carry-forward R" + (int) c[0] + " w" + (int) c[1]
+                            + " @" + (int) c[2] + "s",
+                    (int) c[0], (int) c[1], (int) c[2], (int) c[3],
+                    c[4], c[5], c[6]);
+        }
+
+        // waveAtSeconds fallback (waveIndex < 0) using each round's aa.yml wave
+        // offsets: R20 10/15/21/26/31/36, R31 22/34, R41 10/21/32, R47 10/20/30,
+        // R52 10/22/34.
+        golemRow("R41 fallback @10s", 41, -1, 10, 3, 150.0, 0.35, 0.0);
+        golemRow("R41 fallback @21s", 41, -1, 21, 4, 200.0, 0.36, 120.0);
+        golemRow("R41 fallback @32s", 41, -1, 32, 4, 200.0, 0.36, 120.0);
+        golemRow("R47 fallback @30s", 47, -1, 30, 6, 200.0, 0.36, 120.0);
+        golemRow("R52 fallback @34s", 52, -1, 34, 8, 200.0, 0.36, 120.0);
+        golemRow("R31 fallback @34s", 31, -1, 34, 2, 175.0, 0.36, 80.0);
+        golemRow("R20 fallback @15s", 20, -1, 15, 1, 150.0, 0.35, 0.0);
+        golemRow("R20 fallback @36s", 20, -1, 36, 1, 150.0, 0.35, 0.0);
+        // A real waveIndex wins over waveAtSeconds.
+        golemRow("R41 waveIndex 0 wins over @32s", 41, 0, 32, 3, 150.0, 0.35, 0.0);
+        // No wave context at all → Wave 1.
+        golemRow("R41 no wave context → Wave 1", 41, -1, -1, 3, 150.0, 0.35, 0.0);
+        golemRow("R31 no wave context → Wave 1", 31, -1, -1, 1, 150.0, 0.35, 0.0);
+        golemRow("R47 no wave context → Wave 1", 47, -1, -1, 5, 250.0, 0.36, 150.0);
+        golemRow("R52 no wave context → Wave 1", 52, -1, -1, 7, 250.0, 0.36, 150.0);
+
+        // The 2-arg StrengthRules / ZombieRoundStats helpers are Wave 1.
+        for (final int round : new int[] {20, 31, 41, 46, 47, 48, 52, 53, 54, 68, 70, 78, 100}) {
+            eq(StrengthRules.ironGolemHealth(round, -1, -1), StrengthRules.ironGolemHealth(round),
+                    "ironGolemHealth(" + round + ") == Wave 1");
+            eq(StrengthRules.ironGolemSpeed(round, -1, -1), StrengthRules.ironGolemSpeed(round),
+                    "ironGolemSpeed(" + round + ") == Wave 1");
+            eq(StrengthRules.ironGolemHealth(round, -1, -1),
+                    ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, round),
+                    "ZombieRoundStats.maxHealth(2-arg) R" + round + " == Wave 1");
+        }
+
+        // Other kinds ignore the wave parameters: 4-arg == 2-arg.
+        for (final ZombieKind kind : new ZombieKind[] {ZombieKind.ALIEN, ZombieKind.PIG_ZOMBIE,
+                ZombieKind.CLOWN, ZombieKind.CHAGLUGLU, ZombieKind.BLAZE, ZombieKind.GIANT,
+                ZombieKind.THE_OLD_ONE}) {
+            eq(ZombieRoundStats.maxHealth(kind, 45), ZombieRoundStats.maxHealth(kind, 45, 2, 30),
+                    kind.id() + " maxHealth ignores wave context");
+            eq(ZombieRoundStats.movementSpeed(kind, 45),
+                    ZombieRoundStats.movementSpeed(kind, 45, 2, 30),
+                    kind.id() + " movementSpeed ignores wave context (R45)");
+        }
+    }
+
+    /**
+     * Asserts one Iron Golem (round, wave context) lookup against the expected
+     * authoritative row: row number, HP, speed, Strength, melee damage and the
+     * wave-aware ZombieRoundStats.maxHealth / movementSpeed results.
+     */
+    private static void golemRow(final String label, final int round, final int waveIndex,
+                                 final int waveAtSeconds, final int row, final double hp,
+                                 final double speed, final double strength) {
+        eq(row, StrengthRules.ironGolemRow(round, waveIndex, waveAtSeconds),
+                label + ": effective row #" + row);
+        eq(hp, StrengthRules.ironGolemHealth(round, waveIndex, waveAtSeconds), label + ": HP " + hp);
+        eq(speed, StrengthRules.ironGolemSpeed(round, waveIndex, waveAtSeconds),
+                label + ": speed " + speed);
+        eq(strength, StrengthRules.ironGolemStrength(round, waveIndex, waveAtSeconds),
+                label + ": Strength " + strength);
+        eq(Math.max(1.0, strength / 100.0),
+                StrengthRules.ironGolemMeleeDamage(round, waveIndex, waveAtSeconds),
+                label + ": melee max(1.0, Strength/100)");
+        eq(hp, ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, round, waveIndex, waveAtSeconds),
+                label + ": ZombieRoundStats.maxHealth (4-arg)");
+        eq(speed, ZombieRoundStats.movementSpeed(ZombieKind.IRON_GOLEM, round, waveIndex,
+                        waveAtSeconds),
+                label + ": ZombieRoundStats.movementSpeed");
     }
 
     /**

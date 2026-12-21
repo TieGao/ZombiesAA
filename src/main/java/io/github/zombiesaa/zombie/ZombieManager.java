@@ -245,7 +245,7 @@ public abstract class ZombieManager extends MapRuntime {
     private final Map<UUID, BlazeVolleyState> blazeVolleys = new HashMap<>();
     /** Player UUID -> epoch ms until which an otherwise unattributed fire-tick down is credited to Blaze. */
     private final Map<UUID, Long> blazeBurnAttributedUntil = new HashMap<>();
-    /** Per-zombie spawn wave context (Iron Golem Strength rows depend on R41 W2). */
+    /** Per-zombie spawn wave context (Iron Golem HP/speed/Strength rows are wave-sensitive; see StrengthRules). */
     private final Map<UUID, WaveContext> spawnWaveContext = new HashMap<>();
 
     /** One Blaze ground-fire hazard created by a fireball impact. */
@@ -275,7 +275,7 @@ public abstract class ZombieManager extends MapRuntime {
         private UUID targetId;
     }
 
-    /** Wave context captured at spawn for wave-sensitive Strength rows. */
+    /** Wave context captured at spawn for wave-sensitive Iron Golem rows (HP / speed / melee Strength). */
     private record WaveContext(int waveIndex, int waveAtSeconds) {
     }
 
@@ -810,9 +810,14 @@ public abstract class ZombieManager extends MapRuntime {
         // round/wave and never window-spawned (tofix3).
         // 2026-12-20 task-29: expose this wave's index / scheduled offset to
         // spawnZombieAt (Rainbow Giant sword choice: R85 last, R95 last two,
-        // all R90/R100). Spawning is synchronous on the main thread; the
-        // previous values are restored in finally so nested / unrelated spawns
-        // are unaffected (outside spawnWave the fields stay -1).
+        // all R90/R100). 2026-12-21 Iron Golem authoritative table: the same
+        // fields now also drive HP (4-arg maxHealth), movement speed and the
+        // manual melee damage. Both spawnZombie and spawnUfoDropZombie (R10+
+        // whole-wave W1 airdrops, incl. the R41/R46 W1 golems) run inside this
+        // try block, so both paths see the wave context. Spawning is
+        // synchronous on the main thread; the previous values are restored in
+        // finally so nested / unrelated spawns are unaffected (outside
+        // spawnWave the fields stay -1 = Wave 1).
         final int previousWaveIndex = spawningWaveIndex;
         final int previousWaveAtSeconds = spawningWaveAtSeconds;
         spawningWaveIndex = waveIndex;
@@ -1985,9 +1990,16 @@ public abstract class ZombieManager extends MapRuntime {
             // (archived: 900 HP, almost no attack): [remake] attack 1.0.
             final boolean paperOldOne = kind == ZombieKind.THE_OLD_ONE
                     && EndgameRules.isPaperOldOneRound(round);
+            // 2026-12-21 Iron Golem authoritative per-round / per-wave table:
+            // pass the spawn wave context so HP is resolved by the same
+            // wave-aware lookup as speed and melee (R41 W1 150 vs W2/W3 200,
+            // R47/R52 W3 200 vs other waves 250, R31 W2/W3 175, ...). Other
+            // kinds ignore the wave parameters; outside spawnWave both fields
+            // are -1 (= Wave 1).
             final double maxHp = healthOverride > 0.0 ? healthOverride
                     : (paperOldOne ? EndgameRules.PAPER_OLD_ONE_HEALTH
-                            : ZombieRoundStats.maxHealth(kind, round));
+                            : ZombieRoundStats.maxHealth(kind, round,
+                                    spawningWaveIndex, spawningWaveAtSeconds));
             // 2026-12-20 xAlign attack table: the Giant kinds list a base 50.0
             // with Weakness 8, whose vanilla -4/level reduction makes the
             // effective melee 18.0; every other kind uses its table value.
@@ -2001,8 +2013,11 @@ public abstract class ZombieManager extends MapRuntime {
             living.setHealth(maxHp);
             // Each kind fights with its xAlign attack damage and task-51
             // per-round movement-speed staircase (held between steps, never
-            // interpolated; wave context handles Pig Zombie R16 and records the
-            // Iron Golem wave rows). Kinds without the attribute are skipped.
+            // interpolated; wave context handles Pig Zombie R16). Iron Golem
+            // uses the user-authoritative 18-row per-round / per-wave table
+            // (2026-12-21 18:30) via StrengthRules.ironGolemSpeed with the same
+            // wave context as HP and melee. Kinds without the attribute are
+            // skipped.
             final AttributeInstance attackDamage = living.getAttribute(Attribute.ATTACK_DAMAGE);
             if (attackDamage != null) {
                 // Task-35: Rainbow Zombie is ranged-only; its normal contact /
@@ -2019,8 +2034,10 @@ public abstract class ZombieManager extends MapRuntime {
                                 spawningWaveIndex, spawningWaveAtSeconds));
             }
             if (kind == ZombieKind.IRON_GOLEM) {
-                // Task-22: Strength rows are wave-sensitive (R41 W2), so keep
-                // the spawn wave context for the manual melee damage lookup.
+                // User-authoritative Iron Golem table (2026-12-21 18:30) is
+                // wave-sensitive (R41 W1 vs W2/W3, R47/R52 W3, ...): keep the
+                // spawn wave context so the manual melee damage lookup in
+                // tickHeavyChasers uses the same row as HP / speed.
                 spawnWaveContext.put(living.getUniqueId(),
                         new WaveContext(spawningWaveIndex, spawningWaveAtSeconds));
             }
@@ -3148,7 +3165,9 @@ public abstract class ZombieManager extends MapRuntime {
      *   <li><b>Iron Golem</b> — task-22: vanilla chase AI is kept (Follow Range
      *       16.0), but the hit itself is manual so the authoritative numbers
      *       apply exactly: 2.2-block reach, 1.5 s cooldown, damage
-     *       {@code max(1.0, Strength/100)} = 1.0–2.0 HP
+     *       {@code max(1.0, Strength/100)} = 1.0–2.0 HP from the
+     *       user-authoritative 18-row per-round / per-wave carry-forward table
+     *       (2026-12-21 18:30)
      *       ({@link StrengthRules#ironGolemMeleeDamage(int, int, int)}) and
      *       knockback Vy 0.8 / Vxz 0.4 blocks/tick. The {@code ATTACK_DAMAGE}
      *       attribute stays 0.0 (xAlign Attack Power 0.0), so the vanilla
@@ -3235,6 +3254,11 @@ public abstract class ZombieManager extends MapRuntime {
                 // MoveTowardsTargetGoal); the hit itself is manual so the real
                 // 2.2-block reach, 1.5 s cooldown, max(1.0, Strength/100) damage
                 // and the authoritative Vy 0.8 / Vxz 0.4 knockback apply exactly.
+                // The damage uses the spawn wave context captured in
+                // spawnWaveContext and the user-authoritative 18-row
+                // carry-forward table (2026-12-21 18:30) via
+                // StrengthRules.ironGolemMeleeDamage; without a context the
+                // lookup falls back to Wave 1.
                 if (!entity.isOnGround()) {
                     continue;
                 }

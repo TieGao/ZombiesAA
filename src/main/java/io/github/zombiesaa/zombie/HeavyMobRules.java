@@ -26,6 +26,14 @@ import java.util.List;
  *       melee reach 2.2 blocks, attack CD 1.5 s (constants in
  *       {@code ZombieManager}). The old 1.45 horizontal / 0.65 vertical
  *       design is superseded and never used.</li>
+ *   <li><b>Iron Golem Strength source</b> — user-authoritative 18-row
+ *       per-round / per-wave carry-forward table (2026-12-21 18:30) in
+ *       {@link StrengthRules}: HP / speed / Strength (and therefore the melee
+ *       damage above) are looked up by {@code (round, wave)} with no
+ *       interpolation (R41 W1 1.0, R41 W2/W3 1.2, R46–R47 W1/W2 1.5, R47/R52 W3
+ *       1.2, R54 2.0, R68/R70 1.0, R78+ 1.44). See {@link StrengthRules} for
+ *       the full table and wave-resolution rules; this class only supplies
+ *       the knockback vector and Giant target selection.</li>
  * </ul>
  */
 public final class HeavyMobRules {
