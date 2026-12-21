@@ -2128,6 +2128,28 @@ final class RuntimeSelfTest {
                 "29 marked blocks: click gate position-independent (old rule rejects far-below,"
                         + " new gate accepts); prompt near (6.0) true front/below, false far/NaN");
 
+        // 2026-12-21 23:3x regression: the shared click gate also runs for every
+        // non-vending component (weapon shops / rifle / shotgun, Ultimate
+        // Machine, Lucky Chest, ammo refill ...). Batch 6 returned
+        // isClickable(component) directly from it, rejecting all non-vending
+        // clicks ("霰弹枪和步枪当前都无法购买了").
+        final boolean vendingSharedGateOk =
+                io.github.zombiesaa.map.VendingInteractionRules.allowsComponentClick(vendingOnMap)
+                        && io.github.zombiesaa.map.VendingInteractionRules.allowsComponentClick(
+                                map.component("real_rifle_shop_parkentrance").orElseThrow())
+                        && io.github.zombiesaa.map.VendingInteractionRules.allowsComponentClick(
+                                map.component("real_shotgun_shop_parkentrance").orElseThrow())
+                        && io.github.zombiesaa.map.VendingInteractionRules.allowsComponentClick(
+                                map.component("real_ultimate_ferris").orElseThrow())
+                        && io.github.zombiesaa.map.VendingInteractionRules.allowsComponentClick(
+                                map.component("real_lucky_chest_coaster").orElseThrow())
+                        && io.github.zombiesaa.map.VendingInteractionRules.allowsComponentClick(
+                                map.component("real_ammo_refill_parkentrance").orElseThrow())
+                        && !io.github.zombiesaa.map.VendingInteractionRules.allowsComponentClick(null);
+        check(lines, counts, "vending.shared_click_gate", vendingSharedGateOk,
+                "non-vending components (rifle/shotgun shops, ultimate, lucky, ammo refill)"
+                        + " still pass the shared click gate; null rejected");
+
         // Single-block overloads use the same union; the one block at
         // (14,72,-7) makes the legacy box pz in (-6.75, -5.0], px in [14, 15],
         // |py-72| <= 1.0. Touch passes from every side; the old front band and

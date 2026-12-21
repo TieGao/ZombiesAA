@@ -1954,6 +1954,33 @@ public final class M4ComponentSelfTest {
         check(!VendingInteractionRules.isClickable(
                         map.component("real_ultimate_ferris").orElseThrow()),
                 "vending click gate does not apply to other component types");
+        // 2026-12-21 23:3x regression: the shared click gate must let EVERY
+        // non-vending component through (rifle / shotgun weapon shops, Ultimate
+        // Machine, Lucky Chest, ammo refill, armor shop, ...). Batch 6 returned
+        // isClickable(component) directly, which is false for non-vending types,
+        // so right-clicking the rifle / shotgun shops silently did nothing.
+        check(VendingInteractionRules.allowsComponentClick(vending),
+                "shared click gate allows the vending machine");
+        check(VendingInteractionRules.allowsComponentClick(
+                        map.component("real_rifle_shop_parkentrance").orElseThrow()),
+                "shared click gate allows the Rifle weapon shop");
+        check(VendingInteractionRules.allowsComponentClick(
+                        map.component("real_shotgun_shop_parkentrance").orElseThrow()),
+                "shared click gate allows the Shotgun weapon shop");
+        check(VendingInteractionRules.allowsComponentClick(
+                        map.component("real_ultimate_ferris").orElseThrow()),
+                "shared click gate allows the Ultimate Machine");
+        check(VendingInteractionRules.allowsComponentClick(
+                        map.component("real_lucky_chest_coaster").orElseThrow()),
+                "shared click gate allows the Lucky Chest");
+        check(VendingInteractionRules.allowsComponentClick(
+                        map.component("real_ammo_refill_parkentrance").orElseThrow()),
+                "shared click gate allows the Ammo Refill");
+        check(VendingInteractionRules.allowsComponentClick(
+                        map.component("real_armor_shop_parkentrance").orElseThrow()),
+                "shared click gate allows the Armor Shop");
+        check(!VendingInteractionRules.allowsComponentClick(null),
+                "shared click gate rejects null");
         check(!VendingInteractionRules.isInFront(vending, 16.5, 64.0, -5.5),
                 "old position rule rejects standing far below the machine (y=64)");
         check(VendingInteractionRules.isClickable(vending),

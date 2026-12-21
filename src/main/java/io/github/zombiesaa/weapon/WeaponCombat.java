@@ -466,9 +466,13 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
         // 方块都可以被右键交互并打开贩卖机窗口”. The standing-position gate
         // (front box ∪ touch tolerance) is gone: any right-click on one of the
         // 29 marked machine blocks opens the 5-perk menu, wherever the player
-        // stands or jumps (the client's own 4.5-block reach applies). Only
-        // PERK_VENDING is handled here; every other component keeps its rules.
-        return VendingInteractionRules.isClickable(component);
+        // stands or jumps (the client's own 4.5-block reach applies).
+        // 2026-12-21 23:3x regression fix: this shared gate runs for EVERY
+        // component type (weapon shops / rifle+shotgun / Ultimate / Lucky /
+        // ammo refill ...). It must only special-case PERK_VENDING and let all
+        // other non-null components through — returning isClickable(component)
+        // directly rejected every non-vending click and broke all weapon shops.
+        return VendingInteractionRules.allowsComponentClick(component);
     }
 
     public void handleInteract(final PlayerInteractEvent event) {

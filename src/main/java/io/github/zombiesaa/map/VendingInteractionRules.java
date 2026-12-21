@@ -158,6 +158,26 @@ public final class VendingInteractionRules {
     }
 
     /**
+     * 2026-12-21 23:3x regression fix: the click gate used by
+     * {@code WeaponCombat.handleInteract} for EVERY component type. Only the
+     * Perk Vending Machine gets a position check, and that check is now
+     * position-independent ({@link #isClickable}), so every non-null component
+     * click is allowed through to its handler (weapon shops / rifle / shotgun,
+     * Ultimate Machine, Lucky Chest, ammo refill, team machine, perk machine,
+     * power switch). The batch-6 change accidentally returned
+     * {@code isClickable(component)} directly from the shared gate, which is
+     * false for every non-vending type and silently swallowed all weapon-shop
+     * clicks ("霰弹枪和步枪当前都无法购买了"). This helper keeps that rule in
+     * one pure, testable place.
+     */
+    public static boolean allowsComponentClick(final ComponentDefinition component) {
+        if (component == null) {
+            return false;
+        }
+        return component.type() != ComponentType.PERK_VENDING || isClickable(component);
+    }
+
+    /**
      * True when {@code (px, py, pz)} is within {@code range} blocks of any
      * non-null trigger block cube of {@code component} (nearest-point distance
      * to the cube). Used only for showing the actionbar hint — never for the
