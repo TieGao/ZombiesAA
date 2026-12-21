@@ -1,5 +1,6 @@
-package io.github.zombiesaa.game;
+package io.github.zombiesaa.dev;
 
+import io.github.zombiesaa.game.*;
 import io.github.zombiesaa.game.CombatRules;
 import io.github.zombiesaa.game.GamePhase;
 import io.github.zombiesaa.game.GamePlayer;

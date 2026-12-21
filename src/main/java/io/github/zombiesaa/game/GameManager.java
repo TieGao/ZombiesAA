@@ -7,6 +7,8 @@ import io.github.zombiesaa.game.GameRules;
 import io.github.zombiesaa.game.GameSession;
 import io.github.zombiesaa.game.HotbarLayout;
 import io.github.zombiesaa.components.M4Runtime;
+import io.github.zombiesaa.dev.DebugCommands;
+import io.github.zombiesaa.dev.RuntimeSelfTestBridge;
 import io.github.zombiesaa.game.PlayerSnapshot;
 
 import io.github.zombiesaa.WorldManager;
@@ -583,7 +585,7 @@ public final class GameManager extends DebugCommands {
         }
         final List<String> lines;
         try {
-            lines = RuntimeSelfTest.run(definition, world, weaponItems, zombieKey);
+            lines = RuntimeSelfTestBridge.run(definition, world, weaponItems, zombieKey);
         } catch (final RuntimeException ex) {
             plugin.getLogger().log(Level.WARNING, "Runtime self-test aborted unexpectedly", ex);
             send(sender, "RUNTIME_SELFTEST_ABORTED " + ex, NamedTextColor.RED);

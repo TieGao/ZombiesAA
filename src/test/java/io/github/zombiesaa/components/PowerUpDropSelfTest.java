@@ -1,4 +1,4 @@
-package io.github.zombiesaa.game;
+package io.github.zombiesaa.components;
 
 import io.github.zombiesaa.components.PowerUpDisplayRules;
 import io.github.zombiesaa.components.PowerUpDropAssignments;

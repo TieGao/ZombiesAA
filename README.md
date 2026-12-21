@@ -39,24 +39,43 @@ pwsh -NoProfile -File ..\scripts\build-plugin.ps1
 
 ## 自测
 
-纯逻辑自测（无需 Paper API）：
+统一 runner（编译 `plugin/src/test/java` 全部源码后按套件运行；旧的 `test-*.ps1` 都是它的兼容包装）：
 
 ```powershell
-pwsh -NoProfile -File ..\scripts\test-game.ps1
-pwsh -NoProfile -File ..\scripts\test-party.ps1
+pwsh -NoProfile -File ..\scripts\test.ps1                 # 全部纯逻辑套件
+pwsh -NoProfile -File ..\scripts\test.ps1 -Suite core     # core / weapon / component / round / zombie / map
+pwsh -NoProfile -File ..\scripts\test.ps1 -List           # 查看套件与包含的测试类
 ```
 
-服务端运行时自测：管理员在测试服执行 `/zombies selftest`（需要没有进行中的对局）。
+服务端运行时自测：管理员在测试服执行 `/zombies selftest`（需要没有进行中的对局）。其实现位于
+`src/test/java/io/github/zombiesaa/selftest/runtime/RuntimeSelfTest.java`；`build-plugin.ps1` 会把该诊断类
+编译进 `target/classes`，因此部署包内仍可使用该命令。
 
 ## 主要包结构
 
 ```
 io.github.zombiesaa
-├─ game/      对局状态机、运行时、HUD、玩家快照、自测
-├─ map/       aa.yml 加载与地图定义
-├─ party/     组队
-├─ weapon/    WeaponType（数值）、WeaponState（弹匣/冷却/换弹）、WeaponItemFactory
-└─ zombie/    僵尸种类
+├─ command/    /zombies 与快捷菜单命令
+├─ components/ 商店/Perk/PowerUp/Lucky Chest/Revive/Team 等组件
+├─ dev/        DebugCommands、RuntimeSelfTestBridge（开发/验收专用）
+├─ game/       对局状态机、GameSession/GamePlayer、回合与战斗规则
+├─ hud/        侧栏/行动栏/Tab/悬浮 HUD
+├─ i18n/       中英文本
+├─ lobby/      大厅常驻效果
+├─ map/        aa.yml 加载、地图定义、窗/门/机器规则
+├─ mark/       标记工具
+├─ party/      组队
+├─ weapon/     武器数值/状态/行为/特效
+├─ zombie/     僵尸种类、刷怪与 AI 规则
+└─ ZombiesAAPlugin.java / WorldManager.java
+```
+
+测试源码与被测域对齐：
+
+```
+src/test/java/io/github/zombiesaa
+├─ command/ components/ game/ i18n/ map/ party/ weapon/ zombie/
+└─ selftest/runtime/RuntimeSelfTest.java   # /zombies selftest 的实现
 ```
 
 ## 说明

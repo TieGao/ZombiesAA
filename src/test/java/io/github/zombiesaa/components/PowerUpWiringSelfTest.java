@@ -1,4 +1,4 @@
-package io.github.zombiesaa.game;
+package io.github.zombiesaa.components;
 
 import java.io.IOException;
 import java.nio.file.Files;

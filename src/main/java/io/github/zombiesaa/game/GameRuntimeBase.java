@@ -124,7 +124,7 @@ import io.github.zombiesaa.zombie.ZombieManager;
  *       MapRuntime (map)    - windows, doors, holograms, component displays, rollback
  *         ZombieManager (zombie) - spawning, navigation, rounds, death, cleanup
  *           WeaponCombat (weapon) - firing, reload, skills, weapon item sync, effects
- *             DebugCommands (game) - /zombies debug handlers
+ *             DebugCommands (dev) - /zombies debug handlers
  *               GameManager (game) - lifecycle, status, public entry points
  * </pre>
  *

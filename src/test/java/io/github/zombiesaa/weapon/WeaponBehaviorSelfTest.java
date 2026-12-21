@@ -1,0 +1,789 @@
+package io.github.zombiesaa.weapon;
+
+import io.github.zombiesaa.components.ArmorTier;
+import io.github.zombiesaa.components.PerkType;
+import io.github.zombiesaa.components.PowerUpType;
+import io.github.zombiesaa.hud.HudManager;
+import io.github.zombiesaa.weapon.BurstSoundRules;
+import io.github.zombiesaa.weapon.ChainLightningBehavior;
+import io.github.zombiesaa.weapon.HeldFireCadence;
+import io.github.zombiesaa.weapon.ShotBehavior;
+import io.github.zombiesaa.weapon.ShotgunBehavior;
+import io.github.zombiesaa.weapon.WeaponFamily;
+import io.github.zombiesaa.weapon.WeaponContext;
+import io.github.zombiesaa.weapon.WeaponItemFactory;
+import io.github.zombiesaa.weapon.WeaponState;
+import io.github.zombiesaa.weapon.WeaponType;
+import io.github.zombiesaa.zombie.DamageReductionRules;
+import io.github.zombiesaa.zombie.InstaKillRules;
+import io.github.zombiesaa.zombie.ZombieKind;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
+import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import org.bukkit.Location;
+import org.bukkit.Particle;
+import org.bukkit.World;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Player;
+import org.bukkit.scheduler.BukkitTask;
+import org.bukkit.util.RayTraceResult;
+import org.bukkit.util.Vector;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+import io.github.zombiesaa.game.*;
+
+/**
+ * Split from {@code M3FeatureSelfTest} during the 2026-12-21 src cleanup;
+ * same assertions, same PASS accounting.
+ */
+public final class WeaponBehaviorSelfTest {
+
+    private static int passed = 0;
+
+    private static void check(final boolean ok, final String name) {
+        if (!ok) {
+            throw new AssertionError("FAIL: " + name);
+        }
+        passed++;
+    }
+
+    private static void eq(final long expected, final long actual, final String name) {
+        if (expected != actual) {
+            throw new AssertionError("FAIL: " + name + " (expected=" + expected + ", actual=" + actual + ")");
+        }
+        passed++;
+    }
+
+    private static void eq(final Object expected, final Object actual, final String name) {
+        if (!Objects.equals(expected, actual)) {
+            throw new AssertionError("FAIL: " + name + " (expected=" + expected + ", actual=" + actual + ")");
+        }
+        passed++;
+    }
+
+    private static void close(final double expected, final double actual, final String name) {
+        if (Math.abs(expected - actual) > 0.000001) {
+            throw new AssertionError("FAIL: " + name + " (expected=" + expected + ", actual=" + actual + ")");
+        }
+        passed++;
+    }
+
+    private static UUID id(final int n) {
+        return new UUID(0L, n);
+    }
+
+    private static Object defaultReturn(final Class<?> type) {
+        if (type == boolean.class) {
+            return Boolean.FALSE;
+        }
+        if (type == byte.class) {
+            return (byte) 0;
+        }
+        if (type == short.class) {
+            return (short) 0;
+        }
+        if (type == int.class) {
+            return 0;
+        }
+        if (type == long.class) {
+            return 0L;
+        }
+        if (type == float.class) {
+            return 0.0f;
+        }
+        if (type == double.class) {
+            return 0.0d;
+        }
+        if (type == char.class) {
+            return '\0';
+        }
+        return null;
+    }
+
+    private static World fakeWorld() {
+        return (World) Proxy.newProxyInstance(World.class.getClassLoader(), new Class<?>[]{World.class},
+                (proxy, method, args) -> {
+                    if ("equals".equals(method.getName())) {
+                        return proxy == args[0];
+                    }
+                    if ("hashCode".equals(method.getName())) {
+                        return System.identityHashCode(proxy);
+                    }
+                    if ("toString".equals(method.getName())) {
+                        return "FakeWorld";
+                    }
+                    return defaultReturn(method.getReturnType());
+                });
+    }
+
+    private static Player fakePlayer() {
+        return (Player) Proxy.newProxyInstance(Player.class.getClassLoader(), new Class<?>[]{Player.class},
+                (proxy, method, args) -> {
+                    if ("equals".equals(method.getName())) {
+                        return proxy == args[0];
+                    }
+                    if ("hashCode".equals(method.getName())) {
+                        return System.identityHashCode(proxy);
+                    }
+                    if ("toString".equals(method.getName())) {
+                        return "FakePlayer";
+                    }
+                    return defaultReturn(method.getReturnType());
+                });
+    }
+
+    private static GameSession runningSession() {
+        final GameSession session = new GameSession("aa", List.of(new GamePlayer(UUID.randomUUID(), "Tester")));
+        check(session.markRunning(), "fake session enters RUNNING for behaviour tests");
+        return session;
+    }
+
+    private static void eqLocation(final Location expected, final Location actual, final String name) {
+        check(actual != null, name + " (location is null)");
+        close(expected.getX(), actual.getX(), name + " x");
+        close(expected.getY(), actual.getY(), name + " y");
+        close(expected.getZ(), actual.getZ(), name + " z");
+    }
+
+    /** Inert tracked zombie: plain state + a dynamic-proxy LivingEntity (no server). */
+    private static final class FakeZombie {
+        final UUID id = UUID.randomUUID();
+        final String name;
+        final World world;
+        final double x;
+        final double y;
+        final double z;
+        final double width;
+        final double height;
+        double health;
+        /**
+         * Vanilla hurt-invulnerability model (2026-12-21 19:4x Zapper fix):
+         * {@code noDamageTicks > 10} with {@code amount <= lastHurt} drops the
+         * hit; {@code setNoDamageTicks(0)} clears it so the next same-tick
+         * bounce lands in full.
+         */
+        int noDamageTicks;
+        double lastHurt;
+        final LivingEntity proxy;
+
+        FakeZombie(final World world, final String name, final double x, final double y, final double z,
+                   final double width, final double height, final double health) {
+            this.world = world;
+            this.name = name;
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.width = width;
+            this.height = height;
+            this.health = health;
+            this.proxy = (LivingEntity) Proxy.newProxyInstance(LivingEntity.class.getClassLoader(),
+                    new Class<?>[]{LivingEntity.class}, this::handle);
+        }
+
+        private Object handle(final Object proxy, final Method method, final Object[] args) {
+            switch (method.getName()) {
+                case "getUniqueId":
+                    return id;
+                case "getLocation":
+                    return new Location(world, x, y, z);
+                case "getHeight":
+                    return height;
+                case "getWidth":
+                    return width;
+                case "getName":
+                    return name;
+                case "isValid":
+                    return Boolean.TRUE;
+                case "isDead":
+                    return health <= 0.0;
+                case "getHealth":
+                    return Math.max(0.0, health);
+                case "getNoDamageTicks":
+                    return noDamageTicks;
+                case "setNoDamageTicks":
+                    noDamageTicks = (Integer) args[0];
+                    return null;
+                case "equals":
+                    return proxy == args[0];
+                case "hashCode":
+                    return System.identityHashCode(proxy);
+                case "toString":
+                    return "FakeZombie(" + name + ")";
+                default:
+                    return defaultReturn(method.getReturnType());
+            }
+        }
+    }
+
+    /**
+     * Recording WeaponContext fake. Only the calls used by ShotgunBehavior /
+     * ChainLightningBehavior are implemented with real bookkeeping; the rest
+     * are inert. Damage subtracts from {@link FakeZombie#health} so death
+     * removal is exercised for real.
+     */
+    private static final class FakeWeaponContext implements WeaponContext {
+        final World world;
+        final GameSession session;
+        final Map<UUID, GameRuntimeBase.TrackedZombie> zombies = new LinkedHashMap<>();
+        final Map<UUID, FakeZombie> fakeZombies = new LinkedHashMap<>();
+        final List<LivingEntity> damageTargets = new ArrayList<>();
+        final List<Double> damageAmounts = new ArrayList<>();
+        final List<Double> damageBypasses = new ArrayList<>();
+        final List<UUID> killEvents = new ArrayList<>();
+        final List<UUID> goldTargets = new ArrayList<>();
+        final List<Long> goldBaseAmounts = new ArrayList<>();
+        final List<Long> feedbackGold = new ArrayList<>();
+        final List<Boolean> feedbackCritical = new ArrayList<>();
+        final List<Boolean> hitSoundCritical = new ArrayList<>();
+        final List<LivingEntity> bulletEffectTargets = new ArrayList<>();
+        final List<Location> impacts = new ArrayList<>();
+        final List<Location> chainSounds = new ArrayList<>();
+        final List<Location> tracerFrom = new ArrayList<>();
+        final List<Location> tracerTo = new ArrayList<>();
+        List<GameRuntimeBase.ShotgunTarget> coneTargets = new ArrayList<>();
+        LivingEntity pelletEntity;
+        Location pelletEndpoint;
+        int particleLines;
+        /** Same-tick hits dropped by the modelled vanilla hurt-invulnerability. */
+        int hurtDroppedHits;
+
+        FakeWeaponContext(final World world, final GameSession session) {
+            this.world = world;
+            this.session = session;
+        }
+
+        FakeZombie spawn(final String name, final double x, final double y, final double z,
+                         final double width, final double height, final double health) {
+            final FakeZombie zombie = new FakeZombie(world, name, x, y, z, width, height, health);
+            fakeZombies.put(zombie.id, zombie);
+            zombies.put(zombie.id, new GameRuntimeBase.TrackedZombie(zombie.proxy, ZombieKind.ALIEN));
+            return zombie;
+        }
+
+        @Override
+        public GameSession session() {
+            return session;
+        }
+
+        @Override
+        public boolean isCleaningUp() {
+            return false;
+        }
+
+        @Override
+        public World activeWorld() {
+            return world;
+        }
+
+        @Override
+        public Map<UUID, GameRuntimeBase.TrackedZombie> zombies() {
+            return zombies;
+        }
+
+        @Override
+        public WeaponItemFactory weaponItems() {
+            return null;
+        }
+
+        @Override
+        public boolean beginBurst(final UUID playerId) {
+            return false;
+        }
+
+        @Override
+        public void endBurst(final UUID playerId) {
+        }
+
+        @Override
+        public BukkitTask scheduleBurst(final Runnable task) {
+            throw new UnsupportedOperationException("scheduleBurst is not used by these behaviours");
+        }
+
+        @Override
+        public void cancelBurstTask(final BukkitTask task) {
+            throw new UnsupportedOperationException("cancelBurstTask is not used by these behaviours");
+        }
+
+        @Override
+        public void damageZombieFromSession(final LivingEntity target, final Player attacker, final double amount) {
+            damageZombieFromSession(target, attacker, amount, 0.0);
+        }
+
+        @Override
+        public void damageZombieFromSession(final LivingEntity target, final Player attacker, final double amount,
+                                            final double armorBypassAmount) {
+            damageTargets.add(target);
+            damageAmounts.add(amount);
+            damageBypasses.add(armorBypassAmount);
+            final FakeZombie zombie = fakeZombies.get(target.getUniqueId());
+            if (zombie != null) {
+                // 2026-12-21 19:4x Zapper repeated-bounce regression: model
+                // vanilla LivingEntity hurt-invulnerability. While
+                // noDamageTicks > 10 a hit that is not bigger than lastHurt is
+                // dropped entirely; a bigger hit only adds the difference.
+                // Clearing the cooldown (setNoDamageTicks(0)) lets the hit
+                // land in full, exactly like the real server.
+                if (zombie.noDamageTicks > 10) {
+                    if (amount <= zombie.lastHurt) {
+                        hurtDroppedHits++;
+                        return;
+                    }
+                    final boolean wasAlive = zombie.health > 0.0;
+                    zombie.health -= amount - zombie.lastHurt;
+                    zombie.lastHurt = amount;
+                    if (wasAlive && zombie.health <= 0.0) {
+                        killEvents.add(zombie.id);
+                    }
+                    return;
+                }
+                final boolean wasAlive = zombie.health > 0.0;
+                zombie.health -= amount;
+                zombie.lastHurt = amount;
+                zombie.noDamageTicks = 20;
+                if (wasAlive && zombie.health <= 0.0) {
+                    killEvents.add(zombie.id);
+                }
+            }
+        }
+
+        @Override
+        public boolean instaKillActiveFor(final LivingEntity target, final long now) {
+            return false;
+        }
+
+        @Override
+        public long awardHitGold(final Player player, final LivingEntity target, final long baseGold,
+                                 final long now) {
+            goldTargets.add(target.getUniqueId());
+            goldBaseAmounts.add(baseGold);
+            return baseGold;
+        }
+
+        @Override
+        public void applyBulletEffects(final LivingEntity target, final GamePlayer gp, final WeaponType type,
+                                       final long now) {
+            bulletEffectTargets.add(target);
+        }
+
+        @Override
+        public void autoReloadAfterEmpty(final Player player, final GamePlayer gp, final WeaponType type) {
+        }
+
+        @Override
+        public void applyBurn(final LivingEntity target, final long now) {
+        }
+
+        @Override
+        public void goldFeedback(final Player player, final long gold, final boolean critical) {
+            feedbackGold.add(gold);
+            feedbackCritical.add(critical);
+        }
+
+        @Override
+        public void playHitSound(final Player player, final WeaponType type, final boolean critical) {
+            hitSoundCritical.add(critical);
+        }
+
+        @Override
+        public void spawnImpactParticles(final WeaponType type, final Location hit, final boolean entity) {
+            impacts.add(hit.clone());
+        }
+
+        @Override
+        public void drawWeaponTracer(final WeaponType type, final Location from, final Location to,
+                                     final double spacing) {
+            tracerFrom.add(from.clone());
+            tracerTo.add(to.clone());
+        }
+
+        @Override
+        public void playGunSound(final Player player, final Location eye, final WeaponType type,
+                                 final float volumeScale) {
+        }
+
+        @Override
+        public void playGunSound(final Player player, final Location eye, final WeaponType type,
+                                 final float volumeScale, final float pitchScale) {
+        }
+
+        @Override
+        public void spawnMuzzleEffect(final Location muzzle, final Vector direction, final WeaponType type) {
+        }
+
+        @Override
+        public void drawParticleLine(final Location from, final Location to, final double spacing,
+                                     final Particle particle) {
+            particleLines++;
+        }
+
+        @Override
+        public void playChainLightningSound(final Location location) {
+            chainSounds.add(location.clone());
+        }
+
+        @Override
+        public GameRuntimeBase.PelletTrace tracePellet(final Location eye, final Vector direction) {
+            final RayTraceResult entityHit = pelletEntity == null ? null
+                    : new RayTraceResult(new Vector(0.0, 1.0, 0.0), pelletEntity);
+            final Location endpoint = pelletEndpoint == null
+                    ? eye.clone().add(direction.clone().multiply(10.0)) : pelletEndpoint.clone();
+            return new GameRuntimeBase.PelletTrace(entityHit, null, -1.0, endpoint);
+        }
+
+        @Override
+        public GameRuntimeBase.PelletTrace tracePellet(final Location eye, final Vector direction,
+                                                       final double maxRange) {
+            return tracePellet(eye, direction);
+        }
+
+        @Override
+        public GameRuntimeBase.PelletTrace tracePellet(final Location eye, final Vector direction,
+                                                       final double maxRange, final double hitbox) {
+            return tracePellet(eye, direction);
+        }
+
+        @Override
+        public List<GameRuntimeBase.ShotgunTarget> findConeTargets(final Location eye, final Vector aim,
+                                                                   final double halfAngleDegrees, final double range,
+                                                                   final boolean pointBlankRelaxed) {
+            return coneTargets;
+        }
+
+        @Override
+        public Location jitter(final Location center, final double radius) {
+            return center.clone();
+        }
+
+        @Override
+        public Vector coneDirection(final Vector aim, final double coneAngleRadians) {
+            return aim.clone().normalize();
+        }
+    }
+
+    /**
+     * task-44 behaviour: ShotgunBehavior draws every tracer and the impact
+     * burst at the resolved bbox hit point (ShotgunTarget.center()), not at
+     * the old 55%-height torso point; per-pellet damage / gold / settlement
+     * are unchanged.
+     */
+    private static void testShotgunBehaviorHitPoints() {
+        final World world = fakeWorld();
+        final FakeWeaponContext ctx = new FakeWeaponContext(world, runningSession());
+        final FakeZombie giant = ctx.spawn("Giant", 0.0, 0.0, 0.0, 3.6, 12.0, 1000.0);
+        final Location feetHit = new Location(world, 0.0, 0.6, -1.8);
+        ctx.coneTargets = List.of(new GameRuntimeBase.ShotgunTarget(giant.proxy, "Giant", 4.5, 0.0, feetHit));
+        final Location eye = new Location(world, 0.0, 1.62, -6.0);
+        final Vector aim = new Vector(0.0, 0.0, 1.0);
+        final Location muzzle = eye.clone().add(aim.clone().multiply(0.75));
+        new ShotgunBehavior().fire(ctx, fakePlayer(), null, WeaponType.SHOTGUN, eye, aim, muzzle, 1_000L, 0);
+
+        eq(10, ctx.tracerTo.size(), "Shotgun lands 10 pellets on the Giant -> 10 tracers");
+        for (int i = 0; i < ctx.tracerTo.size(); i++) {
+            eqLocation(feetHit, ctx.tracerTo.get(i),
+                    "tracer " + i + " ends at the actual bbox hit point (feet), not 55% up the Giant");
+        }
+        eq(1, ctx.impacts.size(), "one impact burst for the hit Giant");
+        eqLocation(feetHit, ctx.impacts.get(0), "impact particles spawn at the actual bbox hit point");
+        check(Math.abs(ctx.impacts.get(0).getY() - 6.6) > 1.0,
+                "impact is NOT at the legacy 0.55*height torso point (y=6.6)");
+        eq(10, ctx.feedbackGold.size(), "10 landed pellets post 10 +gold lines");
+        for (final long gold : ctx.feedbackGold) {
+            eq(8L, gold, "non-critical Shotgun pellet gold stays 8");
+        }
+        for (final boolean crit : ctx.feedbackCritical) {
+            check(!crit, "level aim keeps every pellet non-critical");
+        }
+        eq(1, ctx.damageTargets.size(), "one settlement per target (never per pellet)");
+        check(ctx.damageTargets.get(0) == giant.proxy, "settlement targets the Giant");
+        close(45.0, ctx.damageAmounts.get(0), "10 pellets x 4.5 damage settle as 45 damage");
+        close(0.0, ctx.damageBypasses.get(0), "non-critical pellets bypass no armor");
+        close(955.0, giant.health, "Giant 1000 HP - 45 = 955 HP");
+        eq(1, ctx.bulletEffectTargets.size(), "surviving Giant receives bullet effects once");
+        eq(1, ctx.hitSoundCritical.size(), "hit sound played once for the surviving target");
+        eq(Boolean.FALSE, ctx.hitSoundCritical.get(0), "hit sound is non-critical for level aim");
+        eq(10, ctx.goldBaseAmounts.size(), "10 per-pellet gold awards");
+        for (final long base : ctx.goldBaseAmounts) {
+            eq(8L, base, "per-pellet award base gold stays 8");
+        }
+
+        // Target killed mid-pull: void pellets stay void, settlement and the
+        // impact still use the actual resolved hit point.
+        final FakeWeaponContext ctx2 = new FakeWeaponContext(world, runningSession());
+        final FakeZombie alien = ctx2.spawn("Alien", 0.0, 0.0, 0.0, 0.6, 1.95, 9.0);
+        final Location torsoHit = new Location(world, 0.1, 1.05, -0.3);
+        ctx2.coneTargets = List.of(new GameRuntimeBase.ShotgunTarget(alien.proxy, "Alien", 3.7, 0.0, torsoHit));
+        new ShotgunBehavior().fire(ctx2, fakePlayer(), null, WeaponType.SHOTGUN, eye, aim, muzzle, 1_000L, 0);
+        eq(2, ctx2.tracerTo.size(), "9 HP Alien: only 2 pellets land before the kill");
+        eq(2, ctx2.feedbackGold.size(), "pellets voided after the kill pay no gold");
+        eq(1, ctx2.damageTargets.size(), "killed target still gets exactly one settlement");
+        close(9.0, ctx2.damageAmounts.get(0), "ledger settles the projected 9.0 lethal damage (not 45)");
+        check(alien.health <= 0.0, "Alien dies from the settled damage");
+        eq(1, ctx2.impacts.size(), "impact still bursts once on the killed target");
+        eqLocation(torsoHit, ctx2.impacts.get(0), "killed target's impact stays at its actual hit point");
+        eq(0, ctx2.hitSoundCritical.size(), "no hit sound when the target died");
+    }
+
+    private static int hitsOn(final FakeWeaponContext ctx, final FakeZombie target) {
+        int count = 0;
+        for (final LivingEntity hit : ctx.damageTargets) {
+            if (hit == target.proxy) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private static int distinctHitTargets(final FakeWeaponContext ctx) {
+        final Set<UUID> ids = new HashSet<>();
+        for (final LivingEntity hit : ctx.damageTargets) {
+            ids.add(hit.getUniqueId());
+        }
+        return ids.size();
+    }
+
+    private static void fireZapper(final FakeWeaponContext ctx, final WeaponType type, final FakeZombie primary,
+                                   final Vector aim) {
+        final Location eye = new Location(ctx.world, 0.0, 1.62, -2.0);
+        final Location muzzle = new Location(ctx.world, 0.0, 1.62, -1.25);
+        ctx.pelletEntity = primary == null ? null : primary.proxy;
+        ctx.pelletEndpoint = new Location(ctx.world, 0.0, 1.62, 20.0);
+        new ChainLightningBehavior().fire(ctx, fakePlayer(), null, type, eye, aim, muzzle, 1_000L, 0);
+    }
+
+    /**
+     * task-47 behaviour: Zapper always lands specialTargets hits (4 / 5),
+     * bouncing round-robin over the living candidates when fewer are in
+     * range, dropping dead targets, paying full damage + hit gold per bounce.
+     *
+     * <p><b>2026-12-21 19:4x regression (user):</b> with fewer than 4 targets
+     * the repeated bounces onto the same zombie lost their damage on the real
+     * server (vanilla hurt-invulnerability: after the first target.damage the
+     * mob has noDamageTicks ~20 and lastHurt == our amount, so later same-tick
+     * equal hits are dropped). The fake context now models that rule
+     * faithfully, and the behavior clears {@code noDamageTicks} before every
+     * bounce — so these full-damage health assertions fail if that reset is
+     * ever removed (e.g. lone zombie 100 - 4x12 = 52, two targets A/B 76 each).</p>
+     */
+    private static void testZapperBounceBehavior() {
+        final Vector aim = new Vector(0.0, 0.0, 1.0);
+
+        // 1) Lone surviving zombie: all 4 base hits land on it.
+        final FakeWeaponContext soloCtx = new FakeWeaponContext(fakeWorld(), runningSession());
+        final FakeZombie solo = soloCtx.spawn("Solo", 0.0, 0.0, 0.0, 0.6, 1.95, 100.0);
+        fireZapper(soloCtx, WeaponType.ZAPPER, solo, aim);
+        eq(4, soloCtx.damageTargets.size(), "lone surviving zombie receives all 4 Zapper hits");
+        for (int i = 0; i < 4; i++) {
+            check(soloCtx.damageTargets.get(i) == solo.proxy, "single-target bounce " + i + " hits the lone zombie");
+            close(12.0, soloCtx.damageAmounts.get(i), "single-target bounce " + i + " deals full 12 damage");
+            close(0.0, soloCtx.damageBypasses.get(i), "non-critical bounce " + i + " bypasses no armor");
+        }
+        eq(4, soloCtx.goldBaseAmounts.size(), "each of the 4 bounces pays hit gold");
+        for (final long base : soloCtx.goldBaseAmounts) {
+            eq(15L, base, "each bounce asks for 15 base hit gold");
+        }
+        eq(List.of(60L), soloCtx.feedbackGold, "one aggregated +60 Gold line for 4 x 15");
+        eq(List.of(Boolean.FALSE), soloCtx.feedbackCritical, "level aim reports non-critical gold");
+        eq(4, soloCtx.bulletEffectTargets.size(), "surviving zombie receives bullet effects on every bounce");
+        eq(4, soloCtx.impacts.size(), "every bounce spawns its impact particles");
+        eq(4, soloCtx.particleLines, "every bounce draws its lightning arc");
+        eq(1, soloCtx.chainSounds.size(), "one Zapper discharge sound per volley");
+        eqLocation(new Location(soloCtx.world, 0.0, 0.0, 0.0), soloCtx.chainSounds.get(0),
+                "discharge sound plays at the primary zombie's location");
+        close(52.0, solo.health, "4 x 12 = 48 damage leaves 52 of 100 HP");
+        eq(0, soloCtx.killEvents.size(), "surviving zombie records no kill");
+        eq(0, soloCtx.hurtDroppedHits,
+                "lone zombie: no same-tick bounce is dropped by hurt-invulnerability (all 4 x 12 land)");
+
+        // 1b) Lone surviving zombie, Ultimate: all 5 hits, 18 damage each.
+        final FakeWeaponContext soloUltCtx = new FakeWeaponContext(fakeWorld(), runningSession());
+        final FakeZombie soloUlt = soloUltCtx.spawn("SoloUlt", 0.0, 0.0, 0.0, 0.6, 1.95, 100.0);
+        fireZapper(soloUltCtx, WeaponType.ZAPPER_ULTIMATE, soloUlt, aim);
+        eq(5, soloUltCtx.damageTargets.size(), "lone Ultimate Zapper target receives all 5 hits");
+        for (final double amount : soloUltCtx.damageAmounts) {
+            close(18.0, amount, "Ultimate bounce deals full 18 damage");
+        }
+        eq(List.of(75L), soloUltCtx.feedbackGold, "Ultimate lone-target volley pays 5 x 15 = 75 gold");
+        close(10.0, soloUlt.health, "Ultimate: 100 - 5 x 18 = 10 HP");
+
+        // 2) Single zombie dies on the second hit: dead target removed, chain stops.
+        final FakeWeaponContext soloDeadCtx = new FakeWeaponContext(fakeWorld(), runningSession());
+        final FakeZombie fragile = soloDeadCtx.spawn("Fragile", 0.0, 0.0, 0.0, 0.6, 1.95, 20.0);
+        fireZapper(soloDeadCtx, WeaponType.ZAPPER, fragile, aim);
+        eq(2, soloDeadCtx.damageTargets.size(), "20 HP zombie dies on hit 2 -> only 2 hits delivered, no corpse hits");
+        close(12.0, soloDeadCtx.damageAmounts.get(0), "first hit deals 12");
+        close(12.0, soloDeadCtx.damageAmounts.get(1), "second (lethal) hit deals the full 12 too");
+        eq(List.of(30L), soloDeadCtx.feedbackGold, "2 landed hits pay 2 x 15 = 30 gold");
+        eq(1, soloDeadCtx.bulletEffectTargets.size(), "bullet effects only on the surviving first hit");
+        eq(List.of(fragile.id), soloDeadCtx.killEvents, "the fragile zombie is killed exactly once");
+        eq(2, soloDeadCtx.impacts.size(), "two delivered hits spawn two impacts");
+        check(fragile.health <= 0.0, "20 HP - 24 damage is dead");
+
+        // 3) Two zombies: base 4 hits alternate A B A B; Ultimate 5 hits A B A B A.
+        final FakeWeaponContext pairCtx = new FakeWeaponContext(fakeWorld(), runningSession());
+        final FakeZombie a = pairCtx.spawn("A", 0.0, 0.0, 0.0, 0.6, 1.95, 100.0);
+        final FakeZombie b = pairCtx.spawn("B", 1.0, 0.0, 0.0, 0.6, 1.95, 100.0);
+        fireZapper(pairCtx, WeaponType.ZAPPER, a, aim);
+        eq(4, pairCtx.damageTargets.size(), "two zombies, base Zapper: still 4 hits");
+        check(pairCtx.damageTargets.get(0) == a.proxy && pairCtx.damageTargets.get(1) == b.proxy
+                        && pairCtx.damageTargets.get(2) == a.proxy && pairCtx.damageTargets.get(3) == b.proxy,
+                "two zombies bounce A B A B for 4 hits");
+        eq(2, hitsOn(pairCtx, a), "A takes 2 of the 4 hits");
+        eq(2, hitsOn(pairCtx, b), "B takes 2 of the 4 hits");
+        eq(List.of(60L), pairCtx.feedbackGold, "two-target volley pays 4 x 15 = 60 gold in total");
+        close(76.0, a.health, "A: 100 - 2 x 12 = 76 HP");
+        close(76.0, b.health, "B: 100 - 2 x 12 = 76 HP");
+        eq(0, pairCtx.hurtDroppedHits,
+                "two-target A B A B: the repeated A/B bounces all land (no hurt-invulnerability loss)");
+        for (final double amount : pairCtx.damageAmounts) {
+            close(12.0, amount, "each two-target base bounce deals full 12 damage");
+        }
+
+        final FakeWeaponContext pairUltCtx = new FakeWeaponContext(fakeWorld(), runningSession());
+        final FakeZombie ua = pairUltCtx.spawn("A", 0.0, 0.0, 0.0, 0.6, 1.95, 100.0);
+        final FakeZombie ub = pairUltCtx.spawn("B", 1.0, 0.0, 0.0, 0.6, 1.95, 100.0);
+        fireZapper(pairUltCtx, WeaponType.ZAPPER_ULTIMATE, ua, aim);
+        eq(5, pairUltCtx.damageTargets.size(), "two zombies, Ultimate Zapper: 5 hits");
+        eq(3, hitsOn(pairUltCtx, ua), "Ultimate A B A B A: A takes 3 hits");
+        eq(2, hitsOn(pairUltCtx, ub), "Ultimate A B A B A: B takes 2 hits");
+        check(pairUltCtx.damageTargets.get(4) == ua.proxy, "5th Ultimate bounce wraps back to the primary");
+        eq(List.of(75L), pairUltCtx.feedbackGold, "Ultimate pays 5 x 15 = 75 gold");
+        close(46.0, ua.health, "Ultimate A: 100 - 3 x 18 = 46 HP");
+        close(64.0, ub.health, "Ultimate B: 100 - 2 x 18 = 64 HP");
+        for (final double amount : pairUltCtx.damageAmounts) {
+            close(18.0, amount, "each two-target Ultimate bounce deals full 18 damage");
+        }
+        eq(0, pairUltCtx.hurtDroppedHits,
+                "two-target Ultimate A B A B A: no repeated same-tick bounce loses damage");
+
+        // 4) Enough living targets: 4 distinct for base; 4th target beyond the
+        // base pool stays untouched; Ultimate reaches 5 distinct targets.
+        final FakeWeaponContext fiveCtx = new FakeWeaponContext(fakeWorld(), runningSession());
+        final FakeZombie p5 = fiveCtx.spawn("P", 0.0, 0.0, 0.0, 0.6, 1.95, 100.0);
+        final FakeZombie m1 = fiveCtx.spawn("M1", 1.0, 0.0, 0.0, 0.6, 1.95, 100.0);
+        final FakeZombie m2 = fiveCtx.spawn("M2", 2.0, 0.0, 0.0, 0.6, 1.95, 100.0);
+        final FakeZombie m3 = fiveCtx.spawn("M3", 3.0, 0.0, 0.0, 0.6, 1.95, 100.0);
+        final FakeZombie m4 = fiveCtx.spawn("M4", 4.0, 0.0, 0.0, 0.6, 1.95, 100.0);
+        fireZapper(fiveCtx, WeaponType.ZAPPER, p5, aim);
+        eq(4, fiveCtx.damageTargets.size(), "5 living targets, base Zapper: pool capped at 4 hits");
+        eq(4, distinctHitTargets(fiveCtx), "base Zapper hits 4 different targets when enough are in range");
+        eq(1, hitsOn(fiveCtx, p5), "base pool: primary hit once");
+        eq(1, hitsOn(fiveCtx, m1), "base pool: nearest neighbour M1 hit once");
+        eq(1, hitsOn(fiveCtx, m2), "base pool: M2 hit once");
+        eq(1, hitsOn(fiveCtx, m3), "base pool: M3 hit once");
+        eq(0, hitsOn(fiveCtx, m4), "base pool: farthest M4 is outside the 4-target cap");
+        close(100.0, m4.health, "M4 keeps 100 HP");
+
+        final FakeWeaponContext fiveUltCtx = new FakeWeaponContext(fakeWorld(), runningSession());
+        final FakeZombie p5u = fiveUltCtx.spawn("P", 0.0, 0.0, 0.0, 0.6, 1.95, 100.0);
+        final FakeZombie u1 = fiveUltCtx.spawn("M1", 1.0, 0.0, 0.0, 0.6, 1.95, 100.0);
+        final FakeZombie u2 = fiveUltCtx.spawn("M2", 2.0, 0.0, 0.0, 0.6, 1.95, 100.0);
+        final FakeZombie u3 = fiveUltCtx.spawn("M3", 3.0, 0.0, 0.0, 0.6, 1.95, 100.0);
+        final FakeZombie u4 = fiveUltCtx.spawn("M4", 4.0, 0.0, 0.0, 0.6, 1.95, 100.0);
+        fireZapper(fiveUltCtx, WeaponType.ZAPPER_ULTIMATE, p5u, aim);
+        eq(5, fiveUltCtx.damageTargets.size(), "5 living targets, Ultimate Zapper: 5 hits");
+        eq(5, distinctHitTargets(fiveUltCtx), "Ultimate Zapper hits 5 different targets when enough are in range");
+        eq(5, hitsOn(fiveUltCtx, p5u) + hitsOn(fiveUltCtx, u1) + hitsOn(fiveUltCtx, u2)
+                + hitsOn(fiveUltCtx, u3) + hitsOn(fiveUltCtx, u4), "Ultimate 5-target volley delivers 5 hits in total");
+        eq(1, hitsOn(fiveUltCtx, p5u), "Ultimate pool: primary hit once");
+        eq(1, hitsOn(fiveUltCtx, u1), "Ultimate pool: M1 hit once");
+        eq(1, hitsOn(fiveUltCtx, u2), "Ultimate pool: M2 hit once");
+        eq(1, hitsOn(fiveUltCtx, u3), "Ultimate pool: M3 hit once");
+        eq(1, hitsOn(fiveUltCtx, u4), "Ultimate pool reaches the 5th (farthest) target once");
+        eq(List.of(75L), fiveUltCtx.feedbackGold, "5-target Ultimate volley pays 75 gold");
+
+        // 5) Death removal mid-chain: A (12 HP) dies on hit 1; B absorbs the remaining three.
+        final FakeWeaponContext deathCtx = new FakeWeaponContext(fakeWorld(), runningSession());
+        final FakeZombie da = deathCtx.spawn("A", 0.0, 0.0, 0.0, 0.6, 1.95, 12.0);
+        final FakeZombie db = deathCtx.spawn("B", 1.0, 0.0, 0.0, 0.6, 1.95, 100.0);
+        fireZapper(deathCtx, WeaponType.ZAPPER, da, aim);
+        eq(4, deathCtx.damageTargets.size(), "A dies on hit 1, B absorbs the remaining 3: still 4 hits total");
+        check(deathCtx.damageTargets.get(0) == da.proxy, "hit 1 goes to primary A");
+        check(deathCtx.damageTargets.get(1) == db.proxy && deathCtx.damageTargets.get(2) == db.proxy
+                && deathCtx.damageTargets.get(3) == db.proxy, "hits 2-4 all bounce to the only survivor B");
+        eq(1, hitsOn(deathCtx, da), "dead A is never hit again");
+        eq(3, hitsOn(deathCtx, db), "B takes 3 full hits");
+        eq(List.of(da.id), deathCtx.killEvents, "A dies once");
+        eq(List.of(60L), deathCtx.feedbackGold, "all 4 hits pay gold (4 x 15 = 60)");
+        eq(3, deathCtx.bulletEffectTargets.size(), "bullet effects only on B's 3 surviving hits");
+        close(64.0, db.health, "B: 100 - 3 x 12 = 64 HP");
+        eq(4, deathCtx.impacts.size(), "all 4 delivered hits spawn impact particles");
+
+        // 6) Death after surviving one bounce (A 20 HP): A B A(dead) B.
+        final FakeWeaponContext death2Ctx = new FakeWeaponContext(fakeWorld(), runningSession());
+        final FakeZombie ea = death2Ctx.spawn("A", 0.0, 0.0, 0.0, 0.6, 1.95, 20.0);
+        final FakeZombie eb = death2Ctx.spawn("B", 1.0, 0.0, 0.0, 0.6, 1.95, 100.0);
+        fireZapper(death2Ctx, WeaponType.ZAPPER, ea, aim);
+        eq(4, death2Ctx.damageTargets.size(), "A B A(lethal) B: 4 hits");
+        check(death2Ctx.damageTargets.get(0) == ea.proxy && death2Ctx.damageTargets.get(1) == eb.proxy
+                        && death2Ctx.damageTargets.get(2) == ea.proxy && death2Ctx.damageTargets.get(3) == eb.proxy,
+                "A B A B order when A dies on its second hit");
+        eq(List.of(ea.id), death2Ctx.killEvents, "A killed exactly once");
+        eq(List.of(60L), death2Ctx.feedbackGold, "4 landed hits pay 60 gold");
+        close(76.0, eb.health, "B: 100 - 24 = 76 HP");
+
+        // 6b) Both zombies die on their first hits: the chain stops early.
+        final FakeWeaponContext allDeadCtx = new FakeWeaponContext(fakeWorld(), runningSession());
+        final FakeZombie fa = allDeadCtx.spawn("A", 0.0, 0.0, 0.0, 0.6, 1.95, 12.0);
+        final FakeZombie fb = allDeadCtx.spawn("B", 1.0, 0.0, 0.0, 0.6, 1.95, 12.0);
+        fireZapper(allDeadCtx, WeaponType.ZAPPER, fa, aim);
+        eq(2, allDeadCtx.damageTargets.size(), "both 12 HP zombies die: only 2 hits can land, chain stops early");
+        eq(2, allDeadCtx.killEvents.size(), "two distinct kills recorded");
+        eq(List.of(30L), allDeadCtx.feedbackGold, "two landed hits pay 30 gold");
+        eq(0, distinctHitTargets(allDeadCtx) - 2, "the two hits land on the two distinct zombies");
+
+        // 7) Chain radius: an out-of-range zombie is never chained.
+        final FakeWeaponContext farCtx = new FakeWeaponContext(fakeWorld(), runningSession());
+        final FakeZombie fp = farCtx.spawn("Primary", 0.0, 0.0, 0.0, 0.6, 1.95, 100.0);
+        final FakeZombie far = farCtx.spawn("Far", 7.0, 0.0, 0.0, 0.6, 1.95, 100.0);
+        fireZapper(farCtx, WeaponType.ZAPPER, fp, aim);
+        eq(4, farCtx.damageTargets.size(), "zombie beyond the 6-block chain radius is not chained: 4 hits total");
+        eq(4, hitsOn(farCtx, fp), "primary takes all 4 bounces when no other zombie is in chain radius");
+        eq(0, hitsOn(farCtx, far), "out-of-radius zombie is untouched");
+        close(100.0, far.health, "out-of-radius zombie keeps its 100 HP");
+
+        // 8) Critical aim: every bounce deals 1.5x (18) bypassing armor and pays 1.5x gold (22).
+        final FakeWeaponContext critCtx = new FakeWeaponContext(fakeWorld(), runningSession());
+        final FakeZombie crit = critCtx.spawn("Crit", 0.0, 0.0, 0.0, 0.6, 1.95, 100.0);
+        final Vector upAim = new Vector(0.0, 0.1, 1.0).normalize();
+        check(CombatRules.isCriticalShot(upAim.getY()), "upward Zapper aim rolls a critical");
+        fireZapper(critCtx, WeaponType.ZAPPER, crit, upAim);
+        eq(4, critCtx.damageTargets.size(), "critical Zapper still lands 4 hits on a lone survivor");
+        for (int i = 0; i < 4; i++) {
+            close(18.0, critCtx.damageAmounts.get(i), "critical bounce " + i + " deals 1.5 x 12 = 18");
+            close(18.0, critCtx.damageBypasses.get(i), "critical bounce " + i + " bypasses armor with its full 18");
+        }
+        for (final long base : critCtx.goldBaseAmounts) {
+            eq(22L, base, "critical per-hit gold is 15 x 1.5 = 22");
+        }
+        eq(List.of(88L), critCtx.feedbackGold, "4 x 22 = 88 critical gold");
+        eq(List.of(Boolean.TRUE), critCtx.feedbackCritical, "gold feedback carries the critical flag");
+        close(28.0, crit.health, "Crit: 100 - 4 x 18 = 28 HP");
+
+        // 9) No primary under the crosshair: unchanged -- only the aim tracer.
+        final FakeWeaponContext missCtx = new FakeWeaponContext(fakeWorld(), runningSession());
+        missCtx.spawn("Bystander", 0.0, 0.0, 0.0, 0.6, 1.95, 100.0);
+        fireZapper(missCtx, WeaponType.ZAPPER, null, aim);
+        eq(1, missCtx.tracerTo.size(), "missed Zapper shot draws one aim tracer");
+        eq(0, missCtx.damageTargets.size(), "missed Zapper shot deals no damage");
+        eq(0, missCtx.goldBaseAmounts.size(), "missed Zapper shot pays no gold");
+        eq(0, missCtx.feedbackGold.size(), "missed Zapper shot posts no gold feedback");
+        eq(0, missCtx.chainSounds.size(), "missed Zapper shot plays no discharge sound");
+    }
+
+    public static void main(final String[] args) throws Exception {
+        testShotgunBehaviorHitPoints();
+        testZapperBounceBehavior();
+        System.out.println("WEAPON_BEHAVIOR_SELFTEST_PASS=" + passed);
+    }
+}

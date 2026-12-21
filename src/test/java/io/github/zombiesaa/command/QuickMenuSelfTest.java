@@ -1,5 +1,6 @@
-package io.github.zombiesaa.game;
+package io.github.zombiesaa.command;
 
+import io.github.zombiesaa.game.GamePlayer;
 import io.github.zombiesaa.components.PerkType;
 import io.github.zombiesaa.weapon.WeaponType;
 

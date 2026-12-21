@@ -1,4 +1,4 @@
-package io.github.zombiesaa.game;
+package io.github.zombiesaa.map;
 
 import io.github.zombiesaa.map.BlockPos;
 import io.github.zombiesaa.map.WindowRepairRules;

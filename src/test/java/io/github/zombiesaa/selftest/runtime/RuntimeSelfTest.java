@@ -1,5 +1,6 @@
-package io.github.zombiesaa.game;
+package io.github.zombiesaa.selftest.runtime;
 
+import io.github.zombiesaa.game.*;
 import io.github.zombiesaa.map.BlockPos;
 import io.github.zombiesaa.map.ComponentDefinition;
 import io.github.zombiesaa.map.DoorDefinition;
@@ -84,11 +85,11 @@ import java.util.Set;
  * scoreboard objective, and a block ray trace. It never claims to replace
  * client verification of HUD rendering, clicks, inventory UI or death screens.</p>
  */
-final class RuntimeSelfTest {
+public final class RuntimeSelfTest {
     private RuntimeSelfTest() {
     }
 
-    static List<String> run(final MapDefinition map, final World world,
+    public static List<String> run(final MapDefinition map, final World world,
                             final WeaponItemFactory weapons, final NamespacedKey zombieKey) {
         final List<String> lines = new ArrayList<>();
         final int[] counts = {0, 0}; // pass, fail

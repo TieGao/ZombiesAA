@@ -1,0 +1,556 @@
+package io.github.zombiesaa.weapon;
+
+import io.github.zombiesaa.components.ArmorTier;
+import io.github.zombiesaa.components.PerkType;
+import io.github.zombiesaa.components.PowerUpType;
+import io.github.zombiesaa.hud.HudManager;
+import io.github.zombiesaa.weapon.BurstSoundRules;
+import io.github.zombiesaa.weapon.ChainLightningBehavior;
+import io.github.zombiesaa.weapon.HeldFireCadence;
+import io.github.zombiesaa.weapon.ShotBehavior;
+import io.github.zombiesaa.weapon.ShotgunBehavior;
+import io.github.zombiesaa.weapon.WeaponFamily;
+import io.github.zombiesaa.weapon.WeaponContext;
+import io.github.zombiesaa.weapon.WeaponItemFactory;
+import io.github.zombiesaa.weapon.WeaponState;
+import io.github.zombiesaa.weapon.WeaponType;
+import io.github.zombiesaa.zombie.DamageReductionRules;
+import io.github.zombiesaa.zombie.InstaKillRules;
+import io.github.zombiesaa.zombie.ZombieKind;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
+import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import org.bukkit.Location;
+import org.bukkit.Particle;
+import org.bukkit.World;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Player;
+import org.bukkit.scheduler.BukkitTask;
+import org.bukkit.util.RayTraceResult;
+import org.bukkit.util.Vector;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+import io.github.zombiesaa.game.*;
+
+/**
+ * Split from {@code M3FeatureSelfTest} during the 2026-12-21 src cleanup;
+ * same assertions, same PASS accounting.
+ */
+public final class WeaponMechanicsSelfTest {
+
+    private static int passed = 0;
+
+    private static void check(final boolean ok, final String name) {
+        if (!ok) {
+            throw new AssertionError("FAIL: " + name);
+        }
+        passed++;
+    }
+
+    private static void eq(final long expected, final long actual, final String name) {
+        if (expected != actual) {
+            throw new AssertionError("FAIL: " + name + " (expected=" + expected + ", actual=" + actual + ")");
+        }
+        passed++;
+    }
+
+    private static void eq(final Object expected, final Object actual, final String name) {
+        if (!Objects.equals(expected, actual)) {
+            throw new AssertionError("FAIL: " + name + " (expected=" + expected + ", actual=" + actual + ")");
+        }
+        passed++;
+    }
+
+    private static void close(final double expected, final double actual, final String name) {
+        if (Math.abs(expected - actual) > 0.000001) {
+            throw new AssertionError("FAIL: " + name + " (expected=" + expected + ", actual=" + actual + ")");
+        }
+        passed++;
+    }
+
+    private static UUID id(final int n) {
+        return new UUID(0L, n);
+    }
+
+    private static void testQuickFireIntervals() {
+        final GamePlayer p = new GamePlayer(id(1), "Quick");
+        eq(500L, p.getFireIntervalMillis(WeaponType.PISTOL), "Pistol base interval 500");
+        check(p.grantPerk(PerkType.QUICK_FIRE), "grant Quick Fire");
+        eq(400L, p.getFireIntervalMillis(WeaponType.PISTOL), "Quick Fire Pistol 500 -> 400");
+        eq(160L, p.getFireIntervalMillis(WeaponType.RIFLE), "Quick Fire Rifle 200 -> 160");
+        eq(1120L, p.getFireIntervalMillis(WeaponType.SHOTGUN), "Quick Fire Shotgun 1400 -> 1120");
+        eq(400L, p.getFireIntervalMillis(WeaponType.GOLD_DIGGER), "Quick Fire Gold Digger 500 -> 400");
+        eq(200L, p.getFireIntervalMillis(WeaponType.GOLD_DIGGER_V), "Quick Fire Gold Digger V 250 -> 200");
+        eq(160L, p.getFireIntervalMillis(WeaponType.RAINBOW_RIFLE_III), "Quick Fire Rainbow III 200 -> 160");
+        eq(80L, p.getFireIntervalMillis(WeaponType.FLAMETHROWER), "Quick Fire Flamethrower 100 -> 80");
+        eq(500L, p.getFireIntervalMillis(WeaponType.KNIFE), "Quick Fire does not change melee interval");
+        eq(500L, p.getFireIntervalMillis(WeaponType.PUNCHER), "Quick Fire does not change Puncher interval");
+        eq(0L, p.getFireIntervalMillis(null), "null type interval is 0");
+
+        final WeaponState pistol = p.getWeapon(WeaponType.PISTOL);
+        eq(WeaponState.FireResult.FIRED, pistol.tryFire(1_000L, p.getFireIntervalMillis(WeaponType.PISTOL)),
+                "Pistol fires with Quick Fire interval");
+        eq(1_400L, pistol.getNextFireAtMillis(), "Quick Fire next fire is now + 400, not + 500");
+        eq(WeaponState.FireResult.COOLDOWN, pistol.tryFire(1_399L, 400L), "still in 400 ms cooldown");
+        eq(WeaponState.FireResult.FIRED, pistol.tryFire(1_400L, 400L), "fires at 400 ms boundary");
+    }
+
+    private static void testHotbarLayout() {
+        eq(0, HotbarLayout.MELEE_SLOT, "melee slot 1 -> index 0");
+        eq(1, HotbarLayout.FIRST_GUN_SLOT, "first gun slot 2 -> index 1");
+        eq(3, HotbarLayout.LAST_GUN_SLOT, "last gun slot 4 -> index 3");
+        eq(4, HotbarLayout.SKILL_SLOT, "skill slot 5 -> index 4");
+        eq(5, HotbarLayout.UNUSED_SLOT, "slot 6 -> index 5 unused");
+        eq(6, HotbarLayout.FIRST_PERK_SLOT, "first perk slot 7 -> index 6");
+        eq(8, HotbarLayout.LAST_PERK_SLOT, "last perk slot 9 -> index 8");
+        check(HotbarLayout.isWeaponSlot(0) && HotbarLayout.isWeaponSlot(1)
+                && HotbarLayout.isWeaponSlot(2) && HotbarLayout.isWeaponSlot(3), "0-3 are weapon slots");
+        check(!HotbarLayout.isWeaponSlot(4) && !HotbarLayout.isWeaponSlot(5)
+                && !HotbarLayout.isWeaponSlot(6), "4-6 are not weapon slots");
+        check(HotbarLayout.isGunSlot(1) && HotbarLayout.isGunSlot(2) && HotbarLayout.isGunSlot(3),
+                "indices 1-3 are gun slots");
+        check(!HotbarLayout.isGunSlot(0) && !HotbarLayout.isGunSlot(4), "0/4 are not gun slots");
+        check(HotbarLayout.isPerkSlot(6) && HotbarLayout.isPerkSlot(7) && HotbarLayout.isPerkSlot(8),
+                "indices 6-8 are perk slots");
+        check(!HotbarLayout.isPerkSlot(5) && !HotbarLayout.isPerkSlot(9), "5/9 are not perk slots");
+    }
+
+    private static void testWeaponCatalogUpgradeChains() {
+        eq(27, WeaponType.values().length, "27 weapon forms");
+        eq(10, WeaponFamily.values().length, "10 weapon families");
+        final Set<String> ids = new HashSet<>();
+        for (final WeaponType type : WeaponType.values()) {
+            check(ids.add(type.getId()), "unique weapon id " + type.getId());
+            eq(WeaponType.byId(type.getId()), type, "byId roundtrip " + type.getId());
+            check(type.getUpgradeLevel() >= 0, "upgrade level is non-negative " + type.getId());
+            if (type.isMelee()) {
+                check(!type.isFirearm(), "melee is not firearm " + type.getId());
+                check(type.isInfiniteAmmo(), "melee has infinite ammo " + type.getId());
+                eq(0, type.getMagazineSize(), "melee has no magazine " + type.getId());
+            }
+            if (type.isUpgradable()) {
+                eq(1500L, type.getUpgradeCost(), "upgrade cost 1500 for " + type.getId());
+                final WeaponType next = type.nextUpgrade();
+                check(next != null && next.getFamily() == type.getFamily(), "next upgrade same family " + type.getId());
+                eq(type.getUpgradeLevel() + 1, next.getUpgradeLevel(), "upgrade depth increments " + type.getId());
+            } else {
+                eq(0L, type.getUpgradeCost(), "non-upgradable cost 0 " + type.getId());
+                check(type.nextUpgrade() == null, "no next upgrade " + type.getId());
+            }
+        }
+        final Map<WeaponFamily, Integer> expectedForms = new EnumMap<>(WeaponFamily.class);
+        expectedForms.put(WeaponFamily.KNIFE, 1);
+        expectedForms.put(WeaponFamily.PISTOL, 2);
+        expectedForms.put(WeaponFamily.RIFLE, 2);
+        expectedForms.put(WeaponFamily.SHOTGUN, 2);
+        expectedForms.put(WeaponFamily.FLAMETHROWER, 2);
+        expectedForms.put(WeaponFamily.GOLD_DIGGER, 6);
+        expectedForms.put(WeaponFamily.PUNCHER, 2);
+        expectedForms.put(WeaponFamily.ZAPPER, 2);
+        expectedForms.put(WeaponFamily.RAINBOW_RIFLE, 4);
+        expectedForms.put(WeaponFamily.DOUBLE_BARREL_SHOTGUN, 4);
+        for (final Map.Entry<WeaponFamily, Integer> entry : expectedForms.entrySet()) {
+            eq(entry.getValue().intValue(), WeaponType.formsOf(entry.getKey()).size(),
+                    "form count " + entry.getKey().getId());
+            eq(WeaponType.formsOf(entry.getKey()).get(0), entry.getKey().getBaseType(),
+                    "base type is first form " + entry.getKey().getId());
+            eq(WeaponType.baseOf(entry.getKey()), entry.getKey().getBaseType(),
+                    "baseOf matches family " + entry.getKey().getId());
+        }
+        eq(WeaponFamily.GOLD_DIGGER.getBaseType(), WeaponType.GOLD_DIGGER, "Gold Digger family base");
+        eq(WeaponType.GOLD_DIGGER_V, WeaponType.GOLD_DIGGER.nextUpgrade().nextUpgrade().nextUpgrade()
+                .nextUpgrade().nextUpgrade(), "Gold Digger chain reaches V");
+        check(WeaponType.GOLD_DIGGER_V.isMaxUpgrade(), "Gold Digger V is max");
+        check(!WeaponType.GOLD_DIGGER_V.isUpgradable(), "Gold Digger V cannot upgrade");
+        check(WeaponType.RAINBOW_RIFLE_III.isMaxUpgrade(), "Rainbow III is max");
+        check(WeaponType.DOUBLE_BARREL_SHOTGUN_III.isMaxUpgrade(), "DBSG III is max");
+        check(WeaponType.KNIFE.isMaxUpgrade() == false && !WeaponType.KNIFE.isUpgradable(),
+                "Knife is simply non-upgradable");
+        long gdTotal = 0L;
+        for (WeaponType type = WeaponType.GOLD_DIGGER; type.isUpgradable(); type = type.nextUpgrade()) {
+            gdTotal += type.getUpgradeCost();
+        }
+        eq(7500L, gdTotal, "Gold Digger I-V totals 7500 G");
+        eq(ShotBehavior.PUNCHER, WeaponType.PUNCHER.getShotBehavior(), "Puncher behavior");
+        eq(3, WeaponType.PUNCHER.getSpecialTargets(), "Puncher base 3 targets");
+        eq(5, WeaponType.PUNCHER_UPGRADED.getSpecialTargets(), "Upgraded Puncher 5 targets");
+        eq(5000L, WeaponType.PUNCHER.getSpecialCooldownMillis(), "Puncher base 5s special cooldown");
+        eq(3000L, WeaponType.PUNCHER_UPGRADED.getSpecialCooldownMillis(), "Upgraded Puncher 3s special cooldown");
+        eq(4, WeaponType.ZAPPER.getSpecialTargets(), "Zapper base 4 total targets");
+        eq(5, WeaponType.ZAPPER_ULTIMATE.getSpecialTargets(), "Ultimate Zapper 5 total targets");
+        eq(ShotBehavior.CHAIN_LIGHTNING, WeaponType.ZAPPER.getShotBehavior(), "Zapper chain behavior");
+    }
+
+    private static GameSession running(final GamePlayer... players) {
+        final GameSession session = new GameSession("aa", players);
+        check(session.markRunning(), "session becomes RUNNING");
+        return session;
+    }
+
+    private static void testMultiShotAmmoModel() {
+        eq(3, WeaponType.RAINBOW_RIFLE.getPellets(), "unawakened Rainbow fires the Wiki's 3-round burst");
+        eq(ShotBehavior.MULTI_HITSCAN, WeaponType.RAINBOW_RIFLE.getShotBehavior(),
+                "unawakened Rainbow uses burst hitscan");
+        eq(3, WeaponType.RAINBOW_RIFLE.getAmmoPerTrigger(),
+                "unawakened Rainbow burst delivers 3 projectiles (one round each at fire time)");
+        eq(4, WeaponType.RAINBOW_RIFLE_I.getPellets(), "Rainbow I upgraded burst is 4 rounds");
+        eq(4, WeaponType.RAINBOW_RIFLE_II.getPellets(), "Rainbow II upgraded burst is 4 rounds");
+        eq(4, WeaponType.RAINBOW_RIFLE_III.getPellets(), "Rainbow III upgraded burst is 4 rounds");
+        eq(ShotBehavior.MULTI_HITSCAN, WeaponType.RAINBOW_RIFLE_I.getShotBehavior(),
+                "Rainbow I uses burst hitscan");
+        eq(4, WeaponType.RAINBOW_RIFLE_I.getAmmoPerTrigger(), "Rainbow I burst delivers 4 projectiles");
+        eq(4, WeaponType.RAINBOW_RIFLE_II.getAmmoPerTrigger(), "Rainbow II burst delivers 4 projectiles");
+        eq(4, WeaponType.RAINBOW_RIFLE_III.getAmmoPerTrigger(), "Rainbow III burst delivers 4 projectiles");
+        eq(2, WeaponType.PISTOL_ULTIMATE.getPellets(), "Ultimate Pistol fires 2 rounds");
+        eq(2, WeaponType.PISTOL_ULTIMATE.getAmmoPerTrigger(), "Ultimate Pistol double shot delivers 2 projectiles");
+        eq(1, WeaponType.SHOTGUN.getPellets() > 1 ? WeaponType.SHOTGUN.getAmmoPerTrigger() : -1,
+                "Shotgun 10 pellets still cost one shell");
+
+        final WeaponState ultPistol = new WeaponState(WeaponType.PISTOL_ULTIMATE);
+        eq(14, ultPistol.getAmmoInMagazine(), "Ultimate Pistol starts 14");
+        eq(WeaponState.FireResult.FIRED, ultPistol.tryFire(1_000L, 400L), "Ultimate Pistol fires");
+        eq(13, ultPistol.getAmmoInMagazine(), "Ultimate Pistol first round consumed");
+        // 2026-12-19: every projectile consumes one round at fire time, so the
+        // follow-up round is taken individually rather than up front.
+        eq(1, ultPistol.consumeAmmo(1), "Ultimate Pistol second projectile consumes one round");
+        eq(12, ultPistol.getAmmoInMagazine(), "Ultimate Pistol double shot spent 2 rounds one by one");
+        eq(WeaponState.FireResult.COOLDOWN, ultPistol.tryFire(1_399L, 400L),
+                "Ultimate Pistol cooldown still applies to the trigger pull");
+        eq(12, ultPistol.getAmmoInMagazine(), "COOLDOWN double shot consumes no ammo");
+
+        final WeaponState rainbowBase = new WeaponState(WeaponType.RAINBOW_RIFLE);
+        eq(30, rainbowBase.getAmmoInMagazine(), "Rainbow base starts 30");
+        eq(WeaponState.FireResult.FIRED, rainbowBase.tryFire(0L, 250L), "Rainbow base 3-round burst fires");
+        eq(1, rainbowBase.consumeAmmo(1), "Rainbow base follow-up 1 consumes one round");
+        eq(1, rainbowBase.consumeAmmo(1), "Rainbow base follow-up 2 consumes one round");
+        eq(27, rainbowBase.getAmmoInMagazine(), "Rainbow base 3-round burst costs 3 rounds");
+        eq(27, rainbowBase.consumeAmmo(27), "Rainbow base can be drained to zero");
+        eq(0, rainbowBase.getAmmoInMagazine(), "Rainbow base magazine never negative");
+
+        final WeaponState rainbowIII = new WeaponState(WeaponType.RAINBOW_RIFLE_III);
+        eq(42, rainbowIII.getAmmoInMagazine(), "Rainbow III starts 42");
+        eq(WeaponState.FireResult.FIRED, rainbowIII.tryFire(0L, 200L), "Rainbow III burst fires");
+        eq(1, rainbowIII.consumeAmmo(1), "Rainbow III follow-up 1 consumes one round");
+        eq(1, rainbowIII.consumeAmmo(1), "Rainbow III follow-up 2 consumes one round");
+        eq(1, rainbowIII.consumeAmmo(1), "Rainbow III follow-up 3 consumes one round");
+        eq(38, rainbowIII.getAmmoInMagazine(), "Rainbow III 4-round burst costs 4 rounds");
+
+        final WeaponState rainbowII = new WeaponState(WeaponType.RAINBOW_RIFLE_II);
+        eq(39, rainbowII.getAmmoInMagazine(), "Rainbow II starts 39");
+        eq(WeaponState.FireResult.FIRED, rainbowII.tryFire(0L, 200L), "Rainbow II burst fires");
+        eq(1, rainbowII.consumeAmmo(1), "Rainbow II follow-up 1 consumes one round");
+        eq(1, rainbowII.consumeAmmo(1), "Rainbow II follow-up 2 consumes one round");
+        eq(1, rainbowII.consumeAmmo(1), "Rainbow II follow-up 3 consumes one round");
+        eq(35, rainbowII.getAmmoInMagazine(), "Rainbow II 4-round burst costs 4 rounds");
+        eq(32, rainbowII.consumeAmmo(32), "Rainbow II can be drained to three rounds");
+        eq(WeaponState.FireResult.FIRED, rainbowII.tryFire(200L, 200L), "partial Rainbow II burst fires");
+        eq(1, rainbowII.consumeAmmo(1), "partial Rainbow II follow-up 1 consumes its last extra round");
+        eq(1, rainbowII.consumeAmmo(1), "partial Rainbow II follow-up 2 consumes the last round");
+        eq(0, rainbowII.consumeAmmo(1), "partial Rainbow II stops the burst when the magazine is empty");
+        eq(0, rainbowII.getAmmoInMagazine(), "partial Rainbow II never makes magazine negative");
+
+        final WeaponState partial = new WeaponState(WeaponType.RAINBOW_RIFLE_I);
+        eq(33, partial.consumeAmmo(33), "consumeAmmo can drain to three rounds");
+        eq(3, partial.getAmmoInMagazine(), "Rainbow I left with 3 rounds");
+        eq(WeaponState.FireResult.FIRED, partial.tryFire(0L, 200L), "partial burst still fires");
+        eq(1, partial.consumeAmmo(1), "partial burst follow-up 1 consumes one round");
+        eq(1, partial.consumeAmmo(1), "partial burst follow-up 2 consumes one round");
+        eq(0, partial.consumeAmmo(1), "partial burst stops at the empty magazine");
+        eq(0, partial.getAmmoInMagazine(), "partial burst never makes magazine negative");
+        eq(0, partial.consumeAmmo(5), "no extra ammo consumed from an empty magazine");
+        eq(0, new WeaponState(WeaponType.KNIFE).consumeAmmo(5), "infinite Knife ignores consumeAmmo");
+        eq(0, new WeaponState(WeaponType.PISTOL).consumeAmmo(-1), "negative consumeAmmo is a no-op");
+    }
+
+    private static void testHeldFireCadence() {
+        // A tick boundary that arrives just after the logical due time must not
+        // restart the cooldown from the late tick, otherwise a 100/200 ms gun
+        // would drift to 150/250 ms while held.
+        eq(1_000L, HeldFireCadence.logicalFireTime(1_030L, 1_000L, 200L),
+                "held shot 30 ms late keeps its logical due timestamp");
+        eq(1_000L, HeldFireCadence.logicalFireTime(1_000L, 1_000L, 200L),
+                "held shot exactly due uses the due timestamp");
+        eq(1_200L, HeldFireCadence.logicalFireTime(1_200L, 1_000L, 200L),
+                "held shot one full interval late restarts from now (no catch-up double)");
+        eq(1_400L, HeldFireCadence.logicalFireTime(1_400L, 1_000L, 200L),
+                "more than one interval overdue restarts from now (after reload)");
+        eq(500L, HeldFireCadence.logicalFireTime(500L, Long.MIN_VALUE, 200L),
+                "never-fired weapon starts from now");
+        eq(500L, HeldFireCadence.logicalFireTime(500L, 700L, 200L),
+                "future due time returns now instead of firing early");
+        eq(1_030L, HeldFireCadence.logicalFireTime(1_030L, 1_000L, 0L),
+                "zero interval never rewinds");
+
+        // Simulate short-held auto fire on 50 ms ticks: 200 ms cadence must
+        // yield 5 shots per second, not the 4/s that late tick restamping
+        // would produce.
+        final WeaponState rifle = new WeaponState(WeaponType.RAINBOW_RIFLE_I);
+        long due = rifle.getNextFireAtMillis();
+        long now = 17L;
+        check(rifle.tryFire(now, 200L) == WeaponState.FireResult.FIRED, "held simulation starts with a click");
+        eq(3, consumeOneByOne(rifle, 3), "held simulation pays Rainbow I's other three rounds one by one");
+        due = rifle.getNextFireAtMillis();
+        long first = now;
+        int shots = 1;
+        for (long tick = now + 50L; tick <= now + 1_000L; tick += 50L) {
+            if (due > tick) {
+                continue;
+            }
+            final long fireAt = HeldFireCadence.logicalFireTime(tick, due, 200L);
+            if (rifle.tryFire(fireAt, 200L) == WeaponState.FireResult.FIRED) {
+                shots++;
+                eq(3, consumeOneByOne(rifle, 3), "each held burst pays its other three rounds one by one");
+                due = rifle.getNextFireAtMillis();
+            }
+        }
+        // Rainbow I has 36 rounds and pays 4 per burst: 9 bursts fit.
+        // Over one second at 200 ms cadence: t=0, 200, 400, 600, 800, 1000 = 6.
+        eq(6, shots, "held Rainbow I on 50 ms ticks fires at full 5/s cadence");
+        eq(12, rifle.getAmmoInMagazine(), "six held Rainbow I bursts cost 24 rounds");
+        eq(first + 1_200L, due, "logical cadence does not drift with tick boundaries");
+    }
+
+    /**
+     * 2026-12-19 per-projectile ammo: a burst spends one round per projectile at
+     * fire time, so simulations pop rounds individually instead of bulk-consuming
+     * {@code ammoPerTrigger - 1}.
+     */
+    private static int consumeOneByOne(final WeaponState state, final int rounds) {
+        int consumed = 0;
+        for (int i = 0; i < rounds; i++) {
+            if (state.consumeAmmo(1) != 1) {
+                break;
+            }
+            consumed++;
+        }
+        return consumed;
+    }
+
+    /**
+     * Gun swapping must work: the shoot cooldown is per weapon form, never a
+     * single shared cooldown. Firing the Shotgun (1.4 s) must not block an
+     * immediate Rifle/Pistol shot; each gun's own interval still applies to
+     * that gun.
+     */
+    private static void testPerWeaponCooldownIndependence() {
+        final GamePlayer p = new GamePlayer(id(30), "Swapper");
+        final WeaponState pistol = p.getWeapon(WeaponType.PISTOL);
+        final WeaponState rifle = p.getWeapon(WeaponType.RIFLE);
+        final WeaponState shotgun = p.getWeapon(WeaponType.SHOTGUN);
+        check(pistol != rifle && rifle != shotgun && pistol != shotgun,
+                "base guns have distinct WeaponState instances");
+
+        eq(WeaponState.FireResult.FIRED, shotgun.tryFire(10_000L, p.getFireIntervalMillis(WeaponType.SHOTGUN)),
+                "Shotgun fires at t=10000");
+        eq(WeaponState.FireResult.FIRED, rifle.tryFire(10_050L, p.getFireIntervalMillis(WeaponType.RIFLE)),
+                "Rifle fires 50 ms after Shotgun (swap is not blocked by Shotgun's 1.4 s cooldown)");
+        eq(WeaponState.FireResult.FIRED, pistol.tryFire(10_100L, p.getFireIntervalMillis(WeaponType.PISTOL)),
+                "Pistol fires 100 ms after Shotgun (swap is not blocked)");
+        eq(WeaponState.FireResult.COOLDOWN,
+                shotgun.tryFire(10_500L, p.getFireIntervalMillis(WeaponType.SHOTGUN)),
+                "Shotgun is still on its own 1.4 s cooldown");
+        eq(WeaponState.FireResult.FIRED, rifle.tryFire(10_250L, p.getFireIntervalMillis(WeaponType.RIFLE)),
+                "Rifle fires again after its own 200 ms interval");
+        eq(WeaponState.FireResult.COOLDOWN,
+                rifle.tryFire(10_400L, p.getFireIntervalMillis(WeaponType.RIFLE)),
+                "Rifle is still cooling down 150 ms after its last shot");
+        eq(WeaponState.FireResult.FIRED, shotgun.tryFire(11_400L, p.getFireIntervalMillis(WeaponType.SHOTGUN)),
+                "Shotgun fires again at its own 1.4 s boundary");
+        eq(WeaponState.FireResult.FIRED, pistol.tryFire(10_600L, p.getFireIntervalMillis(WeaponType.PISTOL)),
+                "Pistol fires again after its own 500 ms interval");
+
+        // Reloading one gun must not stop another gun from firing either.
+        check(rifle.beginReload(11_500L), "Rifle starts reloading");
+        eq(WeaponState.FireResult.FIRED, pistol.tryFire(11_500L, p.getFireIntervalMillis(WeaponType.PISTOL)),
+                "Pistol fires while Rifle is reloading");
+        eq(WeaponState.FireResult.RELOADING,
+                rifle.tryFire(11_600L, p.getFireIntervalMillis(WeaponType.RIFLE)),
+                "Rifle itself is reloading");
+    }
+
+    private static void testPureUpgradePurchases() {
+        final GamePlayer a = new GamePlayer(id(20), "Upgrader");
+        final GamePlayer b = new GamePlayer(id(21), "Bystander");
+        final GameSession countdown = new GameSession("aa", a);
+        eq(GameSession.UpgradeOutcome.NOT_RUNNING,
+                countdown.tryUpgradeWeapon(a.getUuid(), WeaponType.PISTOL).outcome(),
+                "upgrade refused in COUNTDOWN");
+        eq(0L, a.getGold(), "refused upgrade charges nothing");
+
+        final GameSession s = running(a, b);
+        eq(GameSession.UpgradeOutcome.INVALID, s.tryUpgradeWeapon(a.getUuid(), null).outcome(),
+                "null weapon is invalid");
+        eq(GameSession.UpgradeOutcome.UNKNOWN_PLAYER, s.tryUpgradeWeapon(id(999), WeaponType.PISTOL).outcome(),
+                "unknown player upgrade is refused");
+        eq(GameSession.UpgradeOutcome.NOT_UPGRADABLE, s.tryUpgradeWeapon(a.getUuid(), WeaponType.KNIFE).outcome(),
+                "Knife has no upgrade");
+        eq(GameSession.UpgradeOutcome.INSUFFICIENT_GOLD,
+                s.tryUpgradeWeapon(a.getUuid(), WeaponType.PISTOL).outcome(), "0 gold cannot upgrade");
+        check(a.getWeapon(WeaponType.PISTOL_ULTIMATE).getType() == WeaponType.PISTOL_ULTIMATE,
+                "failed upgrade does not lose later state");
+
+        a.addGold(1500L);
+        final GameSession.UpgradeResult pistol = s.tryUpgradeWeapon(a.getUuid(), WeaponType.PISTOL);
+        eq(GameSession.UpgradeOutcome.UPGRADED, pistol.outcome(), "Pistol base upgrades");
+        eq(WeaponType.PISTOL, pistol.previous(), "upgrade echoes previous form");
+        eq(WeaponType.PISTOL_ULTIMATE, pistol.upgraded(), "Pistol -> Ultimate Pistol");
+        eq(1500L, pistol.cost(), "upgrade costs 1500");
+        eq(0L, a.getGold(), "upgrade deducts 1500");
+        eq(0L, pistol.remainingGold(), "result remaining gold 0");
+        eq(WeaponType.PISTOL_ULTIMATE, a.getWeapon(WeaponType.PISTOL_ULTIMATE).getType(),
+                "player owns upgraded form state");
+        eq(14L, a.getWeapon(WeaponType.PISTOL_ULTIMATE).getAmmoInMagazine(), "Ultimate Pistol starts 14/450");
+        eq(450L, a.getWeapon(WeaponType.PISTOL_ULTIMATE).getReserveAmmo(), "Ultimate Pistol reserve 450");
+        eq(10L, a.getWeapon(WeaponType.PISTOL).getAmmoInMagazine(), "old Pistol state untouched");
+        eq(WeaponType.PISTOL, b.getPistol().getType(), "other player's pistol unchanged");
+        eq(0L, b.getGold(), "other player not charged");
+
+        final GameSession.UpgradeResult maxed = s.tryUpgradeWeapon(a.getUuid(), WeaponType.PISTOL_ULTIMATE);
+        eq(GameSession.UpgradeOutcome.MAX_TIER, maxed.outcome(), "Ultimate Pistol is max tier");
+        eq(0L, maxed.cost(), "max tier reports 0 cost");
+        eq(0L, a.getGold(), "max tier refusal charges nothing");
+        final GameSession.UpgradeResult broke = s.tryUpgradeWeapon(a.getUuid(), WeaponType.PISTOL);
+        eq(GameSession.UpgradeOutcome.INSUFFICIENT_GOLD, broke.outcome(), "second Pistol upgrade needs gold");
+        eq(1500L, broke.cost(), "insufficient result reports 1500");
+
+        a.addGold(7500L);
+        WeaponType current = WeaponType.GOLD_DIGGER;
+        for (final WeaponType expected : List.of(WeaponType.GOLD_DIGGER_I, WeaponType.GOLD_DIGGER_II,
+                WeaponType.GOLD_DIGGER_III, WeaponType.GOLD_DIGGER_IV, WeaponType.GOLD_DIGGER_V)) {
+            final GameSession.UpgradeResult step = s.tryUpgradeWeapon(a.getUuid(), current);
+            eq(GameSession.UpgradeOutcome.UPGRADED, step.outcome(), "Gold Digger step to " + expected.getId());
+            eq(expected, step.upgraded(), "Gold Digger upgrade target " + expected.getId());
+            current = expected;
+        }
+        eq(0L, a.getGold(), "Gold Digger I-V consumed exactly 7500 G");
+        eq(GameSession.UpgradeOutcome.MAX_TIER,
+                s.tryUpgradeWeapon(a.getUuid(), WeaponType.GOLD_DIGGER_V).outcome(),
+                "Gold Digger V is max");
+        check(a.getOwnedWeaponStates().stream().anyMatch(st -> st.getType() == WeaponType.GOLD_DIGGER_V),
+                "owned states include Gold Digger V");
+        eq(25L, a.getWeapon(WeaponType.GOLD_DIGGER_V).getAmmoInMagazine(), "GD V state 25/250");
+        eq(250L, a.getWeapon(WeaponType.GOLD_DIGGER_V).getReserveAmmo(), "GD V reserve 250");
+    }
+
+    private static void testPuncherSpecialCooldown() {
+        final GamePlayer p = new GamePlayer(id(30), "Punch");
+        check(p.isSpecialReady(WeaponFamily.PUNCHER, 0L), "Puncher special ready initially");
+        check(p.tryUseSpecial(WeaponFamily.PUNCHER, 1_000L, 5_000L), "first Puncher special accepted");
+        check(!p.isSpecialReady(WeaponFamily.PUNCHER, 1_000L), "not ready immediately after use");
+        eq(5_000L, p.getSpecialCooldownRemainingMillis(WeaponFamily.PUNCHER, 1_000L),
+                "Puncher special remaining 5000 at use time");
+        eq(1L, p.getSpecialCooldownRemainingMillis(WeaponFamily.PUNCHER, 5_999L),
+                "Puncher special 1 ms before deadline");
+        check(!p.tryUseSpecial(WeaponFamily.PUNCHER, 5_999L, 5_000L), "second Puncher special refused at 5999");
+        check(p.isSpecialReady(WeaponFamily.PUNCHER, 6_000L), "Puncher special ready at deadline");
+        check(p.tryUseSpecial(WeaponFamily.PUNCHER, 6_000L, 5_000L), "Puncher special accepted at deadline");
+        eq(0L, p.getSpecialCooldownRemainingMillis(WeaponFamily.PUNCHER, 11_000L),
+                "expired Puncher special remaining 0");
+        check(p.isSpecialReady(WeaponFamily.ZAPPER, 1_000L), "other families have independent special cooldown");
+        eq(0L, p.getSpecialCooldownRemainingMillis(null, 1_000L), "null family remaining 0");
+        check(!p.tryUseSpecial(null, 1_000L, 5_000L), "null family special refused");
+        check(!p.tryUseSpecial(WeaponFamily.PUNCHER, 20_000L, -1L), "negative cooldown refused");
+        check(p.isSpecialReady(WeaponFamily.PUNCHER, 11_000L), "negative-cooldown refusal leaves ready state");
+    }
+
+    private static void testShotgunPelletLedger() {
+        // 20 HP target, non-crit pellet 4.5 dmg / 8 G: the fifth pellet kills, so
+        // only 5 of the 10 pellets land (40 G) and every later pellet is void.
+        final ShotgunPelletLedger ledger = new ShotgunPelletLedger();
+        final UUID target = id(101);
+        for (int pellet = 1; pellet <= 5; pellet++) {
+            check(ledger.recordHit(target, "Alien", 20.0, 4.5, 8L),
+                    "pellet " + pellet + " lands on a 20 HP target");
+        }
+        eq(5, ledger.landedPellets(), "five pellets land before the 20 HP kill");
+        eq(40L, ledger.totalGold(), "five landed pellets pay 5 x 8 = 40 G");
+        eq(1, ledger.targets().size(), "one target recorded");
+        check(ledger.targets().get(0).killed(), "20 HP target is killed by the fifth pellet");
+        eq(5, ledger.targets().get(0).pelletsHit(), "target records five landed pellets");
+        close(22.5, ledger.targets().get(0).damage(), "target takes 5 x 4.5 = 22.5 damage");
+        for (int pellet = 6; pellet <= 10; pellet++) {
+            check(!ledger.recordHit(target, "Alien", 20.0, 4.5, 8L),
+                    "pellet " + pellet + " is void after the kill");
+        }
+        eq(40L, ledger.totalGold(), "void pellets add no gold");
+        eq(5, ledger.landedPellets(), "void pellets are not counted as landed");
+
+        // Critical pellet 6.75 dmg / 12 G on the same 20 HP target: the third
+        // pellet kills, so only 3 land for 36 G.
+        final ShotgunPelletLedger crit = new ShotgunPelletLedger();
+        final UUID critTarget = id(102);
+        check(crit.recordHit(critTarget, "Eye Hunter", 20.0, 6.75, 12L), "crit pellet 1 lands");
+        check(crit.recordHit(critTarget, "Eye Hunter", 20.0, 6.75, 12L), "crit pellet 2 lands");
+        check(crit.recordHit(critTarget, "Eye Hunter", 20.0, 6.75, 12L), "crit pellet 3 kills");
+        check(!crit.recordHit(critTarget, "Eye Hunter", 20.0, 6.75, 12L), "crit pellet 4 is void");
+        eq(36L, crit.totalGold(), "three crit pellets pay 3 x 12 = 36 G");
+        eq(3, crit.landedPellets(), "three crit pellets land");
+        check(crit.targets().get(0).killed(), "crit target is killed");
+
+        // Two separate 20 HP targets each soak five pellets -> 10 landed, 80 G.
+        final ShotgunPelletLedger multi = new ShotgunPelletLedger();
+        final UUID a = id(103);
+        final UUID b = id(104);
+        for (int pellet = 0; pellet < 5; pellet++) {
+            check(multi.recordHit(a, "Alien", 20.0, 4.5, 8L), "target A pellet " + pellet + " lands");
+            check(multi.recordHit(b, "Space Grunt", 20.0, 4.5, 8L), "target B pellet " + pellet + " lands");
+        }
+        eq(10, multi.landedPellets(), "two targets soak ten pellets total");
+        eq(80L, multi.totalGold(), "two targets pay 10 x 8 = 80 G");
+        eq(2, multi.targets().size(), "two targets recorded");
+
+        // Nothing hit -> no gold, empty ledger.
+        final ShotgunPelletLedger empty = new ShotgunPelletLedger();
+        check(empty.isEmpty(), "empty ledger reports empty");
+        eq(0L, empty.totalGold(), "no hits pay no gold");
+        eq(0, empty.landedPellets(), "no hits land no pellets");
+        check(empty.targets().isEmpty(), "no hits record no targets");
+
+        // A pellet on an already-dead (health <= 0) target is void from the start.
+        final ShotgunPelletLedger dead = new ShotgunPelletLedger();
+        check(!dead.recordHit(id(105), "Corpse", 0.0, 4.5, 8L),
+                "zero-health target has no landing pellet");
+        eq(0L, dead.totalGold(), "zero-health target pays nothing");
+        check(dead.isEmpty(), "zero-health target is not recorded");
+    }
+
+    /**
+     * task-50: the persistent reloading actionbar is red bold
+     * {@code RELOADING} (§c§l) and nothing else.
+     */
+    private static void testReloadActionBarComponent() {
+        final Component bar = HudManager.reloadingActionBar();
+        eq("RELOADING", PlainTextComponentSerializer.plainText().serialize(bar),
+                "reloading actionbar plain text is exactly RELOADING");
+        eq(NamedTextColor.RED, bar.color(), "reloading actionbar is red (§c)");
+        eq(TextDecoration.State.TRUE, bar.decoration(TextDecoration.BOLD),
+                "reloading actionbar is bold (§l)");
+        eq("\u00a7c\u00a7lRELOADING", LegacyComponentSerializer.legacySection().serialize(bar),
+                "reloading actionbar serialises to red bold §c§lRELOADING");
+    }
+
+    public static void main(final String[] args) throws Exception {
+        testQuickFireIntervals();
+        testHotbarLayout();
+        testWeaponCatalogUpgradeChains();
+        testMultiShotAmmoModel();
+        testHeldFireCadence();
+        testPerWeaponCooldownIndependence();
+        testPureUpgradePurchases();
+        testPuncherSpecialCooldown();
+        testShotgunPelletLedger();
+        testReloadActionBarComponent();
+        System.out.println("WEAPON_MECHANICS_SELFTEST_PASS=" + passed);
+    }
+}
