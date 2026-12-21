@@ -61,6 +61,17 @@ public final class GameListener implements Listener {
     }
 
     /**
+     * 2026-12-21 20:4x user: "限制da bomb和the old one的跳跃能力". Paper fires
+     * this right before {@code jumpFromGround()}; the manager cancels it only
+     * for tracked Da Bomb / The Old One (baby-zombie bodies that otherwise hop
+     * up 1-block ledges).
+     */
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onEntityJump(final com.destroystokyo.paper.event.entity.EntityJumpEvent event) {
+        gameManager.handleEntityJump(event);
+    }
+
+    /**
      * 2026-12-20 15:5x "检查巨人 铁傀儡是否做好了索敌": the tracked Giant kinds
      * and Iron Golem must always target the nearest living player. Their own
      * vanilla target selectors (Iron Golem's NearestAttackableTargetGoal&lt;Mob&gt;)

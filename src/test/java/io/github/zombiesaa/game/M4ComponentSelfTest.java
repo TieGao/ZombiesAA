@@ -7,6 +7,7 @@ import io.github.zombiesaa.components.ComponentType;
 import io.github.zombiesaa.components.LuckyChestClaimRules;
 import io.github.zombiesaa.components.LuckyReward;
 import io.github.zombiesaa.components.PerkType;
+import io.github.zombiesaa.components.PowerUpPickupFeedback;
 import io.github.zombiesaa.components.PowerUpScheduleRules;
 import io.github.zombiesaa.components.PowerUpType;
 import io.github.zombiesaa.components.SkillType;
@@ -22,6 +23,7 @@ import io.github.zombiesaa.map.VendingInteractionRules;
 import io.github.zombiesaa.weapon.WeaponState;
 import io.github.zombiesaa.weapon.WeaponFamily;
 import io.github.zombiesaa.weapon.WeaponType;
+import io.github.zombiesaa.i18n.TextLang;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -108,6 +110,7 @@ public final class M4ComponentSelfTest {
         testWeaponPurchase();
         testPowerUps();
         testPowerUpSchedule();
+        testPowerUpPickupFeedback();
         testTeamServices();
         testDeadTeammatesAndTeamMachine();
         testMapLoaderComponents();
@@ -2489,5 +2492,59 @@ public final class M4ComponentSelfTest {
                 "dropsForRound with shoppingPattern 4 rejected");
         expectThrows(IllegalArgumentException.class, () -> PowerUpScheduleRules.rollPattern(null),
                 "rollPattern(null) rejected");
+    }
+
+    /**
+     * task-41: pickup feedback table (per-type sound + bilingual subtitle).
+     * Pure-JDK assertions so the values are locked without a running server.
+     */
+    private static void testPowerUpPickupFeedback() {
+        // Insta Kill: exact user cue, category HOSTILE, pitch kept as 0.0f.
+        final PowerUpPickupFeedback.Feedback insta = PowerUpPickupFeedback.soundFor(PowerUpType.INSTA_KILL);
+        eq("ENTITY_ZOMBIE_HORSE_DEATH", insta.soundKey(), "insta kill pickup sound");
+        eq("HOSTILE", insta.category(), "insta kill pickup category");
+        eq(1.0, insta.volume(), "insta kill pickup volume 1.0");
+        eq(0.0, insta.pitch(), "insta kill pickup pitch 0.0 (clamped to 0.5 by server)");
+        eq(0.0f, PowerUpPickupFeedback.INSTA_KILL_PITCH, "insta kill pitch constant is 0.0f");
+
+        final PowerUpPickupFeedback.Feedback maxAmmo = PowerUpPickupFeedback.soundFor(PowerUpType.MAX_AMMO);
+        eq("ENTITY_WOLF_SHAKE", maxAmmo.soundKey(), "max ammo pickup sound");
+        eq("NEUTRAL", maxAmmo.category(), "max ammo pickup category");
+        eq(1.7, maxAmmo.pitch(), "max ammo pickup pitch 1.7");
+
+        final PowerUpPickupFeedback.Feedback carpenter = PowerUpPickupFeedback.soundFor(PowerUpType.CARPENTER);
+        eq("BLOCK_ANVIL_USE", carpenter.soundKey(), "carpenter pickup sound");
+        eq("NEUTRAL", carpenter.category(), "carpenter pickup category");
+        eq(0.5, carpenter.pitch(), "carpenter pickup pitch 0.5");
+
+        final PowerUpPickupFeedback.Feedback shopping = PowerUpPickupFeedback.soundFor(PowerUpType.SHOPPING_SPREE);
+        eq("ENTITY_HORSE_ARMOR", shopping.soundKey(), "shopping spree pickup sound");
+        eq("NEUTRAL", shopping.category(), "shopping spree pickup category");
+        eq(0.5, shopping.pitch(), "shopping spree pickup pitch 0.5");
+
+        final PowerUpPickupFeedback.Feedback doubleGold = PowerUpPickupFeedback.soundFor(PowerUpType.DOUBLE_GOLD);
+        eq("ENTITY_HORSE_ARMOR", doubleGold.soundKey(), "double gold pickup sound");
+        eq("NEUTRAL", doubleGold.category(), "double gold pickup category");
+        eq(0.5, doubleGold.pitch(), "double gold pickup pitch 0.5");
+
+        // Bonus Gold keeps the historical level-up chime (not in the user's list).
+        final PowerUpPickupFeedback.Feedback bonus = PowerUpPickupFeedback.soundFor(PowerUpType.BONUS_GOLD);
+        eq("ENTITY_PLAYER_LEVELUP", bonus.soundKey(), "bonus gold pickup sound unchanged");
+        eq("PLAYERS", bonus.category(), "bonus gold pickup category unchanged");
+
+        eq(null, PowerUpPickupFeedback.soundFor(null), "null power-up has no pickup sound");
+        eq(250L, PowerUpPickupFeedback.SUBTITLE_FADE_IN_MILLIS, "subtitle fade-in 250ms");
+        eq(1_500L, PowerUpPickupFeedback.SUBTITLE_STAY_MILLIS, "subtitle stay 1500ms");
+        eq(250L, PowerUpPickupFeedback.SUBTITLE_FADE_OUT_MILLIS, "subtitle fade-out 250ms");
+
+        // Bilingual subtitle wording with the final Chinese name catalog.
+        eq("捡到了 瞬间击杀", PowerUpPickupFeedback.subtitle(PowerUpType.INSTA_KILL, TextLang.ZH),
+                "insta kill subtitle zh");
+        eq("Picked up Insta Kill", PowerUpPickupFeedback.subtitle(PowerUpType.INSTA_KILL, TextLang.EN),
+                "insta kill subtitle en");
+        eq("捡到了 额外金钱", PowerUpPickupFeedback.subtitle(PowerUpType.BONUS_GOLD, TextLang.ZH),
+                "bonus gold subtitle zh");
+        eq("捡到了 购物狂潮", PowerUpPickupFeedback.subtitle(PowerUpType.SHOPPING_SPREE, TextLang.ZH),
+                "shopping spree subtitle zh");
     }
 }

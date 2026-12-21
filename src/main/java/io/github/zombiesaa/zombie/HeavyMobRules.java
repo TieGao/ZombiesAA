@@ -132,4 +132,89 @@ public final class HeavyMobRules {
         final double scale = StrengthRules.IRON_GOLEM_KNOCKBACK_XZ / length;
         return new Velocity(dx * scale, StrengthRules.IRON_GOLEM_KNOCKBACK_Y, dz * scale);
     }
+
+    // ------------------------------------------------------------------
+    // Giant spawn clearance (task-36: east-window wedge)
+    // ------------------------------------------------------------------
+    //
+    // 2026-12-21 19:33 user feedback: a Giant stays stuck by the Park
+    // Entrance east window `win_parkentrance_e1`. Root cause (live RCON +
+    // decoded map evidence): `ZombieManager.pickGiantSpawnLocation` only
+    // validated the 1x2 feet/head column for a 3.6 x 10.8 Giant. Around the
+    // plaza spawn point (10,71,12) +/- 1, the jitter columns at x=10.5/11.5
+    // put the Giant's hitbox inside the east window's overhead barrier box
+    // (barrier + red_terracotta/red_wool at x=12..17, y=74..86, z=7..16):
+    // the Giant spawned wedged (live sample: Motion 0 at (10.80,71,13.20)
+    // for its whole 128.7 s lifetime) or suffocated in the red blocks
+    // (live log: `suffocated in a wall` at (11.20,71,11.99)). The hall floor
+    // at x>=9 is y=71 while x=7..8 is the raised y=72 terrace, so the gap
+    // between terrace and window box is only 3.0 blocks wide - narrower than
+    // the Giant's 3.6-block hitbox.
+    //
+    // The helper below is pure JDK: the runtime supplies a probe returning
+    // the highest collision-box top (world Y) of a block, or
+    // NEGATIVE_INFINITY when the block has no collision shape. A collision
+    // only blocks the spawn when it rises more than the Giant's step height
+    // (1.0, set on spawn in ZombieManager) above its feet: the 1-block
+    // terrace at x=7..8 and floor slabs/carpets are steppable, the window's
+    // barrier/red blocks at y>=74 are not.
+
+    /** Vanilla Giant hitbox width (blocks); same value documented on GIANT_ATTACK_RANGE. */
+    public static final double GIANT_HITBOX_WIDTH = 3.6;
+    /** Vanilla Giant hitbox height (blocks), see HANDOFF §43.5 / verify D6. */
+    public static final double GIANT_HITBOX_HEIGHT = 10.8;
+    /** Step height given to every Giant at spawn (`Attribute.STEP_HEIGHT = 1.0`). */
+    public static final double GIANT_STEP_HEIGHT = 1.0;
+
+    /**
+     * Read-only block-collision view used by {@link #giantSpawnClear}. Returns
+     * the highest collision-box top (world Y) of the block at the given cell,
+     * or {@link Double#NEGATIVE_INFINITY} when the block has no collision
+     * shape at all (air, grass, flowers, ...). Carpet returns its 0.0625-high
+     * top; a full block at cell y returns {@code y + 1.0}.
+     */
+    @FunctionalInterface
+    public interface GiantSpawnProbe {
+        double collisionTop(int x, int y, int z);
+    }
+
+    /**
+     * True when a Giant standing with its feet at {@code feetY} and its centre
+     * at {@code (centerX, centerZ)} has no unsteppable block collision inside
+     * its 3.6 x 10.8 hitbox. A block counts as blocking only when a collision
+     * box top is strictly above {@code feetY + GIANT_STEP_HEIGHT} (1.0); the
+     * 1-block plaza terrace, slabs, carpets and passable plants are therefore
+     * allowed. Null/non-finite input is never a clear spawn.
+     */
+    public static boolean giantSpawnClear(final GiantSpawnProbe probe, final double centerX,
+                                          final double feetY, final double centerZ) {
+        if (probe == null || !Double.isFinite(centerX) || !Double.isFinite(feetY)
+                || !Double.isFinite(centerZ)) {
+            return false;
+        }
+        final double epsilon = 1.0E-9;
+        final double half = GIANT_HITBOX_WIDTH * 0.5;
+        final double loX = centerX - half;
+        final double hiX = centerX + half;
+        final double loZ = centerZ - half;
+        final double hiZ = centerZ + half;
+        final double topY = feetY + GIANT_HITBOX_HEIGHT;
+        final double blockTopLimit = feetY + GIANT_STEP_HEIGHT + epsilon;
+        final int minX = (int) Math.floor(loX + epsilon);
+        final int maxX = (int) Math.ceil(hiX - epsilon) - 1;
+        final int minZ = (int) Math.floor(loZ + epsilon);
+        final int maxZ = (int) Math.ceil(hiZ - epsilon) - 1;
+        final int minY = (int) Math.floor(feetY + epsilon);
+        final int maxY = (int) Math.ceil(topY - epsilon) - 1;
+        for (int x = minX; x <= maxX; x++) {
+            for (int z = minZ; z <= maxZ; z++) {
+                for (int y = minY; y <= maxY; y++) {
+                    if (probe.collisionTop(x, y, z) > blockTopLimit) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
+    }
 }

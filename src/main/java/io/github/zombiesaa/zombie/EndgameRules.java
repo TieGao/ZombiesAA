@@ -106,6 +106,20 @@ public final class EndgameRules {
     public static final String VICTORY_TITLE = "You Win!";
     /** [remake] victory chat broadcast stays "VICTORY: all N rounds cleared! Returning to the lobby." (unchanged). */
 
+    /**
+     * 2026-12-21 20:1x user: settlement title (game over AND victory) now stays
+     * on screen for 4 s ("所有结算的标题持续时长拉长至4s").
+     */
+    public static final long SETTLEMENT_TITLE_STAY_MILLIS = 4_000L;
+
+    /**
+     * 2026-12-21 20:1x user: the game-over / victory phase must last until the
+     * ender-dragon death sound finishes ("游戏结束应持续到末影龙死亡音效播放完").
+     * {@code entity.ender_dragon.death} is ~7.5 s in vanilla; kept as a
+     * [remake] approximation with a small buffer in the runtime.
+     */
+    public static final int ENDER_DRAGON_DEATH_SOUND_TICKS = 150;
+
     private EndgameRules() {
     }
 
@@ -158,14 +172,17 @@ public final class EndgameRules {
         return TextLang.pick(lang, AMMO_REFILL_MESSAGE, "弹药已补满！");
     }
 
-    /** R105 victory banner title: {@code You Win!} / {@code 你赢了！}. */
+    /** R105 victory banner title: {@code You Win!} / {@code 你赢了！} (green, user 2026-12-21). */
     public static String victoryTitle(final String lang) {
         return TextLang.pick(lang, VICTORY_TITLE, "你赢了！");
     }
 
-    /** R105 victory banner subtitle: {@code All N rounds cleared} / {@code 全部 N 回合已清除}. */
+    /**
+     * R105 victory banner subtitle (user 2026-12-21 20:1x: "&amp;7You made it to
+     * Round 105!"): {@code You made it to Round N!} / {@code 你打到了第 N 回合！}.
+     */
     public static String victorySubtitle(final int rounds, final String lang) {
-        return TextLang.pick(lang, victorySubtitle(rounds), "全部 " + rounds + " 回合已清除");
+        return TextLang.pick(lang, victorySubtitle(rounds), "你打到了第 " + rounds + " 回合！");
     }
 
     /** R105 victory chat broadcast in {@code lang}. */
@@ -198,11 +215,12 @@ public final class EndgameRules {
     }
 
     /**
-     * Victory subtitle kept from the previous title: {@code "All <rounds>
-     * rounds cleared"} (e.g. "All 105 rounds cleared").
+     * Victory subtitle (user 2026-12-21 20:1x): {@code "You made it to Round
+     * <rounds>!"} (e.g. "You made it to Round 105!"). Kept English here; the
+     * localised overload provides Chinese.
      */
     public static String victorySubtitle(final int rounds) {
-        return "All " + rounds + " rounds cleared";
+        return "You made it to Round " + rounds + "!";
     }
 
     /**

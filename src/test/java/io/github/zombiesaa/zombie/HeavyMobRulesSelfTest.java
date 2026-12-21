@@ -64,6 +64,7 @@ public final class HeavyMobRulesSelfTest {
         testGunKnockbackImmunity();
         testGiantMeleeTargets();
         testIronGolemKnockback();
+        testGiantSpawnClearance();
         testUnchangedEliteValues();
 
         System.out.println("HEAVY_MOB_RULES_SELFTEST_PASS=" + passed);
@@ -242,6 +243,135 @@ public final class HeavyMobRulesSelfTest {
                     "sweep " + i + ": horizontal knockback stays 0.4");
             eq(0.8, v.y(), "sweep " + i + ": vertical knockback stays 0.8");
         }
+    }
+
+    // ------------------------------------------------------------------
+    // task-36: Giant spawn clearance at the Park Entrance east window
+    // ------------------------------------------------------------------
+
+    /**
+     * Decoded-geometry model of the area around aa.yml's plaza Giant spawn
+     * point (10,71,12) and the Park Entrance east window win_parkentrance_e1
+     * (x=15, y=73..74, z=9..11): the raised 1-block terrace at x=7..8
+     * (y=71, top 72), and the east window's overhead box - red_terracotta /
+     * red_wool at y=74..76 and barrier up to y=86 over x=12..16, z=8..16.
+     * Everything else is open air. Values are the original capture's
+     * collision tops (world Y).
+     */
+    private static HeavyMobRules.GiantSpawnProbe eastWindowProbe() {
+        return (x, y, z) -> {
+            if (x >= 12 && x <= 16 && z >= 8 && z <= 16 && y >= 74 && y <= 86) {
+                return y + 1.0; // red wool / terracotta (74..76) + barrier (75..86)
+            }
+            if (x >= 7 && x <= 8 && z >= 9 && z <= 16 && y == 71) {
+                return 72.0; // 1-block raised terrace (steppable)
+            }
+            return Double.NEGATIVE_INFINITY;
+        };
+    }
+
+    private static void testGiantSpawnClearance() {
+        // Pinned vanilla Giant hitbox / step height (already documented in
+        // HANDOFF 43.5 and verify D6: "3.6 x 10.8").
+        eq(3.6, HeavyMobRules.GIANT_HITBOX_WIDTH, "Giant hitbox width stays vanilla 3.6");
+        eq(10.8, HeavyMobRules.GIANT_HITBOX_HEIGHT, "Giant hitbox height stays vanilla 10.8");
+        eq(1.0, HeavyMobRules.GIANT_STEP_HEIGHT, "Giant step height stays the spawn attribute 1.0");
+
+        final HeavyMobRules.GiantSpawnProbe east = eastWindowProbe();
+
+        // The plaza spawn point (10,71,12) +/-1 with +0.5 centring: the x=10.5
+        // and x=11.5 jitter columns put the 3.6-wide hitbox into the east
+        // window's overhead box -> rejected. Only the 3 x=9.5 columns (which
+        // merely graze the steppable terrace) are clear.
+        eq(3, countGiantColumnsClear(east, 10, 12, 71),
+                "plaza spawn: exactly the 3 x=9.5 jitter columns are Giant-clear");
+        for (int dz = -1; dz <= 1; dz++) {
+            final double z = 12 + dz + 0.5;
+            check(HeavyMobRules.giantSpawnClear(east, 9.5, 71.0, z),
+                    "plaza spawn: x=9.5, z=" + z + " is clear (steppable terrace only)");
+            check(!HeavyMobRules.giantSpawnClear(east, 10.5, 71.0, z),
+                    "plaza spawn: x=10.5, z=" + z + " is blocked by the east-window box");
+            check(!HeavyMobRules.giantSpawnClear(east, 11.5, 71.0, z),
+                    "plaza spawn: x=11.5, z=" + z + " is blocked by the east-window box");
+        }
+
+        // Observed live wedged / suffocated positions (2026-12-21 19:33 and
+        // 20:02 sessions) are rejected by the same check.
+        check(!HeavyMobRules.giantSpawnClear(east, 10.80, 71.0, 13.20),
+                "live wedged Giant (10.80,71,13.20) is not a valid spawn column");
+        check(!HeavyMobRules.giantSpawnClear(east, 11.20, 71.0, 11.99),
+                "live suffocated Giant (11.20,71,11.99) is not a valid spawn column");
+        // The x=10.2 boundary (hitbox east face exactly at x=12.0, grazing the
+        // steppable terrace) is the closest *clear* column: a Giant driven
+        // there is not wedged, it merely cannot enter the low window alcove.
+        check(HeavyMobRules.giantSpawnClear(east, 10.20, 71.0, 12.47),
+                "boundary column (10.20,71,12.47) is clear (not overlapping the box)");
+
+        // The first other two street points stay fully usable: Park Entrance
+        // north (0,71,-10) and Mid (0,72,12), all 9 jitter columns each.
+        eq(9, countGiantColumnsClear(east, 0, -10, 71),
+                "park-north Giant spawn: all 9 jitter columns are clear");
+        eq(9, countGiantColumnsClear(east, 0, 12, 72),
+                "mid Giant spawn: all 9 jitter columns are clear");
+
+        // The nearest alternative clear column is the terrace at (8.5,72,12.5)
+        // (2 blocks west); it is the same plaza area and is accepted.
+        check(HeavyMobRules.giantSpawnClear(east, 8.50, 72.0, 12.50),
+                "plaza terrace column (8.50,72,12.50) is clear");
+
+        // Precise hitbox edge: at x=10.2 the east face is exactly x=12.0
+        // (touching the barrier cell, not intersecting it) -> clear; 0.1
+        // further east enters the barrier cell -> blocked.
+        check(HeavyMobRules.giantSpawnClear(east, 10.20, 71.0, 10.0),
+                "x=10.2 (hitbox east face exactly touching x=12) is clear");
+        check(!HeavyMobRules.giantSpawnClear(east, 10.30, 71.0, 10.0),
+                "x=10.3 (hitbox enters the barrier cell) is blocked");
+
+        // Step rule: a full block at feet level (top = feet + 1.0) is
+        // steppable -> clear; a full block one level higher (top = feet + 2)
+        // is not -> blocked.
+        final HeavyMobRules.GiantSpawnProbe oneStep = (x, y, z) ->
+                (y == 71 && x == 0 && z == 0) ? 72.0 : Double.NEGATIVE_INFINITY;
+        check(HeavyMobRules.giantSpawnClear(oneStep, 0.5, 71.0, 0.5),
+                "1-block step at feet level is steppable and does not block the spawn");
+        final HeavyMobRules.GiantSpawnProbe twoHigh = (x, y, z) ->
+                (y == 72 && x == 0 && z == 0) ? 73.0 : Double.NEGATIVE_INFINITY;
+        check(!HeavyMobRules.giantSpawnClear(twoHigh, 0.5, 71.0, 0.5),
+                "full block at feet+1 (2 above the floor) blocks the spawn");
+
+        // Vertical extent: a block at feet+10 (y=81, top 82) intersects the
+        // 10.8-high hitbox; the same block at y=82 does not.
+        final HeavyMobRules.GiantSpawnProbe top81 = (x, y, z) ->
+                (x == 0 && y == 81 && z == -10) ? 82.0 : Double.NEGATIVE_INFINITY;
+        final HeavyMobRules.GiantSpawnProbe top82 = (x, y, z) ->
+                (x == 0 && y == 82 && z == -10) ? 83.0 : Double.NEGATIVE_INFINITY;
+        check(!HeavyMobRules.giantSpawnClear(top81, 0.5, 71.0, -10.5),
+                "block at feet+10 intersects the 10.8 hitbox");
+        check(HeavyMobRules.giantSpawnClear(top82, 0.5, 71.0, -10.5),
+                "block at feet+11 is above the 10.8 hitbox");
+
+        // Empty world column and null / non-finite input.
+        final HeavyMobRules.GiantSpawnProbe empty = (x, y, z) -> Double.NEGATIVE_INFINITY;
+        check(HeavyMobRules.giantSpawnClear(empty, 0.5, 71.0, -10.5), "open-air column is clear");
+        check(!HeavyMobRules.giantSpawnClear(null, 0.5, 71.0, -10.5), "null probe is not clear");
+        check(!HeavyMobRules.giantSpawnClear(empty, Double.NaN, 71.0, -10.5),
+                "NaN centre is not clear");
+        check(!HeavyMobRules.giantSpawnClear(empty, 0.5, Double.NEGATIVE_INFINITY, -10.5),
+                "non-finite feet Y is not clear");
+    }
+
+    /** Counts how many of the 9 +/-1 jitter columns around (gx, gy, gz) pass giantSpawnClear. */
+    private static int countGiantColumnsClear(final HeavyMobRules.GiantSpawnProbe probe,
+                                              final int gx, final int gz, final double feetY) {
+        int clear = 0;
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (HeavyMobRules.giantSpawnClear(probe, gx + dx + 0.5, feetY, gz + dz + 0.5)) {
+                    clear++;
+                }
+            }
+        }
+        return clear;
     }
 
     // ------------------------------------------------------------------

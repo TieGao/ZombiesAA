@@ -110,6 +110,26 @@ public final class UfoVisualRules {
     public static final int DOME_MAX_Y = UfoOpeningAnimation.WORLD_MAX_Y;
     public static final int DOME_MIN_Z = UfoOpeningAnimation.WORLD_MIN_Z;
     public static final int DOME_MAX_Z = UfoOpeningAnimation.WORLD_MAX_Z;
+
+    /**
+     * task-37: highest world y a UFO airdrop column must stay clear of. The
+     * decoded dome spans y=97..103 and the eight {@code smooth_stone} anchors
+     * sit at y=104, so a drop column has to be air from the arena floor all the
+     * way through y=104 ({@code max(DOME_MAX_Y, SMOOTH_STONE_Y)}). Before this
+     * fix the runtime only checked up to the drop feet height y=101, so a pane
+     * at y=102/103 or an anchor at y=104 was never tested and a dropped mob
+     * could spawn embedded in the dome shell ("卡在飞碟的玻璃片上").
+     */
+    public static final int DROP_CLEARANCE_TOP_Y = Math.max(DOME_MAX_Y, SMOOTH_STONE_Y);
+
+    /**
+     * task-37: horizontal footprint radius (in blocks) that must stay free of
+     * the dome shell for a drop. A 3x3 footprint (radius 1) is the smallest
+     * square that fits the widest ordinary airdrop body (a 1.4-block Iron
+     * Golem), so it can fall through a real hole in the dome instead of
+     * wedging on the glass rim.
+     */
+    public static final int DROP_FOOTPRINT_RADIUS = 1;
     /** First round with the long-term dome visual (R10). */
     public static final int DOME_FIRST_ROUND = UfoOpeningAnimation.DOME_FIRST_ROUND;
     /** Round whose opening animation ends on the dome (R10 only). */
@@ -160,6 +180,48 @@ public final class UfoVisualRules {
             }
         }
         return false;
+    }
+
+    /**
+     * task-37: true when the dome shell or one of the eight {@code smooth_stone}
+     * anchors occupies world column {@code (x,z)} at any y in
+     * {@code [fromY, toY]}. Pure geometry over the frozen dome tables; the
+     * runtime also tests the live world blocks (which include any placed pane),
+     * but this lets the drop-clearance rule be unit tested without a world.
+     */
+    public static boolean domeOrAnchorInColumn(final int x, final int z,
+                                               final int fromY, final int toY) {
+        for (final DomePane pane : DOME_PANES) {
+            if (pane.x() == x && pane.z() == z && pane.y() >= fromY && pane.y() <= toY) {
+                return true;
+            }
+        }
+        for (final Point anchor : smoothStonePositions()) {
+            if (anchor.x() == x && anchor.z() == z
+                    && anchor.y() >= fromY && anchor.y() <= toY) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * task-37: true when the {@link #DROP_FOOTPRINT_RADIUS}-sized square
+     * centred on column {@code (x,z)} is free of dome panes and anchors through
+     * the whole dome band {@code [DOME_MIN_Y, DROP_CLEARANCE_TOP_Y]} (y=97..104).
+     * This is the geometric condition a UFO drop column must satisfy so a wide
+     * mob (Iron Golem) can fall straight through the dome instead of landing on
+     * a glass pane. Pure: it reasons only about the decoded dome geometry.
+     */
+    public static boolean dropFootprintClearOfDome(final int x, final int z) {
+        for (int dx = -DROP_FOOTPRINT_RADIUS; dx <= DROP_FOOTPRINT_RADIUS; dx++) {
+            for (int dz = -DROP_FOOTPRINT_RADIUS; dz <= DROP_FOOTPRINT_RADIUS; dz++) {
+                if (domeOrAnchorInColumn(x + dx, z + dz, DOME_MIN_Y, DROP_CLEARANCE_TOP_Y)) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     /** Whether round {@code roundNumber} keeps the long-term dome (R10+). */

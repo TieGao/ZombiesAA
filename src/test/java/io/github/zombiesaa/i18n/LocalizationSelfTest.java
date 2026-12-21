@@ -150,7 +150,7 @@ public final class LocalizationSelfTest {
         eq("You don't have enough Gold!", GameFeedbackText.notEnoughGold("en"), "notEnoughGold en");
         eq("你的金币不足！", GameFeedbackText.notEnoughGold("zh"), "notEnoughGold zh");
         eq("Lightning Rod", GameFeedbackText.lightningRodSource("en"), "lightningRodSource en");
-        eq("闪电棒", GameFeedbackText.lightningRodSource("zh"), "lightningRodSource zh");
+        eq("电击棒", GameFeedbackText.lightningRodSource("zh"), "lightningRodSource zh");
 
         eq("Worm", GameFeedbackText.lightningRodTargetName(ZombieKind.WORM_ZOMBIE, "x", "en"),
                 "Rod target Worm en");
@@ -158,19 +158,19 @@ public final class LocalizationSelfTest {
                 "Rod target 蠕虫 zh");
         eq("Giant", GameFeedbackText.lightningRodTargetName(ZombieKind.GIANT, "x", "en"),
                 "Rod target Giant en");
-        eq("巨人", GameFeedbackText.lightningRodTargetName(ZombieKind.GIANT, "x", "zh"),
-                "Rod target 巨人 zh");
+        eq("金甲巨人", GameFeedbackText.lightningRodTargetName(ZombieKind.GIANT, "x", "zh"),
+                "Rod target 金甲巨人 zh (2026-12-21 table)");
         eq("Zombie", GameFeedbackText.lightningRodTargetName(null, null, "en"), "Rod target fallback en");
         eq("僵尸", GameFeedbackText.lightningRodTargetName(null, " ", "zh"), "Rod target fallback zh");
         eq("Custom", GameFeedbackText.lightningRodTargetName(null, "Custom", "zh"), "Rod target entity name kept");
 
         eq("You struck 3 enemies with your Lightning Rod Skill!",
                 GameFeedbackText.lightningRodStrikeLine(3, null, "en"), "Rod strike multi en");
-        eq("你用闪电棒技能击中了3个敌人！",
+        eq("你用电击棒技能击中了3个敌人！",
                 GameFeedbackText.lightningRodStrikeLine(3, null, "zh"), "Rod strike multi zh");
         eq("You struck Zombie with your Lightning Rod Skill!",
                 GameFeedbackText.lightningRodStrikeLine(1, null, "en"), "Rod strike single fallback en");
-        eq("你用闪电棒技能击中了巨人！",
+        eq("你用电击棒技能击中了巨人！",
                 GameFeedbackText.lightningRodStrikeLine(1, "巨人", "zh"), "Rod strike single zh");
         eq(GameFeedbackText.lightningRodStrikeLine(2, null),
                 GameFeedbackText.lightningRodStrikeLine(2, null, "en"), "Rod strike old overload is EN");
@@ -180,7 +180,7 @@ public final class LocalizationSelfTest {
         eq("+50 Gold (Lightning Rod)", GameFeedbackText.goldLine(50, false, "Lightning Rod"), "gold source en");
         eq("+10 金币", GameFeedbackText.goldLine("zh", 10, false), "gold plain zh");
         eq("+30 金币（暴击）", GameFeedbackText.goldLine("zh", 30, true), "gold crit zh");
-        eq("+50 金币（闪电棒）", GameFeedbackText.goldLine("zh", 50, false, "闪电棒"), "gold source zh");
+        eq("+50 金币（电击棒）", GameFeedbackText.goldLine("zh", 50, false, "电击棒"), "gold source zh");
         eq("+0 金币", GameFeedbackText.goldLine("zh", -5, false), "gold clamps negative");
 
         eq("This weapon is out of ammo! You can refill ammo at the place that you purchased the weapon, with the "
@@ -188,13 +188,13 @@ public final class LocalizationSelfTest {
                 GameFeedbackText.outOfAmmoFull("en"), "outOfAmmoFull en equals legacy constant");
         eq(GameFeedbackText.OUT_OF_AMMO_FULL, GameFeedbackText.outOfAmmoFull("en_US"),
                 "outOfAmmoFull en_US equals legacy constant");
-        eq("这把武器没有弹药了！你可以在购买该武器的地方，使用弹药全满道具，或在弹药补给墙店。",
+        eq("这把武器没有弹药了！你可以在购买该武器的地方，使用弹药满载道具，或在弹药补给墙店。",
                 GameFeedbackText.outOfAmmoFull("zh"), "outOfAmmoFull zh");
         eq(GameFeedbackText.OUT_OF_AMMO_PREFIX, GameFeedbackText.outOfAmmoParts("en").prefix(),
                 "outOfAmmo parts EN prefix");
         eq(GameFeedbackText.MAX_AMMO_LABEL, GameFeedbackText.outOfAmmoParts("en").maxAmmo(),
                 "outOfAmmo parts EN max ammo");
-        eq("弹药全满", GameFeedbackText.outOfAmmoParts("zh").maxAmmo(), "outOfAmmo parts ZH max ammo");
+        eq("弹药满载", GameFeedbackText.outOfAmmoParts("zh").maxAmmo(), "outOfAmmo parts ZH max ammo");
         eq("弹药补给墙店", GameFeedbackText.outOfAmmoParts("zh").wallShop(), "outOfAmmo parts ZH wall shop");
 
         eq("You purchased Rifle!", GameFeedbackText.weaponPurchaseLine("Rifle"), "weaponPurchaseLine en");
@@ -346,9 +346,9 @@ public final class LocalizationSelfTest {
         eq("", TextNames.perk(null, "zh"), "perk null");
 
         eq("Heal", TextNames.skill(SkillType.HEAL, "en"), "skill Heal en");
-        eq("治疗", TextNames.skill(SkillType.HEAL, "zh"), "skill Heal zh");
+        eq("治疗术", TextNames.skill(SkillType.HEAL, "zh"), "skill Heal zh");
         eq("Lightning Rod", TextNames.skill(SkillType.LIGHTNING_ROD, "en"), "skill Rod en");
-        eq("闪电棒", TextNames.skill(SkillType.LIGHTNING_ROD, "zh"), "skill Rod zh");
+        eq("电击棒", TextNames.skill(SkillType.LIGHTNING_ROD, "zh"), "skill Rod zh");
 
         for (final ArmorTier tier : ArmorTier.values()) {
             eq(tier.getDisplayName(), TextNames.armor(tier, "en"), "armor EN " + tier.getId());
@@ -368,12 +368,12 @@ public final class LocalizationSelfTest {
         eq("钻石胸甲", TextNames.armorPurchase(ArmorTier.DIAMOND_CHESTPLATE, "zh"), "Diamond Chestplate zh");
 
         eq("Insta Kill", TextNames.powerUp(PowerUpType.INSTA_KILL, "en"), "powerup en");
-        eq("秒杀", TextNames.powerUp(PowerUpType.INSTA_KILL, "zh"), "powerup Insta Kill zh");
-        eq("弹药全满", TextNames.powerUp(PowerUpType.MAX_AMMO, "zh"), "powerup Max Ammo zh");
-        eq("双倍金币", TextNames.powerUp(PowerUpType.DOUBLE_GOLD, "zh"), "powerup Double Gold zh");
-        eq("购物狂欢", TextNames.powerUp(PowerUpType.SHOPPING_SPREE, "zh"), "powerup Shopping Spree zh");
+        eq("瞬间击杀", TextNames.powerUp(PowerUpType.INSTA_KILL, "zh"), "powerup Insta Kill zh");
+        eq("弹药满载", TextNames.powerUp(PowerUpType.MAX_AMMO, "zh"), "powerup Max Ammo zh");
+        eq("双倍金钱", TextNames.powerUp(PowerUpType.DOUBLE_GOLD, "zh"), "powerup Double Gold zh");
+        eq("购物狂潮", TextNames.powerUp(PowerUpType.SHOPPING_SPREE, "zh"), "powerup Shopping Spree zh");
         eq("木匠", TextNames.powerUp(PowerUpType.CARPENTER, "zh"), "powerup Carpenter zh");
-        eq("奖励金币", TextNames.powerUp(PowerUpType.BONUS_GOLD, "zh"), "powerup Bonus Gold zh");
+        eq("额外金钱", TextNames.powerUp(PowerUpType.BONUS_GOLD, "zh"), "powerup Bonus Gold zh");
         for (final PowerUpType type : PowerUpType.values()) {
             eq(type.getDisplayName(), TextNames.powerUp(type, "en"), "powerup EN " + type.getId());
             ne(type.getDisplayName(), TextNames.powerUp(type, "zh"), "powerup zh differs " + type.getId());
@@ -389,7 +389,29 @@ public final class LocalizationSelfTest {
         }
 
         eq("Alien", TextNames.zombie(ZombieKind.ALIEN, "en"), "zombie Alien en");
-        eq("外星人", TextNames.zombie(ZombieKind.ALIEN, "zh"), "zombie Alien zh");
+        eq("普通僵尸", TextNames.zombie(ZombieKind.ALIEN, "zh"), "zombie Alien zh (2026-12-21 table)");
+        eq("僵尸猪人", TextNames.zombie(ZombieKind.PIG_ZOMBIE, "zh"), "zombie Pig Zombie zh");
+        eq("蠕虫僵尸", TextNames.zombie(ZombieKind.WORM_ZOMBIE, "zh"), "zombie Worm Zombie zh");
+        eq("小蠕虫（召唤物）", TextNames.zombie(ZombieKind.EARTHWORM, "zh"), "zombie Earthworm zh");
+        eq("太空射手", TextNames.zombie(ZombieKind.SPACE_BLASTER, "zh"), "zombie Space Blaster zh");
+        eq("迷你太空射手", TextNames.zombie(ZombieKind.MINI_SPACE_BLASTER, "zh"), "zombie Mini Space Blaster zh");
+        eq("史莱姆团", TextNames.zombie(ZombieKind.BLOB, "zh"), "zombie Slime Blob zh");
+        eq("岩浆史莱姆团", TextNames.zombie(ZombieKind.MAGMA_BLOB, "zh"), "zombie Magma Blob zh");
+        eq("鱿鱼", TextNames.zombie(ZombieKind.CHAGLUGLU, "zh"), "zombie Chagluglu zh");
+        eq("金甲巨人", TextNames.zombie(ZombieKind.GIANT, "zh"), "zombie Giant zh");
+        eq("铁甲巨人", TextNames.zombie(ZombieKind.GIANT_IRON, "zh"), "zombie Iron Giant zh");
+        eq("钻甲巨人", TextNames.zombie(ZombieKind.GIANT_DIAMOND, "zh"), "zombie Diamond Giant zh");
+        eq("彩虹巨人", TextNames.zombie(ZombieKind.RAINBOW_GIANT, "zh"), "zombie Rainbow Giant zh");
+        eq("烈焰人", TextNames.zombie(ZombieKind.BLAZE, "zh"), "zombie Blaze zh");
+        eq("熔融僵尸", TextNames.zombie(ZombieKind.MOLTEN_ZOMBIE, "zh"), "zombie Molten Zombie zh");
+        eq("火焰领主", TextNames.zombie(ZombieKind.FIRE_LORD, "zh"), "zombie Fire Lord zh");
+        eq("炸弹僵尸", TextNames.zombie(ZombieKind.DA_BOMB, "zh"), "zombie Da Bomb zh");
+        eq("守卫者僵尸", TextNames.zombie(ZombieKind.GUARDIAN_ZOMBIE, "zh"), "zombie Guardian Zombie zh");
+        eq("高压苦力怕", TextNames.zombie(ZombieKind.CHARGED_CREEPER, "zh"), "zombie Charged Creeper zh");
+        eq("僵尸狼", TextNames.zombie(ZombieKind.ZOMBIE_WOLF, "zh"), "zombie Zombie Wolf zh");
+        eq("长者", TextNames.zombie(ZombieKind.THE_OLD_ONE, "zh"), "zombie The Old One zh (2026-12-21: 长者)");
+        eq("眼球猎手", TextNames.zombie(ZombieKind.EYE_HUNTER, "zh"), "zombie Eye Hunter zh");
+        eq("太空步兵", TextNames.zombie(ZombieKind.SPACE_GRUNT, "zh"), "zombie Space Grunt zh");
         eq("灭世者", TextNames.zombie(ZombieKind.WORLD_ENDER, "zh"), "zombie World Ender zh");
         eq("超级史莱姆", TextNames.zombie(ZombieKind.MEGA_BLOB, "zh"), "zombie Mega Blob zh");
         eq("超级岩浆怪", TextNames.zombie(ZombieKind.MEGA_MAGMA, "zh"), "zombie Mega Magma zh");
@@ -599,11 +621,13 @@ public final class LocalizationSelfTest {
     }
 
     private static void testEndgameText() {
-        // task-49 B-2A: EndgameRules bilingual helpers; historical EN constants/methods unchanged.
+        // task-49 B-2A: EndgameRules bilingual helpers; 2026-12-21 the victory
+        // subtitle wording changed (user 20:1x), so these expectations track
+        // the current EndgameRules text.
         eq("World Ender", EndgameRules.WORLD_ENDER_NAME, "World Ender constant EN unchanged");
         eq("You Win!", EndgameRules.VICTORY_TITLE, "victory title constant EN unchanged");
         eq("Ammo refilled!", EndgameRules.AMMO_REFILL_MESSAGE, "ammo refill constant EN unchanged");
-        eq("All 105 rounds cleared", EndgameRules.victorySubtitle(105), "legacy victorySubtitle EN");
+        eq("You made it to Round 105!", EndgameRules.victorySubtitle(105), "legacy victorySubtitle EN");
         eq("4.2s", EndgameRules.wipeCountdownLabel(4_200L), "legacy wipe label EN");
         eq("0.0s", EndgameRules.wipeCountdownLabel(-5L), "legacy wipe label clamps");
 
@@ -623,8 +647,8 @@ public final class LocalizationSelfTest {
         eq("弹药已补满！", EndgameRules.ammoRefillMessage("zh"), "ammoRefillMessage ZH");
         eq("You Win!", EndgameRules.victoryTitle("en"), "victoryTitle EN");
         eq("你赢了！", EndgameRules.victoryTitle("zh"), "victoryTitle ZH");
-        eq("All 105 rounds cleared", EndgameRules.victorySubtitle(105, "en"), "victorySubtitle EN");
-        eq("全部 105 回合已清除", EndgameRules.victorySubtitle(105, "zh"), "victorySubtitle ZH");
+        eq("You made it to Round 105!", EndgameRules.victorySubtitle(105, "en"), "victorySubtitle EN");
+        eq("你打到了第 105 回合！", EndgameRules.victorySubtitle(105, "zh"), "victorySubtitle ZH");
         eq("VICTORY: all 105 rounds cleared! Returning to the lobby.",
                 EndgameRules.victoryBroadcast(105, "en"), "victoryBroadcast EN");
         eq("胜利：全部 105 回合已清除！即将返回大厅。",

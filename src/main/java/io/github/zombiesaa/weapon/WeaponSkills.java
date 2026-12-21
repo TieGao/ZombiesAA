@@ -156,7 +156,7 @@ public abstract class WeaponSkills extends WeaponEffects {
             if (targets.isEmpty()) {
                 feedback(player, TextLang.pick(LocalizedText.lang(player),
                         "Lightning Rod: no zombie in front.",
-                        "闪电棒：前方没有僵尸。"), NamedTextColor.YELLOW);
+                        "电击棒：前方没有僵尸。"), NamedTextColor.YELLOW);
                 return;
             }
             gp.startSkillCooldown(now);

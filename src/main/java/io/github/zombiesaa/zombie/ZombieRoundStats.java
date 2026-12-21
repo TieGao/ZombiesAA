@@ -185,6 +185,24 @@ public static double effectiveAttackDamage(final ZombieKind kind) {
     private static final int PIG_ZOMBIE_ALTERNATING_SPEED_ROUND = 16;
 
     /**
+     * Earthworm (summon, "小沙虫") movement speed — the user-authoritative
+     * vanilla <b>Baby Zombie</b> {@code generic.movement_speed} value
+     * {@code 0.3450000062584877} (user 2026-12-21 20:2x; this is the value a
+     * baby Zombie actually reports, i.e. the vanilla {@code 0.23} base with the
+     * baby speed boost applied — the exact float is {@code (float)0.345}).
+     *
+     * <p>The previous {@link ZombieKind#EARTHWORM} table value {@code 0.465}
+     * (plus the vanilla baby speed modifier) made the summoned worm visibly too
+     * fast, so the user asked to slow it to the Baby Zombie reference. Live
+     * spawns read this constant through
+     * {@link #movementSpeed(ZombieKind, int, int, int)}, which returns it for
+     * {@link ZombieKind#EARTHWORM} at every round (a constant, no staircase).
+     * Only Earthworm changes — Worm Zombie ({@link ZombieKind#WORM_ZOMBIE}, the
+     * adult) keeps its own speed.</p>
+     */
+    public static final double EARTHWORM_MOVEMENT_SPEED = 0.3450000062584877;
+
+    /**
      * Movement speed of a freshly spawned {@code kind} at {@code roundNumber}.
      * Equivalent to {@code movementSpeed(kind, roundNumber, -1, -1)}.
      */
@@ -224,6 +242,12 @@ public static double effectiveAttackDamage(final ZombieKind kind) {
      *       {@code 0.36}, R46 {@code 0.36}, R54 {@code 0.37}, R68 {@code 0.37};
      *       no interpolation. Wave rules match HP / Strength (0-based waveIndex,
      *       waveAtSeconds fallback, otherwise Wave 1); see {@link StrengthRules}.</li>
+     *   <li>Earthworm (summon, "小沙虫"): constant {@link #EARTHWORM_MOVEMENT_SPEED}
+     *       {@code 0.3450000062584877} at every round — the user-authoritative
+     *       vanilla Baby Zombie {@code generic.movement_speed}
+     *       (user 2026-12-21 20:2x). Replaces the old {@code ZombieKind} table
+     *       {@code 0.465} (which, with the baby speed boost, was ~0.515 and felt
+     *       too fast). Only Earthworm changes; Worm Zombie is unaffected.</li>
      * </ul>
      *
      * <p>All other kinds keep {@link ZombieKind#movementSpeed()}
@@ -281,6 +305,11 @@ public static double effectiveAttackDamage(final ZombieKind kind) {
             case GIANT_DIAMOND:
             case RAINBOW_GIANT:
                 return round >= GIANT_FINAL_SPEED_ROUND ? 0.46 : 0.41;
+            case EARTHWORM:
+                // User 2026-12-21 20:2x: the summoned worm ("小沙虫") moves at
+                // the vanilla Baby Zombie reference speed. Constant at every
+                // round — no staircase, and deliberately not the old 0.465.
+                return EARTHWORM_MOVEMENT_SPEED;
             default:
                 // Every kind without a speed anchor keeps its ZombieKind value.
                 return kind.movementSpeed();

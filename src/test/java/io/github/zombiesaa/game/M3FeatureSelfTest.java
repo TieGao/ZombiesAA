@@ -142,6 +142,26 @@ public final class M3FeatureSelfTest {
         check(BurstSoundRules.burstPitchScale(20) >= BurstSoundRules.MIN_FOLLOW_UP_PITCH,
                 "follow-up pitch respects the floor");
         close(1.0, BurstSoundRules.burstPitchScale(0), "non-positive index pitch is 1.0");
+
+        // 2026-12-21 user feedback ("彩虹步枪切换走时 不会把连发全射完(原版中是会
+        // 的)"): switching hotbar slots must NOT abort the remaining burst rounds.
+        // shouldContinueBurst only hard-stops on session end / cleanup / offline /
+        // downed — never on the held item, so a switch keeps delivering the
+        // last 1-3 rounds exactly like the original game.
+        check(io.github.zombiesaa.weapon.MultiHitscanBehavior.shouldContinueBurst(
+                        true, false, true, false),
+                "burst continues while session RUNNING, not cleaning, online, not downed");
+        check(io.github.zombiesaa.weapon.MultiHitscanBehavior.shouldContinueBurst(
+                        true, false, true, false),
+                "burst continuation never depends on the held weapon (hotbar switch allowed)");
+        check(!io.github.zombiesaa.weapon.MultiHitscanBehavior.shouldContinueBurst(
+                        false, false, true, false), "burst stops when the session is no longer RUNNING");
+        check(!io.github.zombiesaa.weapon.MultiHitscanBehavior.shouldContinueBurst(
+                        true, true, true, false), "burst stops during session cleanup");
+        check(!io.github.zombiesaa.weapon.MultiHitscanBehavior.shouldContinueBurst(
+                        true, false, false, false), "burst stops when the player is offline");
+        check(!io.github.zombiesaa.weapon.MultiHitscanBehavior.shouldContinueBurst(
+                        true, false, true, true), "burst stops when the player is downed");
     }
 
     private static void testCombatRules() {

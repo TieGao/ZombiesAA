@@ -471,10 +471,13 @@ public final class M5RoundSelfTest {
         eq(0.0, ZombieKind.IRON_GOLEM.attackDamage(), "Iron Golem Attack Power 0.0 (xAlign)");
         eq(0.0, ZombieRoundStats.effectiveAttackDamage(ZombieKind.IRON_GOLEM),
                 "Iron Golem ATTACK_DAMAGE 0.0; task-21 manual melee uses Strength instead");
-        // xAlign speed column: Zombie 0.38, Worm Zombie 0.36, Earthworm max 0.465.
+        // xAlign speed column: Zombie 0.38, Worm Zombie 0.36. Earthworm's enum
+        // field is the legacy 0.465 fallback; its live spawn speed is 0.345
+        // (see the ZombieRoundStats.movementSpeed checks below).
         eq(0.38, ZombieKind.ALIEN.movementSpeed(), "Zombie speed 0.38 (xAlign)");
         eq(0.36, ZombieKind.WORM_ZOMBIE.movementSpeed(), "Worm Zombie speed 0.36 (xAlign)");
-        eq(0.465, ZombieKind.EARTHWORM.movementSpeed(), "Earthworm max speed 0.465 (xAlign)");
+        eq(0.465, ZombieKind.EARTHWORM.movementSpeed(),
+                "Earthworm enum fallback 0.465 (live spawn speed is ZombieRoundStats 0.345)");
         check(ZombieKind.RAINBOW_GIANT.movementSpeed() > 0.0, "Rainbow Giant has positive speed");
     }
 
@@ -1969,14 +1972,23 @@ public final class M5RoundSelfTest {
         eq(0.42, ZombieRoundStats.movementSpeed(ZombieKind.MEGA_MAGMA, 35), "Mega Magma R35 0.42");
         eq(0.42, ZombieRoundStats.movementSpeed(ZombieKind.MEGA_MAGMA, 57), "Mega Magma R57 0.42");
         eq(0.25, ZombieRoundStats.movementSpeed(ZombieKind.WORLD_ENDER, 101), "World Ender R101 0.25");
-        // Task-37 cross-check: Worm / Earthworm speed rules are intentionally
-        // unchanged. Earthworm base stays 0.465; vanilla baby adds +0.05
-        // (~0.515 effective) at runtime per the §43.8 discrepancy note, not
-        // baked into this base value.
+        // 2026-12-21 20:2x user: the summoned Earthworm ("小沙虫") moved too
+        // fast, so its live spawn speed is now the vanilla Baby Zombie
+        // reference generic.movement_speed = 0.3450000062584877 (a constant at
+        // every round, no staircase). Worm Zombie (the adult) is a separate
+        // kind and is deliberately left at 0.36 — not part of this fix.
         eq(0.36, ZombieRoundStats.movementSpeed(ZombieKind.WORM_ZOMBIE, 64),
-                "Worm Zombie speed stays 0.36 (no task-37 change)");
-        eq(0.465, ZombieRoundStats.movementSpeed(ZombieKind.EARTHWORM, 64),
-                "Earthworm base speed stays 0.465 (vanilla baby +0.05 remains runtime-only)");
+                "Worm Zombie speed stays 0.36 (untouched; only Earthworm changes)");
+        eq(0.3450000062584877, ZombieRoundStats.movementSpeed(ZombieKind.EARTHWORM, 64),
+                "Earthworm R64 speed = Baby Zombie 0.3450000062584877");
+        for (final int r : new int[] {1, 30, 64, 84, 94, 105}) {
+            check(Math.abs(ZombieRoundStats.movementSpeed(ZombieKind.EARTHWORM, r)
+                    - 0.3450000062584877) < 1e-9,
+                    "Earthworm R" + r + " speed constant = 0.3450000062584877 (Baby Zombie)");
+        }
+        check(ZombieRoundStats.movementSpeed(ZombieKind.EARTHWORM, 1)
+                        < ZombieKind.EARTHWORM.movementSpeed(),
+                "Earthworm live speed (0.345) is slower than the old 0.465 fallback");
 
         // Da Bomb: 0.45 -> 0.495; R86 step is [remake].
         eq(0.45, ZombieRoundStats.movementSpeed(ZombieKind.DA_BOMB, 66), "Da Bomb R66 0.45");
@@ -2032,6 +2044,12 @@ public final class M5RoundSelfTest {
                 ZombieKind.CLOWN, ZombieKind.BLAZE);
         for (final ZombieKind kind : ZombieKind.values()) {
             if (tabulated.contains(kind)) {
+                continue;
+            }
+            // Earthworm is no longer a "keep base speed" kind: its live spawn
+            // speed is the explicit 0.345 Baby Zombie constant (asserted above),
+            // not ZombieKind.EARTHWORM.movementSpeed() (the legacy 0.465 fallback).
+            if (kind == ZombieKind.EARTHWORM) {
                 continue;
             }
             eq(kind.movementSpeed(), ZombieRoundStats.movementSpeed(kind, 1),
@@ -2533,9 +2551,23 @@ public final class M5RoundSelfTest {
                 "R101/R103/R104/R105 are not ammo refill rounds");
         eq("Ammo refilled!", EndgameRules.AMMO_REFILL_MESSAGE, "R102 ammo refill chat line [remake]");
         eq("You Win!", EndgameRules.VICTORY_TITLE, "R105 victory title You Win! (archived)");
-        eq("All 105 rounds cleared", EndgameRules.victorySubtitle(105),
-                "R105 victory subtitle keeps All 105 rounds cleared");
-        eq("All 60 rounds cleared", EndgameRules.victorySubtitle(60), "victory subtitle is dynamic");
+        // 2026-12-21 20:1x user: victory subtitle is "&7You made it to Round 105!".
+        eq("You made it to Round 105!", EndgameRules.victorySubtitle(105),
+                "R105 victory subtitle = You made it to Round 105!");
+        eq("You made it to Round 60!", EndgameRules.victorySubtitle(60), "victory subtitle is dynamic");
+        eq("You made it to Round 105!", EndgameRules.victorySubtitle(105, "en"),
+                "localised victory subtitle (en) matches the user text");
+        eq("你打到了第 105 回合！", EndgameRules.victorySubtitle(105, "zh"),
+                "localised victory subtitle (zh)");
+        // All settlement titles stay 4 s; game-over/victory phase outlasts the
+        // Ender Dragon death sound (~7.5 s), both outcomes play it.
+        eq(4_000L, EndgameRules.SETTLEMENT_TITLE_STAY_MILLIS,
+                "settlement title (game over + victory) stays 4 s");
+        eq(150, EndgameRules.ENDER_DRAGON_DEATH_SOUND_TICKS,
+                "Ender Dragon death sound ~7.5 s = 150 ticks [remake]");
+        check(EndgameRules.SETTLEMENT_TITLE_STAY_MILLIS > 0L
+                        && EndgameRules.ENDER_DRAGON_DEATH_SOUND_TICKS * 50L > 3_000L,
+                "settlement hold (4 s) and dragon sound (7.5 s) are both longer than the old 3 s delay");
         check(EndgameRules.isFinalRound(105), "R105 is the final round");
         check(!EndgameRules.isFinalRound(104), "R104 is not the final round");
 

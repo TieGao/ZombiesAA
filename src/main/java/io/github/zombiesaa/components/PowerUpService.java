@@ -15,6 +15,7 @@ import io.github.zombiesaa.map.WindowDefinition;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
+import net.kyori.adventure.title.Title;
 import org.bukkit.Bukkit;
 import org.bukkit.Color;
 import org.bukkit.Location;
@@ -44,6 +45,7 @@ import org.joml.AxisAngle4f;
 import org.joml.Vector3f;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -258,7 +260,8 @@ public final class PowerUpService {
                 final String playerName = source != null ? source.getName() : "Someone";
                 broadcastMessage(session, lang -> pickupAnnouncement(lang, playerName, type));
                 if (source != null) {
-                    playActivationSound(source, type);
+                    playPickupSound(source, type);
+                    showPickupSubtitle(source, type);
                 }
                 host.game.refreshHud();
                 return true;
@@ -267,7 +270,7 @@ public final class PowerUpService {
                 if (source != null) {
                     M4Runtime.message(source, lang -> Component.text(TextLang.pick(lang,
                             "Bonus Gold has already been used this game.",
-                            "奖励金币本局已经使用过了。"), NamedTextColor.YELLOW));
+                            "额外金钱本局已经使用过了。"), NamedTextColor.YELLOW));
                 }
                 return false;
             }
@@ -285,45 +288,72 @@ public final class PowerUpService {
     }
 
     /**
-     * Per-power-up activation sounds (2026-12-20 user in-game sound cues).
-     * Played only to the picker at their own position; the SoundCategory
-     * mirrors the user's {@code /playsound ... <source> @s ~ ~ ~} cue:
+     * Per-type pickup sound (2026-12-21 20:3x user sound list), played only to
+     * the picker at their own position with the table's SoundCategory. The
+     * numbers live in {@link PowerUpPickupFeedback} so the dependency-free
+     * self-test can assert them; this method only resolves the pure
+     * {@code soundKey}/{@code category} strings to Bukkit constants.
      *
-     * <ul>
-     *   <li><b>INSTA_KILL</b>: exact cue
-     *       {@code /playsound minecraft:entity.zombie_horse.death hostile @s ~ ~ ~ 1 0}
-     *       → {@link Sound#ENTITY_ZOMBIE_HORSE_DEATH}, HOSTILE, 1.0 / 0.0;</li>
-     *   <li><b>DOUBLE_GOLD</b>: user "应该是给马/驴装配装备?" → horse-armour
-     *       equip {@link Sound#ENTITY_HORSE_ARMOR}, NEUTRAL, 1.0 / 1.0
-     *       [待实机核对];</li>
-     *   <li><b>MAX_AMMO</b>: user "可能也是给马/驴装配的某种音效" → the other
-     *       equine equip sound {@link Sound#ENTITY_DONKEY_CHEST}, NEUTRAL,
-     *       1.0 / 1.0 [待实机核对];</li>
-     *   <li><b>BONUS_GOLD</b>: user "玩家升级大等级音效" →
-     *       {@link Sound#ENTITY_PLAYER_LEVELUP}, PLAYERS, 1.0 / 1.0
-     *       [实机线索] (this replaces the old shared 0.8-pitch level-up only
-     *       for Bonus Gold);</li>
-     *   <li><b>CARPENTER</b> / <b>SHOPPING_SPREE</b>: no cue from the user; keep
-     *       the previous shared pickup sound ENTITY_PLAYER_LEVELUP 1.0 / 0.8
-     *       (PLAYERS).</li>
-     * </ul>
+     * <p>Insta Kill's user pitch is {@code 0.0}, but Bukkit clamps a
+     * {@code playSound} pitch to [0.5, 2.0], so the server plays it at ~0.5;
+     * the constant stays {@code 0.0f} to mirror the exact user cue.</p>
      */
-    private static void playActivationSound(final Player player, final PowerUpType type) {
-        final Location at = player.getLocation();
-        switch (type) {
-            case INSTA_KILL -> player.playSound(at, Sound.ENTITY_ZOMBIE_HORSE_DEATH,
-                    SoundCategory.HOSTILE, 1.0f, 0.0f);
-            case DOUBLE_GOLD -> player.playSound(at, Sound.ENTITY_HORSE_ARMOR,
-                    SoundCategory.NEUTRAL, 1.0f, 1.0f);
-            case MAX_AMMO -> player.playSound(at, Sound.ENTITY_DONKEY_CHEST,
-                    SoundCategory.NEUTRAL, 1.0f, 1.0f);
-            case BONUS_GOLD -> player.playSound(at, Sound.ENTITY_PLAYER_LEVELUP,
-                    SoundCategory.PLAYERS, 1.0f, 1.0f);
-            // Carpenter / Shopping Spree: user did not specify a cue — keep the
-            // previous shared low-pitched level-up chime.
-            case CARPENTER, SHOPPING_SPREE -> player.playSound(at, Sound.ENTITY_PLAYER_LEVELUP,
-                    SoundCategory.PLAYERS, 1.0f, 0.8f);
+    private static void playPickupSound(final Player player, final PowerUpType type) {
+        if (player == null) {
+            return;
         }
+        final PowerUpPickupFeedback.Feedback feedback = PowerUpPickupFeedback.soundFor(type);
+        if (feedback == null) {
+            return;
+        }
+        final Sound sound = switch (feedback.soundKey()) {
+            case "ENTITY_ZOMBIE_HORSE_DEATH" -> Sound.ENTITY_ZOMBIE_HORSE_DEATH;
+            case "ENTITY_WOLF_SHAKE" -> Sound.ENTITY_WOLF_SHAKE;
+            case "ENTITY_HORSE_ARMOR" -> Sound.ENTITY_HORSE_ARMOR;
+            case "BLOCK_ANVIL_USE" -> Sound.BLOCK_ANVIL_USE;
+            case "ENTITY_PLAYER_LEVELUP" -> Sound.ENTITY_PLAYER_LEVELUP;
+            default -> null;
+        };
+        if (sound == null) {
+            return;
+        }
+        final SoundCategory category = switch (feedback.category()) {
+            case "HOSTILE" -> SoundCategory.HOSTILE;
+            case "PLAYERS" -> SoundCategory.PLAYERS;
+            default -> SoundCategory.NEUTRAL;
+        };
+        player.playSound(player.getLocation(), sound, category, feedback.volume(), feedback.pitch());
+    }
+
+    /**
+     * Shows the pickup subtitle to the picker only: empty main title,
+     * {@code 捡到了 <name>} / {@code Picked up <name>} in the player's own
+     * language, 250 ms fade-in / 1.5 s stay / 250 ms fade-out
+     * ({@link PowerUpPickupFeedback} timing constants).
+     *
+     * <p>Trade-off: this is only reached from the {@code ACTIVATED} branch of
+     * {@link #applyPowerUp}, and {@code GameSession.activatePowerUp} returns
+     * {@code NOT_RUNNING} outside {@code GamePhase.RUNNING}, so it can never
+     * stomp a lobby / end-game title. It may briefly replace a round banner
+     * while the game is RUNNING; the short 1.5 s stay keeps that acceptable and
+     * keeps the pickup feedback immediate for the picker.</p>
+     */
+    private void showPickupSubtitle(final Player player, final PowerUpType type) {
+        if (player == null || type == null) {
+            return;
+        }
+        final GameSession session = host.game.currentSession();
+        if (session == null || session.getPhase() != GamePhase.RUNNING) {
+            return;
+        }
+        final String lang = LocalizedText.lang(player);
+        final Component subtitle = Component.text(
+                PowerUpPickupFeedback.subtitle(type, lang), NamedTextColor.YELLOW);
+        final Title.Times times = Title.Times.times(
+                Duration.ofMillis(PowerUpPickupFeedback.SUBTITLE_FADE_IN_MILLIS),
+                Duration.ofMillis(PowerUpPickupFeedback.SUBTITLE_STAY_MILLIS),
+                Duration.ofMillis(PowerUpPickupFeedback.SUBTITLE_FADE_OUT_MILLIS));
+        player.showTitle(Title.title(Component.empty(), subtitle, times));
     }
 
     /** Admin command hook: /zombies debug powerup <player> <id>. */
@@ -1035,7 +1065,7 @@ public final class PowerUpService {
         if (type == PowerUpType.BONUS_GOLD && (session.hasUsedBonusGold() || session.getRound() > 15)) {
             M4Runtime.send(sender, lang -> Component.text(TextLang.pick(lang,
                     "Bonus Gold is not available now (used or round > 15).",
-                    "奖励金币现在不可用（本局已使用或回合数 > 15）。"), NamedTextColor.YELLOW));
+                    "额外金钱现在不可用（本局已使用或回合数 > 15）。"), NamedTextColor.YELLOW));
             return false;
         }
         spawnPowerUpDrop(target.getLocation().clone().add(0.0, 0.2, 0.0), type, 30);

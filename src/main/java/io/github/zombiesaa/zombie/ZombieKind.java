@@ -242,8 +242,16 @@ public enum ZombieKind {
      * Summoned small variant of Worm Zombie (not in the round tables): when a
      * {@link #WORM_ZOMBIE} dies it turns into this baby zombie with the
      * Sandworm head (appearance id "earthworm"). xAlign: R64 25 / R84 35 /
-     * R94 50 HP, attack 3.0; speed maximum 0.465 (vanilla baby speed modifier
-     * adds +0.05 on top at runtime).
+     * R94 50 HP, attack 3.0.
+     *
+     * <p><b>Movement speed (user 2026-12-21 20:2x).</b> The live spawn speed is
+     * the vanilla Baby Zombie reference
+     * {@link ZombieRoundStats#EARTHWORM_MOVEMENT_SPEED}
+     * ({@code 0.3450000062584877}) — the old {@code 0.465} (plus the baby speed
+     * boost) made the summoned worm too fast. The {@code 0.465} field value
+     * below is now only the no-round-context fallback default (kept because
+     * {@code RuntimeSelfTest}'s xAlign stats check pins it); real spawns go
+     * through {@link ZombieRoundStats#movementSpeed(ZombieKind, int, int, int)}.</p>
      */
     EARTHWORM("earthworm", "Earthworm", 8.0, 3.0, 0.465, false);
 

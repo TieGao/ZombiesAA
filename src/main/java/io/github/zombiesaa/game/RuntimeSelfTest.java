@@ -2872,7 +2872,7 @@ final class RuntimeSelfTest {
                         + "ammo=弹药已补满！; autoRevive=第 5 回合：2 名倒地队友已在出生点自动复活。");
 
         final boolean i18nHudHoloOk =
-                "双倍金币, 秒杀 - 6.6秒".equals(plain49.serialize(
+                "双倍金钱, 瞬间击杀 - 6.6秒".equals(plain49.serialize(
                         io.github.zombiesaa.hud.HudManager.powerUpBarTitle("zh",
                                 List.of(io.github.zombiesaa.components.PowerUpType.INSTA_KILL,
                                         io.github.zombiesaa.components.PowerUpType.DOUBLE_GOLD), 6_600L)))
@@ -2885,11 +2885,11 @@ final class RuntimeSelfTest {
                                 ComponentType.LUCKY_CHEST, "", "", "", 1_000L, null, 0, 1, false, "zh").name())
                         && "1,000 金币".equals(io.github.zombiesaa.components.ComponentHologramText.hologram(
                                 ComponentType.LUCKY_CHEST, "", "", "", 1_000L, null, 0, 1, false, "zh").price())
-                        && "+50 金币（闪电棒）".equals(io.github.zombiesaa.game.GameFeedbackText.goldLine(
-                                "zh", 50L, false, "闪电棒"));
+                        && "+50 金币（电击棒）".equals(io.github.zombiesaa.game.GameFeedbackText.goldLine(
+                                "zh", 50L, false, "电击棒"));
         check(lines, counts, "i18n.hud_hologram_powerup_zh", i18nHudHoloOk,
-                "powerUpBarZh=双倍金币, 秒杀 - 6.6秒; powerUpBarEn=Double Gold, Insta Kill - 6.6s; "
-                        + "luckyHologram=幸运箱 / 1,000 金币; gold=+50 金币（闪电棒）");
+                "powerUpBarZh=双倍金钱, 瞬间击杀 - 6.6秒; powerUpBarEn=Double Gold, Insta Kill - 6.6s; "
+                        + "luckyHologram=幸运箱 / 1,000 金币; gold=+50 金币（电击棒）");
 
         lines.add("RUNTIME_SELFTEST_PASS=" + counts[0] + " FAIL=" + counts[1]);
         return lines;

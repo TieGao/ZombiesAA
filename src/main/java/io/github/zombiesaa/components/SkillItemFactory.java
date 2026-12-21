@@ -59,7 +59,7 @@ public final class SkillItemFactory {
                 Component.text(zh
                         ? (type == SkillType.HEAL
                                 ? "右键：治疗 8 颗心（附近队友 4 颗心）"
-                                : "右键：闪电棒（80 点伤害）")
+                                : "右键：电击棒（80 点伤害）")
                         : (type == SkillType.HEAL
                                 ? "Right-click: heal 8 hearts (nearby 4)"
                                 : "Right-click: Lightning Rod (80 damage)"), NamedTextColor.GRAY),

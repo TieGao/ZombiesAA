@@ -168,8 +168,8 @@ public final class TextNames {
             return skill.getDisplayName();
         }
         return switch (skill.getId()) {
-            case "heal" -> "治疗";
-            case "lightning_rod" -> "闪电棒";
+            case "heal" -> "治疗术";
+            case "lightning_rod" -> "电击棒";
             default -> skill.getDisplayName();
         };
     }
@@ -227,12 +227,12 @@ public final class TextNames {
             return type.getDisplayName();
         }
         return switch (type.getId()) {
-            case "insta_kill" -> "秒杀";
-            case "max_ammo" -> "弹药全满";
-            case "double_gold" -> "双倍金币";
-            case "shopping_spree" -> "购物狂欢";
+            case "insta_kill" -> "瞬间击杀";
+            case "max_ammo" -> "弹药满载";
+            case "double_gold" -> "双倍金钱";
+            case "shopping_spree" -> "购物狂潮";
             case "carpenter" -> "木匠";
-            case "bonus_gold" -> "奖励金币";
+            case "bonus_gold" -> "额外金钱";
             default -> type.getDisplayName();
         };
     }
@@ -270,37 +270,38 @@ public final class TextNames {
             return kind.displayName();
         }
         return switch (kind.id()) {
-            case "alien" -> "外星人";
+            // 2026-12-21 21:0x user translation table ("这是翻译对照表").
+            case "alien" -> "普通僵尸";
             case "eye_hunter" -> "眼球猎手";
-            case "pig_zombie" -> "猪僵尸";
+            case "pig_zombie" -> "僵尸猪人";
             case "space_grunt" -> "太空步兵";
             case "worm_zombie" -> "蠕虫僵尸";
-            case "space_blaster" -> "太空爆破手";
+            case "earthworm" -> "小蠕虫（召唤物）";
+            case "space_blaster" -> "太空射手";
+            case "mini_space_blaster" -> "迷你太空射手";
             case "rainbow_zombie" -> "彩虹僵尸";
-            case "blob" -> "史莱姆";
+            case "blob" -> "史莱姆团";
+            case "magma_blob" -> "岩浆史莱姆团";
             case "sentinel" -> "哨兵";
             case "clown" -> "小丑";
             case "ghast" -> "恶魂";
-            case "chagluglu" -> "查格鲁格鲁";
+            case "chagluglu" -> "鱿鱼";
             case "iron_golem" -> "铁傀儡";
-            case "giant" -> "巨人";
-            case "giant_iron" -> "巨人（铁）";
-            case "giant_diamond" -> "巨人（钻石）";
-            case "magma_blob" -> "岩浆怪";
+            case "giant" -> "金甲巨人";
+            case "giant_iron" -> "铁甲巨人";
+            case "giant_diamond" -> "钻甲巨人";
             case "mega_blob" -> "超级史莱姆";
-            case "the_old_one" -> "远古者";
+            case "the_old_one" -> "长者";
             case "mega_magma" -> "超级岩浆怪";
-            case "mini_space_blaster" -> "迷你太空爆破手";
             case "charged_creeper" -> "高压苦力怕";
             case "zombie_wolf" -> "僵尸狼";
             case "blaze" -> "烈焰人";
             case "fire_lord" -> "火焰领主";
-            case "molten_zombie" -> "熔岩僵尸";
+            case "molten_zombie" -> "熔融僵尸";
             case "rainbow_giant" -> "彩虹巨人";
             case "da_bomb" -> "炸弹僵尸";
             case "guardian_zombie" -> "守卫者僵尸";
             case "world_ender" -> "灭世者";
-            case "earthworm" -> "沙虫";
             default -> kind.displayName();
         };
     }

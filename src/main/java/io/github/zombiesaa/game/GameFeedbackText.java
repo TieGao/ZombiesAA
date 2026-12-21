@@ -50,7 +50,7 @@ public final class GameFeedbackText {
 
     /** Localised source label used in the Lightning Rod cast gold line. */
     public static String lightningRodSource(final String lang) {
-        return TextLang.isChinese(lang) ? "闪电棒" : LIGHTNING_ROD_SOURCE;
+        return TextLang.isChinese(lang) ? "电击棒" : LIGHTNING_ROD_SOURCE;
     }
 
     /**
@@ -94,11 +94,11 @@ public final class GameFeedbackText {
                                                 final String lang) {
         if (TextLang.isChinese(lang)) {
             if (hit >= 2) {
-                return "你用闪电棒技能击中了" + hit + "个敌人！";
+                return "你用电击棒技能击中了" + hit + "个敌人！";
             }
             final String name = singleTargetName == null || singleTargetName.isBlank()
                     ? "僵尸" : singleTargetName;
-            return "你用闪电棒技能击中了" + name + "！";
+            return "你用电击棒技能击中了" + name + "！";
         }
         if (hit >= 2) {
             return "You struck " + hit + " enemies with your " + LIGHTNING_ROD_SOURCE + " Skill!";
@@ -145,7 +145,7 @@ public final class GameFeedbackText {
         if (TextLang.isChinese(lang)) {
             return new OutOfAmmoParts(
                     "这把武器没有弹药了！你可以在购买该武器的地方，使用",
-                    "弹药全满",
+                    "弹药满载",
                     "道具",
                     "，或在",
                     "弹药补给墙店",

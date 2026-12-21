@@ -443,9 +443,17 @@ public abstract class ZombieManager extends MapRuntime {
     /** Iron Golem attack cooldown (user): 1.5 s. */
     private static final long IRON_GOLEM_ATTACK_COOLDOWN_MILLIS = 1_500L;
 
-    // ---------------------- task-21 Charged Creeper proximity detonation
-    /** Vanilla-like creeper trigger distance: a player this close makes it detonate immediately. */
+    // ---------------------- task-21 Charged Creeper proximity fuse
+    /** Vanilla-like creeper trigger distance: a player this close lights the fuse. */
     private static final double CHARGED_CREEPER_TRIGGER_DISTANCE = 3.0;
+    /**
+     * 2026-12-21 20:4x user: "苦力怕不会是瞬爆 而是要执行动画且动画不可像原版被打断".
+     * The fuse now runs the vanilla swelling animation for the vanilla creeper
+     * fuse length (max swell 30 ticks = 1.5 s). Once lit it cannot be reset by
+     * the player walking away, by weapon damage or by any other interruption —
+     * the blast itself is still our player-only {@code detonateChargedCreeper}.
+     */
+    private static final int CHARGED_CREEPER_FUSE_TICKS = 30;
 
     // ------------------------------------------ MagmaCube hop walking (2026-12-20 15:5x)
     // User feedback "岩浆怪只是偶尔会跳一下 而不是以跳走路": vanilla MagmaCube AI
@@ -906,7 +914,9 @@ public abstract class ZombieManager extends MapRuntime {
         // window. That is also the real fix for the "slime on the roof" report:
         // a street spawn is open air and can never climb through a window roof.
         if (isStreetSpawnKind(kind) && !activeMap.giantSpawnPoints().isEmpty()) {
-            final Location giantLocation = pickGiantSpawnLocation();
+            // Task-36: only the four Giant kinds need the 3.6 x 10.8 hitbox
+            // clearance; Iron Golem and cube street points keep the column check.
+            final Location giantLocation = pickGiantSpawnLocation(isGiantKind(kind));
             if (giantLocation != null) {
                 location = giantLocation;
             }
@@ -1095,11 +1105,16 @@ public abstract class ZombieManager extends MapRuntime {
      * candidate exists (caller then falls back to the window point).
      */
     private Location pickGiantSpawnLocation() {
+        return pickGiantSpawnLocation(false);
+    }
+
+    private Location pickGiantSpawnLocation(final boolean requireGiantClearance) {
         final List<io.github.zombiesaa.map.SpawnPos> pts = activeMap.giantSpawnPoints();
         if (pts == null || pts.isEmpty()) {
             return null;
         }
         final ThreadLocalRandom rnd = ThreadLocalRandom.current();
+        Location columnFallback = null;
         for (int attempt = 0; attempt < 16; attempt++) {
             final io.github.zombiesaa.map.SpawnPos g = pts.get(rnd.nextInt(pts.size()));
             final int x = (int) Math.floor(g.x()) + rnd.nextInt(3) - 1;
@@ -1111,11 +1126,52 @@ public abstract class ZombieManager extends MapRuntime {
                 final Block below = activeWorld.getBlockAt(x, y - 1, z);
                 if (feet.getType().isAir() && head.getType().isAir()
                         && !below.getType().isAir() && below.getType().isSolid()) {
-                    return new Location(activeWorld, x + 0.5, y, z + 0.5);
+                    final Location candidate = new Location(activeWorld, x + 0.5, y, z + 0.5);
+                    if (!requireGiantClearance || giantSpawnColumnClear(x + 0.5, y, z + 0.5)) {
+                        return candidate;
+                    }
+                    if (columnFallback == null) {
+                        columnFallback = candidate;
+                    }
                 }
             }
         }
-        return null;
+        if (columnFallback != null && requireGiantClearance) {
+            plugin.getLogger().warning("[giant] no 3.6x10.8-clear street column among the Giant "
+                    + "spawn candidates; using the first column-only candidate " + columnFallback);
+        }
+        return columnFallback;
+    }
+
+    /**
+     * Task-36: the Giant-sized spawn clearance check. A block blocks the
+     * column only when one of its collision boxes rises more than the Giant's
+     * 1.0 step height above the feet (see
+     * {@link HeavyMobRules#giantSpawnClear}); passable plants/air contribute
+     * nothing, carpets/slabs/stairs at feet level stay steppable and the
+     * 1-block terrace is allowed. Barrier and red blocks above the east
+     * window (y>=74 for feet y=71) are not.
+     */
+    private boolean giantSpawnColumnClear(final double centerX, final double feetY,
+                                          final double centerZ) {
+        if (activeWorld == null) {
+            return false;
+        }
+        return HeavyMobRules.giantSpawnClear((x, y, z) -> {
+            final Block block = activeWorld.getBlockAt(x, y, z);
+            if (block.isPassable()) {
+                return Double.NEGATIVE_INFINITY;
+            }
+            final org.bukkit.util.VoxelShape shape = block.getCollisionShape();
+            if (shape == null) {
+                return Double.NEGATIVE_INFINITY;
+            }
+            double top = Double.NEGATIVE_INFINITY;
+            for (final org.bukkit.util.BoundingBox box : shape.getBoundingBoxes()) {
+                top = Math.max(top, y + box.getMaxY());
+            }
+            return top;
+        }, centerX, feetY, centerZ);
     }
 
     // ---------------------------------------------------------- cube safety
@@ -1471,6 +1527,17 @@ public abstract class ZombieManager extends MapRuntime {
      * {@link #UFO_DROP_Y}</b> (101). This is generic: any placed UFO glass /
      * dome block in the column excludes it, independent of how the visuals are
      * implemented.</p>
+     *
+     * <p><b>2026-12-21 20:0x user feedback ("史莱姆 magma cube 铁傀儡会卡在飞碟
+     * 上 / 卡在飞碟的玻璃片上"):</b> the check only reached y=101, so the dome's
+     * top panes at y=102/103 and the smooth_stone anchors at y=104 were never
+     * inspected — a column with panes only in those top layers passed, the mob
+     * spawned at y=101 inside the dome shell and its head / wide body stuck in
+     * the glass. The column is now required to be air from y=72 through the
+     * anchors (y=104, {@link UfoVisualRules#SMOOTH_STONE_Y}); additionally a
+     * 3x3 footprint around the landing column must be air across the dome band
+     * (y=97..104, {@link UfoOpeningAnimation#DOME_MIN_WORLD_Y}..anchors) so
+     * wide bodies (Iron Golem 1.4 wide) cannot overlap ring panes either.</p>
      */
     private int[] pickUfoLandingSpot() {
         final List<int[]> spots = new ArrayList<>();
@@ -1478,7 +1545,9 @@ public abstract class ZombieManager extends MapRuntime {
             for (int z = UFO_LAND_Z_MIN; z <= UFO_LAND_Z_MAX; z++) {
                 final Block floor = activeWorld.getBlockAt(x, UFO_LAND_FLOOR_Y, z);
                 if (floor.getType().isSolid() && !floor.getType().isAir()
-                        && isClearUfoDropColumn(x, z)) {
+                        && isClearUfoDropColumn(x, z)
+                        && UfoVisualRules.dropFootprintClearOfDome(x, z)
+                        && isClearUfoDropFootprint(x, z)) {
                     spots.add(new int[] {x, z});
                 }
             }
@@ -1489,15 +1558,40 @@ public abstract class ZombieManager extends MapRuntime {
         return spots.get(ThreadLocalRandom.current().nextInt(spots.size()));
     }
 
-    /** True when every block from y=72 through the UFO spawn height is air. */
+    /** True when every block from y=72 through the y=104 dome anchors is air. */
     private boolean isClearUfoDropColumn(final int x, final int z) {
         if (activeWorld == null) {
             return false;
         }
-        final int top = (int) Math.floor(UFO_DROP_Y);
+        final int top = UfoVisualRules.SMOOTH_STONE_Y;
         for (int y = UFO_LAND_FLOOR_Y + 1; y <= top; y++) {
             if (!activeWorld.getBlockAt(x, y, z).getType().isAir()) {
                 return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * True when the 3x3 columns around the landing column are all air across
+     * the dome band (y=97..104). A 2.9-wide body can be dropped at the centre
+     * of this footprint without overlapping ring panes or the y=104 anchors.
+     */
+    private boolean isClearUfoDropFootprint(final int x, final int z) {
+        if (activeWorld == null) {
+            return false;
+        }
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (dx == 0 && dz == 0) {
+                    continue;
+                }
+                for (int y = UfoOpeningAnimation.DOME_MIN_WORLD_Y;
+                     y <= UfoVisualRules.SMOOTH_STONE_Y; y++) {
+                    if (!activeWorld.getBlockAt(x + dx, y, z + dz).getType().isAir()) {
+                        return false;
+                    }
+                }
             }
         }
         return true;
@@ -2036,6 +2130,19 @@ public abstract class ZombieManager extends MapRuntime {
                         ? CubeSplitRules.growthSpeed(kind, finalCubeSize)
                         : ZombieRoundStats.movementSpeed(kind, round,
                                 spawningWaveIndex, spawningWaveAtSeconds));
+                if (kind == ZombieKind.EARTHWORM) {
+                    // 2026-12-21 20:2x user: the little sandworm (Earthworm) was
+                    // too fast; the reference is the vanilla Baby Zombie
+                    // generic.movement_speed attribute value 0.3450000062584877.
+                    // applyBody() makes the Earthworm a baby Zombie body, which
+                    // adds vanilla's `minecraft:baby` ADD_MULTIPLIED_BASE +0.5
+                    // speed modifier (x1.5; Paper baby-zombie-movement-modifier
+                    // 0.5) on top of the base set above. Remove that modifier so
+                    // the final attribute equals the authoritative 0.345 value
+                    // (base set from ZombieRoundStats.EARTHWORM_MOVEMENT_SPEED).
+                    movementSpeed.removeModifier(
+                            net.kyori.adventure.key.Key.key("minecraft", "baby"));
+                }
             }
             if (kind == ZombieKind.IRON_GOLEM) {
                 // User-authoritative Iron Golem table (2026-12-21 18:30) is
@@ -2219,10 +2326,14 @@ public abstract class ZombieManager extends MapRuntime {
             // participant's language at spawn (shared entity; one language per
             // zombie like the shared hover drops). Ghasts get the exact plain
             // "Dinnerbone" override below, which must never be localised.
+            // 2026-12-21 20:4x user: "僵尸头上的nametag隐藏掉(只在被击杀源展示)".
+            // The custom name is still written (localised kind name) so death
+            // messages / kill attribution ("<Name> was slain by ...") keep
+            // showing it, but the floating nameplate above the mob is hidden.
             living.customName(Component.text(
                     TextNames.zombie(kind, nearestParticipantLanguage(living.getLocation())),
                     NamedTextColor.RED));
-            living.setCustomNameVisible(true);
+            living.setCustomNameVisible(false);
             // 2026-12-20 15:0x feedback ("ghast没有用命名牌之类的方式倒立" +
             // "且恶魂不会看向玩家"): override the generic red display name for
             // Ghasts only. Vanilla's name-tag easter egg renders any mob whose
@@ -2673,8 +2784,9 @@ public abstract class ZombieManager extends MapRuntime {
      * the Ender Dragon death sound (1.0 volume / 1.0 pitch) for the whole team.
      */
     private void showGameOverBanner(final int roundNumber) {
+        // 2026-12-21 20:1x user: every settlement title stays 4 s.
         final Title.Times times = Title.Times.times(Duration.ofMillis(150),
-                Duration.ofMillis(1200), Duration.ofMillis(300));
+                Duration.ofMillis(EndgameRules.SETTLEMENT_TITLE_STAY_MILLIS), Duration.ofMillis(300));
         for (final Player player : onlineParticipants()) {
             if (player == null || !player.isOnline()) {
                 continue;
@@ -2710,17 +2822,22 @@ public abstract class ZombieManager extends MapRuntime {
             // return flow are unchanged.
             // task-49: banner and victory broadcast render in each player's
             // own language (You Win! / 你赢了！ etc.), colours/timing unchanged.
+            // 2026-12-21 20:1x user: victory banner = "&aYou Win!" (green) over
+            // "&7You made it to Round 105!" (gray), stays 4 s, and the victory
+            // settlement plays the SAME Ender Dragon death sound as a loss.
             final Title.Times winTimes = Title.Times.times(Duration.ofMillis(150),
-                    Duration.ofMillis(900), Duration.ofMillis(250));
+                    Duration.ofMillis(EndgameRules.SETTLEMENT_TITLE_STAY_MILLIS),
+                    Duration.ofMillis(250));
             for (final Player player : onlineParticipants()) {
                 if (player == null || !player.isOnline()) {
                     continue;
                 }
                 final String lang = LocalizedText.lang(player);
                 player.showTitle(Title.title(
-                        Component.text(EndgameRules.victoryTitle(lang), NamedTextColor.GOLD, TextDecoration.BOLD),
-                        Component.text(EndgameRules.victorySubtitle(rounds, lang), NamedTextColor.YELLOW),
+                        Component.text(EndgameRules.victoryTitle(lang), NamedTextColor.GREEN, TextDecoration.BOLD),
+                        Component.text(EndgameRules.victorySubtitle(rounds, lang), NamedTextColor.GRAY),
                         winTimes));
+                player.playSound(player.getLocation(), Sound.ENTITY_ENDER_DRAGON_DEATH, 1.0f, 1.0f);
             }
             broadcast(lang -> Component.text(EndgameRules.victoryBroadcast(rounds, lang),
                     NamedTextColor.GOLD));
@@ -2735,15 +2852,16 @@ public abstract class ZombieManager extends MapRuntime {
                     NamedTextColor.RED));
         }
         updateHud();
-        final int delay = Math.max(0, gameOverDelaySeconds);
-        if (delay <= 0) {
+        // 2026-12-21 20:1x user: the game-over / victory phase must last until
+        // the Ender Dragon death sound finishes playing (both outcomes now play
+        // it). Keep the configured delay as a floor, but never return to the
+        // lobby before the sound is done.
+        final int delayTicks = Math.max(Math.max(0, gameOverDelaySeconds) * 20,
+                EndgameRules.ENDER_DRAGON_DEATH_SOUND_TICKS + 10);
+        gameOverTask = Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            gameOverTask = null;
             cleanupSession("game over");
-        } else {
-            gameOverTask = Bukkit.getScheduler().runTaskLater(plugin, () -> {
-                gameOverTask = null;
-                cleanupSession("game over");
-            }, delay * 20L);
-        }
+        }, delayTicks);
     }
 
     // --------------------------------------------------------------- zombies
@@ -3436,6 +3554,33 @@ public abstract class ZombieManager extends MapRuntime {
         }
         final Entity target = event.getTarget();
         if (target != null && !(target instanceof Player)) {
+            event.setCancelled(true);
+        }
+    }
+
+    /**
+     * 2026-12-21 20:4x user: "限制da bomb和the old one的跳跃能力". Both are baby
+     * zombie bodies (see {@code ZombieAppearance}) whose vanilla pathfinder
+     * hops up 1-block ledges while chasing. Paper fires
+     * {@code EntityJumpEvent} right before {@code jumpFromGround()}; cancelling
+     * it for a tracked Da Bomb / The Old One removes their jump ability while
+     * keeping their normal walking, targeting, melee and all other zombie
+     * behaviour untouched. Only these two kinds are cancelled; players and
+     * every other kind (including Giant / Iron Golem) keep their jumps.
+     */
+    public void handleEntityJump(final com.destroystokyo.paper.event.entity.EntityJumpEvent event) {
+        if (event == null || session == null || cleaningUp) {
+            return;
+        }
+        final Entity jumper = event.getEntity();
+        if (jumper == null) {
+            return;
+        }
+        final TrackedZombie tracked = zombies.get(jumper.getUniqueId());
+        if (tracked == null) {
+            return;
+        }
+        if (tracked.kind() == ZombieKind.DA_BOMB || tracked.kind() == ZombieKind.THE_OLD_ONE) {
             event.setCancelled(true);
         }
     }
@@ -4329,13 +4474,27 @@ public abstract class ZombieManager extends MapRuntime {
         return SLIME_ATTACK_RANGE + Math.max(0.0, halfWidth - baselineHalfWidth);
     }
 
-    /** Nearest live, not-downed participant the walking slime should approach. */
+    /**
+     * Nearest live, not-downed participant the walking slime should approach.
+     *
+     * <p><b>2026-12-21 20:0x user ("史莱姆寻路有问题 修正它"):</b> the glide has no
+     * pathfinder (vanilla AI is off) — it only slides in a straight line toward
+     * this target. Picking the nearest player by raw 3D distance could lock a
+     * slime onto a player on another floor or behind a wall, so it pushed into
+     * the wall forever. Now a target the glide can actually reach is preferred:
+     * roughly the same level (within one 1-block terrace, ±1.5 y) and in direct
+     * line of sight. If no participant satisfies that, the old nearest-player
+     * fallback is kept (so a slime never idles when the only player is on a
+     * ledge / behind a window — the shared window-breaking still applies).</p>
+     */
     private Player nearestSlimeTarget(final LivingEntity slime) {
         if (session == null || slime == null) {
             return null;
         }
         Player best = null;
         double bestDistanceSq = Double.MAX_VALUE;
+        Player fallback = null;
+        double fallbackDistanceSq = Double.MAX_VALUE;
         for (final GamePlayer gp : session.getPlayers()) {
             if (gp.isDowned()) {
                 continue;
@@ -4347,12 +4506,23 @@ public abstract class ZombieManager extends MapRuntime {
                 continue;
             }
             final double distanceSq = player.getLocation().distanceSquared(slime.getLocation());
+            if (distanceSq < fallbackDistanceSq) {
+                fallbackDistanceSq = distanceSq;
+                fallback = player;
+            }
+            final double deltaY = player.getLocation().getY() - slime.getLocation().getY();
+            if (Math.abs(deltaY) > 1.5) {
+                continue; // another floor / unreachable ledge for a straight-line glide
+            }
+            if (!slime.hasLineOfSight(player)) {
+                continue; // wall / closed window in between: don't push at the wall
+            }
             if (distanceSq < bestDistanceSq) {
                 bestDistanceSq = distanceSq;
                 best = player;
             }
         }
-        return best;
+        return best != null ? best : fallback;
     }
 
     /** Rotates {@code direction} by a random offset inside a cone of {@code angleDegrees}. */
@@ -5213,10 +5383,17 @@ public abstract class ZombieManager extends MapRuntime {
     }
 
     /**
-     * Triggers the task-36 immediate self-detonation when {@code target} is a
-     * live tracked {@link ZombieKind#CHARGED_CREEPER}; returns true only when
-     * it actually detonated (RUNNING session, live tracked victim). The chain
-     * reaction is handled inside {@link #detonateChargedCreeper}.
+     * Triggers the Charged Creeper fuse when {@code target} is a live tracked
+     * {@link ZombieKind#CHARGED_CREEPER}; returns true when the hit was taken
+     * over by the fuse (RUNNING session, live tracked victim).
+     *
+     * <p>2026-12-21 20:4x user ("苦力怕不会是瞬爆 而是要执行动画且动画不可像原版
+     * 被打断"): a player hit no longer detonates instantly — it lights the
+     * uninterruptible vanilla fuse ({@link #igniteChargedCreeper}), the
+     * swelling animation plays for 1.5 s and the blast is applied by
+     * {@link #detonateChargedCreeper} when the vanilla explosion primes. The
+     * hit damage is swallowed for the whole fuse, so shooting the creeper can
+     * never interrupt or shorten the animation.</p>
      */
     protected boolean detonateChargedCreeperOnPlayerHit(final LivingEntity target) {
         if (target == null || session == null || cleaningUp
@@ -5228,8 +5405,46 @@ public abstract class ZombieManager extends MapRuntime {
         if (tracked == null || tracked.kind() != ZombieKind.CHARGED_CREEPER) {
             return false;
         }
-        detonateChargedCreeper(target);
+        igniteChargedCreeper(target);
         return true;
+    }
+
+    /**
+     * 2026-12-21 20:4x user: lights the Charged Creeper's vanilla swelling fuse
+     * (max swell 30 ticks / 1.5 s) once. Already-ignited creepers are left
+     * untouched, so the fuse can never be restarted or extended. Vanilla
+     * {@code Creeper#ignite()} sets the ignited flag that forces the swell
+     * direction to +1 every tick (the fuse runs to the end even if the player
+     * walks away), and the swelling sound/visual are the vanilla ones. When
+     * the swell reaches max the vanilla explosion primes, which
+     * {@link #handleExplosionPrime} cancels and turns into our player-only
+     * {@link #detonateChargedCreeper} blast (no blocks, no fire, no chain).</p>
+     */
+    private void igniteChargedCreeper(final LivingEntity creeper) {
+        if (creeper == null || session == null || cleaningUp
+                || session.getPhase() != GamePhase.RUNNING
+                || !creeper.isValid() || creeper.isDead()) {
+            return;
+        }
+        final TrackedZombie tracked = zombies.get(creeper.getUniqueId());
+        if (tracked == null || tracked.kind() != ZombieKind.CHARGED_CREEPER) {
+            return;
+        }
+        if (!(creeper instanceof org.bukkit.entity.Creeper vanillaCreeper)) {
+            // Not a vanilla Creeper body (should not happen): fall back to the
+            // old immediate blast so a hit can never be lost.
+            detonateChargedCreeper(creeper);
+            return;
+        }
+        if (vanillaCreeper.isIgnited()) {
+            return; // fuse already lit: never reset / extend / interrupt it
+        }
+        // A fresh fuse: (re)start the vanilla swell from 0 so the full 1.5 s
+        // swelling animation is always shown, then light the uninterruptible
+        // fuse (isIgnited() forces swellDir = +1 every tick).
+        vanillaCreeper.setMaxFuseTicks(CHARGED_CREEPER_FUSE_TICKS);
+        vanillaCreeper.setFuseTicks(0);
+        vanillaCreeper.ignite();
     }
 
     /** True for a tagged Ghast fireball, a tracked zombie or a tracked-zombie-owned projectile. */
@@ -5998,7 +6213,9 @@ public abstract class ZombieManager extends MapRuntime {
             if (near == null) {
                 continue;
             }
-            detonateChargedCreeper(creeper);
+            // 2026-12-21 20:4x: a nearby player lights the uninterruptible
+            // 1.5 s swelling fuse instead of an instant detonation.
+            igniteChargedCreeper(creeper);
             if (session == null || session.getPhase() != GamePhase.RUNNING) {
                 return;
             }

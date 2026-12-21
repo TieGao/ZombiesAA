@@ -28,8 +28,17 @@ import java.util.UUID;
  * per server tick (50 ms apart) so each one has its own tracer, muzzle flash,
  * sound and hit feedback. If the magazine empties mid-burst only the fired
  * projectiles are paid for and the normal auto-reload starts. Aim is re-read
- * for each follow-up round so the burst can track a moving crosshair;
- * switching weapons or ending the session cancels the remaining rounds.
+ * for each follow-up round so the burst can track a moving crosshair.
+ *
+ * <p><b>2026-12-21 user feedback ("彩虹步枪切换走时 不会把连发全射完(原版中是会
+ * 的)"):</b> the remaining rounds of a burst now <b>always finish</b> even after
+ * the player switches to another hotbar slot (the original game completes the
+ * burst). Previously the continuation task aborted as soon as the main-hand
+ * item was no longer this exact {@link WeaponType}, so switching away cancelled
+ * the last 1-3 rounds. The burst still stops early only when the session is no
+ * longer RUNNING, cleanup started, the player left, they got downed, or the
+ * magazine runs dry (then the normal auto-reload starts). See
+ * {@link #shouldContinueBurst(boolean, boolean, boolean, boolean)}.</p>
  *
  * <p><b>Per-round critical (2026-12-20 user feedback):</b> each round's
  * critical flag comes from THAT round's own post-spread direction
@@ -39,6 +48,22 @@ import java.util.UUID;
  * spread so its {@code direction == aim} and the result is unchanged.</p>
  */
 public final class MultiHitscanBehavior implements WeaponBehavior {
+    /**
+     * Whether a started burst should keep delivering its remaining rounds on
+     * this tick. 2026-12-21: a hotbar switch no longer aborts the burst (the
+     * original game finishes the whole burst), so the held item / weapon type is
+     * deliberately NOT part of this decision; only hard stops matter.
+     *
+     * @param sessionRunning session phase is {@code RUNNING}
+     * @param cleaningUp     session cleanup in progress
+     * @param online         player still online
+     * @param downed         player is downed / dead for this round
+     */
+    public static boolean shouldContinueBurst(final boolean sessionRunning, final boolean cleaningUp,
+                                              final boolean online, final boolean downed) {
+        return sessionRunning && !cleaningUp && online && !downed;
+    }
+
     @Override
     public void fire(final WeaponContext ctx, final Player player, final GamePlayer gp,
                      final WeaponType type, final Location eye, final Vector aim,
@@ -56,9 +81,11 @@ public final class MultiHitscanBehavior implements WeaponBehavior {
         final int[] fired = {1};
         final BukkitTask[] holder = new BukkitTask[1];
         final BukkitTask task = ctx.scheduleBurst(() -> {
-            if (ctx.session() == null || ctx.isCleaningUp() || ctx.session().getPhase() != GamePhase.RUNNING
-                    || !player.isOnline() || gp.isDowned()
-                    || ctx.weaponItems().weaponOf(player.getInventory().getItemInMainHand()) != type) {
+            // 2026-12-21: a weapon switch must NOT cancel the burst — the
+            // original game finishes all rounds. Only hard stops abort it.
+            if (!shouldContinueBurst(
+                    ctx.session() != null && ctx.session().getPhase() == GamePhase.RUNNING,
+                    ctx.isCleaningUp(), player.isOnline(), gp.isDowned())) {
                 ctx.cancelBurstTask(holder[0]);
                 ctx.endBurst(playerId);
                 return;
