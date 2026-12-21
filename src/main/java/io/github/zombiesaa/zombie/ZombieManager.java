@@ -4404,7 +4404,7 @@ public abstract class ZombieManager extends MapRuntime {
                 // Escape hatch for a small cube that literally cannot move
                 // (buried under a mountain of split children): one safe block
                 // toward the target. Large bodies are left to the forced hop.
-                if (cube.getSize() <= 5 && teleportStuckCubeToward(cube, flat)) {
+                if (cube.getSize() <= 3 && teleportStuckCubeToward(cube, flat)) {
                     continue;
                 }
             }
@@ -4540,8 +4540,9 @@ public abstract class ZombieManager extends MapRuntime {
     /**
      * 2026-12-21 21:5x: one-block safe teleport toward the target for a small
      * cube that has been stuck for {@link #CUBE_STUCK_TELEPORT_MILLIS}. Only
-     * used for Size &lt;= 5 (a 12-block king must never be teleported); scans
-     * the same column one up/down for passable feet + head and a solid floor.
+     * used for Size &lt;= 3 (a 12-block king must never be teleported); checks
+     * the full 3x3 footprint (feet + head passable, solid floor under the
+     * centre) so the body cannot be pushed into a wall.
      * Returns true when the cube was moved.
      */
     private boolean teleportStuckCubeToward(final org.bukkit.entity.AbstractCubeMob cube,
@@ -4561,10 +4562,20 @@ public abstract class ZombieManager extends MapRuntime {
         final int baseY = from.getBlockY();
         for (final int dy : new int[] {0, 1, -1, 2}) {
             final int feetY = baseY + dy;
-            final org.bukkit.block.Block feet = world.getBlockAt(bx, feetY, bz);
-            final org.bukkit.block.Block head = world.getBlockAt(bx, feetY + 1, bz);
+            boolean clear = true;
+            for (int dx = -1; dx <= 1 && clear; dx++) {
+                for (int dz = -1; dz <= 1 && clear; dz++) {
+                    if (!world.getBlockAt(bx + dx, feetY, bz + dz).isPassable()
+                            || !world.getBlockAt(bx + dx, feetY + 1, bz + dz).isPassable()) {
+                        clear = false;
+                    }
+                }
+            }
+            if (!clear) {
+                continue;
+            }
             final org.bukkit.block.Block floor = world.getBlockAt(bx, feetY - 1, bz);
-            if (feet.isPassable() && head.isPassable() && floor.getType().isSolid()) {
+            if (floor.getType().isSolid()) {
                 final Location spot = new Location(world, bx + 0.5, feetY, bz + 0.5);
                 cube.teleport(spot);
                 cubeStuckSince.remove(cube.getUniqueId());
