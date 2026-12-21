@@ -145,13 +145,10 @@ public final class SpecialMobRules {
     /** Clown minimum throw distance (user): 2.0 blocks (closer targets are not thrown at). */
     public static final double CLOWN_THROW_MIN_DISTANCE = 2.0;
     /**
-     * Juggling-ball launch speed: 1.5 blocks/tick — the vanilla player throw
-     * velocity (the user gave the parabola/hologram behaviour but no numeric
-     * ball speed; this is the vanilla throw physics baseline, not a tuned value).
+     * Juggling-TNT fuse: the Clown now throws a primed TNT drop that detonates
+     * ~1 s (20 ticks) after release, per user 2026-12-21 20:1x ("过约1s后爆炸").
      */
-    public static final double CLOWN_BALL_SPEED = 1.5;
-    /** Safety fuse so a ball that hits nothing still resolves (4 s flight window). */
-    public static final long CLOWN_BALL_MAX_FLIGHT_MILLIS = 4_000L;
+    public static final int CLOWN_TNT_FUSE_TICKS = 20;
     /** Hologram text shown above the juggling ball (user: the hologram interferes with sword blocking). */
     public static final String CLOWN_BALL_HOLOGRAM_TEXT = "\u2699";
 

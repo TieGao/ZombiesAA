@@ -231,10 +231,10 @@ public abstract class ZombieManager extends MapRuntime {
     private final Map<UUID, Integer> eyeHunterSeeTicks = new HashMap<>();
     /** Eye Hunter UUID -> epoch ms when its next arrow is allowed. */
     private final Map<UUID, Long> eyeHunterNextShotAt = new HashMap<>();
-    /** Clown juggling-ball UUID -> epoch ms when the flight safety fuse detonates it. */
-    private final Map<UUID, Long> clownBallDeadlines = new HashMap<>();
-    /** Clown juggling-ball UUID -> hologram TextDisplay UUID that follows the ball. */
+    /** Clown juggling-TNT UUID -> hologram TextDisplay UUID that follows the primed TNT. */
     private final Map<UUID, UUID> clownBallHolograms = new HashMap<>();
+    /** Live Clown juggling-TNT entity UUIDs still waiting for their ~1 s fuse. */
+    private final Set<UUID> clownBallTnts = new HashSet<>();
     /** Clown UUID -> epoch ms of the current throw wind-up end (0 = not winding up). */
     private final Map<UUID, Long> clownWindupEnds = new HashMap<>();
     /** Clown UUID -> epoch ms of its next allowed throw (real 3.5 s CD). */
@@ -442,6 +442,16 @@ public abstract class ZombieManager extends MapRuntime {
     private static final double IRON_GOLEM_ATTACK_RANGE = 2.2;
     /** Iron Golem attack cooldown (user): 1.5 s. */
     private static final long IRON_GOLEM_ATTACK_COOLDOWN_MILLIS = 1_500L;
+    /**
+     * 2026-12-21 21:xx user ("铁傀儡击飞索敌应当有y轴限制"): vertical acquisition
+     * band for the Iron Golem. Recognition (Follow Range 16.0) still bounds the
+     * 3-D distance, but a player more than this many blocks above / below the
+     * golem is never locked as its target (no cross-floor / through-ceiling
+     * aggro). [remake]: the user gave no authoritative vertical figure; 4.0
+     * blocks (~2 player heights) is a conservative band that still allows
+     * normal jumping / 1-block terraces. Giants keep their existing rule.
+     */
+    private static final double IRON_GOLEM_TARGET_MAX_Y_DELTA = 4.0;
 
     // ---------------------- task-21 Charged Creeper proximity fuse
     /** Vanilla-like creeper trigger distance: a player this close lights the fuse. */
@@ -2130,19 +2140,15 @@ public abstract class ZombieManager extends MapRuntime {
                         ? CubeSplitRules.growthSpeed(kind, finalCubeSize)
                         : ZombieRoundStats.movementSpeed(kind, round,
                                 spawningWaveIndex, spawningWaveAtSeconds));
-                if (kind == ZombieKind.EARTHWORM) {
-                    // 2026-12-21 20:2x user: the little sandworm (Earthworm) was
-                    // too fast; the reference is the vanilla Baby Zombie
-                    // generic.movement_speed attribute value 0.3450000062584877.
-                    // applyBody() makes the Earthworm a baby Zombie body, which
-                    // adds vanilla's `minecraft:baby` ADD_MULTIPLIED_BASE +0.5
-                    // speed modifier (x1.5; Paper baby-zombie-movement-modifier
-                    // 0.5) on top of the base set above. Remove that modifier so
-                    // the final attribute equals the authoritative 0.345 value
-                    // (base set from ZombieRoundStats.EARTHWORM_MOVEMENT_SPEED).
-                    movementSpeed.removeModifier(
-                            net.kyori.adventure.key.Key.key("minecraft", "baby"));
-                }
+                // 2026-12-21 21:3x user CSV (movement speed final.csv): base
+                // set above for EARTHWORM is the Baby Worm Base_Movement_Speed
+                // 0.28 (R5-37) / 0.29 (R38-73) / 0.30 (R74-93) / 0.31 (R94+).
+                // applyBody() made the body a baby Zombie, so vanilla's
+                // `minecraft:baby` ADD_MULTIPLIED_BASE +0.5 modifier (x1.5;
+                // Paper baby-zombie-movement-modifier 0.5) stays in place and
+                // the final attribute is the CSV's Final_Movement_Speed: 0.42 /
+                // 0.435 / 0.45 / 0.465. Only the small worm uses this column —
+                // the adult Worm Zombie keeps its own table values.
             }
             if (kind == ZombieKind.IRON_GOLEM) {
                 // User-authoritative Iron Golem table (2026-12-21 18:30) is
@@ -3272,6 +3278,48 @@ public abstract class ZombieManager extends MapRuntime {
     }
 
     /**
+     * Iron Golem target acquisition with the 2026-12-21 y-axis limit
+     * ({@link #IRON_GOLEM_TARGET_MAX_Y_DELTA}): the nearest living, not-downed
+     * participant inside the Recognition range (16.0, 3-D centre distance)
+     * whose {@code |Δy|} against the golem is within the vertical band, or
+     * {@code null} when nobody qualifies (the caller then clears the target and
+     * stops pathfinding — the existing hold-position path). Uses
+     * {@link HeavyMobRules#ironGolemCanTargetPlayer(double, double, double, double, double)}.
+     */
+    private Player nearestIronGolemTarget(final Location from) {
+        if (session == null || from == null || from.getWorld() == null) {
+            return null;
+        }
+        Player best = null;
+        double bestDistanceSq = Double.MAX_VALUE;
+        for (final GamePlayer gp : session.getPlayers()) {
+            if (gp.isDowned()) {
+                continue;
+            }
+            final Player player = Bukkit.getPlayer(gp.getUuid());
+            if (player == null || !player.isOnline() || player.isDead()
+                    || player.getGameMode() == GameMode.SPECTATOR
+                    || player.getWorld() != from.getWorld()) {
+                continue;
+            }
+            final Location loc = player.getLocation();
+            final double dx = loc.getX() - from.getX();
+            final double dy = loc.getY() - from.getY();
+            final double dz = loc.getZ() - from.getZ();
+            if (!HeavyMobRules.ironGolemCanTargetPlayer(dx, dy, dz,
+                    IRON_GOLEM_FOLLOW_RANGE, IRON_GOLEM_TARGET_MAX_Y_DELTA)) {
+                continue;
+            }
+            final double distanceSq = dx * dx + dy * dy + dz * dz;
+            if (distanceSq < bestDistanceSq) {
+                bestDistanceSq = distanceSq;
+                best = player;
+            }
+        }
+        return best;
+    }
+
+    /**
      * 1-tick driver for the street-only heavy melee chasers: the four Giant
      * kinds (GIANT / GIANT_IRON / GIANT_DIAMOND / RAINBOW_GIANT) and IRON_GOLEM.
      *
@@ -3349,9 +3397,12 @@ public abstract class ZombieManager extends MapRuntime {
             }
             final Location from = entity.getLocation();
             // Task-22: Iron Golem Follow Range is the authoritative 16.0 (the
-            // Giants keep the 64-block heavy chase range).
-            final Player target = nearestAlivePlayerWithin(from,
-                    giant ? HEAVY_CHASE_RANGE : IRON_GOLEM_FOLLOW_RANGE);
+            // Giants keep the 64-block heavy chase range). 2026-12-21 21:xx
+            // user: the Iron Golem's acquisition also has a vertical (y) band
+            // — never lock onto players on another floor / above the ceiling.
+            final Player target = giant
+                    ? nearestAlivePlayerWithin(from, HEAVY_CHASE_RANGE)
+                    : nearestIronGolemTarget(from);
             if (target == null) {
                 // No living participant within HEAVY_CHASE_RANGE: drop the target
                 // and hold position (no path, no direct drive).
@@ -4593,15 +4644,14 @@ public abstract class ZombieManager extends MapRuntime {
         }
     }
 
-    /** True for a tagged task-35 mob projectile (Eye Hunter arrow / Clown ball / Blaze fireball). */
+    /** True for a tagged task-35 mob projectile (Eye Hunter arrow / Blaze fireball). */
     public boolean isManagedMobProjectile(final Projectile projectile) {
         if (projectile == null) {
             return false;
         }
         final var pdc = projectile.getPersistentDataContainer();
         return pdc.has(mobArrowKey, PersistentDataType.STRING)
-                || pdc.has(blazeFireballKey, PersistentDataType.STRING)
-                || pdc.has(clownBallKey, PersistentDataType.STRING);
+                || pdc.has(blazeFireballKey, PersistentDataType.STRING);
     }
 
     /**
@@ -4636,14 +4686,12 @@ public abstract class ZombieManager extends MapRuntime {
         return tracked != null && tracked.kind() == ZombieKind.EYE_HUNTER;
     }
 
-    /** GameListener bridge: ProjectileHitEvent for our projectile entities (only Clown balls explode on hit). */
+    /** GameListener bridge: ProjectileHitEvent for our tagged Blaze fireballs (Clown now throws primed TNT, not a projectile). */
     public void handleMobProjectileHit(final Projectile projectile) {
         if (projectile == null) {
             return;
         }
-        if (projectile.getPersistentDataContainer().has(clownBallKey, PersistentDataType.STRING)) {
-            explodeClownBall(projectile);
-        } else if (projectile.getPersistentDataContainer()
+        if (projectile.getPersistentDataContainer()
                 .has(blazeFireballKey, PersistentDataType.STRING)) {
             // Task-21: a Blaze fireball landing starts the 4 s ground fire at
             // the first solid floor (deduplicated with the damage bridge).
@@ -4653,10 +4701,10 @@ public abstract class ZombieManager extends MapRuntime {
 
     /**
      * GameListener bridge for EntityDamageByEntityEvent where the damager is a
-     * projectile: Clown balls are inert on direct contact (their custom blast
-     * replaces it), Blaze fireballs only damage through the controlled
+     * projectile: Blaze fireballs only damage through the controlled
      * ExplosionPrime takeover, and Eye Hunter arrows may hurt only live,
-     * non-downed participants (flat armor still applies normally).
+     * non-downed participants (flat armor still applies normally). Clown no
+     * longer uses a projectile (it throws a primed TNT entity).
      */
     public void handleMobProjectileAttack(final EntityDamageByEntityEvent event,
                                           final Projectile projectile) {
@@ -4664,26 +4712,6 @@ public abstract class ZombieManager extends MapRuntime {
             return;
         }
         final var pdc = projectile.getPersistentDataContainer();
-        if (pdc.has(clownBallKey, PersistentDataType.STRING)) {
-            event.setCancelled(true);
-            // Normally ProjectileHitEvent above already detonated the ball.
-            // If only the damage bridge fired, defer by one tick instead of
-            // re-entering Player#damage from inside this damage event.
-            final UUID ballId = projectile.getUniqueId();
-            if (clownBallDeadlines.containsKey(ballId)) {
-                Bukkit.getScheduler().runTask(plugin, () -> {
-                    if (!clownBallDeadlines.containsKey(ballId) || session == null
-                            || session.getPhase() != GamePhase.RUNNING) {
-                        return;
-                    }
-                    final Entity entity = Bukkit.getEntity(ballId);
-                    if (entity instanceof Projectile ball) {
-                        explodeClownBall(ball);
-                    }
-                });
-            }
-            return;
-        }
         if (pdc.has(mobArrowKey, PersistentDataType.STRING)) {
             if (!isEligiblePlayerTarget(event.getEntity())) {
                 event.setCancelled(true);
@@ -4779,13 +4807,14 @@ public abstract class ZombieManager extends MapRuntime {
         for (final BlazeGroundFire fire : new ArrayList<>(blazeGroundFires)) {
             restoreBlazeFireBlock(fire);
         }
-        clownBallDeadlines.clear();
-        for (final UUID hologramId : new ArrayList<>(clownBallHolograms.values())) {
-            final Entity hologram = Bukkit.getEntity(hologramId);
-            if (hologram != null && hologram.isValid()) {
-                hologram.remove();
+        for (final UUID tntId : new ArrayList<>(clownBallTnts)) {
+            removeClownBallHologram(tntId);
+            final Entity tnt = Bukkit.getEntity(tntId);
+            if (tnt != null && tnt.isValid()) {
+                tnt.remove();
             }
         }
+        clownBallTnts.clear();
         clownBallHolograms.clear();
         clownWindupEnds.clear();
         clownNextThrowAt.clear();
@@ -4826,21 +4855,22 @@ public abstract class ZombieManager extends MapRuntime {
         }
     }
 
-    /** Removes in-flight Clown balls owned by {@code ownerId} (or all when null) and their deadlines. */
+    /** Removes live Clown juggling TNT owned by {@code ownerId} (or all when null) and their holograms. */
     private void removeClownBallsOwnedBy(final UUID ownerId) {
         final String ownerText = ownerId == null ? null : ownerId.toString();
-        final Iterator<Map.Entry<UUID, Long>> iterator = clownBallDeadlines.entrySet().iterator();
+        final Iterator<UUID> iterator = clownBallTnts.iterator();
         while (iterator.hasNext()) {
-            final Map.Entry<UUID, Long> entry = iterator.next();
-            final Entity entity = Bukkit.getEntity(entry.getKey());
+            final UUID tntId = iterator.next();
+            final Entity entity = Bukkit.getEntity(tntId);
             if (entity == null) {
+                removeClownBallHologram(tntId);
                 iterator.remove();
                 continue;
             }
             final String rawOwner = entity.getPersistentDataContainer()
                     .get(clownBallKey, PersistentDataType.STRING);
             if (ownerText == null || ownerText.equals(rawOwner)) {
-                removeClownBallHologram(entry.getKey());
+                removeClownBallHologram(tntId);
                 if (entity.isValid()) {
                     entity.remove();
                 }
@@ -5293,6 +5323,10 @@ public abstract class ZombieManager extends MapRuntime {
      *       {@link FireballRules#creeperExplosionDamage}, then the creeper is
      *       removed and settled like a no-killer death (never a player kill).
      *       In any other phase the vanilla swell simply resets.</li>
+     *   <li>A Clown juggling TNT (PDC-tagged {@link org.bukkit.entity.TNTPrimed}):
+     *       cancel the vanilla explosion unconditionally (no blocks, no fire, no
+     *       damage to mobs) and, while RUNNING, apply our player-only blast
+     *       through {@link #explodeClownBallTnt}.</li>
      * </ul>
      * Because the event is cancelled, the vanilla block-destruction, fire and
      * entity-damage stages never run for these two attacks.
@@ -5302,6 +5336,21 @@ public abstract class ZombieManager extends MapRuntime {
             return;
         }
         final Entity entity = event.getEntity();
+        if (entity instanceof final org.bukkit.entity.TNTPrimed tnt
+                && tnt.getPersistentDataContainer().has(clownBallKey, PersistentDataType.STRING)) {
+            // Clown juggling TNT: never let vanilla TNT break blocks / start
+            // fires / damage mobs. Cancelling the prime event stops the vanilla
+            // explosion (yield is also forced to 0 on spawn); our player-only
+            // blast is applied here. The primed entity still discards itself.
+            event.setCancelled(true);
+            if (session != null && !cleaningUp && session.getPhase() == GamePhase.RUNNING) {
+                explodeClownBallTnt(tnt);
+            } else {
+                clownBallTnts.remove(tnt.getUniqueId());
+                removeClownBallHologram(tnt.getUniqueId());
+            }
+            return;
+        }
         if (entity instanceof final Fireball fireball && isGhastFireball(fireball)) {
             event.setCancelled(true);
             if (session != null && !cleaningUp && session.getPhase() == GamePhase.RUNNING) {
@@ -5451,6 +5500,10 @@ public abstract class ZombieManager extends MapRuntime {
     private boolean isSessionExplosionSource(final Entity entity) {
         if (entity == null) {
             return false;
+        }
+        if (entity instanceof final org.bukkit.entity.TNTPrimed tnt
+                && tnt.getPersistentDataContainer().has(clownBallKey, PersistentDataType.STRING)) {
+            return true;
         }
         if (entity instanceof final Fireball fireball && isGhastFireball(fireball)) {
             return true;
@@ -6393,12 +6446,14 @@ public abstract class ZombieManager extends MapRuntime {
     }
 
     /**
-     * Task-21 Clown juggling-ball throw: launches one tagged Snowball with a
-     * parabolic arc toward {@code target} (the caller already validated the
-     * 14.0 block range / 2.0 block minimum distance and the 0.5 s wind-up).
-     * A {@code TextDisplay} hologram symbol follows the ball; the ball explodes
-     * through {@link #explodeClownBall(Projectile)} on its first impact or the
-     * safety fuse. Direct Snowball damage is cancelled in {@code GameListener}.
+     * Task-21 Clown juggling-TNT throw (user 2026-12-21 20:1x "向玩家方向丢出TNT
+     * 掉落物 过约1s后爆炸"): spawns one tagged {@link org.bukkit.entity.TNTPrimed}
+     * aimed at {@code target} (the caller already validated the 14.0 block range /
+     * 2.0 block minimum distance and the 0.5 s wind-up). The ~1 s (20-tick)
+     * fuse is the TNT's own {@code setFuseTicks}; the explosion is never the
+     * vanilla one — {@link #handleExplosionPrime} cancels the prime and applies
+     * the player-only blast through {@link #explodeClownBallTnt}. A
+     * {@code TextDisplay} hologram symbol follows the TNT.
      */
     private boolean throwClownBall(final LivingEntity clown, final Player target) {
         final World world = clown.getWorld();
@@ -6409,38 +6464,85 @@ public abstract class ZombieManager extends MapRuntime {
         final Location aim = target.getLocation().clone().add(0.0,
                 Math.max(0.2, target.getHeight() * 0.5), 0.0);
         final Vector delta = aim.toVector().subtract(eye.toVector());
-        final double distance = delta.length();
-        if (distance < 0.25) {
+        if (delta.length() < 0.25) {
             return false;
         }
-        final Vector direction = delta.clone().normalize();
-        final double flightTicks = distance / SpecialMobRules.CLOWN_BALL_SPEED;
-        final double lift = Math.min(0.65, 0.5 * 0.03 * flightTicks);
-        final Vector velocity = direction.clone().multiply(SpecialMobRules.CLOWN_BALL_SPEED);
-        velocity.setY(velocity.getY() + lift);
-        final Location spawn = eye.clone().add(direction.clone().multiply(0.7));
+        final Location spawn = eye.clone().add(delta.clone().normalize().multiply(0.7));
+        final Vector velocity = clownTntVelocity(spawn, aim);
         try {
-            final org.bukkit.entity.Snowball ball = world.spawn(spawn,
-                    org.bukkit.entity.Snowball.class, b -> {
-                        b.setShooter(clown);
-                        b.setGravity(true);
-                        b.getPersistentDataContainer().set(clownBallKey,
+            final org.bukkit.entity.TNTPrimed tnt = world.spawn(spawn,
+                    org.bukkit.entity.TNTPrimed.class, t -> {
+                        t.setFuseTicks(SpecialMobRules.CLOWN_TNT_FUSE_TICKS);
+                        t.setSource(clown);
+                        t.setYield(0.0f);
+                        t.setIsIncendiary(false);
+                        t.getPersistentDataContainer().set(clownBallKey,
                                 PersistentDataType.STRING, clown.getUniqueId().toString());
                     });
-            ball.setVelocity(velocity);
-            clownBallDeadlines.put(ball.getUniqueId(), System.currentTimeMillis()
-                    + SpecialMobRules.CLOWN_BALL_MAX_FLIGHT_MILLIS);
-            spawnClownBallHologram(ball);
-            world.playSound(eye, Sound.ENTITY_SNOWBALL_THROW, 1.0f, 0.9f);
+            tnt.setVelocity(velocity);
+            clownBallTnts.add(tnt.getUniqueId());
+            spawnClownBallHologram(tnt);
+            world.playSound(eye, Sound.ENTITY_TNT_PRIMED, 1.0f, 1.0f);
             return true;
         } catch (final RuntimeException ex) {
-            plugin.getLogger().log(Level.WARNING, "Could not launch Clown juggling ball", ex);
+            plugin.getLogger().log(Level.WARNING, "Could not launch Clown juggling TNT", ex);
             return false;
         }
     }
 
-    /** Spawns the quiet hologram symbol that follows one juggling ball. */
-    private void spawnClownBallHologram(final org.bukkit.entity.Snowball ball) {
+    /**
+     * Ballistic launch velocity that lands a primed TNT (per-tick drag 0.98 and
+     * gravity 0.04) from {@code spawn} at {@code aim} in exactly
+     * {@link SpecialMobRules#CLOWN_TNT_FUSE_TICKS} ticks, so the fuse detonates
+     * right at the player. Horizontal speed comes from the closed-form per-tick
+     * drag sum; the vertical component is found by a short bisection against the
+     * exact per-tick integration. [remake] — the user gave no numeric throw data.
+     */
+    private Vector clownTntVelocity(final Location spawn, final Location aim) {
+        final int ticks = SpecialMobRules.CLOWN_TNT_FUSE_TICKS;
+        final double drag = 0.98;
+        final double gravity = 0.04;
+        final double dx = aim.getX() - spawn.getX();
+        final double dy = aim.getY() - spawn.getY();
+        final double dz = aim.getZ() - spawn.getZ();
+        double dragSum = 0.0;
+        double factor = 1.0;
+        for (int i = 0; i < ticks; i++) {
+            dragSum += factor;
+            factor *= drag;
+        }
+        final double horizontal = dragSum <= 0.0 ? 0.0 : 1.0 / dragSum;
+        final double vx = dx * horizontal;
+        final double vz = dz * horizontal;
+        double low = -4.0;
+        double high = 4.0;
+        for (int iteration = 0; iteration < 40; iteration++) {
+            final double mid = (low + high) * 0.5;
+            if (tntVerticalTravel(mid, ticks, drag, gravity) < dy) {
+                low = mid;
+            } else {
+                high = mid;
+            }
+        }
+        final double vy = (low + high) * 0.5;
+        return new Vector(vx, vy, vz);
+    }
+
+    /** Vertical distance a body launched at {@code vy} travels over {@code ticks} (drag + gravity). */
+    private static double tntVerticalTravel(final double vy, final int ticks,
+                                            final double drag, final double gravity) {
+        double velocity = vy;
+        double travelled = 0.0;
+        for (int i = 0; i < ticks; i++) {
+            velocity *= drag;
+            velocity -= gravity;
+            travelled += velocity;
+        }
+        return travelled;
+    }
+
+    /** Spawns the quiet hologram symbol that follows one juggling TNT. */
+    private void spawnClownBallHologram(final Entity ball) {
         if (ball == null) {
             return;
         }
@@ -6458,7 +6560,7 @@ public abstract class ZombieManager extends MapRuntime {
                     });
             clownBallHolograms.put(ball.getUniqueId(), display.getUniqueId());
         } catch (final RuntimeException ex) {
-            plugin.getLogger().log(Level.FINE, "Could not spawn Clown ball hologram", ex);
+            plugin.getLogger().log(Level.FINE, "Could not spawn Clown TNT hologram", ex);
         }
     }
 
@@ -6494,27 +6596,23 @@ public abstract class ZombieManager extends MapRuntime {
     }
 
     /**
-     * Detonates one tagged Clown juggling ball exactly once: authoritative
-     * radius 3.5 with {@code max × max(0.3, 1 − d/3.5)} player-only damage
-     * (max = {@code 3.0×(1+Strength/20)} for the current round), explosion
+     * Detonates one tagged Clown juggling TNT: authoritative radius 3.5 with
+     * {@code max × max(0.3, 1 − d/3.5)} player-only damage (max =
+     * {@code 3.0×(1+Strength/20)} for the current round), explosion
      * particles/sound, no block damage and no damage to other session zombies.
-     * Direct Snowball damage is cancelled; ProjectileHitEvent, the
-     * projectile-damage bridge and the safety fuse all call this idempotent
-     * method.
+     * Called from {@link #handleExplosionPrime} when the TNT fuse primes (the
+     * vanilla explosion is cancelled there, so this is the only blast).
      */
-    private void explodeClownBall(final Projectile ball) {
-        if (ball == null) {
+    private void explodeClownBallTnt(final org.bukkit.entity.TNTPrimed tnt) {
+        if (tnt == null) {
             return;
         }
-        final UUID ballId = ball.getUniqueId();
-        if (!clownBallDeadlines.containsKey(ballId)) {
-            return;
-        }
-        clownBallDeadlines.remove(ballId);
-        removeClownBallHologram(ballId);
-        final World world = ball.getWorld();
-        final Location center = ball.getLocation().clone();
-        final String rawOwner = ball.getPersistentDataContainer()
+        final UUID tntId = tnt.getUniqueId();
+        clownBallTnts.remove(tntId);
+        removeClownBallHologram(tntId);
+        final World world = tnt.getWorld();
+        final Location center = tnt.getLocation().clone();
+        final String rawOwner = tnt.getPersistentDataContainer()
                 .get(clownBallKey, PersistentDataType.STRING);
         LivingEntity owner = null;
         if (rawOwner != null) {
@@ -6530,50 +6628,40 @@ public abstract class ZombieManager extends MapRuntime {
                 owner = null;
             }
         }
-        if (ball.isValid()) {
-            ball.remove();
+        if (tnt.isValid()) {
+            tnt.remove();
         }
         if (owner == null || world == null || session == null
                 || session.getPhase() != GamePhase.RUNNING) {
             return;
         }
-        final int round = session == null ? 1 : session.getRound();
+        final int round = session.getRound();
         damagePlayersAround(center, d -> StrengthRules.clownBallDamage(d, round), owner);
         world.spawnParticle(Particle.EXPLOSION, center.clone().add(0.0, 0.3, 0.0), 1, 0.0, 0.0, 0.0, 0.0);
         world.spawnParticle(Particle.FLAME, center, 12, 1.0, 0.35, 1.0, 0.03);
         world.spawnParticle(Particle.LARGE_SMOKE, center, 8, 0.8, 0.35, 0.8, 0.025);
         world.playSound(center, Sound.ENTITY_GENERIC_EXPLODE, 1.0f, 1.05f);
-        plugin.getLogger().fine("[clown] juggling ball exploded at " + center.getBlockX() + ","
+        plugin.getLogger().fine("[clown] juggling TNT exploded at " + center.getBlockX() + ","
                 + center.getBlockY() + "," + center.getBlockZ()
                 + " (radius " + StrengthRules.CLOWN_BALL_RADIUS + ", max "
                 + String.format(Locale.ROOT, "%.2f", StrengthRules.clownBallMaxDamage(round))
                 + " at round " + round + ", player-only)");
     }
 
-    /** Safety-fuse / invalid-projectile sweep for in-flight Clown juggling balls. */
+    /** Hologram-follow / invalid-entity sweep for live Clown juggling TNT (its fuse is vanilla). */
     private void tickClownBalls(final long now) {
-        if (clownBallDeadlines.isEmpty() || session == null
+        if (clownBallTnts.isEmpty() || session == null
                 || session.getPhase() != GamePhase.RUNNING) {
             return;
         }
-        for (final UUID ballId : new ArrayList<>(clownBallDeadlines.keySet())) {
-            final Long deadline = clownBallDeadlines.get(ballId);
-            if (deadline == null) {
+        for (final UUID tntId : new ArrayList<>(clownBallTnts)) {
+            final Entity entity = Bukkit.getEntity(tntId);
+            if (!(entity instanceof org.bukkit.entity.TNTPrimed tnt) || !tnt.isValid()) {
+                clownBallTnts.remove(tntId);
+                removeClownBallHologram(tntId);
                 continue;
             }
-            final Entity entity = Bukkit.getEntity(ballId);
-            if (!(entity instanceof Projectile ball) || !ball.isValid()) {
-                clownBallDeadlines.remove(ballId);
-                removeClownBallHologram(ballId);
-                continue;
-            }
-            followClownBallHologram(ballId, ball);
-            if (now >= deadline) {
-                explodeClownBall(ball);
-                if (session == null || session.getPhase() != GamePhase.RUNNING) {
-                    return;
-                }
-            }
+            followClownBallHologram(tntId, tnt);
         }
     }
 

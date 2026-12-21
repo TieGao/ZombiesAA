@@ -244,11 +244,13 @@ public enum ZombieKind {
      * Sandworm head (appearance id "earthworm"). xAlign: R64 25 / R84 35 /
      * R94 50 HP, attack 3.0.
      *
-     * <p><b>Movement speed (user 2026-12-21 20:2x).</b> The live spawn speed is
-     * the vanilla Baby Zombie reference
-     * {@link ZombieRoundStats#EARTHWORM_MOVEMENT_SPEED}
-     * ({@code 0.3450000062584877}) — the old {@code 0.465} (plus the baby speed
-     * boost) made the summoned worm too fast. The {@code 0.465} field value
+     * <p><b>Movement speed (user 2026-12-21 exact speed table + CSV).</b> The
+     * live spawn speed is the per-round <b>Baby Worm base speed</b> from
+     * {@link ZombieRoundStats#movementSpeed(ZombieKind, int, int, int)}:
+     * 0.28 (R5-37) / 0.29 (R38-73) / 0.30 (R74-93) / 0.31 (R94+). The body is a
+     * baby Zombie, so the vanilla +50% baby modifier applies and the final
+     * attribute is 0.42 / 0.435 / 0.45 / 0.465 (CSV Final_Movement_Speed). The
+     * {@code 0.465} field value
      * below is now only the no-round-context fallback default (kept because
      * {@code RuntimeSelfTest}'s xAlign stats check pins it); real spawns go
      * through {@link ZombieRoundStats#movementSpeed(ZombieKind, int, int, int)}.</p>

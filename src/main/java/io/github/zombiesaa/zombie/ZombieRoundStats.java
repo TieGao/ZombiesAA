@@ -185,22 +185,101 @@ public static double effectiveAttackDamage(final ZombieKind kind) {
     private static final int PIG_ZOMBIE_ALTERNATING_SPEED_ROUND = 16;
 
     /**
-     * Earthworm (summon, "小沙虫") movement speed — the user-authoritative
-     * vanilla <b>Baby Zombie</b> {@code generic.movement_speed} value
-     * {@code 0.3450000062584877} (user 2026-12-21 20:2x; this is the value a
-     * baby Zombie actually reports, i.e. the vanilla {@code 0.23} base with the
-     * baby speed boost applied — the exact float is {@code (float)0.345}).
+     * Worm Zombie / Baby Worm (Earthworm) <b>exact per-round movement speed</b>
+     * — user-authoritative tables 2026-12-21 21:2x–21:3x ("精确的移速表" from
+     * {@code lf details.txt}, then the corrected CSV
+     * {@code movement speed final.csv}). Values apply from the listed round
+     * onward (step, hold previous, never interpolated); rounds below the first
+     * row clamp to it and rounds above the last keep it. The CSV supersedes the
+     * lf-table row at R64 for the baby variant (R64 baby is 0.29 base / 0.435
+     * final, not 0.45) and adds the R74 / R84 steps.
      *
-     * <p>The previous {@link ZombieKind#EARTHWORM} table value {@code 0.465}
-     * (plus the vanilla baby speed modifier) made the summoned worm visibly too
-     * fast, so the user asked to slow it to the Baby Zombie reference. Live
-     * spawns read this constant through
-     * {@link #movementSpeed(ZombieKind, int, int, int)}, which returns it for
-     * {@link ZombieKind#EARTHWORM} at every round (a constant, no staircase).
-     * Only Earthworm changes — Worm Zombie ({@link ZombieKind#WORM_ZOMBIE}, the
-     * adult) keeps its own speed.</p>
+     * <ul>
+     *   <li><b>Worm Zombie</b> (adult; Base = Final, no modifier): R5 0.30,
+     *       R28 0.31, R38 0.32, R64 0.35, R74 0.36.</li>
+     *   <li><b>Baby Worm</b> / Earthworm (summon; "+50% add_multiplied_base",
+     *       i.e. the vanilla {@code minecraft:baby} modifier): <b>base</b>
+     *       0.28 (R5, R28) / 0.29 (R38, R64) / 0.30 (R74, R84) / 0.31 (R94);
+     *       <b>final</b> 0.42 (R5-37) / 0.435 (R38-73) / 0.45 (R74-93) /
+     *       0.465 (R94+). {@code ZombieManager.spawnZombieAt} writes the base
+     *       (this table) and leaves the vanilla baby modifier in place, so the
+     *       final attribute is the CSV's Final_Movement_Speed column.</li>
+     * </ul>
+     *
+     * <p>The earlier 0.3450000062584877 constant (generic vanilla Baby Zombie
+     * reference) is superseded by this exact table. Worm Zombie ({@link
+     * ZombieKind#WORM_ZOMBIE}) keeps its own speed column; only the per-round
+     * rows above apply. {@link ZombieKind#EARTHWORM}'s enum field 0.465 remains
+     * only the no-round-context fallback.</p>
      */
-    public static final double EARTHWORM_MOVEMENT_SPEED = 0.3450000062584877;
+    private static final int[] WORM_SPEED_ROUNDS = {5, 28, 38, 64, 74};
+    private static final double[] WORM_SPEED_VALUES = {0.30, 0.31, 0.32, 0.35, 0.36};
+    /**
+     * Baby Worm / Earthworm <b>base</b> movement speed (generic.movementSpeed
+     * base NBT) — user CSV 2026-12-21 21:3x: 0.28 (R5, R28) / 0.29 (R38, R64) /
+     * 0.30 (R74, R84) / 0.31 (R94+). The body is a baby Zombie (applyBody →
+     * setBaby()), so the vanilla {@code minecraft:baby} ADD_MULTIPLIED_BASE +50%
+     * modifier applies on top and the <b>final</b> speed attribute becomes
+     * 0.42 (R5-37) / 0.435 (R38-73) / 0.45 (R74-93) / 0.465 (R94+) — the CSV's
+     * Final_Movement_Speed column. (The earlier 0.345 generic Baby Zombie
+     * reference and the temporary "remove the baby modifier" workaround are
+     * superseded by this table.)
+     */
+    private static final int[] BABY_WORM_BASE_SPEED_ROUNDS = {5, 38, 74, 94};
+    private static final double[] BABY_WORM_BASE_SPEED_VALUES = {0.28, 0.29, 0.30, 0.31};
+
+    /** Step (hold-previous) anchor lookup: before first = first, after last = last. */
+    private static double steppedValue(final int roundNumber, final int[] rounds, final double[] values) {
+        double value = values[0];
+        for (int i = 0; i < rounds.length; i++) {
+            if (roundNumber >= rounds[i]) {
+                value = values[i];
+            }
+        }
+        return value;
+    }
+
+    /**
+     * Worm Zombie / Baby Worm (Earthworm) health — user CSV 2026-12-21 21:3x
+     * (step: value applies from the Effective_Round onward until the next row):
+     * Worm Zombie 17 / 28 / 35 / 100 / 100 / 110 / 130 at R5 / 28 / 38 / 64 /
+     * 74 / 84 / 94; Baby Worm 8 / 15 / 18 / 25 / 30 / 35 / 50 at the same
+     * rounds. Replaces the old piecewise-linear anchors (which clamped R5-63
+     * to 100 / 25 HP).
+     */
+    private static final int[] WORM_HEALTH_ROUNDS = {5, 28, 38, 64, 74, 84, 94};
+    private static final double[] WORM_HEALTH_VALUES = {17.0, 28.0, 35.0, 100.0, 100.0, 110.0, 130.0};
+    private static final int[] BABY_WORM_HEALTH_ROUNDS = {5, 28, 38, 64, 74, 84, 94};
+    private static final double[] BABY_WORM_HEALTH_VALUES = {8.0, 15.0, 18.0, 25.0, 30.0, 35.0, 50.0};
+
+    /**
+     * Strength Power (Alien Arcadium-specific attack-scaling level, NOT the
+     * vanilla Strength potion effect) for Worm Zombie / Baby Worm — user CSV
+     * 2026-12-21 21:3x (step, same rounds as the health table):
+     * Worm Zombie 0 / 15 / 25 / 100 / 130 / 150 / 200 at R5 / 28 / 38 / 64 /
+     * 74 / 84 / 94; Baby Worm 0 / 0 / 30 / 100 / 120 / 140 / 160.
+     * Base attack damage is 3.0 and defence 8.0 for both variants.
+     *
+     * <p>Data accessor only: the user's table gives Strength_Power but no
+     * worm-melee damage formula (unlike Clown {@code 3×(1+S/20)} or Iron Golem
+     * {@code max(1,S/100)}), so the current Attack Power 3.0 melee is unchanged
+     * until that formula is confirmed.</p>
+     */
+    private static final int[] WORM_STRENGTH_ROUNDS = {5, 28, 38, 64, 74, 84, 94};
+    private static final double[] WORM_STRENGTH_VALUES = {0.0, 15.0, 25.0, 100.0, 130.0, 150.0, 200.0};
+    private static final int[] BABY_WORM_STRENGTH_ROUNDS = {5, 28, 38, 64, 74, 84, 94};
+    private static final double[] BABY_WORM_STRENGTH_VALUES = {0.0, 0.0, 30.0, 100.0, 120.0, 140.0, 160.0};
+
+    /** Strength Power table for {@link ZombieKind#WORM_ZOMBIE} / {@link ZombieKind#EARTHWORM}; 0 for other kinds. */
+    public static double wormStrengthPower(final ZombieKind kind, final int roundNumber) {
+        if (kind == ZombieKind.WORM_ZOMBIE) {
+            return steppedValue(roundNumber, WORM_STRENGTH_ROUNDS, WORM_STRENGTH_VALUES);
+        }
+        if (kind == ZombieKind.EARTHWORM) {
+            return steppedValue(roundNumber, BABY_WORM_STRENGTH_ROUNDS, BABY_WORM_STRENGTH_VALUES);
+        }
+        return 0.0;
+    }
 
     /**
      * Movement speed of a freshly spawned {@code kind} at {@code roundNumber}.
@@ -242,12 +321,13 @@ public static double effectiveAttackDamage(final ZombieKind kind) {
      *       {@code 0.36}, R46 {@code 0.36}, R54 {@code 0.37}, R68 {@code 0.37};
      *       no interpolation. Wave rules match HP / Strength (0-based waveIndex,
      *       waveAtSeconds fallback, otherwise Wave 1); see {@link StrengthRules}.</li>
-     *   <li>Earthworm (summon, "小沙虫"): constant {@link #EARTHWORM_MOVEMENT_SPEED}
-     *       {@code 0.3450000062584877} at every round — the user-authoritative
-     *       vanilla Baby Zombie {@code generic.movement_speed}
-     *       (user 2026-12-21 20:2x). Replaces the old {@code ZombieKind} table
-     *       {@code 0.465} (which, with the baby speed boost, was ~0.515 and felt
-     *       too fast). Only Earthworm changes; Worm Zombie is unaffected.</li>
+     *   <li>Worm Zombie / Baby Worm (2026-12-21 exact speed table + CSV):
+     *       Worm Zombie speed 0.30 (R5-27) / 0.31 (R28-37) / 0.32 (R38-63) /
+     *       0.35 (R64-73) / 0.36 (R74+); Baby Worm base speed 0.28 (R5-37) /
+     *       0.29 (R38-73) / 0.30 (R74-93) / 0.31 (R94+) and, with the vanilla
+     *       baby +50% modifier, final 0.42 / 0.435 / 0.45 / 0.465. Worm health
+     *       and Baby Worm health/Strength Power follow the same user CSV
+     *       (stepped); the generic 0.345 baby-zombie reference is superseded.</li>
      * </ul>
      *
      * <p>All other kinds keep {@link ZombieKind#movementSpeed()}
@@ -305,11 +385,16 @@ public static double effectiveAttackDamage(final ZombieKind kind) {
             case GIANT_DIAMOND:
             case RAINBOW_GIANT:
                 return round >= GIANT_FINAL_SPEED_ROUND ? 0.46 : 0.41;
+            case WORM_ZOMBIE:
+                // 2026-12-21 21:2x exact speed table: 0.30 (R5-27) / 0.31
+                // (R28-37) / 0.32 (R38-63) / 0.35 (R64-73) / 0.36 (R74+).
+                return steppedValue(round, WORM_SPEED_ROUNDS, WORM_SPEED_VALUES);
             case EARTHWORM:
-                // User 2026-12-21 20:2x: the summoned worm ("小沙虫") moves at
-                // the vanilla Baby Zombie reference speed. Constant at every
-                // round — no staircase, and deliberately not the old 0.465.
-                return EARTHWORM_MOVEMENT_SPEED;
+                // 2026-12-21 21:3x user CSV: Baby Worm BASE speed 0.28 (R5-37) /
+                // 0.29 (R38-73) / 0.30 (R74-93) / 0.31 (R94+); the vanilla baby
+                // body adds the +50% `minecraft:baby` modifier -> final 0.42 /
+                // 0.435 / 0.45 / 0.465 (CSV Final_Movement_Speed column).
+                return steppedValue(round, BABY_WORM_BASE_SPEED_ROUNDS, BABY_WORM_BASE_SPEED_VALUES);
             default:
                 // Every kind without a speed anchor keeps its ZombieKind value.
                 return kind.movementSpeed();
@@ -544,9 +629,13 @@ public static double effectiveAttackDamage(final ZombieKind kind) {
             case PIG_ZOMBIE:
                 return anchoredHealth(kind, roundNumber, 42, 30.0);
             case WORM_ZOMBIE:
-                return anchoredHealth(kind, roundNumber, 64, 100.0, 84, 110.0, 94, 130.0);
+                // 2026-12-21 21:3x user CSV: 17/28/35/100/100/110/130 HP at
+                // R5/28/38/64/74/84/94 (step, hold previous — no interpolation).
+                return steppedValue(roundNumber, WORM_HEALTH_ROUNDS, WORM_HEALTH_VALUES);
             case EARTHWORM:
-                return anchoredHealth(kind, roundNumber, 64, 25.0, 84, 35.0, 94, 50.0);
+                // 2026-12-21 21:3x user CSV: 8/15/18/25/30/35/50 HP at the same
+                // rounds (step).
+                return steppedValue(roundNumber, BABY_WORM_HEALTH_ROUNDS, BABY_WORM_HEALTH_VALUES);
             case SPACE_BLASTER:
                 return anchoredHealth(kind, roundNumber, 49, 50.0, 55, 100.0);
             case RAINBOW_ZOMBIE:

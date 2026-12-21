@@ -64,10 +64,42 @@ public final class HeavyMobRulesSelfTest {
         testGunKnockbackImmunity();
         testGiantMeleeTargets();
         testIronGolemKnockback();
+        testIronGolemVerticalAggroBand();
         testGiantSpawnClearance();
         testUnchangedEliteValues();
 
         System.out.println("HEAVY_MOB_RULES_SELFTEST_PASS=" + passed);
+    }
+
+    // ------------------------------------------------------------------
+    // 2026-12-21: Iron Golem target acquisition has a vertical (y) band
+    // ------------------------------------------------------------------
+
+    private static void testIronGolemVerticalAggroBand() {
+        final double range = 16.0;
+        final double maxY = 4.0;
+        check(HeavyMobRules.ironGolemCanTargetPlayer(5.0, 0.0, 0.0, range, maxY),
+                "Iron Golem: same-level player inside Recognition is targetable");
+        check(HeavyMobRules.ironGolemCanTargetPlayer(0.0, 3.9, 0.0, range, maxY),
+                "Iron Golem: player 3.9 blocks above is still inside the vertical band");
+        check(HeavyMobRules.ironGolemCanTargetPlayer(0.0, -3.9, 0.0, range, maxY),
+                "Iron Golem: player just below the golem within band is targetable");
+        check(!HeavyMobRules.ironGolemCanTargetPlayer(0.0, 4.1, 0.0, range, maxY),
+                "Iron Golem: player 4.1 blocks above is NOT targetable (y-axis limit)");
+        check(!HeavyMobRules.ironGolemCanTargetPlayer(0.0, -4.1, 0.0, range, maxY),
+                "Iron Golem: player 4.1 blocks below is NOT targetable (y-axis limit)");
+        check(!HeavyMobRules.ironGolemCanTargetPlayer(0.0, 10.0, 0.0, range, maxY),
+                "Iron Golem: player on another floor (dy 10) is NOT targetable even within 3-D range");
+        check(!HeavyMobRules.ironGolemCanTargetPlayer(16.1, 0.0, 0.0, range, maxY),
+                "Iron Golem: horizontal distance beyond Recognition 16 is NOT targetable");
+        check(HeavyMobRules.ironGolemCanTargetPlayer(15.9, 1.0, 0.0, range, maxY),
+                "Iron Golem: player at 15.9 blocks with dy 1 stays targetable");
+        check(!HeavyMobRules.ironGolemCanTargetPlayer(Double.NaN, 0.0, 0.0, range, maxY),
+                "Iron Golem: NaN offset is never targetable");
+        check(!HeavyMobRules.ironGolemCanTargetPlayer(1.0, 0.0, 1.0, 0.0, maxY),
+                "Iron Golem: non-positive range is never targetable");
+        check(!HeavyMobRules.ironGolemCanTargetPlayer(0.0, 0.0, 0.0, range, -1.0),
+                "Iron Golem: negative vertical band is never targetable");
     }
 
     // ------------------------------------------------------------------

@@ -1718,12 +1718,44 @@ public final class M5RoundSelfTest {
         eq(130.0, ZombieRoundStats.maxHealth(ZombieKind.EYE_HUNTER, 79), "R79 Eye Hunter HP 130");
         eq(115.0, ZombieRoundStats.maxHealth(ZombieKind.EYE_HUNTER, 65), "R65 Eye Hunter HP 115 (linear 100->130)");
         eq(30.0, ZombieRoundStats.maxHealth(ZombieKind.PIG_ZOMBIE, 42), "R42 Pig Zombie HP 30");
+        // 2026-12-21 21:3x user CSV (movement speed final.csv): Worm Zombie /
+        // Baby Worm HP is a STEP table (value applies from the Effective_Round
+        // onward until the next row): 17/28/35/100/100/110/130 and
+        // 8/15/18/25/30/35/50 at R5/28/38/64/74/84/94. R74 Worm stays 100
+        // (no linear 105).
+        eq(17.0, ZombieRoundStats.maxHealth(ZombieKind.WORM_ZOMBIE, 5), "R5 Worm Zombie HP 17 (CSV)");
+        eq(17.0, ZombieRoundStats.maxHealth(ZombieKind.WORM_ZOMBIE, 23), "R23 Worm Zombie holds HP 17");
+        eq(28.0, ZombieRoundStats.maxHealth(ZombieKind.WORM_ZOMBIE, 28), "R28 Worm Zombie HP 28 (CSV)");
+        eq(35.0, ZombieRoundStats.maxHealth(ZombieKind.WORM_ZOMBIE, 38), "R38 Worm Zombie HP 35 (CSV)");
+        eq(35.0, ZombieRoundStats.maxHealth(ZombieKind.WORM_ZOMBIE, 42), "R42 Worm Zombie holds HP 35");
         eq(100.0, ZombieRoundStats.maxHealth(ZombieKind.WORM_ZOMBIE, 64), "R64 Worm Zombie HP 100");
+        eq(100.0, ZombieRoundStats.maxHealth(ZombieKind.WORM_ZOMBIE, 74), "R74 Worm Zombie holds HP 100 (step, not 105)");
         eq(110.0, ZombieRoundStats.maxHealth(ZombieKind.WORM_ZOMBIE, 84), "R84 Worm Zombie HP 110");
         eq(130.0, ZombieRoundStats.maxHealth(ZombieKind.WORM_ZOMBIE, 94), "R94 Worm Zombie HP 130");
+        eq(8.0, ZombieRoundStats.maxHealth(ZombieKind.EARTHWORM, 5), "R5 Baby Worm HP 8 (CSV)");
+        eq(15.0, ZombieRoundStats.maxHealth(ZombieKind.EARTHWORM, 28), "R28 Baby Worm HP 15 (CSV)");
+        eq(18.0, ZombieRoundStats.maxHealth(ZombieKind.EARTHWORM, 38), "R38 Baby Worm HP 18 (CSV)");
         eq(25.0, ZombieRoundStats.maxHealth(ZombieKind.EARTHWORM, 64), "R64 Earthworm HP 25");
+        eq(30.0, ZombieRoundStats.maxHealth(ZombieKind.EARTHWORM, 74), "R74 Baby Worm HP 30 (CSV)");
         eq(35.0, ZombieRoundStats.maxHealth(ZombieKind.EARTHWORM, 84), "R84 Earthworm HP 35");
         eq(50.0, ZombieRoundStats.maxHealth(ZombieKind.EARTHWORM, 94), "R94 Earthworm HP 50");
+        // Strength Power (AA-specific attack-scaling level, CSV 2026-12-21 21:3x):
+        // Worm 0/15/25/100/130/150/200; Baby 0/0/30/100/120/140/160 (step).
+        eq(0.0, ZombieRoundStats.wormStrengthPower(ZombieKind.WORM_ZOMBIE, 5), "R5 Worm Strength Power 0");
+        eq(15.0, ZombieRoundStats.wormStrengthPower(ZombieKind.WORM_ZOMBIE, 28), "R28 Worm Strength Power 15");
+        eq(25.0, ZombieRoundStats.wormStrengthPower(ZombieKind.WORM_ZOMBIE, 38), "R38 Worm Strength Power 25");
+        eq(100.0, ZombieRoundStats.wormStrengthPower(ZombieKind.WORM_ZOMBIE, 64), "R64 Worm Strength Power 100");
+        eq(130.0, ZombieRoundStats.wormStrengthPower(ZombieKind.WORM_ZOMBIE, 74), "R74 Worm Strength Power 130");
+        eq(150.0, ZombieRoundStats.wormStrengthPower(ZombieKind.WORM_ZOMBIE, 84), "R84 Worm Strength Power 150");
+        eq(200.0, ZombieRoundStats.wormStrengthPower(ZombieKind.WORM_ZOMBIE, 94), "R94 Worm Strength Power 200");
+        eq(0.0, ZombieRoundStats.wormStrengthPower(ZombieKind.EARTHWORM, 5), "R5 Baby Worm Strength Power 0");
+        eq(0.0, ZombieRoundStats.wormStrengthPower(ZombieKind.EARTHWORM, 28), "R28 Baby Worm Strength Power 0");
+        eq(30.0, ZombieRoundStats.wormStrengthPower(ZombieKind.EARTHWORM, 38), "R38 Baby Worm Strength Power 30");
+        eq(100.0, ZombieRoundStats.wormStrengthPower(ZombieKind.EARTHWORM, 64), "R64 Baby Worm Strength Power 100");
+        eq(120.0, ZombieRoundStats.wormStrengthPower(ZombieKind.EARTHWORM, 74), "R74 Baby Worm Strength Power 120");
+        eq(140.0, ZombieRoundStats.wormStrengthPower(ZombieKind.EARTHWORM, 84), "R84 Baby Worm Strength Power 140");
+        eq(160.0, ZombieRoundStats.wormStrengthPower(ZombieKind.EARTHWORM, 94), "R94 Baby Worm Strength Power 160");
+        eq(0.0, ZombieRoundStats.wormStrengthPower(ZombieKind.SENTINEL, 94), "non-worm Strength Power accessor = 0");
         eq(50.0, ZombieRoundStats.maxHealth(ZombieKind.SPACE_BLASTER, 49), "R49 Space Blaster HP 50");
         eq(100.0, ZombieRoundStats.maxHealth(ZombieKind.SPACE_BLASTER, 55), "R55 Space Blaster HP 100");
         eq(40.0, ZombieRoundStats.maxHealth(ZombieKind.RAINBOW_ZOMBIE, 49), "R49 Rainbow Zombie HP 40");
@@ -1972,23 +2004,96 @@ public final class M5RoundSelfTest {
         eq(0.42, ZombieRoundStats.movementSpeed(ZombieKind.MEGA_MAGMA, 35), "Mega Magma R35 0.42");
         eq(0.42, ZombieRoundStats.movementSpeed(ZombieKind.MEGA_MAGMA, 57), "Mega Magma R57 0.42");
         eq(0.25, ZombieRoundStats.movementSpeed(ZombieKind.WORLD_ENDER, 101), "World Ender R101 0.25");
-        // 2026-12-21 20:2x user: the summoned Earthworm ("小沙虫") moved too
-        // fast, so its live spawn speed is now the vanilla Baby Zombie
-        // reference generic.movement_speed = 0.3450000062584877 (a constant at
-        // every round, no staircase). Worm Zombie (the adult) is a separate
-        // kind and is deliberately left at 0.36 — not part of this fix.
-        eq(0.36, ZombieRoundStats.movementSpeed(ZombieKind.WORM_ZOMBIE, 64),
-                "Worm Zombie speed stays 0.36 (untouched; only Earthworm changes)");
-        eq(0.3450000062584877, ZombieRoundStats.movementSpeed(ZombieKind.EARTHWORM, 64),
-                "Earthworm R64 speed = Baby Zombie 0.3450000062584877");
-        for (final int r : new int[] {1, 30, 64, 84, 94, 105}) {
-            check(Math.abs(ZombieRoundStats.movementSpeed(ZombieKind.EARTHWORM, r)
-                    - 0.3450000062584877) < 1e-9,
-                    "Earthworm R" + r + " speed constant = 0.3450000062584877 (Baby Zombie)");
+        // 2026-12-21 21:2x user exact speed table ("精确的移速表"):
+        // Worm Zombie total attr 0.30 / 0.31 / 0.32 / 0.35 / 0.36
+        // (R5-27, R28-37, R38-63, R64-73, R74+); Baby Worm (Earthworm) BASE
+        // 0.28 (R5-37) / 0.29 (R38-73) / 0.30 (R74-93) / 0.31 (R94+) and with
+        // the vanilla baby +50% modifier FINAL 0.42 / 0.435 / 0.45 / 0.465.
+        // Step (hold previous), never interpolated; below first row clamps.
+        eq(0.30, ZombieRoundStats.movementSpeed(ZombieKind.WORM_ZOMBIE, 5),
+                "Worm Zombie R5 total speed 0.30");
+        eq(0.30, ZombieRoundStats.movementSpeed(ZombieKind.WORM_ZOMBIE, 23),
+                "Worm Zombie R23 holds 0.30");
+        eq(0.31, ZombieRoundStats.movementSpeed(ZombieKind.WORM_ZOMBIE, 28),
+                "Worm Zombie R28 steps to 0.31");
+        eq(0.32, ZombieRoundStats.movementSpeed(ZombieKind.WORM_ZOMBIE, 38),
+                "Worm Zombie R38 steps to 0.32");
+        eq(0.32, ZombieRoundStats.movementSpeed(ZombieKind.WORM_ZOMBIE, 42),
+                "Worm Zombie R42 holds 0.32");
+        eq(0.35, ZombieRoundStats.movementSpeed(ZombieKind.WORM_ZOMBIE, 64),
+                "Worm Zombie R64 steps to 0.35");
+        eq(0.35, ZombieRoundStats.movementSpeed(ZombieKind.WORM_ZOMBIE, 68),
+                "Worm Zombie R68 holds 0.35");
+        eq(0.36, ZombieRoundStats.movementSpeed(ZombieKind.WORM_ZOMBIE, 74),
+                "Worm Zombie R74 steps to 0.36");
+        eq(0.36, ZombieRoundStats.movementSpeed(ZombieKind.WORM_ZOMBIE, 98),
+                "Worm Zombie R98 holds 0.36");
+        eq(0.30, ZombieRoundStats.movementSpeed(ZombieKind.WORM_ZOMBIE, 1),
+                "Worm Zombie R1 clamps to the first table row 0.30");
+        eq(0.28, ZombieRoundStats.movementSpeed(ZombieKind.EARTHWORM, 1),
+                "Baby Worm R1 clamps to the first table row (base 0.28)");
+        eq(0.28, ZombieRoundStats.movementSpeed(ZombieKind.EARTHWORM, 5),
+                "Baby Worm R5 base speed 0.28");
+        eq(0.28, ZombieRoundStats.movementSpeed(ZombieKind.EARTHWORM, 32),
+                "Baby Worm R32 holds base 0.28");
+        eq(0.29, ZombieRoundStats.movementSpeed(ZombieKind.EARTHWORM, 38),
+                "Baby Worm R38 steps to base 0.29");
+        eq(0.29, ZombieRoundStats.movementSpeed(ZombieKind.EARTHWORM, 64),
+                "Baby Worm R64 holds base 0.29 (CSV: final 0.435, not 0.45)");
+        eq(0.30, ZombieRoundStats.movementSpeed(ZombieKind.EARTHWORM, 74),
+                "Baby Worm R74 steps to base 0.30");
+        eq(0.30, ZombieRoundStats.movementSpeed(ZombieKind.EARTHWORM, 88),
+                "Baby Worm R88 holds base 0.30");
+        eq(0.31, ZombieRoundStats.movementSpeed(ZombieKind.EARTHWORM, 94),
+                "Baby Worm R94 steps to base 0.31");
+        eq(0.31, ZombieRoundStats.movementSpeed(ZombieKind.EARTHWORM, 98),
+                "Baby Worm R98 holds base 0.31");
+        // Vanilla baby modifier (+50% ADD_MULTIPLIED_BASE, Paper config 0.5):
+        // final attribute = base x 1.5 — assert the CSV Final_Movement_Speed.
+        final int[] babyFinalRounds = {5, 28, 38, 64, 74, 84, 94, 98};
+        final double[] babyFinalValues = {0.42, 0.42, 0.435, 0.435, 0.45, 0.45, 0.465, 0.465};
+        for (int i = 0; i < babyFinalRounds.length; i++) {
+            check(Math.abs(ZombieRoundStats.movementSpeed(ZombieKind.EARTHWORM, babyFinalRounds[i]) * 1.5
+                            - babyFinalValues[i]) < 1e-9,
+                    "Baby Worm R" + babyFinalRounds[i] + " final speed = base x 1.5 = "
+                            + babyFinalValues[i] + " (CSV Final_Movement_Speed)");
         }
-        check(ZombieRoundStats.movementSpeed(ZombieKind.EARTHWORM, 1)
-                        < ZombieKind.EARTHWORM.movementSpeed(),
-                "Earthworm live speed (0.345) is slower than the old 0.465 fallback");
+        for (final int r : new int[] {5, 7, 12, 14, 15, 16, 19, 23}) {
+            eq(0.30, ZombieRoundStats.movementSpeed(ZombieKind.WORM_ZOMBIE, r),
+                    "Worm Zombie R" + r + " = 0.30 (table)");
+            check(Math.abs(ZombieRoundStats.movementSpeed(ZombieKind.EARTHWORM, r) * 1.5 - 0.42) < 1e-9,
+                    "Baby Worm R" + r + " final = 0.42 (table)");
+        }
+        for (final int r : new int[] {28, 30, 32}) {
+            eq(0.31, ZombieRoundStats.movementSpeed(ZombieKind.WORM_ZOMBIE, r),
+                    "Worm Zombie R" + r + " = 0.31 (table)");
+            check(Math.abs(ZombieRoundStats.movementSpeed(ZombieKind.EARTHWORM, r) * 1.5 - 0.42) < 1e-9,
+                    "Baby Worm R" + r + " final = 0.42 (table)");
+        }
+        for (final int r : new int[] {38, 40, 41, 42}) {
+            eq(0.32, ZombieRoundStats.movementSpeed(ZombieKind.WORM_ZOMBIE, r),
+                    "Worm Zombie R" + r + " = 0.32 (table)");
+            check(Math.abs(ZombieRoundStats.movementSpeed(ZombieKind.EARTHWORM, r) * 1.5 - 0.435) < 1e-9,
+                    "Baby Worm R" + r + " final = 0.435 (table)");
+        }
+        for (final int r : new int[] {64, 68}) {
+            eq(0.35, ZombieRoundStats.movementSpeed(ZombieKind.WORM_ZOMBIE, r),
+                    "Worm Zombie R" + r + " = 0.35 (table)");
+            check(Math.abs(ZombieRoundStats.movementSpeed(ZombieKind.EARTHWORM, r) * 1.5 - 0.435) < 1e-9,
+                    "Baby Worm R" + r + " final = 0.435 (CSV)");
+        }
+        for (final int r : new int[] {74, 78, 84, 88}) {
+            eq(0.36, ZombieRoundStats.movementSpeed(ZombieKind.WORM_ZOMBIE, r),
+                    "Worm Zombie R" + r + " = 0.36 (table)");
+            check(Math.abs(ZombieRoundStats.movementSpeed(ZombieKind.EARTHWORM, r) * 1.5 - 0.45) < 1e-9,
+                    "Baby Worm R" + r + " final = 0.45 (CSV)");
+        }
+        for (final int r : new int[] {94, 98}) {
+            eq(0.36, ZombieRoundStats.movementSpeed(ZombieKind.WORM_ZOMBIE, r),
+                    "Worm Zombie R" + r + " = 0.36 (table)");
+            check(Math.abs(ZombieRoundStats.movementSpeed(ZombieKind.EARTHWORM, r) * 1.5 - 0.465) < 1e-9,
+                    "Baby Worm R" + r + " final = 0.465 (table)");
+        }
 
         // Da Bomb: 0.45 -> 0.495; R86 step is [remake].
         eq(0.45, ZombieRoundStats.movementSpeed(ZombieKind.DA_BOMB, 66), "Da Bomb R66 0.45");
@@ -2041,14 +2146,15 @@ public final class M5RoundSelfTest {
                 ZombieKind.GIANT_DIAMOND, ZombieKind.RAINBOW_GIANT, ZombieKind.THE_OLD_ONE,
                 ZombieKind.DA_BOMB, ZombieKind.MEGA_BLOB, ZombieKind.MEGA_MAGMA,
                 ZombieKind.WORLD_ENDER, ZombieKind.IRON_GOLEM, ZombieKind.CHAGLUGLU,
-                ZombieKind.CLOWN, ZombieKind.BLAZE);
+                ZombieKind.CLOWN, ZombieKind.BLAZE, ZombieKind.WORM_ZOMBIE);
         for (final ZombieKind kind : ZombieKind.values()) {
             if (tabulated.contains(kind)) {
                 continue;
             }
-            // Earthworm is no longer a "keep base speed" kind: its live spawn
-            // speed is the explicit 0.345 Baby Zombie constant (asserted above),
-            // not ZombieKind.EARTHWORM.movementSpeed() (the legacy 0.465 fallback).
+            // Earthworm is not a "keep base speed" kind: its live spawn speed is
+            // the explicit per-round Baby Worm table (base 0.28 / 0.29 / 0.30 /
+            // 0.31 + vanilla baby boost, asserted above), not
+            // ZombieKind.EARTHWORM.movementSpeed() (the legacy 0.465 fallback).
             if (kind == ZombieKind.EARTHWORM) {
                 continue;
             }
@@ -2146,6 +2252,8 @@ public final class M5RoundSelfTest {
         eq(500L, SpecialMobRules.CLOWN_THROW_WINDUP_MILLIS, "Clown throw wind-up 0.5 s");
         eq(14.0, SpecialMobRules.CLOWN_THROW_RANGE, "Clown throw range 14.0");
         eq(2.0, SpecialMobRules.CLOWN_THROW_MIN_DISTANCE, "Clown minimum throw distance 2.0");
+        eq(20, SpecialMobRules.CLOWN_TNT_FUSE_TICKS,
+                "Clown juggling TNT fuse = 1 s (20 ticks)");
         check(SpecialMobRules.isInClownThrowRange(14.0)
                         && !SpecialMobRules.isInClownThrowRange(14.0001),
                 "Clown throw range inclusive at 14.0");

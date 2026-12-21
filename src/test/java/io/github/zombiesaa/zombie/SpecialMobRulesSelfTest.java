@@ -221,8 +221,8 @@ public final class SpecialMobRulesSelfTest {
         eq(500L, SpecialMobRules.CLOWN_THROW_WINDUP_MILLIS, "Clown throw wind-up 0.5 s");
         eq(14.0, SpecialMobRules.CLOWN_THROW_RANGE, "Clown throw range 14.0 blocks");
         eq(2.0, SpecialMobRules.CLOWN_THROW_MIN_DISTANCE, "Clown minimum throw distance 2.0");
-        eq(1.5, SpecialMobRules.CLOWN_BALL_SPEED,
-                "Clown ball launch speed = vanilla throw 1.5 blocks/tick (physics baseline)");
+        eq(20, SpecialMobRules.CLOWN_TNT_FUSE_TICKS,
+                "Clown juggling TNT fuse = 1 s (20 ticks)");
         check(SpecialMobRules.isInClownThrowRange(0.0)
                         && SpecialMobRules.isInClownThrowRange(14.0)
                         && !SpecialMobRules.isInClownThrowRange(14.0001)

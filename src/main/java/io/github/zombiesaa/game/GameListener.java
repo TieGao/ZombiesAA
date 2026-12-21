@@ -200,10 +200,10 @@ public final class GameListener implements Listener {
 
     /**
      * Task-35 projectile damage bridge (runs before the normal handlers):
-     * Clown Snowballs are inert on direct hit (triggering the custom blast
-     * instead) and Blaze fireballs only damage via their controlled explosion
-     * when those PENDING_AUTHORITY paths are enabled (default OFF); Eye Hunter
-     * arrows may only hurt live session participants.
+     * Blaze fireballs only damage via their controlled explosion when that
+     * PENDING_AUTHORITY path is enabled (default OFF); Eye Hunter arrows may
+     * only hurt live session participants. Clown now throws a primed TNT
+     * entity (not a projectile), handled by ExplosionPrimeEvent instead.
      */
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     public void onMobProjectileDamage(final EntityDamageByEntityEvent event) {

@@ -217,4 +217,30 @@ public final class HeavyMobRules {
         }
         return true;
     }
+
+    /**
+     * 2026-12-21 21:xx user ("铁傀儡击飞索敌应当有y轴限制"): whether an Iron Golem
+     * may acquire a player at the given offset. Recognition (Follow Range 16.0)
+     * still bounds the full 3-D distance; additionally the vertical offset
+     * {@code |dy|} must not exceed {@code maxVertical} so the golem never locks
+     * onto a player on another floor / across a ceiling. Non-finite offsets or
+     * non-positive limits are never eligible.
+     *
+     * @param dx          player x - golem x
+     * @param dy          player y - golem y
+     * @param dz          player z - golem z
+     * @param range       Follow Range (16.0), measured as 3-D centre distance
+     * @param maxVertical maximum allowed {@code |dy|} ([remake] band)
+     */
+    public static boolean ironGolemCanTargetPlayer(final double dx, final double dy, final double dz,
+                                                   final double range, final double maxVertical) {
+        if (!Double.isFinite(dx) || !Double.isFinite(dy) || !Double.isFinite(dz)
+                || !(range > 0.0) || !(maxVertical >= 0.0)) {
+            return false;
+        }
+        if (Math.abs(dy) > maxVertical) {
+            return false;
+        }
+        return dx * dx + dy * dy + dz * dz <= range * range;
+    }
 }
