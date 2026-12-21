@@ -2093,6 +2093,41 @@ final class RuntimeSelfTest {
                         + " sideGap0.7=false backGap0.7=false roof0.6=false nan=false inf=false"
                         + " hitbox=0.3x1.8 tolerance=0.25");
 
+        // 2026-12-21 22:24 user: “售货机打不开” / “售货机的完整方块我都标记了 让这些
+        // 方块都可以被右键交互并打开贩卖机窗口”. The click gate is now
+        // position-independent for every one of the 29 marked blocks: the old
+        // front-box / touch rule would reject a player standing below / farther
+        // away (e.g. feet y=66), yet the click on a marked block must open the
+        // menu (the client's own reach limits which blocks can be clicked).
+        // Only the actionbar prompt keeps a 6-block proximity radius.
+        final boolean vendingClickAnyBlockOk =
+                io.github.zombiesaa.map.VendingInteractionRules.VENDING_HINT_RANGE == 6.0
+                        && io.github.zombiesaa.map.VendingInteractionRules.isClickable(vendingOnMap)
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isClickable(null)
+                        && vendingBody.size() == 29
+                        // old rule would reject this far-below standing position...
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, 14.5, 66.0, -5.5)
+                        // ...but the new click gate is not tied to the position
+                        && io.github.zombiesaa.map.VendingInteractionRules.isClickable(vendingOnMap)
+                        // prompt proximity: near the machine front / below it, not across the map
+                        && io.github.zombiesaa.map.VendingInteractionRules.isNearAnyTrigger(
+                                vendingOnMap, 14.5, 72.0, -5.5,
+                                io.github.zombiesaa.map.VendingInteractionRules.VENDING_HINT_RANGE)
+                        && io.github.zombiesaa.map.VendingInteractionRules.isNearAnyTrigger(
+                                vendingOnMap, 14.5, 66.0, -6.5,
+                                io.github.zombiesaa.map.VendingInteractionRules.VENDING_HINT_RANGE)
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isNearAnyTrigger(
+                                vendingOnMap, 0.5, 72.0, 12.5,
+                                io.github.zombiesaa.map.VendingInteractionRules.VENDING_HINT_RANGE)
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isNearAnyTrigger(
+                                vendingOnMap, 14.5, 72.0, -5.5, 0.0)
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isNearAnyTrigger(
+                                vendingOnMap, Double.NaN, 72.0, -5.5, 6.0);
+        check(lines, counts, "vending.click_any_block", vendingClickAnyBlockOk,
+                "29 marked blocks: click gate position-independent (old rule rejects far-below,"
+                        + " new gate accepts); prompt near (6.0) true front/below, false far/NaN");
+
         // Single-block overloads use the same union; the one block at
         // (14,72,-7) makes the legacy box pz in (-6.75, -5.0], px in [14, 15],
         // |py-72| <= 1.0. Touch passes from every side; the old front band and

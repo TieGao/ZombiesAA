@@ -1179,6 +1179,24 @@ public final class M5RoundSelfTest {
                 "chain live cap bounds one boss fight (<= 200 cubes)");
         check(CubeSplitRules.MAX_LIVE_CHAIN_CUBES < 1093,
                 "chain live cap is below the average full 2-4 tree (1093)");
+        // 2026-12-21 22:2x user: "岩浆怪 史莱姆分裂仍未修复 ... 还在有丝分裂": the
+        // vanilla 2-4 roll made one R35 king produce 7125 tracked deaths (log
+        // 22:20:42-22:34:58). The runtime now spawns a fixed 2 children per
+        // death (remake tuning) and each king has a hard lineage budget equal
+        // to the complete binary 7-stage chain's descendants (2+4+8+16+32+64).
+        eq(2, CubeSplitRules.CHILDREN_PER_SPLIT,
+                "chain spawns exactly 2 children per death (remake tuning)");
+        int fullBinaryDescendants = 0;
+        for (int stage = 1; stage < CubeSplitRules.SPLIT_CHAIN_SIZES.length; stage++) {
+            fullBinaryDescendants += (1 << stage); // 2, 4, 8, 16, 32, 64
+        }
+        eq(126, fullBinaryDescendants, "binary 7-stage chain descendants = 2+4+8+16+32+64");
+        eq(fullBinaryDescendants, CubeSplitRules.MAX_CHAIN_DESCENDANTS,
+                "lineage budget equals the full binary chain so a king can finish at Size 0");
+        check(1 + CubeSplitRules.MAX_CHAIN_DESCENDANTS <= 200,
+                "one king's whole lineage stays bounded (king + <=126 descendants)");
+        check(CubeSplitRules.MAX_LIVE_CHAIN_CUBES <= 24,
+                "live chain population is kept small enough to move smoothly");
         eq(900.0, CubeSplitRules.splitHealth(23), "stage 1 hp 900");
         eq(324.0, CubeSplitRules.splitHealth(15), "stage 2 hp 324");
         eq(144.0, CubeSplitRules.splitHealth(11), "stage 3 hp 144");

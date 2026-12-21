@@ -1940,6 +1940,37 @@ public final class M4ComponentSelfTest {
         check(!VendingInteractionRules.isInFront(twoBlockVending, 18.5, 72.0, -7.5),
                 "vending component overload: far right rejected");
 
+        // 2026-12-21 22:24 user: “售货机打不开” + “售货机的完整方块我都标记了 让这些
+        // 方块都可以被右键交互并打开贩卖机窗口”. The click gate no longer depends
+        // on where the player stands: any of the 29 marked blocks opens the
+        // 5-perk menu whenever the client can reach it. Only the actionbar
+        // prompt keeps a 6-block proximity radius.
+        check(VendingInteractionRules.isClickable(vending),
+                "vending click gate accepts the real Bumper Cars machine");
+        check(VendingInteractionRules.isClickable(twoBlockVending),
+                "vending click gate accepts a synthetic vending machine");
+        check(!VendingInteractionRules.isClickable(null),
+                "vending click gate rejects null");
+        check(!VendingInteractionRules.isClickable(
+                        map.component("real_ultimate_ferris").orElseThrow()),
+                "vending click gate does not apply to other component types");
+        check(!VendingInteractionRules.isInFront(vending, 16.5, 64.0, -5.5),
+                "old position rule rejects standing far below the machine (y=64)");
+        check(VendingInteractionRules.isClickable(vending),
+                "new click gate ignores the standing position (same far-below case)");
+        eq(6.0, VendingInteractionRules.VENDING_HINT_RANGE,
+                "vending prompt proximity radius (remake, prompt only)");
+        check(VendingInteractionRules.isNearAnyTrigger(vending, 16.5, 72.0, -5.5, 6.0),
+                "vending prompt: front of the right half within 6 blocks");
+        check(VendingInteractionRules.isNearAnyTrigger(vending, 16.5, 67.0, -7.5, 6.0),
+                "vending prompt: 5 blocks below the machine within 6 blocks");
+        check(!VendingInteractionRules.isNearAnyTrigger(vending, 0.5, 72.0, 12.5, 6.0),
+                "vending prompt: across the arena is out of range");
+        check(!VendingInteractionRules.isNearAnyTrigger(vending, 16.5, 72.0, -5.5, 0.0),
+                "vending prompt: zero range never matches");
+        check(!VendingInteractionRules.isNearAnyTrigger(null, 16.5, 72.0, -5.5, 6.0),
+                "vending prompt: null component never matches");
+
         final ComponentDefinition ultimate = map.component("real_ultimate_ferris").orElseThrow();
         eq(new BlockPos(21, 72, 31), ultimate.trigger(),
                 "Ultimate Machine trigger unchanged at (21,72,31)");

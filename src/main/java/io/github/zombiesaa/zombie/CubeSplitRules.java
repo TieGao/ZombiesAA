@@ -72,16 +72,40 @@ public final class CubeSplitRules {
     public static final int CHILD_ROLL_BOUND = 3;
 
     /**
-     * 2026-12-21 21:5x server-safety cap: maximum number of <b>live</b> Mega
-     * chain cubes (king + flagged children) allowed at the same time. The
-     * documented 2–4 branching chain reaches 1093 cubes on average and 5461 in
-     * the worst case from a single king; that both tanks the server and makes
-     * every boss fight look like an endless multiplication ("越打越多"). Once
-     * the cap is reached, further splits are skipped (the dying cube just
-     * dies), so the round still clears. [remake]: the user gave no cap value —
-     * this is a performance guard, not an authoritative game number.
+     * 2026-12-21 21:5x server-safety cap (lowered 22:2x): maximum number of
+     * <b>live</b> Mega chain cubes (king + flagged children) allowed at the
+     * same time. The documented 2–4 branching chain reaches 1093 cubes on
+     * average and 5461 in the worst case from a single king; that both tanks
+     * the server and makes every boss fight look like an endless
+     * multiplication ("越打越多" / "还在有丝分裂"). Once the cap is reached,
+     * further splits are skipped (the dying cube just dies), so the round still
+     * clears. [remake]: the user gave no cap value — this is a performance
+     * guard, not an authoritative game number.
      */
-    public static final int MAX_LIVE_CHAIN_CUBES = 80;
+    public static final int MAX_LIVE_CHAIN_CUBES = 24;
+
+    /**
+     * 2026-12-21 22:2x: children spawned per chain death. Feedback "岩浆怪 史莱姆
+     * 分裂仍未修复 ... 还在有丝分裂" (7125 tracked magma cubes died from one R35
+     * king in 14 minutes) showed the vanilla 2–4 roll is untenable in this
+     * remake. Each death of a chain cube now spawns exactly this many children
+     * of the next stage (the documented stage table sizes/HP/armour is
+     * unchanged). With 2 children the complete 7-stage chain is
+     * 1+2+4+8+16+32+64 = 127 cubes (the king + 126 descendants), which is
+     * also {@link #MAX_CHAIN_DESCENDANTS}. [remake] gameplay tuning.
+     */
+    public static final int CHILDREN_PER_SPLIT = 2;
+
+    /**
+     * 2026-12-21 22:2x: hard lineage budget — the maximum number of chain
+     * cubes ever <b>born</b> from one Mega king (the king itself excluded). When
+     * the budget is exhausted, the remaining deaths simply do not split; the
+     * round still clears because skipped children are never counted. With
+     * {@link #CHILDREN_PER_SPLIT} = 2 this equals the full 7-stage binary
+     * chain's descendants (2+4+8+16+32+64 = 126). [remake] server-safety/UX
+     * budget.
+     */
+    public static final int MAX_CHAIN_DESCENDANTS = 126;
 
     // -------------------------------------------------------- small blob growth (task-37)
     /** Slime Blob growth stages: NBT Size 0..8 (cap 8), one size per stage. */

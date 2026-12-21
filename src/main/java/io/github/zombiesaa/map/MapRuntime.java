@@ -1608,7 +1608,22 @@ public abstract class MapRuntime extends HudManager {
             if (holdUntil != null && System.currentTimeMillis() < holdUntil) {
                 continue;
             }
-            final InteractionHint hint = interactionHintFor(player);
+            // 2026-12-21 22:2x live crash: a participant who is in the lobby /
+            // overworld while the arena session is RUNNING made
+            // interactionHintFor() ray-trace with that player's eye location
+            // against `activeWorld` -> IllegalArgumentException "Location start
+            // cannot be in a different world" every HUD tick, which aborted
+            // tickSession() BEFORE maintainZombies(). Guarded inside
+            // interactionHintFor(), and belt-and-braces here so a single
+            // player's prompt can never kill the whole session tick again.
+            final InteractionHint hint;
+            try {
+                hint = interactionHintFor(player);
+            } catch (final RuntimeException ex) {
+                plugin.getLogger().fine("[hint] interactionHintFor failed for "
+                        + player.getName() + ": " + ex);
+                continue;
+            }
             final String key = hint == null ? null : hint.key();
             final String previous = interactionHintTargets.get(gp.getUuid());
             if (Objects.equals(key, previous)) {
@@ -1659,6 +1674,14 @@ public abstract class MapRuntime extends HudManager {
      * language at send time (and only when the target key changed).
      */
     private InteractionHint interactionHintFor(final Player player) {
+        // 2026-12-21 22:2x live fix: the ray trace below must start in the
+        // arena world. A participant still in the lobby / another world is not
+        // at the arena, so they simply get no prompt (previously the ray trace
+        // threw "Location start cannot be in a different world" and aborted
+        // the whole tickSession -> maintainZombies never ran).
+        if (activeWorld == null || player == null || player.getWorld() != activeWorld) {
+            return null;
+        }
         // "Looking at" first: a 5-block block ray trace, exact trigger or the
         // component's configured interaction radius.
         final RayTraceResult hit = activeWorld.rayTraceBlocks(player.getEyeLocation(),
@@ -1746,22 +1769,23 @@ public abstract class MapRuntime extends HudManager {
     }
 
     /**
-     * Perk Vending Machine prompt gate, shared with the click handler
-     * ({@link VendingInteractionRules#isInFront}): the player must be inside
-     * the legacy 15:4x front body-box ({@code front ∈ (-0.25, 1.5]}, x
-     * footprint, vertical tolerance) OR touching / right next to any of the 29
-     * marked trigger blocks (17:2x touch rule: sides, back, corners, top).
-     * Task-25 (2026-12-21 “贩卖机现在点不动了”) restored the old front band as
-     * a union so standing a bit farther in front works again. Every other
-     * component type is unaffected.
+     * Component prompt gate. 2026-12-21 22:24 user: “售货机打不开” +
+     * “售货机的完整方块我都标记了 让这些方块都可以被右键交互并打开贩卖机窗口”.
+     * The Perk Vending Machine now opens from a right-click on ANY of its 29
+     * marked blocks regardless of where the player stands; the prompt is shown
+     * only when the player is near the machine (within
+     * {@link VendingInteractionRules#VENDING_HINT_RANGE} blocks of a marked
+     * block) so the actionbar line does not stick from across the map.
+     * Every other component type is unaffected.
      */
     private static boolean canInteractWithComponent(final Player player, final ComponentDefinition component) {
         if (player == null || component == null) {
             return false;
         }
         return component.type() != ComponentType.PERK_VENDING
-                || VendingInteractionRules.isInFront(component,
-                        player.getX(), player.getY(), player.getZ());
+                || VendingInteractionRules.isNearAnyTrigger(component,
+                        player.getX(), player.getY(), player.getZ(),
+                        VendingInteractionRules.VENDING_HINT_RANGE);
     }
 
     /** Door whose trigger/body block was hit by the ray trace. */

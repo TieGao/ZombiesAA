@@ -130,7 +130,72 @@ public final class VendingInteractionRules {
      */
     public static final double VENDING_TOUCH_TOLERANCE = 0.25;
 
+    /**
+     * 2026-12-21 22:24 (user: “售货机打不开 … 售货机的完整方块我都标记了 让这些
+     * 方块都可以被右键交互并打开贩卖机窗口”): the click handler no longer
+     * applies any standing-position gate — a right-click on ANY of the 29
+     * marked trigger blocks opens the menu. This constant is only the
+     * proximity radius for the actionbar prompt (“Right-click to open!”) and
+     * for the nearest-component hint scan; it never blocks a click. [remake]
+     * prompt radius only.
+     */
+    public static final double VENDING_HINT_RANGE = 6.0;
+
     private VendingInteractionRules() {
+    }
+
+    /**
+     * 2026-12-21 22:24: whether a right-click on a Perk Vending Machine
+     * trigger block may open the menu. True for every vending component: the
+     * player's position is no longer part of the click gate (the previous
+     * front-box / touch union rejected clicks while standing slightly farther
+     * from the machine, on the upper level, or mid-jump). Callers still check
+     * session RUNNING / participant / not downed. Non-vending components are
+     * never handled here (false).
+     */
+    public static boolean isClickable(final ComponentDefinition component) {
+        return component != null && component.type() == ComponentType.PERK_VENDING;
+    }
+
+    /**
+     * True when {@code (px, py, pz)} is within {@code range} blocks of any
+     * non-null trigger block cube of {@code component} (nearest-point distance
+     * to the cube). Used only for showing the actionbar hint — never for the
+     * click gate. Non-vending components / null / empty trigger lists /
+     * non-finite coordinates return false.
+     */
+    public static boolean isNearAnyTrigger(final ComponentDefinition component,
+                                           final double px, final double py, final double pz,
+                                           final double range) {
+        if (component == null || component.type() != ComponentType.PERK_VENDING
+                || !Double.isFinite(px) || !Double.isFinite(py) || !Double.isFinite(pz)
+                || !Double.isFinite(range) || range <= 0.0) {
+            return false;
+        }
+        final double rangeSq = range * range;
+        for (final BlockPos trigger : component.allTriggers()) {
+            if (trigger == null) {
+                continue;
+            }
+            final double dx = pointToRange(px, trigger.x(), trigger.x() + 1.0);
+            final double dy = pointToRange(py, trigger.y(), trigger.y() + 1.0);
+            final double dz = pointToRange(pz, trigger.z(), trigger.z() + 1.0);
+            if (dx * dx + dy * dy + dz * dz <= rangeSq) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Distance from one scalar to the closed range [min, max]; 0 when inside. */
+    private static double pointToRange(final double value, final double min, final double max) {
+        if (value < min) {
+            return min - value;
+        }
+        if (value > max) {
+            return value - max;
+        }
+        return 0.0;
     }
 
     /** Convenience overload for a component; false for every non-vending type. */

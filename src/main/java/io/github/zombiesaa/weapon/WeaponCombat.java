@@ -453,22 +453,22 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
     }
 
     /**
-     * Perk Vending Machine click gate, shared with the prompt
-     * ({@link VendingInteractionRules#isInFront}): the player may click any of
-     * the 29 marked exact-trigger blocks while standing either inside the
-     * legacy 15:4x front body-box ({@code front ∈ (-0.25, 1.5]}, x footprint
-     * [13, 17], {@code |py - 72| ≤ 1.0}) OR touching / within 0.25 of any
-     * marked block (17:2x touch rule: front, sides, back, corners, top).
-     * Task-25 (2026-12-21 “贩卖机现在点不动了”) made this a union after the
-     * touch-only rule made the machine feel unclickable from the old front
-     * band. Clicking a marked block cancels the vanilla interaction and opens
-     * the menu regardless of the held item; unmarked adjacent blocks still
-     * resolve to nothing (radius 0).
+     * Perk Vending Machine click gate. 2026-12-21 22:24 user: “售货机打不开” and
+     * “售货机的完整方块我都标记了 让这些方块都可以被右键交互并打开贩卖机窗口”.
+     * Every right-click on one of the 29 marked exact-trigger blocks opens the
+     * menu regardless of the held item and of the player's standing position;
+     * the old front-box ∪ touch position gate was the reason clicks were
+     * rejected near the upper part of the machine / mid-jump. Unmarked
+     * adjacent blocks still resolve to nothing (radius 0).
      */
     private boolean canUseVendingMachine(final Player player, final ComponentDefinition component) {
-        return component.type() != ComponentType.PERK_VENDING
-                || VendingInteractionRules.isInFront(component,
-                        player.getX(), player.getY(), player.getZ());
+        // 2026-12-21 22:24 user: “售货机打不开” / “售货机的完整方块我都标记了 让这些
+        // 方块都可以被右键交互并打开贩卖机窗口”. The standing-position gate
+        // (front box ∪ touch tolerance) is gone: any right-click on one of the
+        // 29 marked machine blocks opens the 5-perk menu, wherever the player
+        // stands or jumps (the client's own 4.5-block reach applies). Only
+        // PERK_VENDING is handled here; every other component keeps its rules.
+        return VendingInteractionRules.isClickable(component);
     }
 
     public void handleInteract(final PlayerInteractEvent event) {
