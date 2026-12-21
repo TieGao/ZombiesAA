@@ -8,6 +8,7 @@ import org.bukkit.entity.EntityType;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Wolf;
 import org.bukkit.entity.Zombie;
+import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -149,6 +150,31 @@ public final class ZombieAppearance {
     /** Player-head texture worn in the helmet slot, or null. */
     public ZombieHead head() {
         return head;
+    }
+
+    /** Plain helmet material (null when the kind uses a player head or no helmet). */
+    public Material helmetMaterial() {
+        return helmet;
+    }
+
+    /** Configured chestplate material, or null. */
+    public Material chestplate() {
+        return chestplate;
+    }
+
+    /** Configured leggings material, or null. */
+    public Material leggings() {
+        return leggings;
+    }
+
+    /** Configured boots material, or null. */
+    public Material boots() {
+        return boots;
+    }
+
+    /** Configured main-hand material, or null. */
+    public Material mainHand() {
+        return mainHand;
     }
 
     public boolean charged() {
@@ -393,25 +419,38 @@ public final class ZombieAppearance {
         if (equipment == null) {
             return;
         }
-        if (head != null) {
-            equipment.setHelmet(head.createItem());
-        } else if (helmet != null) {
-            equipment.setHelmet(armorItem(helmet, enchantedGear, leatherColor));
-        }
+        // 2026-12-21 task-27 defensive fix: apply the three body pieces first
+        // and the head / helmet slot LAST. The spawn path already clears and
+        // rewrites every slot, but writing the head last also forces a final
+        // equipment refresh on clients that cache the humanoid armour layer
+        // by the head slot (the reported R102 symptom: Plankton head visible,
+        // green leather body pieces missing). Silent overloads avoid an
+        // equip-sound burst.
         if (chestplate != null) {
-            equipment.setChestplate(armorItem(chestplate, enchantedGear, leatherColor));
+            equipment.setChestplate(armorItem(chestplate, enchantedGear, leatherColor), true);
         }
         if (leggings != null) {
-            equipment.setLeggings(armorItem(leggings, enchantedGear, leatherLeggingsColor()));
+            equipment.setLeggings(armorItem(leggings, enchantedGear, leatherLeggingsColor()), true);
         }
         if (boots != null) {
-            equipment.setBoots(armorItem(boots, enchantedGear, leatherBootsColor()));
+            equipment.setBoots(armorItem(boots, enchantedGear, leatherBootsColor()), true);
+        }
+        if (head != null) {
+            equipment.setHelmet(head.createItem(), true);
+        } else if (helmet != null) {
+            equipment.setHelmet(armorItem(helmet, enchantedGear, leatherColor), true);
         }
         if (mainHand != null) {
-            equipment.setItemInMainHand(item(mainHand, enchantedGear));
+            equipment.setItemInMainHand(item(mainHand, enchantedGear), true);
         }
         if (offHand != null) {
-            equipment.setItemInOffHand(item(offHand, enchantedGear));
+            equipment.setItemInOffHand(item(offHand, enchantedGear), true);
+        }
+        // The caller clears every slot and zeroes drop chances before this
+        // method. Re-zero afterwards as well: a Paper 26.2 slot write must not
+        // leave the configured armour with a default drop chance.
+        for (final EquipmentSlot slot : EquipmentSlot.values()) {
+            equipment.setDropChance(slot, 0.0f);
         }
     }
 

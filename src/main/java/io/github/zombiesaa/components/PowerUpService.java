@@ -93,13 +93,28 @@ import java.util.concurrent.ThreadLocalRandom;
  * <p>Presentation follows {@code 07_图片资料/原版默认UI/Power-up拾取标题横幅样式.md}
  * (§1 ground label, §2.1 pickup chat banner, §2.3 pickup sound, §四 remake
  * notes). 2026-12-20 user ruling ("PowerUP 是悬浮在两格高 + 悬浮字的地方，不是
- * 掉落在地板上"): the visual item is a no-gravity {@link ItemDisplay} that stays
- * exactly {@link PowerUpDisplayRules#ITEM_HOVER_ABOVE_FLOOR} blocks above the
- * collision surface (no {@code dropItemNaturally}, so no gravity/scatter/bob),
- * and the ALL-CAPS bold theme-coloured title is a <b>separate</b>
+ * 掉落在地板上"): the visual item hovers exactly
+ * {@link PowerUpDisplayRules#ITEM_HOVER_ABOVE_FLOOR} blocks above the collision
+ * surface, and the ALL-CAPS bold theme-coloured title is a <b>separate</b>
  * {@link TextDisplay} {@link PowerUpDisplayRules#TITLE_ABOVE_ITEM} blocks above
  * it. The title flashes white during the last 10 seconds, and pickup prints the
- * original-style chat line instead of a custom sentence.
+ * original-style chat line instead of a custom sentence.</p>
+ *
+ * <p><b>2026-12-21 task-23 (user 09:22 feedback + screenshots):</b> the main
+ * pick-up is a real <b>dropped {@link Item} entity</b> again — not a static
+ * {@code ItemDisplay} — for every power-up type (Insta Kill / Carpenter
+ * included). A vanilla dropped item rotates / bobs on the client, which gives
+ * the original "spinning power-up" look. The spawn keeps the task-52 hover
+ * height by disabling gravity/velocity at the {@code hoverLocation} (floor
+ * top + 2); unlimited lifetime, invulnerability, persistence and
+ * {@code canMobPickup=false} keep it alive and safe from other systems. Its
+ * pickup delay is pinned to the vanilla "never auto-pickup" sentinel
+ * ({@link PowerUpDisplayRules#VANILLA_NEVER_PICKUP_DELAY} = 32767, which Paper
+ * clamps to), so the vanilla pickup loop never claims or scatters it;
+ * eligible participants claim it through the existing proximity sweep
+ * ({@link #checkProximityPickups()}), and the legacy
+ * {@code EntityPickupItemEvent} handler is only a defensive fallback. Old
+ * {@code ItemDisplay} drops from an earlier build are still swept by PDC tag.</p>
  *
  * <p>Drop models (2026-12-20 "power-up 掉落物造型还原"): Double Gold =
  * {@code SUNFLOWER}, Max Ammo = {@code ARROW}, Bonus Gold = {@code GOLD_BLOCK},
@@ -120,13 +135,15 @@ import java.util.concurrent.ThreadLocalRandom;
  * ({@link #onZombieKilled(UUID, Location, double, int)}, wired into
  * {@code ZombieManager.handleEntityDeath}; the legacy location-only hook is a
  * fallback) spawns the power-up at its death location. Nothing is spawned on
- * the floor at round start any more. All drops still use {@link #spawnPowerUpDrop} (2-block-high hover item
- * display, separate floating title, 10 s white blink, particles, PDC identity
- * tag) and keep the debug/drop hooks working. Because {@code ItemDisplay} is
- * not a pickable {@code Item}, claiming is done by the proximity sweep in
- * {@link #checkProximityPickups()} (same PDC-tagged display entities are still
- * cleaned by UUID and by tag; the legacy {@code EntityPickupItemEvent} path is
- * kept for any tagged item left over from an older build).
+ * the floor at round start any more. All drops still use {@link #spawnPowerUpDrop} (a real
+ * dropped {@link Item} entity held at the 2-block hover height, separate
+ * floating title, 10 s white blink, particles, PDC identity tag) and keep the
+ * debug/drop hooks working. The dropped Item's pickup delay is the vanilla
+ * "never auto-pickup" sentinel, so claiming is done by the proximity sweep in
+ * {@link #checkProximityPickups()} for eligible participants only (the
+ * PDC-tagged Item/ItemDisplay/TextDisplay entities are also cleaned by UUID
+ * and by tag; the legacy {@code EntityPickupItemEvent} path stays as a
+ * defensive fallback for a tagged item whose pickup delay was reset).
  */
 public final class PowerUpService {
     /** [remake] §1: the drop title blinks white during the last 10 seconds before it disappears. */
@@ -624,14 +641,23 @@ public final class PowerUpService {
     }
 
     /**
-     * Spawns one power-up hover display; exposed for admin/testing hooks.
+     * Spawns one power-up drop; exposed for admin/testing hooks.
      *
-     * <p>2026-12-20 user ruling: no more {@code dropItemNaturally}. The visual
-     * is a no-gravity, zero-velocity {@link ItemDisplay} (type-specific
-     * sunflower / arrow / gold block / ender chest / textured player head) at
-     * {@link PowerUpDisplayRules#itemY(double)} above the collision surface
-     * below the drop point. A separate {@link TextDisplay} carries the
-     * ALL-CAPS bold theme-coloured {@link #dropTitle} at
+     * <p><b>2026-12-21 task-23:</b> the main item is a real dropped
+     * {@link Item} entity (type-specific sunflower / arrow / gold block /
+     * ender chest / textured player head) spawned at the {@code hoverLocation}
+     * height — {@link PowerUpDisplayRules#itemY(double)} above the collision
+     * surface below the drop point. A vanilla dropped item rotates / bobs on
+     * the client (the original spinning power-up look); gravity and velocity
+     * are switched off so it stays at that 2-block hover height instead of
+     * falling to the floor. {@code setUnlimitedLifetime(true)},
+     * {@code setInvulnerable(true)}, {@code setPersistent(true)} and
+     * {@code setCanMobPickup(false)} keep it alive and out of other systems;
+     * its pickup delay is the vanilla "never auto-pickup" sentinel
+     * ({@link PowerUpDisplayRules#VANILLA_NEVER_PICKUP_DELAY}), so vanilla
+     * pickup never consumes or scatters it and the proximity sweep claims it
+     * for eligible participants only. A separate {@link TextDisplay} carries
+     * the ALL-CAPS bold theme-coloured {@link #dropTitle} at
      * {@link PowerUpDisplayRules#TITLE_ABOVE_ITEM} blocks above the item; it
      * blinks white during the last 10 s of its lifetime. Both entities carry
      * the {@code m4_power_up} PDC tag for identity and sweep-based cleanup.
@@ -659,19 +685,27 @@ public final class PowerUpService {
         if (world == null) {
             return;
         }
-        ItemDisplay display = null;
+        Item drop = null;
         TextDisplay label = null;
         try {
-            display = world.spawn(hoverLoc, ItemDisplay.class, d -> {
+            // task-23: a real dropped Item entity (rotates / bobs on the
+            // client) instead of a static ItemDisplay.
+            drop = world.spawn(hoverLoc, Item.class, d -> {
                 d.setItemStack(stack);
-                // Dropped-item look, but with display-entity stability (no
-                // gravity, no random initial velocity, no client bob/spin).
-                d.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.GROUND);
+                // Natural dropped-item bob/spin comes from the client item
+                // renderer; gravity+velocity stay off so the entity is held at
+                // the hoverLocation (floor top + 2) instead of falling.
                 d.setGravity(false);
                 d.setVelocity(new Vector(0.0, 0.0, 0.0));
                 d.setPersistent(true);
                 d.setInvulnerable(true);
                 d.setSilent(true);
+                // Never naturally despawn (default dropped-item age is 5 min).
+                d.setUnlimitedLifetime(true);
+                // Vanilla auto-pickup (players) and mob pickup stay off; the
+                // service's proximity sweep is the single claim path.
+                d.setPickupDelay(PowerUpDisplayRules.VANILLA_NEVER_PICKUP_DELAY);
+                d.setCanMobPickup(false);
                 d.setCustomNameVisible(false);
                 d.getPersistentDataContainer().set(powerUpKey, PersistentDataType.STRING, type.getId());
             });
@@ -697,16 +731,16 @@ public final class PowerUpService {
                 t.getPersistentDataContainer().set(powerUpKey, PersistentDataType.STRING, type.getId());
             });
         } catch (final RuntimeException ex) {
-            if (display != null && display.isValid()) {
-                display.remove();
+            if (drop != null && drop.isValid()) {
+                drop.remove();
             }
             if (label != null && label.isValid()) {
                 label.remove();
             }
-            host.plugin.getLogger().warning("Could not spawn " + type.getId() + " power-up display: " + ex);
+            host.plugin.getLogger().warning("Could not spawn " + type.getId() + " power-up drop: " + ex);
             return;
         }
-        powerUpDrops.put(display.getUniqueId(),
+        powerUpDrops.put(drop.getUniqueId(),
                 new DropState(type, expiresAt, startWhite, label.getUniqueId(), lang));
         spawnDropParticles(hoverLoc);
         world.playSound(dropLoc, Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.9f, 1.3f);
@@ -744,13 +778,13 @@ public final class PowerUpService {
     }
 
     /**
-     * Builds the type-specific item stack rendered by the hovering
-     * {@link ItemDisplay} (2026-12-20 user request: restore the original
-     * power-up models). All meta edits (display name, lore, skull profile and
-     * the PDC pickup tag) happen on one {@link ItemMeta} that is committed once
-     * with {@code setItemMeta}, so the tag read by {@link #onPickupPowerUp} /
-     * {@link #isPowerUpStack} survives the skull profile and every material
-     * type.
+     * Builds the type-specific item stack carried by the dropped {@link Item}
+     * entity (task-23; 2026-12-20 user request: restore the original power-up
+     * models). All meta edits (display name, lore, skull profile and the PDC
+     * pickup tag) happen on one {@link ItemMeta} that is committed once with
+     * {@code setItemMeta}, so the tag read by {@link #onPickupPowerUp} /
+     * {@link #isPowerUpStack} / the proximity sweep survives the skull profile
+     * and every material type.
      */
     private ItemStack createDropStack(final PowerUpType type, final Component title, final String lang) {
         final ItemStack stack = new ItemStack(dropMaterial(type));
@@ -957,14 +991,14 @@ public final class PowerUpService {
 
     /**
      * Drops can be removed externally (chunk unload, world edit, another
-     * cleanup); forget states whose {@link ItemDisplay} no longer exists and
+     * cleanup); forget states whose dropped {@link Item} no longer exists and
      * remove their orphaned titles.
      *
      * <p>2026-12-20 Watchdog fix: iterate only the tracked entries and resolve
      * each UUID directly with {@link Bukkit#getEntity(UUID)} (an O(1) server
      * entity lookup) instead of scanning every loaded entity of the world with
-     * {@code world.getEntitiesByClass(ItemDisplay.class)}. Cost is O(tracked
-     * drops) — a handful at most — never O(world entities).
+     * {@code world.getEntitiesByClass(...)}. Cost is O(tracked drops) — a
+     * handful at most — never O(world entities).
      */
     private void prunePowerUpDrops() {
         final Iterator<Map.Entry<UUID, DropState>> iterator = powerUpDrops.entrySet().iterator();
@@ -972,7 +1006,7 @@ public final class PowerUpService {
             final Map.Entry<UUID, DropState> entry = iterator.next();
             final org.bukkit.entity.Entity entity = Bukkit.getEntity(entry.getKey());
             if (entity == null || !entity.isValid() || entity.isDead()
-                    || !(entity instanceof ItemDisplay)) {
+                    || !(entity instanceof Item)) {
                 removeDropTitle(entry.getValue());
                 iterator.remove();
             }
@@ -1013,9 +1047,17 @@ public final class PowerUpService {
     }
 
     /**
-     * Legacy/defensive pickup path for a PDC-tagged {@code Item} left over from
-     * an older build. Current drops are {@link ItemDisplay} entities claimed by
-     * {@link #checkProximityPickups()}.
+     * Defensive/legacy pickup path for a PDC-tagged dropped {@code Item}.
+     *
+     * <p>task-23: current drops are real dropped {@link Item} entities whose
+     * pickup delay is pinned to the vanilla "never auto-pickup" sentinel
+     * ({@link PowerUpDisplayRules#VANILLA_NEVER_PICKUP_DELAY}), so the vanilla
+     * pickup loop does not even fire this event for them — eligible
+     * participants are claimed by {@link #checkProximityPickups()}. This
+     * handler stays for a tagged Item whose pickup delay was reset externally
+     * or an old-build item: it cancels the vanilla pickup, claims the
+     * power-up for an eligible participant and removes the Item together with
+     * its floating title (no duplicate claim, no orphan title).</p>
      */
     void onPickupPowerUp(final EntityPickupItemEvent event) {
         final Item item = event.getItem();
@@ -1039,12 +1081,30 @@ public final class PowerUpService {
             return;
         }
         final PowerUpType type = PowerUpType.byId(id);
-        powerUpDrops.remove(item.getUniqueId());
-        item.remove();
         if (type == null) {
+            removeDropEntity(item);
             return;
         }
-        applyPowerUp(player, type, "pickup");
+        // Claim first; only a successful apply consumes the Item + its title
+        // (an already-used Bonus Gold keeps the drop for someone else).
+        if (!applyPowerUp(player, type, "pickup")) {
+            return;
+        }
+        removeDropEntity(item);
+    }
+
+    /** Removes one tracked drop Item and its floating title (and map entry). */
+    private void removeDropEntity(final Item item) {
+        if (item == null) {
+            return;
+        }
+        final DropState state = powerUpDrops.remove(item.getUniqueId());
+        if (state != null) {
+            removeDropTitle(state);
+        }
+        if (item.isValid()) {
+            item.remove();
+        }
     }
 
     private boolean isPowerUpStack(final ItemStack stack) {
@@ -1299,10 +1359,11 @@ public final class PowerUpService {
     }
 
     /**
-     * Removes every tracked power-up display and any PDC-tagged power-up
-     * entity/item in the active world (boss-round despawn), and clears the
-     * round's designated-monster assignment table. Returns how many entities
-     * were removed (for the log line only).
+     * Removes every tracked power-up drop (dropped {@link Item} + floating
+     * title) and any PDC-tagged power-up entity/item in the active world
+     * (boss-round despawn; old-build {@code ItemDisplay} drops included), and
+     * clears the round's designated-monster assignment table. Returns how many
+     * entities were removed (for the log line only).
      */
     int clearDrops() {
         int removed = 0;
@@ -1324,19 +1385,20 @@ public final class PowerUpService {
         dropAssignments.reset();
         final World world = host.game.activeWorld();
         if (world != null) {
+            // task-23: the primary drops are real Items; tagged ItemDisplay
+            // entities from an older build are still swept for cleanup.
+            removed += sweepTagged(world.getEntitiesByClass(Item.class));
             removed += sweepTagged(world.getEntitiesByClass(ItemDisplay.class));
             removed += sweepTagged(world.getEntitiesByClass(TextDisplay.class));
-            // Backwards compatibility: an old build's PDC-tagged Item (or a
-            // leftover pickup proxy) is still a power-up entity.
-            removed += sweepTagged(world.getEntitiesByClass(Item.class));
         }
         return removed;
     }
 
     /**
      * Called once per HUD tick (every 10 ticks = 0.5 s): blinks the separate
-     * hover title white/theme during its last 10 s, removes drops that reached
-     * their lifetime, and runs the proximity pickup sweep.
+     * hover title white/theme during its last 10 s, removes drops (dropped
+     * Item + title) that reached their lifetime, and runs the proximity pickup
+     * sweep.
      */
     private void updatePowerUpDropDisplays(final long now) {
         if (powerUpDrops.isEmpty()) {
@@ -1347,13 +1409,13 @@ public final class PowerUpService {
             final Map.Entry<UUID, DropState> entry = iterator.next();
             final DropState state = entry.getValue();
             final org.bukkit.entity.Entity entity = Bukkit.getEntity(entry.getKey());
-            if (!(entity instanceof ItemDisplay display) || !display.isValid()) {
+            if (!(entity instanceof Item drop) || !drop.isValid()) {
                 removeDropTitle(state);
                 iterator.remove();
                 continue;
             }
             if (now >= state.expiresAtMillis) {
-                display.remove();
+                drop.remove();
                 removeDropTitle(state);
                 iterator.remove();
                 continue;
@@ -1371,13 +1433,16 @@ public final class PowerUpService {
     }
 
     /**
-     * Proximity pickup for the floating displays: {@link ItemDisplay} is not a
-     * pickable {@code Item}, so each HUD tick checks every participating
-     * player (not downed) against the display position using
-     * {@link PowerUpDisplayRules#isWithinPickupRange}. On a successful
-     * {@link #applyPowerUp} both the item display and its title are removed,
-     * matching the old walked-over-item experience and keeping the PDC
-     * identity/cleanup contract.
+     * Proximity pickup for the dropped power-up {@link Item}s: task-23 keeps
+     * the real dropped Item entity but pins its pickup delay to the vanilla
+     * "never auto-pickup" sentinel ({@link PowerUpDisplayRules#VANILLA_NEVER_PICKUP_DELAY}),
+     * so the vanilla pickup loop never claims or scatters it. Each HUD tick
+     * checks every participating player (not downed) against the Item's
+     * position using {@link PowerUpDisplayRules#isWithinPickupRange}. On a
+     * successful {@link #applyPowerUp} both the Item and its title are removed
+     * and the map entry is dropped; an already-used Bonus Gold keeps the drop.
+     * Because the vanilla path is disabled and the map entry/entity are
+     * removed together, a drop can never be claimed twice.
      */
     private void checkProximityPickups() {
         final GameSession session = host.game.currentSession();
@@ -1388,10 +1453,10 @@ public final class PowerUpService {
         while (iterator.hasNext()) {
             final Map.Entry<UUID, DropState> entry = iterator.next();
             final DropState state = entry.getValue();
-            if (!(Bukkit.getEntity(entry.getKey()) instanceof ItemDisplay display) || !display.isValid()) {
+            if (!(Bukkit.getEntity(entry.getKey()) instanceof Item drop) || !drop.isValid()) {
                 continue;
             }
-            final Location at = display.getLocation();
+            final Location at = drop.getLocation();
             Player picker = null;
             for (final GamePlayer gp : session.getPlayers()) {
                 if (gp.isDowned()) {
@@ -1414,8 +1479,8 @@ public final class PowerUpService {
             if (!applyPowerUp(picker, state.type, "pickup")) {
                 continue;
             }
-            if (display.isValid()) {
-                display.remove();
+            if (drop.isValid()) {
+                drop.remove();
             }
             removeDropTitle(state);
             iterator.remove();
@@ -1445,7 +1510,11 @@ public final class PowerUpService {
         return removed;
     }
 
-    /** Removes tracked displays and any PDC-tagged power-up entity left in loaded worlds. */
+    /**
+     * Removes tracked drops (dropped Items + floating titles) and any
+     * PDC-tagged power-up entity left in loaded worlds (old-build ItemDisplay
+     * drops included).
+     */
     void onSessionEnd() {
         scheduleSessionId = null;
         schedulePattern = null;
@@ -1464,19 +1533,21 @@ public final class PowerUpService {
         lastPruneAtMillis = 0L;
         // Also sweep by PDC, so an entity that unloaded and lost its UUID
         // tracking entry cannot survive the session in a loaded chunk.
+        // task-23: real Item drops are the primary entity; ItemDisplay is swept
+        // as the old-build legacy entity; TextDisplay is the floating title.
         for (final World world : Bukkit.getWorlds()) {
+            sweepTagged(world.getEntitiesByClass(Item.class));
             sweepTagged(world.getEntitiesByClass(ItemDisplay.class));
             sweepTagged(world.getEntitiesByClass(TextDisplay.class));
-            sweepTagged(world.getEntitiesByClass(Item.class));
         }
     }
 
-    /** Startup/reload safety sweep for power-up display entities left in loaded worlds. */
+    /** Startup/reload safety sweep for power-up drop entities left in loaded worlds. */
     void sweepStaleMarkers() {
         for (final World world : Bukkit.getWorlds()) {
+            sweepTagged(world.getEntitiesByClass(Item.class));
             sweepTagged(world.getEntitiesByClass(ItemDisplay.class));
             sweepTagged(world.getEntitiesByClass(TextDisplay.class));
-            sweepTagged(world.getEntitiesByClass(Item.class));
         }
     }
 }

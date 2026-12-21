@@ -21,6 +21,7 @@ import io.github.zombiesaa.zombie.CubeSpawnSafety;
 import io.github.zombiesaa.zombie.CubeSplitRules;
 import io.github.zombiesaa.zombie.DamageReductionRules;
 import io.github.zombiesaa.zombie.ElderGuardianWarningSequence;
+import io.github.zombiesaa.zombie.GiantWarningSequence;
 import io.github.zombiesaa.zombie.InstaKillRules;
 import io.github.zombiesaa.zombie.UfoDropRules;
 import io.github.zombiesaa.zombie.UfoOpeningAnimation;
@@ -973,7 +974,11 @@ final class RuntimeSelfTest {
                 && ZombieRoundStats.maxHealth(ZombieKind.CLOWN, 92) == 115.0
                 && ZombieRoundStats.maxHealth(ZombieKind.GHAST, 40) == 170.0
                 && ZombieRoundStats.maxHealth(ZombieKind.GHAST, 45) == 210.0
-                && ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 68) == 400.0
+                // task-21 (user 2026-12-21 11:05): Iron Golem HP sequence
+                // 150/175/200/250/300/400 at R31/41/46/54/68/78 supersedes the
+                // older partial anchors R46 250 / R54 300 / R68 400.
+                && ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 68) == 300.0
+                && ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 78) == 400.0
                 && ZombieRoundStats.maxHealth(ZombieKind.THE_OLD_ONE, 64) == 650.0
                 && ZombieRoundStats.maxHealth(ZombieKind.THE_OLD_ONE, 102) == 900.0
                 && ZombieRoundStats.maxHealth(ZombieKind.ZOMBIE_WOLF, 91) == 250.0
@@ -989,12 +994,14 @@ final class RuntimeSelfTest {
                 && Math.abs(ZombieRoundStats.effectiveAttackDamage(ZombieKind.GIANT) - 18.0) < 1e-9
                 && Math.abs(ZombieRoundStats.effectiveAttackDamage(ZombieKind.RAINBOW_GIANT) - 18.0) < 1e-9
                 && ZombieKind.IRON_GOLEM.attackDamage() == 0.0
-                && Math.abs(ZombieRoundStats.effectiveAttackDamage(ZombieKind.IRON_GOLEM) - 8.0) < 1e-9
+                // task-22: the golem's ATTACK_DAMAGE attribute stays 0.0; the
+                // real 1.0-2.0 HP melee is manual via StrengthRules.
+                && ZombieRoundStats.effectiveAttackDamage(ZombieKind.IRON_GOLEM) == 0.0
                 && CubeSplitRules.meleeAttackDamage(ZombieKind.BLOB) == 2.0
                 && CubeSplitRules.meleeAttackDamage(ZombieKind.MAGMA_BLOB) == 3.0;
         check(lines, counts, "xalign.stats", xalignStatsOk,
                 "EyeHunter 100/130, Pig 30, Worm 100/130, Sentinel 40/120, Clown 115, Ghast 170/210, "
-                        + "Golem 400, OldOne 650/900, Wolf 250, DaBomb 100, WorldEnder 500; "
+                + "Golem 300@R68/400@R78, OldOne 650/900, Wolf 250, DaBomb 100, WorldEnder 500; "
                         + "speed 0.38/0.36/0.465; attack 5/3/6; Giant 50 base -> 18 effective (Weakness 8)");
 
         // 2026-12-20 10:42 task-40: critical hit = 1.5x base damage that
@@ -1858,18 +1865,51 @@ final class RuntimeSelfTest {
                         + (mergedStaticNameY - mergedStaticPriceY) + "/"
                         + (mergedClaimTextY - mergedStaticNameY));
 
-        // ---- 2026-12-20 17:2x batch: vending machine TOUCH rule (task-46) ----
-        // User feedback “售卖机碰到方块就能买”: the 15:4x front-only box
-        // (front ∈ (-0.25, 1.5], px ∈ [13, 17], |py - 72| ≤ 1.0) is replaced
-        // by a pure touch test against ANY of the 29 marked body blocks. The
-        // player hitbox [px±0.3] × [py, py+1.8] × [pz±0.3] must touch — or be
-        // within 0.25 blocks of — some marked block cube (gap ≤ 0.25 on every
-        // axis). Front, sides, back, corners and the top now pass; a player
-        // 0.7 or more from a face still fails; the machine stays
-        // exact-trigger-only (radius 0) so clicking an unmarked adjacent block
-        // never opens it.
+        // ---- 2026-12-21 task-25: vending range = legacy front box ∪ touch rule ----
+        // The 17:2x task-46 touch-only rule made old front-band players feel the
+        // machine was “点不动了 / 直接不给买了” (2026-12-21 09:30 + 11:05 feedback).
+        // The rule is now the UNION of the legacy 15:4x front body-box (restored
+        // verbatim from a1f0308: front = pz-(maxZ+0.5) ∈ (-0.25, 1.5],
+        // px ∈ [13, 17], |py-72| ≤ 1.0) and the 17:2x touch test (player hitbox
+        // [px±0.3] × [py, py+1.8] × [pz±0.3] within 0.25 of any of the 29 marked
+        // blocks on every axis). Every old front position and every touching
+        // side/back/corner/top position passes; positions outside both fail;
+        // the machine stays exact-trigger-only (radius 0).
         final ComponentDefinition vendingOnMap = map.component("real_perk_vending_bumper").orElse(null);
         final List<BlockPos> vendingBody = vendingOnMap == null ? List.of() : vendingOnMap.allTriggers();
+        final boolean vendingLegacyFrontOk =
+                io.github.zombiesaa.map.VendingInteractionRules.VENDING_INTERACTION_RANGE == 1.5
+                        && io.github.zombiesaa.map.VendingInteractionRules.VENDING_FRONT_MARGIN == 0.25
+                        && io.github.zombiesaa.map.VendingInteractionRules.VENDING_VERTICAL_TOLERANCE == 1.0
+                        && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, 14.5, 72.0, -5.0)       // legacy front 1.5 inclusive (gap 0.7 to face)
+                        && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, 14.5, 72.0, -5.4)       // old box accepts front 1.1 (touch gap 0.3)
+                        && io.github.zombiesaa.map.VendingInteractionRules.isInFrontBox(
+                                vendingBody, 14.5, 72.0, -5.4)
+                        && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, 13.0, 72.0, -5.0)       // x footprint left edge
+                        && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, 17.0, 72.0, -5.0)       // x footprint right edge
+                        && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, 16.5, 72.0, -5.5)       // right half at legacy front 1.0
+                        && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, 14.5, 71.0, -5.2)       // py 71 within vertical tolerance
+                        && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, 14.5, 73.0, -5.0)       // py 73 within vertical tolerance
+                        && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, 14.5, 72.0, -6.4)       // inside the legacy front margin
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, 14.5, 72.0, -4.9)       // front 1.6 / touch gap 0.8 -> neither
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, 12.9, 72.0, -5.2)       // outside x footprint / touch gap 0.8
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, 14.5, 70.9, -5.2)       // outside vertical tolerance / touch gap 0.5
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, 14.5, 73.1, -5.2);      // outside vertical tolerance / touch gap 0.5
+        check(lines, counts, "vending.legacy_front_band", vendingLegacyFrontOk,
+                "range=1.5 margin=0.25 vTol=1.0; legacy front 1.5/1.1/0.9 + x13/x17 + py71/py73 pass; "
+                        + "front 1.6, x12.9, py70.9/73.1 outside both");
         final boolean vendingTouchOk =
                 vendingBody.size() == 29
                         && vendingBody.get(0).equals(new BlockPos(14, 72, -7))
@@ -1902,8 +1942,16 @@ final class RuntimeSelfTest {
                         && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
                                 vendingBody, 15.5, 77.2, -7.5)       // 0.2 above the roof, within tolerance
                         // clearly too far / not touching any marked block
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isTouching(
+                                vendingBody, 14.5, 72.0, -5.4)       // touch alone rejects front gap 0.3
+                        && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                vendingBody, 14.5, 72.0, -5.4)       // ... union accepts it via the legacy box
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFrontBox(
+                                vendingBody, 17.5, 72.0, -7.5)       // legacy box alone rejects the side
+                        && io.github.zombiesaa.map.VendingInteractionRules.isTouching(
+                                vendingBody, 17.5, 72.0, -7.5)       // touch accepts the side
                         && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
-                                vendingBody, 14.5, 72.0, -5.4)       // front gap 0.3 (> 0.25)
+                                vendingBody, 17.6, 72.0, -7.5)       // side gap 0.3 outside both
                         && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
                                 vendingBody, 14.5, 72.0, -4.9)       // 0.8 in front of the face
                         && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
@@ -1936,21 +1984,31 @@ final class RuntimeSelfTest {
                                 .PLAYER_HITBOX_HEIGHT == 1.8
                         && io.github.zombiesaa.map.VendingInteractionRules
                                 .VENDING_TOUCH_TOLERANCE == 0.25;
-        check(lines, counts, "vending.touch_rule", vendingTouchOk,
+        check(lines, counts, "vending.union_rule", vendingTouchOk,
                 "body=" + vendingBody.size()
                         + " frontHug=true frontAdj=true rightRecess=true left=true right=true"
-                        + " back=true corners=true top=true gap0.3=false farFront=false"
+                        + " back=true corners=true top=true touchGap0.3=false(but legacy=true)"
+                        + " sideGap0.3=false farFront=false"
                         + " sideGap0.7=false backGap0.7=false roof0.6=false nan=false inf=false"
                         + " hitbox=0.3x1.8 tolerance=0.25");
 
-        // Single-block overloads use the same touch rule: the one block is the
-        // whole body, so touching it from front, either side, behind or on top
-        // passes; a gap of 0.6 or more fails.
+        // Single-block overloads use the same union; the one block at
+        // (14,72,-7) makes the legacy box pz in (-6.75, -5.0], px in [14, 15],
+        // |py-72| <= 1.0. Touch passes from every side; the old front band and
+        // its boundary cases pass via the box; positions outside both fail.
         final boolean vendingSingleOk =
                 io.github.zombiesaa.map.VendingInteractionRules.isInFront(
                         14, 72, -7, 14.5, 72.0, -5.5)       // front, gap 0.2
                         && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
                                 14, 72, -7, 14.5, 72.0, -6.7)   // hugging the panel
+                        && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                14, 72, -7, 14.5, 72.0, -5.0)   // legacy front 1.5 inclusive
+                        && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                14, 72, -7, 14.0, 72.0, -5.0)   // legacy x left edge
+                        && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                14, 72, -7, 15.0, 72.0, -5.0)   // legacy x right edge
+                        && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                14, 72, -7, 14.5, 71.0, -5.2)   // legacy py 71
                         && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
                                 14, 72, -7, 15.5, 72.0, -6.5)   // right side, gap 0.2
                         && io.github.zombiesaa.map.VendingInteractionRules.isInFront(
@@ -1966,10 +2024,16 @@ final class RuntimeSelfTest {
                         && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
                                 14, 72, -7, 14.5, 72.0, -8.0)   // behind, gap 0.7
                         && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
-                                14, 72, -7, 14.5, 73.6, -6.5);  // 0.6 above the block
+                                14, 72, -7, 14.5, 73.6, -6.5)   // 0.6 above the block
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                14, 72, -7, 14.5, 72.0, -4.9)   // legacy front 1.6 / touch gap 0.8
+                        && !io.github.zombiesaa.map.VendingInteractionRules.isInFront(
+                                14, 72, -7, 15.1, 72.0, -5.0);  // 0.1 outside legacy x footprint
         check(lines, counts, "vending.single_block_compat", vendingSingleOk,
-                "front=true hug=true rightSide=true leftSide=true back=true onTop=true"
-                        + " sideGap0.7=false frontGap1.2=false backGap0.7=false above0.6=false");
+                "front=true hug=true legacyFront1.5=true legacyX14/15=true legacyPy71=true"
+                        + " rightSide=true leftSide=true back=true onTop=true"
+                        + " sideGap0.7=false frontGap1.2=false backGap0.7=false above0.6=false"
+                        + " legacyFront1.6=false legacyX15.1=false");
 
         final BlockPos vendingTrigger = new BlockPos(14, 72, -7);
         final ComponentDefinition vendingDef = new ComponentDefinition(
@@ -2272,13 +2336,16 @@ final class RuntimeSelfTest {
                 "reviverEn=" + reviveBarEn + " reviverZh=" + reviveBarZh
                         + " downedEn=" + downedBarEn + " downedZh=" + downedBarZh);
 
-        // ---- 2026-12-21 task-53: R10+ UFO opening animation (r10dymaticopen.schem) ----
+        // ---- 2026-12-21 task-26: R10-only UFO opening + real decoded dome ----
         // Decoded data is frozen in UfoOpeningAnimation (see tools/parse_r10_ufo_schem.py):
         // three poses (deep → middle → shallow) of lime glass panes under the
         // central UFO; 163/77/63 blocks including 8 static rim trapdoors each,
         // of which only the 155/69/55 = 279 lime panes are ever placed; the 3
         // red_wool markers are never placed. World box x -4..4 / y 97..103 /
-        // z 8..16 under the UFO bottom (0,105,12)=smooth_stone.
+        // z 8..16 under the UFO bottom (0,105,12)=smooth_stone. Task-26 user
+        // feedback (09:25–09:27): the opening may only play on R10 (R11+ show
+        // the static dome), and the R10+ long-term visual is the real decoded
+        // glass dome (frame 0, 155 panes) instead of the old 43-pane pillar curtain.
         final List<UfoOpeningAnimation.Frame> ufoFrames = UfoOpeningAnimation.frames();
         boolean ufoOpeningTableOk = ufoFrames.size() == 3
                 && ufoFrames.get(0).blockCount() == 163
@@ -2302,8 +2369,25 @@ final class RuntimeSelfTest {
                 && UfoOpeningAnimation.FRAME_STRIDE == 15
                 && UfoOpeningAnimation.WORLD_UFO_BOTTOM_Y == 105
                 && UfoOpeningAnimation.WORLD_ANIMATION_TOP_Y == 103
-                && UfoOpeningAnimation.defaultTotalTicks() == 36
-                && UfoOpeningAnimation.defaultDurationMillis() == 1800L;
+                && UfoOpeningAnimation.OPENING_FIRST_ROUND == 10
+                && UfoOpeningAnimation.DOME_FIRST_ROUND == 10
+                && UfoOpeningAnimation.playsOpeningAnimation(10)
+                && !UfoOpeningAnimation.playsOpeningAnimation(9)
+                && !UfoOpeningAnimation.playsOpeningAnimation(11)
+                && !UfoOpeningAnimation.playsOpeningAnimation(105)
+                && UfoOpeningAnimation.hasDomeVisual(10)
+                && UfoOpeningAnimation.hasDomeVisual(11)
+                && !UfoOpeningAnimation.hasDomeVisual(9)
+                && UfoOpeningAnimation.OPENING_SEQUENCE_FRAMES.length == 3
+                && UfoOpeningAnimation.OPENING_SEQUENCE_FRAMES[0] == 2
+                && UfoOpeningAnimation.OPENING_SEQUENCE_FRAMES[1] == 1
+                && UfoOpeningAnimation.OPENING_SEQUENCE_FRAMES[2] == 0
+                && UfoOpeningAnimation.OPENING_TICKS_PER_FRAME == 4
+                && UfoOpeningAnimation.openingTotalTicks() == 12
+                && UfoOpeningAnimation.openingDurationMillis() == 600L
+                && UfoOpeningAnimation.DOME_FRAME_INDEX == 0
+                && UfoOpeningAnimation.DOME_PANE_COUNT == 155
+                && UfoOpeningAnimation.domeBlocks().size() == 155;
         boolean ufoNoRedWoolInFrames = true;
         boolean ufoAnimatedOnlyPanes = true;
         boolean ufoInsideBox = true;
@@ -2347,38 +2431,47 @@ final class RuntimeSelfTest {
                         + "positions, none on the rim) markers=3 red_wool never placed box=x[-4..4],y[97..103],z[8..16] "
                         + "digest=" + UfoOpeningAnimation.canonicalDigest().substring(0, 8));
 
-        // Task-53 schedule + task-39 timing contract: 3 passes × 3 poses × 4
-        // ticks = 36 ticks = 1.8 s. The 15 Elder Guardian warning sounds stay
-        // on round ticks 0..170 (30 ticks of silence), R10 wave0 stays at
-        // 10 s = 200 ticks, so the opening ends 164 ticks before wave0 and the
-        // animation never shifts the warning ticks or the airdrop wave.
-        final List<UfoOpeningAnimation.Step> ufoSchedule = UfoOpeningAnimation.defaultSchedule();
+        // Task-26 schedule + task-39 timing contract: ONE R10 pass
+        // shallow(2) → middle(1) → deep dome(0) at 4 ticks each = 12 ticks =
+        // 0.6 s, ending exactly on the dome pose. R11+ never play it. The UFO
+        // Elder Guardian warning stays on round ticks 0..170 (30 ticks of
+        // silence; Giant keeps its own converted/cure sequence), R10 wave0
+        // stays at 10 s = 200 ticks, so the opening ends 188 ticks before
+        // wave0 and never shifts warning ticks or the airdrop wave.
+        final List<UfoOpeningAnimation.Step> ufoSchedule = UfoOpeningAnimation.openingSchedule();
         final RoundDefinition ufoR10 = map.round(10).orElse(null);
         final int ufoR10Wave0Ticks = ufoR10 == null || ufoR10.waves().isEmpty() ? -1
                 : ufoR10.waves().get(0).atSeconds() * 20;
         final int[] ufoWarningOffsets = ElderGuardianWarningSequence.offsets();
         final boolean ufoOpeningScheduleOk =
-                UfoOpeningAnimation.defaultTotalTicks() == 36
-                && UfoOpeningAnimation.defaultDurationMillis() == 1800L
-                && ufoSchedule.size() == 9
-                && UfoOpeningAnimation.totalTicks(ufoSchedule) == 36
-                && UfoOpeningAnimation.withinTaskBounds(ufoSchedule)
-                && UfoOpeningAnimation.frameAtTick(0L) == 0
-                && UfoOpeningAnimation.frameAtTick(3L) == 0
-                && UfoOpeningAnimation.frameAtTick(4L) == 1
-                && UfoOpeningAnimation.frameAtTick(8L) == 2
-                && UfoOpeningAnimation.frameAtTick(35L) == 2
-                && UfoOpeningAnimation.frameAtTick(36L) == -1
-                && ufoSchedule.get(0).ticks() == 4 && ufoSchedule.get(8).ticks() == 4
-                && ufoSchedule.get(0).frameIndex() == 0 && ufoSchedule.get(2).frameIndex() == 2
-                && ufoSchedule.get(8).frameIndex() == 2;
+                ufoSchedule.size() == 3
+                && UfoOpeningAnimation.totalTicks(ufoSchedule) == 12
+                && UfoOpeningAnimation.frameAtTick(ufoSchedule, 0L) == 2
+                && UfoOpeningAnimation.frameAtTick(ufoSchedule, 3L) == 2
+                && UfoOpeningAnimation.frameAtTick(ufoSchedule, 4L) == 1
+                && UfoOpeningAnimation.frameAtTick(ufoSchedule, 7L) == 1
+                && UfoOpeningAnimation.frameAtTick(ufoSchedule, 8L) == 0
+                && UfoOpeningAnimation.frameAtTick(ufoSchedule, 11L) == 0
+                && UfoOpeningAnimation.frameAtTick(ufoSchedule, 12L) == -1
+                && UfoOpeningAnimation.frameAtTick(ufoSchedule, 36L) == -1
+                && ufoSchedule.get(0).ticks() == 4 && ufoSchedule.get(2).ticks() == 4
+                && ufoSchedule.get(0).frameIndex() == 2 && ufoSchedule.get(1).frameIndex() == 1
+                && ufoSchedule.get(2).frameIndex() == UfoOpeningAnimation.DOME_FRAME_INDEX
+                && UfoOpeningAnimation.panesToRestoreWhenDomeTakesOver(0).isEmpty()
+                && UfoOpeningAnimation.panesToRestoreWhenDomeTakesOver(1).size() == 3
+                && UfoOpeningAnimation.panesToRestoreWhenDomeTakesOver(2).isEmpty()
+                && UfoOpeningAnimation.domePanesToRestoreOnCleanup().size() == 155;
         check(lines, counts, "ufo.opening.schedule", ufoOpeningScheduleOk,
-                "passes=3 ticks/pose=4 total=36 ticks=1.8s steps=9 withinTaskBounds="
-                        + UfoOpeningAnimation.withinTaskBounds(ufoSchedule)
-                        + " frameAtTick(0/4/8/35/36)=" + UfoOpeningAnimation.frameAtTick(0L) + "/"
-                        + UfoOpeningAnimation.frameAtTick(4L) + "/" + UfoOpeningAnimation.frameAtTick(8L)
-                        + "/" + UfoOpeningAnimation.frameAtTick(35L) + "/"
-                        + UfoOpeningAnimation.frameAtTick(36L));
+                "single-pass frames=2/1/0 ticks/pose=4 total=12t=0.6s steps=3 "
+                        + "frameAtTick(0/3/4/7/8/11/12)="
+                        + UfoOpeningAnimation.frameAtTick(ufoSchedule, 0L) + "/"
+                        + UfoOpeningAnimation.frameAtTick(ufoSchedule, 3L) + "/"
+                        + UfoOpeningAnimation.frameAtTick(ufoSchedule, 4L) + "/"
+                        + UfoOpeningAnimation.frameAtTick(ufoSchedule, 7L) + "/"
+                        + UfoOpeningAnimation.frameAtTick(ufoSchedule, 8L) + "/"
+                        + UfoOpeningAnimation.frameAtTick(ufoSchedule, 11L) + "/"
+                        + UfoOpeningAnimation.frameAtTick(ufoSchedule, 12L)
+                        + " endsOnDome=true handover(0/1/2)=0/3/0 cleanupPanes=155");
         final boolean ufoTask39TimingOk = UfoDropRules.isDropRound(10)
                 && !UfoDropRules.isDropRound(9)
                 && UfoDropRules.isDropWave(10, 0)
@@ -2389,51 +2482,99 @@ final class RuntimeSelfTest {
                 && ufoWarningOffsets[0] == 0 && ufoWarningOffsets[14] == 170
                 && ufoR10Wave0Ticks == 200
                 && ufoR10Wave0Ticks - ElderGuardianWarningSequence.LEAD_TICKS == 30
-                && ufoR10Wave0Ticks - UfoOpeningAnimation.defaultTotalTicks() == 164
-                && UfoOpeningAnimation.defaultTotalTicks() < ufoR10Wave0Ticks
-                && ElderGuardianWarningSequence.planWarningStarts(true).equals(List.of(0));
+                && ufoR10Wave0Ticks - UfoOpeningAnimation.openingTotalTicks() == 188
+                && UfoOpeningAnimation.openingTotalTicks() < ufoR10Wave0Ticks
+                && UfoOpeningAnimation.playsOpeningAnimation(10)
+                && !UfoOpeningAnimation.playsOpeningAnimation(11)
+                && UfoOpeningAnimation.hasDomeVisual(11)
+                && ElderGuardianWarningSequence.planUfoWarningStarts(10).equals(List.of(0))
+                && ElderGuardianWarningSequence.planUfoWarningStarts(9).isEmpty()
+                // Task-28: the Giant warning is a DIFFERENT sound set.
+                && GiantWarningSequence.WARNING_LEAD_TICKS == 180
+                && GiantWarningSequence.convertedCount() == 6
+                && GiantWarningSequence.CURE_OFFSET_TICKS == 180
+                && GiantWarningSequence.CONVERTED_PITCH == 2.0f
+                && GiantWarningSequence.CURE_PITCH == 0.5f
+                && GiantWarningSequence.fits(200)
+                && !GiantWarningSequence.fits(100);
         check(lines, counts, "ufo.opening.r10_timing_contract", ufoTask39TimingOk,
                 "R10 dropRound=true R9=false R10 wave0=" + ufoR10Wave0Ticks + "t warning="
                         + ufoWarningOffsets[0] + ".." + ufoWarningOffsets[14] + " ("
-                        + ufoWarningOffsets.length + " sounds) animation=0.."
-                        + (UfoOpeningAnimation.defaultTotalTicks() - 1) + " end="
-                        + UfoOpeningAnimation.defaultTotalTicks() + "t buffer="
-                        + (ufoR10Wave0Ticks - UfoOpeningAnimation.defaultTotalTicks())
-                        + "t (warning end + 30t = wave0, unchanged)");
+                        + ufoWarningOffsets.length + " sounds) R10-only animation=0.."
+                        + (UfoOpeningAnimation.openingTotalTicks() - 1) + " end="
+                        + UfoOpeningAnimation.openingTotalTicks() + "t buffer="
+                        + (ufoR10Wave0Ticks - UfoOpeningAnimation.openingTotalTicks())
+                        + "t (R11+ static dome, warning end + 30t = wave0, unchanged)");
 
-        // Task-39 static curtain vs task-53 opening: both use the y=103 pane
-        // layer (task-39 beam starts at y=104, panes y=103..96; opening top
-        // layer y=103), and 36 of the 43 static curtain positions coincide
-        // with frame-0 panes — hence the runtime defers setupUfoVisualsForRound()
-        // until the opening finishes (tick 36) instead of letting both layers
-        // fight over the same session-block records.
+        // Task-26 long-term dome visual: UfoVisualRules.domePanes() must be the
+        // real decoded frame 0 (155 lime panes with their connection states),
+        // used directly on R11+ and as the R10 opening's end state. The old
+        // task-39 43-pane pillar curtain is superseded (36 of its positions
+        // overlap the dome and only 7 are not in it); it is kept as a legacy
+        // constant table for pre-wiring compatibility but must not be used by
+        // the runtime any more. The 8 smooth_stone anchors at y=104 stay.
+        final java.util.List<UfoVisualRules.DomePane> ufoDome = UfoVisualRules.domePanes();
+        final java.util.Set<String> ufoDomePositions = new java.util.HashSet<>();
+        boolean ufoDomeMatchesFrame0 = ufoDome.size() == 155;
+        for (int i = 0; i < ufoDome.size() && i < ufoFrames.get(0).glassPanes().size(); i++) {
+            final UfoVisualRules.DomePane domePane = ufoDome.get(i);
+            final UfoOpeningAnimation.Block framePane = ufoFrames.get(0).glassPanes().get(i);
+            ufoDomeMatchesFrame0 &= domePane.x() == framePane.worldX()
+                    && domePane.y() == framePane.worldY()
+                    && domePane.z() == framePane.worldZ()
+                    && domePane.state().equals(framePane.state());
+            ufoDomePositions.add(domePane.x() + "," + domePane.y() + "," + domePane.z());
+        }
+        ufoDomeMatchesFrame0 &= ufoDomePositions.size() == 155;
         final java.util.Set<String> ufoCurtainPositions = new java.util.HashSet<>();
         for (final UfoVisualRules.Pane pane : UfoVisualRules.defaultPanePositions()) {
             ufoCurtainPositions.add(pane.x() + "," + pane.y() + "," + pane.z());
         }
-        int ufoCurtainOverlapFrame0 = 0;
-        for (final UfoOpeningAnimation.Block b : ufoFrames.get(0).glassPanes()) {
-            if (ufoCurtainPositions.contains(ufoPosKey(b))) {
-                ufoCurtainOverlapFrame0++;
+        int ufoCurtainOverlapDome = 0;
+        for (final String key : ufoCurtainPositions) {
+            if (ufoDomePositions.contains(key)) {
+                ufoCurtainOverlapDome++;
             }
         }
-        final boolean ufoStaticOrderOk = ufoCurtainPositions.size() == 43
-                && ufoCurtainOverlapFrame0 == 36
-                && UfoVisualRules.BEAM_START_Y == UfoOpeningAnimation.WORLD_ANIMATION_TOP_Y + 1
+        boolean ufoDomeBoxOk = true;
+        for (final UfoVisualRules.DomePane pane : ufoDome) {
+            ufoDomeBoxOk &= pane.x() >= -4 && pane.x() <= 4
+                    && pane.y() >= 97 && pane.y() <= 103
+                    && pane.z() >= 8 && pane.z() <= 16
+                    && pane.state().startsWith("minecraft:lime_stained_glass_pane[")
+                    && !pane.state().contains("red_wool")
+                    && !ufoRimKeys.contains(pane.x() + "," + pane.y() + "," + pane.z());
+        }
+        boolean ufoAnchorsAboveDome = UfoVisualRules.smoothStonePositions().size() == 8;
+        for (final UfoVisualRules.Point anchor : UfoVisualRules.smoothStonePositions()) {
+            ufoAnchorsAboveDome &= anchor.y() == 104
+                    && !ufoDomePositions.contains(anchor.x() + "," + anchor.y() + "," + anchor.z());
+        }
+        final boolean ufoStaticDomeOk = ufoDomeMatchesFrame0 && ufoDomeBoxOk && ufoAnchorsAboveDome
+                && UfoVisualRules.DOME_PANE_COUNT == 155
+                && UfoVisualRules.DOME_FIRST_ROUND == 10
+                && UfoVisualRules.OPENING_ROUND == 10
+                && UfoVisualRules.hasDomeVisual(11)
+                && !UfoVisualRules.hasDomeVisual(9)
+                && UfoVisualRules.playsOpeningAnimation(10)
+                && !UfoVisualRules.playsOpeningAnimation(11)
+                && ufoCurtainPositions.size() == 43
+                && ufoCurtainOverlapDome == 36
+                && UfoVisualRules.legacyCurtainDomeOverlap() == 36
                 && UfoVisualRules.CENTER_X == UfoOpeningAnimation.WORLD_UFO_CENTER_X
                 && UfoVisualRules.CENTER_Z == UfoOpeningAnimation.WORLD_UFO_CENTER_Z
                 && UfoVisualRules.SMOOTH_STONE_Y == UfoOpeningAnimation.WORLD_ANIMATION_TOP_Y + 1;
-        check(lines, counts, "ufo.opening.static_curtain_overlap", ufoStaticOrderOk,
-                "static curtain panes=" + ufoCurtainPositions.size()
-                        + " overlap with opening frame0=" + ufoCurtainOverlapFrame0
-                        + " (same top pane layer y=103) -> static anchors/curtain are laid only after tick "
-                        + UfoOpeningAnimation.defaultTotalTicks());
+        check(lines, counts, "ufo.opening.dome_visual", ufoStaticDomeOk,
+                "domePanes=" + ufoDome.size() + " matches frame0=" + ufoDomeMatchesFrame0
+                        + " R10-only opening=true R11+ dome=true box=x[-4..4],y[97..103],z[8..16] "
+                        + "anchors y=104 ok; legacy pillar=43 overlapWithDome=" + ufoCurtainOverlapDome
+                        + " (runtime no longer uses the pillars)");
 
-        // Selective rollback model (pure): playing the default schedule and
-        // applying the per-switch diff (panesToRestoreOnSwitch) leaves exactly
-        // the current pose's panes placed after every step; the finish cleanup
-        // (panesToRestoreOnSwitch(frame, -1)) restores the last pose's 55 panes
-        // to an empty placed set. Only lime panes ever appear in these lists
+        // Selective rollback model (pure, task-26): the single opening pass
+        // leaves exactly the current pose's panes placed after every step; the
+        // last pose IS the dome, so finishing adopts it (no restore, placed ==
+        // 155 dome panes), then the dome cleanup restores exactly those 155
+        // panes to an empty set. Only lime panes ever appear in these lists
         // (never red_wool, never the rim trapdoors), matching the runtime's
         // "restore only the animation's own positions via restoreSessionBlocks".
         final java.util.Set<String> ufoSimulatedPlaced = new java.util.HashSet<>();
@@ -2457,17 +2598,27 @@ final class RuntimeSelfTest {
             ufoRestoreModelOk &= ufoSimulatedPlaced.equals(expectedNow);
             ufoPrevFrame = f;
         }
-        int ufoFinalRestore = 0;
-        for (final UfoOpeningAnimation.Block b : UfoOpeningAnimation.panesToRestoreOnSwitch(ufoPrevFrame, -1)) {
+        ufoRestoreModelOk &= ufoPrevFrame == UfoOpeningAnimation.DOME_FRAME_INDEX;
+        ufoRestoreModelOk &= ufoSimulatedPlaced.equals(ufoDomePositions);
+        for (final UfoOpeningAnimation.Block b
+                : UfoOpeningAnimation.panesToRestoreWhenDomeTakesOver(ufoPrevFrame)) {
             ufoRestoreModelOk &= b.isPane() && ufoSimulatedPlaced.remove(ufoPosKey(b));
-            ufoFinalRestore++;
         }
-        ufoRestoreModelOk &= ufoSimulatedPlaced.isEmpty() && ufoFinalRestore == 55
+        ufoRestoreModelOk &= ufoSimulatedPlaced.equals(ufoDomePositions)
+                && UfoOpeningAnimation.panesToRestoreWhenDomeTakesOver(ufoPrevFrame).isEmpty();
+        int ufoDomeCleanup = 0;
+        for (final UfoOpeningAnimation.Block b : UfoOpeningAnimation.domePanesToRestoreOnCleanup()) {
+            ufoRestoreModelOk &= b.isPane() && !b.isMarker() && !b.isTrapdoor()
+                    && ufoSimulatedPlaced.remove(ufoPosKey(b));
+            ufoDomeCleanup++;
+        }
+        ufoRestoreModelOk &= ufoSimulatedPlaced.isEmpty() && ufoDomeCleanup == 155
                 && UfoOpeningAnimation.panesToRestoreOnSwitch(-1, 0).isEmpty()
                 && UfoOpeningAnimation.panesToRestoreOnSwitch(2, 99).isEmpty();
         check(lines, counts, "ufo.opening.selective_restore_model", ufoRestoreModelOk,
-                "9-step diff keeps placed==current pose; finish restores " + ufoFinalRestore
-                        + " panes -> placed empty; restore lists contain only lime panes");
+                "3-step opening ends on dome (placed==155 dome panes); handover restores 0; "
+                        + "dome cleanup restores " + ufoDomeCleanup
+                        + " panes -> placed empty; lists contain only lime panes");
 
         // ---- task-52: fixed-round PowerUp designated-monster drop table (wiring) ----
         // Pure factory verification (no player / world interaction needed): the

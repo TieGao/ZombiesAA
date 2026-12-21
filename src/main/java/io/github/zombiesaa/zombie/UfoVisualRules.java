@@ -6,6 +6,21 @@ import java.util.List;
 /**
  * Pure geometry/density rules for the task-39 UFO visuals (R10+).
  *
+ * <p><b>Task-26 revision (2026-12-21 09:2x feedback):</b> the long-term R10+
+ * visual is now the <b>real decoded glass dome</b> from
+ * {@code r10dymaticopen.schem} ({@link UfoOpeningAnimation#domeBlocks()}, 155
+ * lime glass panes, world x -4..4 / y 97..103 / z 8..16), not the old
+ * 8-column / 43-pane thin pillar curtain the user called “一个shit”.
+ * {@link #domePanes()} / {@link #domePanePositions()} are the replacement
+ * static pane set (each pane keeps its decoded connection state);
+ * {@link #domeContains(int, int, int)} answers membership for cleanup/diff.
+ * The old task-39 pillar/corner geometry below stays available <b>only</b> so
+ * the pre-task-26 ZombieManager wiring keeps compiling/running until the
+ * task-26 runtime wiring lands; that wiring must switch to the dome methods.
+ * The 8 {@code smooth_stone} anchors at y=104 ({@link #smoothStonePositions()})
+ * and the green dust particle rule are kept unchanged (anchors sit above the
+ * dome box, no collision).
+ *
  * <p>Only values already supplied by the task docs are encoded here:
  * <ul>
  *   <li>UFO centre (0,103,12), bottom beam starts at y=104 (HANDOFF §26.3-B /
@@ -69,6 +84,107 @@ public final class UfoVisualRules {
 
     /** One lime glass pane position. */
     public record Pane(int x, int y, int z) {
+    }
+
+    /** One long-term dome pane: world position plus its decoded block state. */
+    public record DomePane(int x, int y, int z, String state) {
+        public DomePane {
+            if (state == null || !state.startsWith("minecraft:lime_stained_glass_pane[")) {
+                throw new IllegalArgumentException("dome pane state must be lime_stained_glass_pane: " + state);
+            }
+        }
+
+        /** Position-only view (compatible with the legacy curtain/particle loops). */
+        public Pane pane() {
+            return new Pane(x, y, z);
+        }
+    }
+
+    // ------------------------------------- task-26: real dome long-term visual
+    /** Static R10+ dome pane count: frame 0 of the decoded schematic (155). */
+    public static final int DOME_PANE_COUNT = UfoOpeningAnimation.DOME_PANE_COUNT;
+    /** Dome world bounds: x -4..4, y 97..103, z 8..16 under the UFO bottom (0,105,12). */
+    public static final int DOME_MIN_X = UfoOpeningAnimation.WORLD_MIN_X;
+    public static final int DOME_MAX_X = UfoOpeningAnimation.WORLD_MAX_X;
+    public static final int DOME_MIN_Y = UfoOpeningAnimation.WORLD_MIN_Y;
+    public static final int DOME_MAX_Y = UfoOpeningAnimation.WORLD_MAX_Y;
+    public static final int DOME_MIN_Z = UfoOpeningAnimation.WORLD_MIN_Z;
+    public static final int DOME_MAX_Z = UfoOpeningAnimation.WORLD_MAX_Z;
+    /** First round with the long-term dome visual (R10). */
+    public static final int DOME_FIRST_ROUND = UfoOpeningAnimation.DOME_FIRST_ROUND;
+    /** Round whose opening animation ends on the dome (R10 only). */
+    public static final int OPENING_ROUND = UfoOpeningAnimation.OPENING_FIRST_ROUND;
+
+    private static final List<DomePane> DOME_PANES = buildDomePanes();
+
+    private static List<DomePane> buildDomePanes() {
+        final List<UfoOpeningAnimation.Block> blocks = UfoOpeningAnimation.domeBlocks();
+        if (blocks.size() != DOME_PANE_COUNT) {
+            throw new IllegalStateException("dome pane count " + blocks.size() + " != " + DOME_PANE_COUNT);
+        }
+        final List<DomePane> out = new ArrayList<>(blocks.size());
+        for (final UfoOpeningAnimation.Block b : blocks) {
+            if (!b.isPane() || b.isMarker() || b.isTrapdoor()
+                    || b.state().contains("red_wool")) {
+                throw new IllegalStateException("dome must contain only lime glass panes: " + b);
+            }
+            if (b.worldX() < DOME_MIN_X || b.worldX() > DOME_MAX_X
+                    || b.worldY() < DOME_MIN_Y || b.worldY() > DOME_MAX_Y
+                    || b.worldZ() < DOME_MIN_Z || b.worldZ() > DOME_MAX_Z) {
+                throw new IllegalStateException("dome pane outside its box: " + b);
+            }
+            out.add(new DomePane(b.worldX(), b.worldY(), b.worldZ(), b.state()));
+        }
+        return List.copyOf(out);
+    }
+
+    /** The long-term R10+ dome panes (155, with decoded connection states). */
+    public static List<DomePane> domePanes() {
+        return DOME_PANES;
+    }
+
+    /** Position-only view of {@link #domePanes()} for particle/legacy loops. */
+    public static List<Pane> domePanePositions() {
+        final List<Pane> out = new ArrayList<>(DOME_PANES.size());
+        for (final DomePane pane : DOME_PANES) {
+            out.add(pane.pane());
+        }
+        return List.copyOf(out);
+    }
+
+    /** True when the dome occupies the given world block position. */
+    public static boolean domeContains(final int x, final int y, final int z) {
+        for (final DomePane pane : DOME_PANES) {
+            if (pane.x() == x && pane.y() == y && pane.z() == z) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Whether round {@code roundNumber} keeps the long-term dome (R10+). */
+    public static boolean hasDomeVisual(final int roundNumber) {
+        return UfoOpeningAnimation.hasDomeVisual(roundNumber);
+    }
+
+    /** Whether the opening animation plays for {@code roundNumber} (R10 only). */
+    public static boolean playsOpeningAnimation(final int roundNumber) {
+        return UfoOpeningAnimation.playsOpeningAnimation(roundNumber);
+    }
+
+    /**
+     * The legacy task-39 thin pillar curtain shares some positions with the
+     * real dome (overlap measured from both frozen tables); used by tests to
+     * document why the old curtain is being replaced rather than layered.
+     */
+    public static int legacyCurtainDomeOverlap() {
+        int n = 0;
+        for (final Pane pane : defaultPanePositions()) {
+            if (domeContains(pane.x(), pane.y(), pane.z())) {
+                n++;
+            }
+        }
+        return n;
     }
 
     /** The eight smooth_stone anchor blocks at y=104 (defensive new list). */
@@ -149,7 +265,13 @@ public final class UfoVisualRules {
         return out;
     }
 
-    /** Positions for the default constant beam height (8). */
+    /**
+     * LEGACY task-39 thin pillar curtain (8 anchor columns × up to 8 layers =
+     * 43 panes). Superseded by the real decoded dome in task-26
+     * ({@link #domePanes()}); kept only so the pre-task-26 ZombieManager wiring
+     * still compiles and runs unchanged until task-26 wiring replaces it.
+     * Do not use for new code.
+     */
     public static List<Pane> defaultPanePositions() {
         return panePositions(BEAM_HEIGHT_DEFAULT);
     }

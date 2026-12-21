@@ -122,58 +122,38 @@ public final class SpecialMobRules {
     /** 700 ms / 50 ms per tick = 14 ticks. */
     public static final int CHAGLUGLU_INK_BLINDNESS_MAX_TICKS = 14;
 
-    // ============================================================ PENDING_AUTHORITY
-    // 2026-12-21 user 00:17 directive: the three task-35 attacks below have NO
-    // authoritative damage/cadence/range/etc. values in the workspace or the
-    // original tofix3.txt. The numbers in this block are PLACEHOLDERS ONLY, kept
-    // so the isolated attack methods remain compilable/switchable for later
-    // tuning. They are NOT real AA data, must NOT be presented as verified, and
-    // are NOT used in normal play: every ENABLED switch defaults to false and
-    // the scheduler/projectile methods do nothing while it is false. Replace
-    // these only after the user/owner supplies authoritative values or confirms.
-    // ============================================================ PENDING_AUTHORITY
-    /** PENDING AUTHORITY default OFF: Chagluglu ink (damage/cooldown/range unknown). */
-    public static final boolean PENDING_AUTHORITY_CHAGLUGLU_INK_ENABLED = false;
-    /** PENDING AUTHORITY placeholder (NOT real): Chagluglu ink cooldown ms. */
-    public static final long PENDING_AUTHORITY_CHAGLUGLU_INK_INTERVAL_MILLIS = 6_000L;
-    /** PENDING AUTHORITY placeholder (NOT real): ink retry when no target. */
-    public static final long PENDING_AUTHORITY_CHAGLUGLU_INK_RETRY_MILLIS = 250L;
-    /** PENDING AUTHORITY placeholder (NOT real): ink range blocks. */
-    public static final double PENDING_AUTHORITY_CHAGLUGLU_INK_RANGE = 14.0;
-    /** PENDING AUTHORITY placeholder (NOT real): ink damage. */
-    public static final double PENDING_AUTHORITY_CHAGLUGLU_INK_DAMAGE = 8.0;
+    // ===================================================== task-21 authoritative values
+    // User 2026-12-21 11:05 (out/_feedback_2026-12-21/zzz.txt) supplied the real
+    // Chagluglu / Clown numbers. Strength anchors and the derived damage formulas
+    // live in {@link StrengthRules}; the runtime cadence/range values are here.
+    // =====================================================
+    /** Chagluglu ink cooldown (user): 6.0 s. */
+    public static final long CHAGLUGLU_INK_INTERVAL_MILLIS = 6_000L;
+    /** Short retry when the ink has no visible target in range (keeps the 6 s CD after a shot). */
+    public static final long CHAGLUGLU_INK_RETRY_MILLIS = 250L;
+    /** Chagluglu ink trigger range (user): 8.0 blocks, requires line of sight. */
+    public static final double CHAGLUGLU_INK_RANGE = 8.0;
 
-    /** PENDING AUTHORITY default OFF: Clown juggling ball (all combat numbers unknown). */
-    public static final boolean PENDING_AUTHORITY_CLOWN_THROW_ENABLED = false;
-    /** PENDING AUTHORITY placeholder (NOT real): Clown throw interval ms. */
-    public static final long PENDING_AUTHORITY_CLOWN_THROW_INTERVAL_MILLIS = 4_000L;
-    /** PENDING AUTHORITY placeholder (NOT real): Clown retry when no target. */
-    public static final long PENDING_AUTHORITY_CLOWN_THROW_RETRY_MILLIS = 250L;
-    /** PENDING AUTHORITY placeholder (NOT real): Clown throw / acquisition range blocks. */
-    public static final double PENDING_AUTHORITY_CLOWN_THROW_RANGE = 20.0;
-    /** PENDING AUTHORITY placeholder (NOT real): juggling-ball initial speed. */
-    public static final double PENDING_AUTHORITY_CLOWN_BALL_SPEED = 1.15;
-    /** PENDING AUTHORITY placeholder (NOT real): safety fuse duration ms. */
-    public static final long PENDING_AUTHORITY_CLOWN_BALL_MAX_FLIGHT_MILLIS = 5_000L;
-    /** PENDING AUTHORITY placeholder (NOT real): juggling-ball explosion radius blocks. */
-    public static final double PENDING_AUTHORITY_CLOWN_BALL_EXPLOSION_RADIUS = 4.0;
-    /** PENDING AUTHORITY placeholder (NOT real): juggling-ball centre damage. */
-    public static final double PENDING_AUTHORITY_CLOWN_BALL_MAX_DAMAGE = 12.0;
-    /** PENDING AUTHORITY placeholder (NOT real): juggling-ball edge damage. */
-    public static final double PENDING_AUTHORITY_CLOWN_BALL_MIN_DAMAGE = 5.0;
-
-    // Blaze ground fire is part of the Blaze fireball path and is gated by
-    // FireballRules.PENDING_AUTHORITY_BLAZE_FIREBALL_ENABLED (default false).
-    /** PENDING AUTHORITY placeholder (NOT real): Blaze ground-fire radius blocks. */
-    public static final double PENDING_AUTHORITY_BLAZE_GROUND_FIRE_RADIUS = 2.0;
-    /** PENDING AUTHORITY placeholder (NOT real): ground-fire duration ms. */
-    public static final long PENDING_AUTHORITY_BLAZE_GROUND_FIRE_DURATION_MILLIS = 4_000L;
-    /** PENDING AUTHORITY placeholder (NOT real): ground-fire pulse cadence ms. */
-    public static final long PENDING_AUTHORITY_BLAZE_GROUND_FIRE_PULSE_MILLIS = 1_000L;
-    /** PENDING AUTHORITY placeholder (NOT real): fire ticks applied to standing players. */
-    public static final int PENDING_AUTHORITY_BLAZE_GROUND_FIRE_FIRE_TICKS = 40;
-    /** PENDING AUTHORITY placeholder (NOT real): direct damage per ground-fire pulse. */
-    public static final double PENDING_AUTHORITY_BLAZE_GROUND_FIRE_DAMAGE = 1.0;
+    /** Clown juggling-ball throw cooldown (user): 3.5 s. */
+    public static final long CLOWN_THROW_INTERVAL_MILLIS = 3_500L;
+    /** Clown throw wind-up before release (user): 0.5 s. */
+    public static final long CLOWN_THROW_WINDUP_MILLIS = 500L;
+    /** Short retry when the Clown has no visible target in throw range. */
+    public static final long CLOWN_THROW_RETRY_MILLIS = 250L;
+    /** Clown target/throw range (user): 14.0 blocks. */
+    public static final double CLOWN_THROW_RANGE = 14.0;
+    /** Clown minimum throw distance (user): 2.0 blocks (closer targets are not thrown at). */
+    public static final double CLOWN_THROW_MIN_DISTANCE = 2.0;
+    /**
+     * Juggling-ball launch speed: 1.5 blocks/tick — the vanilla player throw
+     * velocity (the user gave the parabola/hologram behaviour but no numeric
+     * ball speed; this is the vanilla throw physics baseline, not a tuned value).
+     */
+    public static final double CLOWN_BALL_SPEED = 1.5;
+    /** Safety fuse so a ball that hits nothing still resolves (4 s flight window). */
+    public static final long CLOWN_BALL_MAX_FLIGHT_MILLIS = 4_000L;
+    /** Hologram text shown above the juggling ball (user: the hologram interferes with sword blocking). */
+    public static final String CLOWN_BALL_HOLOGRAM_TEXT = "\u2699";
 
     private SpecialMobRules() {
     }
@@ -267,43 +247,26 @@ public final class SpecialMobRules {
                 CHAGLUGLU_INK_BLINDNESS_MAX_TICKS + 1);
     }
 
-    /** PENDING AUTHORITY helper: true within the placeholder Chagluglu ink range (disabled by default). */
+    /** True when a player at {@code distance} is inside Chagluglu's real 8.0-block ink range. */
     public static boolean isInChaglugluInkRange(final double distance) {
-        return withinRadius(distance, PENDING_AUTHORITY_CHAGLUGLU_INK_RANGE);
+        return withinRadius(distance, CHAGLUGLU_INK_RANGE);
     }
 
-    /** PENDING AUTHORITY helper: true within the placeholder Clown throw range (disabled by default). */
+    /** True when a player at {@code distance} is inside the Clown's real 14.0-block throw range. */
     public static boolean isInClownThrowRange(final double distance) {
-        return withinRadius(distance, PENDING_AUTHORITY_CLOWN_THROW_RANGE);
+        return withinRadius(distance, CLOWN_THROW_RANGE);
     }
 
     /**
-     * PENDING AUTHORITY placeholder falloff (NOT real data; Clown path disabled
-     * by default): linear interpolation of the placeholder centre/edge values
-     * over the placeholder radius; 0 outside and for invalid input.
-     */
-    public static double clownBallExplosionDamage(final double distance) {
-        if (!withinRadius(distance, PENDING_AUTHORITY_CLOWN_BALL_EXPLOSION_RADIUS)) {
-            return 0.0;
-        }
-        final double t = distance / PENDING_AUTHORITY_CLOWN_BALL_EXPLOSION_RADIUS;
-        return PENDING_AUTHORITY_CLOWN_BALL_MAX_DAMAGE - (PENDING_AUTHORITY_CLOWN_BALL_MAX_DAMAGE - PENDING_AUTHORITY_CLOWN_BALL_MIN_DAMAGE) * t;
-    }
-
-    /** PENDING AUTHORITY helper: true inside the placeholder Blaze ground-fire radius (disabled by default). */
-    public static boolean isInBlazeGroundFire(final double distance) {
-        return withinRadius(distance, PENDING_AUTHORITY_BLAZE_GROUND_FIRE_RADIUS);
-    }
-
-    /**
-     * Ranged-only kinds whose contact/melee attacks are disabled (task-35):
-     * Rainbow Zombie must stay at range, and Chagluglu (plus its hidden
-     * carrier) must not melee (real source: tofix3 lines 40 and 73). This
-     * behavioural restriction carries no numeric tuning and stays active even
-     * while the pending Chagluglu ink attack is disabled.
+     * Kinds whose contact/melee attacks are disabled: Rainbow Zombie must stay
+     * at range (tofix3 line 40), Chagluglu (plus its hidden carrier) must not
+     * melee (tofix3 line 73) and the Clown has no melee attack (user 2026-12-21
+     * 11:05 authoritative: Attack Power 3.0 but "无近战能力"). This carries no
+     * numeric tuning.
      */
     public static boolean isMeleeDisabled(final ZombieKind kind) {
-        return kind == ZombieKind.RAINBOW_ZOMBIE || kind == ZombieKind.CHAGLUGLU;
+        return kind == ZombieKind.RAINBOW_ZOMBIE || kind == ZombieKind.CHAGLUGLU
+                || kind == ZombieKind.CLOWN;
     }
 
     /** True when a player at {@code distance} is inside the Fire Lord aura radius. */

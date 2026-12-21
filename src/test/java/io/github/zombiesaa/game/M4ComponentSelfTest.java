@@ -20,6 +20,7 @@ import io.github.zombiesaa.map.MapDefinition;
 import io.github.zombiesaa.map.MapLoader;
 import io.github.zombiesaa.map.VendingInteractionRules;
 import io.github.zombiesaa.weapon.WeaponState;
+import io.github.zombiesaa.weapon.WeaponFamily;
 import io.github.zombiesaa.weapon.WeaponType;
 
 import java.nio.file.Files;
@@ -99,6 +100,7 @@ public final class M4ComponentSelfTest {
         testLuckyChest();
         testUnlimitedLuckyChest();
         testLuckyChestClaimRules();
+        testLuckyChestFamilyRefill();
         testAmmoRefillRules();
         testComponentHolograms();
         testComponentDisplayRules();
@@ -548,6 +550,182 @@ public final class M4ComponentSelfTest {
         LuckyChestClaimRules.decide(rifle, ownsRifle, 0L, 2_000L);
         eq(0L, p.getGold(), "claiming does not charge gold again");
         eq(1, s.getLuckyChestUses("aa_chest"), "claiming does not consume another use");
+    }
+
+    /**
+     * task-24 regression: rolling a gun form whose family the player already
+     * owns (e.g. base Rainbow Rifle while carrying Rainbow Rifle III) must
+     * refill the actually owned upgraded form, never replace/downgrade it and
+     * never place a duplicate in an empty gun slot. Covers every firearm
+     * family and the reverse direction (owning base, rolling Ultimate).
+     */
+    private static void testLuckyChestFamilyRefill() {
+        final LuckyReward baseRainbow = LuckyReward.parse("weapon:rainbow_rifle");
+        final LuckyReward basePuncher = LuckyReward.parse("weapon:puncher");
+
+        // 1. Exact user report: Rainbow Rifle III in slot 2 (held), roll base
+        //    Rainbow Rifle -> CLAIM_REFILL with no target slot, never replace.
+        final LuckyChestClaimRules.ClaimInventory rainbowHeld =
+                new LuckyChestClaimRules.ClaimInventory(
+                        List.of(WeaponType.PISTOL, WeaponType.RAINBOW_RIFLE_III, WeaponType.SHOTGUN),
+                        WeaponType.KNIFE, HotbarLayout.FIRST_GUN_SLOT + 1, WeaponType.RAINBOW_RIFLE_III);
+        final LuckyChestClaimRules.ClaimDecision rainbowHeldDecision =
+                LuckyChestClaimRules.decide(baseRainbow, rainbowHeld, 0L, 0L);
+        eq(LuckyChestClaimRules.ClaimOutcome.CLAIM_REFILL, rainbowHeldDecision.outcome(),
+                "owning Rainbow Rifle III refills a rolled base Rainbow Rifle");
+        eq(-1, rainbowHeldDecision.targetSlot(),
+                "Rainbow Rifle family refill never targets/replaces the Rainbow Rifle III slot");
+        check(rainbowHeld.ownsWeapon(WeaponType.RAINBOW_RIFLE),
+                "ownsWeapon(base) is true when only upgraded Rainbow Rifle III is owned");
+        check(rainbowHeld.ownsWeapon(WeaponType.RAINBOW_RIFLE_III),
+                "ownsWeapon(upgraded) is true for the exact owned form");
+        check(!rainbowHeld.ownsWeapon(WeaponType.GOLD_DIGGER),
+                "ownsWeapon(other family) stays false");
+        eq(List.of(WeaponType.RAINBOW_RIFLE_III),
+                rainbowHeld.ownedFirearmsInFamily(WeaponFamily.RAINBOW_RIFLE),
+                "ownedFirearmsInFamily lists the actual Rainbow Rifle III form");
+
+        // 2. Even with a free gun slot, an already-owned family never spawns a
+        //    duplicate lower form into that empty slot.
+        final LuckyChestClaimRules.ClaimInventory rainbowWithEmpty =
+                new LuckyChestClaimRules.ClaimInventory(
+                        java.util.Arrays.asList(WeaponType.PISTOL, WeaponType.RAINBOW_RIFLE_III, null),
+                        WeaponType.KNIFE, HotbarLayout.FIRST_GUN_SLOT + 1, WeaponType.RAINBOW_RIFLE_III);
+        final LuckyChestClaimRules.ClaimDecision emptySlotDecision =
+                LuckyChestClaimRules.decide(baseRainbow, rainbowWithEmpty, 0L, 0L);
+        eq(LuckyChestClaimRules.ClaimOutcome.CLAIM_REFILL, emptySlotDecision.outcome(),
+                "owned family still refills instead of using an empty gun slot");
+        eq(-1, emptySlotDecision.targetSlot(), "no empty gun slot is targeted for an owned family");
+
+        // 3. A different, unowned family still goes to the empty slot normally.
+        final LuckyChestClaimRules.ClaimDecision otherFamilyDecision =
+                LuckyChestClaimRules.decide(LuckyReward.parse("weapon:rifle"), rainbowWithEmpty, 0L, 0L);
+        eq(LuckyChestClaimRules.ClaimOutcome.CLAIM_EMPTY_SLOT, otherFamilyDecision.outcome(),
+                "unowned family still uses a free gun slot");
+        eq(HotbarLayout.FIRST_GUN_SLOT + 2, otherFamilyDecision.targetSlot(),
+                "unowned family targets the first empty gun slot");
+
+        // 4. Refill the live state of the owned Rainbow Rifle III (and never
+        //    create a base Rainbow Rifle state).
+        final GamePlayer rainbowPlayer = new GamePlayer(id(40), "RainbowRefill");
+        final WeaponState rainbowIII = rainbowPlayer.getWeapon(WeaponType.RAINBOW_RIFLE_III);
+        final int rainbowIIIFullMag = rainbowIII.getAmmoInMagazine();
+        check(rainbowIII.consumeAmmo(5) > 0, "consume Rainbow Rifle III magazine for refill test");
+        check(rainbowIII.getAmmoInMagazine() < rainbowIIIFullMag,
+                "Rainbow Rifle III magazine is not full before refill");
+        final List<WeaponType> rainbowRefilled = LuckyChestClaimRules.refillOwnedFamilyFirearms(
+                rainbowHeld, WeaponFamily.RAINBOW_RIFLE, rainbowPlayer);
+        eq(List.of(WeaponType.RAINBOW_RIFLE_III), rainbowRefilled,
+                "refill helper returns the actual owned Rainbow Rifle III form");
+        eq(rainbowIIIFullMag, rainbowIII.getAmmoInMagazine(),
+                "Rainbow Rifle III magazine is refilled to full");
+        eq(WeaponType.RAINBOW_RIFLE_III.getReserveAmmo(), rainbowIII.getReserveAmmo(),
+                "Rainbow Rifle III reserve is refilled to full");
+        boolean baseRainbowStateCreated = false;
+        for (final WeaponState state : rainbowPlayer.getOwnedWeaponStates()) {
+            if (state.getType() == WeaponType.RAINBOW_RIFLE) {
+                baseRainbowStateCreated = true;
+            }
+        }
+        check(!baseRainbowStateCreated,
+                "refill never creates a base Rainbow Rifle WeaponState");
+
+        // 5. Every firearm family: owning an upgraded form and rolling the base
+        //    form refills that upgraded form's live state.
+        final String[] rolledTokens = {
+                "weapon:rifle", "weapon:shotgun", "weapon:flamethrower", "weapon:zapper",
+                "weapon:double_barrel_shotgun", "weapon:gold_digger"
+        };
+        final WeaponType[] ownedForms = {
+                WeaponType.RIFLE_ULTIMATE, WeaponType.SHOTGUN_ULTIMATE, WeaponType.FLAMETHROWER_ULTIMATE,
+                WeaponType.ZAPPER_ULTIMATE, WeaponType.DOUBLE_BARREL_SHOTGUN_III, WeaponType.GOLD_DIGGER_V
+        };
+        for (int i = 0; i < rolledTokens.length; i++) {
+            final WeaponType owned = ownedForms[i];
+            final LuckyReward rolled = LuckyReward.parse(rolledTokens[i]);
+            final LuckyChestClaimRules.ClaimInventory inventory =
+                    new LuckyChestClaimRules.ClaimInventory(
+                            java.util.Arrays.asList(WeaponType.PISTOL, owned, null), WeaponType.KNIFE,
+                            HotbarLayout.FIRST_GUN_SLOT + 1, owned);
+            final LuckyChestClaimRules.ClaimDecision decision =
+                    LuckyChestClaimRules.decide(rolled, inventory, 0L, 0L);
+            eq(LuckyChestClaimRules.ClaimOutcome.CLAIM_REFILL, decision.outcome(),
+                    "owned " + owned.getId() + " refills rolled " + rolled.id());
+            eq(-1, decision.targetSlot(),
+                    "owned " + owned.getId() + " refill targets no gun slot");
+            eq(List.of(owned), inventory.ownedFirearmsInFamily(owned.getFamily()),
+                    "ownedFirearmsInFamily finds " + owned.getId());
+            final GamePlayer familyPlayer = new GamePlayer(id(41 + i), "FamilyRefill" + i);
+            final WeaponState state = familyPlayer.getWeapon(owned);
+            final int fullMag = state.getAmmoInMagazine();
+            check(state.consumeAmmo(1) > 0, "consume one round for " + owned.getId());
+            final List<WeaponType> refilled = LuckyChestClaimRules.refillOwnedFamilyFirearms(
+                    inventory, owned.getFamily(), familyPlayer);
+            eq(List.of(owned), refilled, "refill helper refills actual owned " + owned.getId());
+            eq(fullMag, state.getAmmoInMagazine(), "magazine refilled for " + owned.getId());
+            eq(owned.getReserveAmmo(), state.getReserveAmmo(), "reserve refilled for " + owned.getId());
+        }
+
+        // 6. Reverse direction: owning the base form and rolling its Ultimate
+        //    refills the owned base gun (no duplicate higher gun is created).
+        final LuckyChestClaimRules.ClaimInventory ownsBaseRifle =
+                new LuckyChestClaimRules.ClaimInventory(
+                        List.of(WeaponType.PISTOL, WeaponType.RIFLE, WeaponType.SHOTGUN),
+                        WeaponType.KNIFE, HotbarLayout.FIRST_GUN_SLOT + 1, WeaponType.RIFLE);
+        final LuckyChestClaimRules.ClaimDecision higherRolled =
+                LuckyChestClaimRules.decide(LuckyReward.parse("weapon:rifle_ultimate"), ownsBaseRifle, 0L, 0L);
+        eq(LuckyChestClaimRules.ClaimOutcome.CLAIM_REFILL, higherRolled.outcome(),
+                "rolling Ultimate Rifle while owning base Rifle refills the owned rifle");
+        eq(-1, higherRolled.targetSlot(), "higher-form roll also targets no slot");
+        final GamePlayer baseRiflePlayer = new GamePlayer(id(50), "BaseRifleRefill");
+        final WeaponState baseRifle = baseRiflePlayer.getWeapon(WeaponType.RIFLE);
+        final int baseRifleFullMag = baseRifle.getAmmoInMagazine();
+        check(baseRifle.consumeAmmo(3) > 0, "consume base Rifle ammo for refill test");
+        eq(List.of(WeaponType.RIFLE), LuckyChestClaimRules.refillOwnedFamilyFirearms(
+                ownsBaseRifle, WeaponFamily.RIFLE, baseRiflePlayer),
+                "reverse-direction refill returns owned base Rifle");
+        eq(baseRifleFullMag, baseRifle.getAmmoInMagazine(), "owned base Rifle magazine refilled");
+        boolean ultimateRifleStateCreated = false;
+        for (final WeaponState state : baseRiflePlayer.getOwnedWeaponStates()) {
+            if (state.getType() == WeaponType.RIFLE_ULTIMATE) {
+                ultimateRifleStateCreated = true;
+            }
+        }
+        check(!ultimateRifleStateCreated,
+                "rolling Ultimate Rifle never creates an Ultimate Rifle WeaponState when only base is owned");
+
+        // 7. Multiple owned forms of one family are all refilled; the helper
+        //    reports each distinct owned form once in slot order.
+        final LuckyChestClaimRules.ClaimInventory twoRainbows =
+                new LuckyChestClaimRules.ClaimInventory(
+                        java.util.Arrays.asList(WeaponType.RAINBOW_RIFLE_III, WeaponType.RAINBOW_RIFLE, null),
+                        WeaponType.KNIFE, HotbarLayout.FIRST_GUN_SLOT, WeaponType.RAINBOW_RIFLE_III);
+        eq(List.of(WeaponType.RAINBOW_RIFLE_III, WeaponType.RAINBOW_RIFLE),
+                twoRainbows.ownedFirearmsInFamily(WeaponFamily.RAINBOW_RIFLE),
+                "ownedFirearmsInFamily reports several owned family forms in slot order");
+        final GamePlayer twoPlayer = new GamePlayer(id(51), "TwoRainbows");
+        final WeaponState firstRainbow = twoPlayer.getWeapon(WeaponType.RAINBOW_RIFLE_III);
+        final WeaponState secondRainbow = twoPlayer.getWeapon(WeaponType.RAINBOW_RIFLE);
+        firstRainbow.consumeAmmo(1);
+        secondRainbow.consumeAmmo(1);
+        final List<WeaponType> bothRefilled = LuckyChestClaimRules.refillOwnedFamilyFirearms(
+                twoRainbows, WeaponFamily.RAINBOW_RIFLE, twoPlayer);
+        eq(List.of(WeaponType.RAINBOW_RIFLE_III, WeaponType.RAINBOW_RIFLE), bothRefilled,
+                "refill helper refills every actually owned form of the family");
+        eq(WeaponType.RAINBOW_RIFLE_III.getMagazineSize(), firstRainbow.getAmmoInMagazine(),
+                "Rainbow Rifle III refilled in multi-form inventory");
+        eq(WeaponType.RAINBOW_RIFLE.getMagazineSize(), secondRainbow.getAmmoInMagazine(),
+                "Rainbow Rifle refilled in multi-form inventory");
+
+        // 8. Puncher family duplicate (upgraded form owned) is still rejected,
+        //    never claimed/replaced; unrelated families keep working.
+        final LuckyChestClaimRules.ClaimInventory upgradedPuncher =
+                new LuckyChestClaimRules.ClaimInventory(
+                        List.of(WeaponType.PISTOL, WeaponType.RIFLE, WeaponType.SHOTGUN),
+                        WeaponType.PUNCHER_UPGRADED, HotbarLayout.MELEE_SLOT, WeaponType.PUNCHER_UPGRADED);
+        eq(LuckyChestClaimRules.ClaimOutcome.REJECT_DUPLICATE_PUNCHER,
+                LuckyChestClaimRules.decide(basePuncher, upgradedPuncher, 0L, 0L).outcome(),
+                "upgraded Puncher owner cannot claim a duplicate base Puncher");
     }
 
     private static void testAmmoRefillRules() {
@@ -1525,18 +1703,56 @@ public final class M4ComponentSelfTest {
                 "componentNear no longer falls back to the unmarked block beside the button");
         check(map.componentNear(new BlockPos(14, 72, -7)).isEmpty(),
                 "componentNear never returns the radius-0 vending component");
-        // 2026-12-20 17:2x feedback “售卖机碰到方块就能买”: the 15:4x body-box
-        // front rule is replaced by a pure touch test over the real 29 marked
-        // trigger blocks. Player hitbox [px±0.3] × [py, py+1.8] × [pz±0.3]
-        // must touch / be within VENDING_TOUCH_TOLERANCE (0.25) of some marked
-        // block cube on every axis. Front, sides, back, corners and top pass;
-        // a 0.7 gap fails.
+        // 2026-12-21 task-25 “贩卖机现在点不动了”: the interaction range is the
+        // UNION of the legacy 15:4x front body-box (front = pz - (maxZ+0.5) in
+        // (-0.25, 1.5], px in [13, 17], |py-72| <= 1.0; constants restored
+        // verbatim from a1f0308) and the 17:2x touch test (player hitbox
+        // [px±0.3] × [py, py+1.8] × [pz±0.3] within 0.25 of any of the 29
+        // marked blocks on every axis). Either rule passing allows the click,
+        // so old front-band positions AND side/back/corner/top contact work;
+        // positions outside both are rejected.
+        eq(1.5, VendingInteractionRules.VENDING_INTERACTION_RANGE,
+                "legacy front range 1.5 restored (a1f0308)");
+        eq(0.25, VendingInteractionRules.VENDING_FRONT_MARGIN,
+                "legacy front margin 0.25 restored (a1f0308)");
+        eq(1.0, VendingInteractionRules.VENDING_VERTICAL_TOLERANCE,
+                "legacy vertical tolerance 1.0 restored (a1f0308)");
         eq(0.3, VendingInteractionRules.PLAYER_HITBOX_HALF_WIDTH,
                 "vending hitbox half-width is 0.3");
         eq(1.8, VendingInteractionRules.PLAYER_HITBOX_HEIGHT,
                 "vending hitbox height is 1.8");
         eq(0.25, VendingInteractionRules.VENDING_TOUCH_TOLERANCE,
                 "vending touch tolerance is 0.25");
+        // Legacy front body-box positions (touch rule alone rejects them: gap
+        // 0.3..0.7 to the front face) are accepted again through the union.
+        check(VendingInteractionRules.isInFront(vending, 14.5, 72.0, -5.4),
+                "vending union: legacy front 1.1 (z=-5.4) passes via the old box");
+        check(!VendingInteractionRules.isTouching(vending, 14.5, 72.0, -5.4),
+                "vending union: touch rule alone rejects z=-5.4 (gap 0.3)");
+        check(VendingInteractionRules.isInFrontBox(vending, 14.5, 72.0, -5.4),
+                "vending union: legacy box alone accepts z=-5.4");
+        check(VendingInteractionRules.isInFront(vending, 14.5, 72.0, -5.0),
+                "vending union: legacy front 1.5 inclusive (z=-5.0) passes");
+        check(VendingInteractionRules.isInFront(vending, 13.0, 72.0, -5.0),
+                "vending union: legacy x footprint left edge x=13 passes");
+        check(VendingInteractionRules.isInFront(vending, 17.0, 72.0, -5.0),
+                "vending union: legacy x footprint right edge x=17 passes");
+        check(VendingInteractionRules.isInFront(vending, 16.5, 72.0, -5.5),
+                "vending union: right half at legacy front 1.0 passes");
+        check(VendingInteractionRules.isInFront(vending, 14.5, 71.0, -5.2),
+                "vending union: legacy py 71 (vertical tolerance) passes");
+        check(VendingInteractionRules.isInFront(vending, 14.5, 73.0, -5.0),
+                "vending union: legacy py 73 (vertical tolerance) passes");
+        check(VendingInteractionRules.isInFront(vending, 14.5, 72.0, -6.4),
+                "vending union: inside the legacy front margin (z=-6.4) passes");
+        // Side/back positions: the legacy box alone rejects them, the touch
+        // rule accepts them, and the union keeps them (task-46 preserved).
+        check(!VendingInteractionRules.isInFrontBox(vending, 17.5, 72.0, -7.5),
+                "vending union: legacy box rejects the side x=17.5");
+        check(VendingInteractionRules.isTouching(vending, 17.5, 72.0, -7.5),
+                "vending union: touch rule accepts the side x=17.5");
+        check(VendingInteractionRules.isInFront(vending, 17.5, 72.0, -7.5),
+                "vending union: union accepts the side x=17.5");
         // front: hugging the oak_button face / standing on the adjacent block
         check(VendingInteractionRules.isInFront(vending, 14.5, 72.0, -5.5),
                 "vending touch: front adjacent block centre (gap 0.2)");
@@ -1565,17 +1781,17 @@ public final class M4ComponentSelfTest {
                 "vending touch: standing on the top marked blocks (y=76)");
         check(VendingInteractionRules.isInFront(vending, 15.5, 77.2, -7.5),
                 "vending touch: hovering 0.2 above the roof, within tolerance");
-        // clearly too far / not touching any marked block
-        check(!VendingInteractionRules.isInFront(vending, 14.5, 72.0, -5.4),
-                "vending touch: front gap 0.3 (> 0.25) rejected");
+        // clearly too far outside BOTH rules
         check(!VendingInteractionRules.isInFront(vending, 14.5, 72.0, -4.9),
-                "vending touch: 0.8 in front of the face rejected");
+                "vending union: front 1.6 (> 1.5) and touch gap 0.8 rejected");
         check(!VendingInteractionRules.isInFront(vending, 14.5, 72.0, -4.5),
-                "vending touch: 1.2 in front of the face rejected");
+                "vending union: front 2.0 and touch gap 1.2 rejected");
+        check(!VendingInteractionRules.isInFront(vending, 17.6, 72.0, -7.5),
+                "vending union: side gap 0.3 (outside both) rejected");
         check(!VendingInteractionRules.isInFront(vending, 18.0, 72.0, -7.5),
-                "vending touch: right, one block away (gap 0.7) rejected");
+                "vending union: right, one block away (gap 0.7) rejected");
         check(!VendingInteractionRules.isInFront(vending, 18.5, 72.0, -7.5),
-                "vending touch: right, gap 1.2 rejected");
+                "vending union: right, gap 1.2 rejected");
         check(!VendingInteractionRules.isInFront(vending, 14.5, 72.0, -10.0),
                 "vending touch: back, one block away (gap 0.7) rejected");
         check(!VendingInteractionRules.isInFront(vending, 14.5, 72.0, -10.5),
@@ -1604,11 +1820,20 @@ public final class M4ComponentSelfTest {
                 "vending touch: NaN z rejected");
         check(!VendingInteractionRules.isInFront(vending, Double.POSITIVE_INFINITY, 72.0, -5.5),
                 "vending touch: +Infinity x rejected");
-        // single-block overload: same touch rule, the one block is the whole body
+        // single-block overload: same union; the one block at (14,72,-7) makes
+        // the legacy box pz in (-6.75, -5.0], px in [14, 15], |py-72| <= 1.0.
         check(VendingInteractionRules.isInFront(14, 72, -7, 14.5, 72.0, -5.5),
                 "vending single block: front (gap 0.2)");
         check(VendingInteractionRules.isInFront(14, 72, -7, 14.5, 72.0, -6.7),
                 "vending single block: hugging the panel");
+        check(VendingInteractionRules.isInFront(14, 72, -7, 14.5, 72.0, -5.0),
+                "vending single block: legacy front 1.5 inclusive (z=-5.0)");
+        check(VendingInteractionRules.isInFront(14, 72, -7, 14.0, 72.0, -5.0),
+                "vending single block: legacy x footprint left edge x=14");
+        check(VendingInteractionRules.isInFront(14, 72, -7, 15.0, 72.0, -5.0),
+                "vending single block: legacy x footprint right edge x=15");
+        check(VendingInteractionRules.isInFront(14, 72, -7, 14.5, 71.0, -5.2),
+                "vending single block: legacy py 71 within tolerance");
         check(VendingInteractionRules.isInFront(14, 72, -7, 15.5, 72.0, -6.5),
                 "vending single block: right side (gap 0.2)");
         check(VendingInteractionRules.isInFront(14, 72, -7, 13.5, 72.0, -6.5),
@@ -1625,6 +1850,10 @@ public final class M4ComponentSelfTest {
                 "vending single block: back gap 0.7 rejected");
         check(!VendingInteractionRules.isInFront(14, 72, -7, 14.5, 73.6, -6.5),
                 "vending single block: 0.6 above rejected");
+        check(!VendingInteractionRules.isInFront(14, 72, -7, 14.5, 72.0, -4.9),
+                "vending single block: legacy front 1.6 and touch gap 0.8 rejected");
+        check(!VendingInteractionRules.isInFront(14, 72, -7, 15.1, 72.0, -5.0),
+                "vending single block: 0.1 outside legacy x footprint rejected");
         check(!VendingInteractionRules.isInFront((BlockPos) null, 14.5, 72.0, -5.5),
                 "vending single block: null trigger rejected");
         // Every one of the 29 marked blocks must be touchable from each

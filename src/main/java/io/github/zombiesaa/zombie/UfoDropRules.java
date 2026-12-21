@@ -70,8 +70,21 @@ public final class UfoDropRules {
         if (isAirdropKind(kind)) {
             return true;
         }
-        final boolean fixedSpecialSpawn = ZombieRoundStats.isStationaryKind(kind)
-                || kind == ZombieKind.MEGA_MAGMA;
+        final boolean fixedSpecialSpawn = isFixedSpawnKind(kind);
         return isDropWave(roundNumber, waveIndex) && !fixedSpecialSpawn;
+    }
+
+    /**
+     * Kinds with their own dedicated spawn path that must never be rerouted
+     * through the whole-wave UFO airdrop: Ghast (fixed ring points), Blaze
+     * (street points; still mobile after task-21), the two Mega kings (arena
+     * centre) and the R101 World Ender (fixed midfield carpet). This list is
+     * intentionally independent of {@code ZombieRoundStats.isStationaryKind}
+     * because Blaze is no longer stationary but still keeps its own spawn.
+     */
+    public static boolean isFixedSpawnKind(final ZombieKind kind) {
+        return kind == ZombieKind.GHAST || kind == ZombieKind.BLAZE
+                || kind == ZombieKind.MEGA_BLOB || kind == ZombieKind.MEGA_MAGMA
+                || kind == ZombieKind.WORLD_ENDER;
     }
 }

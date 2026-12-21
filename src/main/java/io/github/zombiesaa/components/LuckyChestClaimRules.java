@@ -1,9 +1,12 @@
 package io.github.zombiesaa.components;
 
 import io.github.zombiesaa.game.HotbarLayout;
+import io.github.zombiesaa.game.GamePlayer;
 import io.github.zombiesaa.weapon.WeaponFamily;
+import io.github.zombiesaa.weapon.WeaponState;
 import io.github.zombiesaa.weapon.WeaponType;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -19,8 +22,11 @@ import java.util.List;
  *   <li>A gun fills an <b>empty gun slot</b> first. When every gun slot is
  *       full the player must be <b>holding the gun to replace</b> (the same
  *       rule as the wall gun shops).</li>
- *   <li>Re-rolling a gun the player already owns <b>refills its ammo</b> on
- *       claim.</li>
+ *   <li>Rolling a gun whose <b>family the player already owns in any form</b>
+ *       (exact form or an upgraded form, e.g. base Rainbow Rifle while owning
+ *       Rainbow Rifle III) <b>refills the actually owned form's ammo</b> on
+ *       claim. It never occupies an empty slot, replaces or downgrades the
+ *       owned weapon (2026-12-21 task-24 feedback).</li>
  *   <li>Re-rolling the Puncher when one is already owned <b>cannot be
  *       claimed</b>; the duplicate must be left to vanish.</li>
  *   <li>A skill (Heal / Lightning Rod) always goes to the skill slot and never
@@ -118,7 +124,10 @@ public final class LuckyChestClaimRules {
         CLAIM_EMPTY_SLOT,
         /** All gun slots full but the held slot is a gun: replace that gun. */
         CLAIM_REPLACE_HELD,
-        /** The player already owns this exact gun: refill its ammo. */
+        /**
+         * The player already owns this gun family in some form: refill the
+         * actually owned form's ammo; never place/replace/downgrade the gun.
+         */
         CLAIM_REFILL,
         /** A new Puncher replaces the melee (Knife) slot. */
         CLAIM_MELEE,
@@ -161,15 +170,34 @@ public final class LuckyChestClaimRules {
                     : java.util.Collections.unmodifiableList(new java.util.ArrayList<>(gunSlots));
         }
 
-        /** Whether the player owns this exact weapon form somewhere. */
+        /**
+         * Whether the player owns <b>any form of this weapon's family</b>
+         * somewhere in the hotbar: owning Rainbow Rifle III counts for a
+         * rolled base Rainbow Rifle (task-24), and the exact form counts too.
+         * Use {@link #ownedFirearmsInFamily(WeaponFamily)} to find which
+         * actual forms must be refilled.
+         */
         public boolean ownsWeapon(final WeaponType type) {
-            if (type == null) {
-                return false;
+            return type != null && ownsFamily(type.getFamily());
+        }
+
+        /**
+         * Distinct firearm forms actually present in the gun slots whose
+         * family is {@code family}, in gun-slot order. Empty slots and other
+         * families are ignored; melee forms are not returned.
+         */
+        public List<WeaponType> ownedFirearmsInFamily(final WeaponFamily family) {
+            if (family == null) {
+                return List.of();
             }
-            if (type == meleeWeapon) {
-                return true;
+            final List<WeaponType> forms = new ArrayList<>();
+            for (final WeaponType gun : gunSlots) {
+                if (gun != null && gun.isFirearm() && gun.getFamily() == family
+                        && !forms.contains(gun)) {
+                    forms.add(gun);
+                }
             }
-            return gunSlots.contains(type);
+            return List.copyOf(forms);
         }
 
         /** Whether the player owns any form of {@code family} (Puncher check). */
@@ -352,6 +380,9 @@ public final class LuckyChestClaimRules {
             }
             return new ClaimDecision(ClaimOutcome.CLAIM_MELEE, HotbarLayout.MELEE_SLOT);
         }
+        // task-24: any owned form of the rolled family (same or upgraded)
+        // refills the actual owned gun(s) instead of filling an empty slot or
+        // replacing/downgrading the carried form.
         if (inventory.ownsWeapon(type)) {
             return new ClaimDecision(ClaimOutcome.CLAIM_REFILL, -1);
         }
@@ -363,5 +394,29 @@ public final class LuckyChestClaimRules {
             return new ClaimDecision(ClaimOutcome.CLAIM_REPLACE_HELD, inventory.heldSlot());
         }
         return new ClaimDecision(ClaimOutcome.REJECT_FULL_NOT_HOLDING, -1);
+    }
+
+    /**
+     * task-24: refills the live {@link WeaponState} of every firearm of
+     * {@code family} actually present in {@code inventory}'s gun slots (e.g.
+     * Rainbow Rifle III when the rolled reward was base Rainbow Rifle). Never
+     * creates, replaces, removes or moves any item; returns the forms whose
+     * state was refilled.
+     */
+    public static List<WeaponType> refillOwnedFamilyFirearms(final ClaimInventory inventory,
+                                                             final WeaponFamily family,
+                                                             final GamePlayer player) {
+        if (inventory == null || family == null || player == null) {
+            return List.of();
+        }
+        final List<WeaponType> refilled = new ArrayList<>();
+        for (final WeaponType owned : inventory.ownedFirearmsInFamily(family)) {
+            final WeaponState state = player.getWeapon(owned);
+            if (state != null) {
+                state.refill();
+                refilled.add(owned);
+            }
+        }
+        return List.copyOf(refilled);
     }
 }

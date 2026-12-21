@@ -9,12 +9,13 @@ import java.util.List;
  *   <li>{@link HeavyMobRules} — Giant melee multi-target candidate filter
  *       (all living, in-range, unobstructed players; no wall hits; no damage
  *       when nobody is eligible) and the pending-authority Iron Golem
- *       knockback math (disabled by default, placeholder strength 0.0);</li>
+ *       knockback math (task-21 authoritative Vy 0.8 / Vxz 0.4);</li>
  *   <li>{@link ZombieRoundStats#isGunKnockbackImmune(ZombieKind)} — the four
  *       Giants plus The Old One only (plugin-side for The Old One: it stays
  *       outside {@code isGiantKind}, so Giant-only rules are unaffected);</li>
- *   <li>regression pins for unchanged values (Giant 18.0 / Iron Golem 8.0 ·
- *       table 0.0 / Rainbow Giant defence 7 / Blaze + World Ender stationary /
+ *   <li>regression pins for unchanged values (Giant 18.0 / Iron Golem manual
+ *       1.0–2.0 melee · table 0.0 / Rainbow Giant defence 7 / World Ender
+ *       stationary (Blaze is mobile after task-21) /
  *       World Ender 5.0 s wipe constants / Sentinel airdrop kind).</li>
  * </ul>
  *
@@ -62,7 +63,7 @@ public final class HeavyMobRulesSelfTest {
     public static void main(final String[] args) {
         testGunKnockbackImmunity();
         testGiantMeleeTargets();
-        testIronGolemPendingKnockback();
+        testIronGolemKnockback();
         testUnchangedEliteValues();
 
         System.out.println("HEAVY_MOB_RULES_SELFTEST_PASS=" + passed);
@@ -204,72 +205,42 @@ public final class HeavyMobRulesSelfTest {
     }
 
     // ------------------------------------------------------------------
-    // Iron Golem knockback — pending authority, disabled by default
+    // Iron Golem knockback — task-21 authoritative Vy 0.8 / Vxz 0.4
     // ------------------------------------------------------------------
 
-    private static void testIronGolemPendingKnockback() {
-        check(!HeavyMobRules.PENDING_AUTHORITY_IRON_GOLEM_KNOCKBACK_ENABLED,
-                "Iron Golem knockback is DISABLED by default (pending authority)");
-        eq(0.0, HeavyMobRules.PENDING_AUTHORITY_IRON_GOLEM_KNOCKBACK_STRENGTH,
-                "Iron Golem knockback strength placeholder is 0.0 (no invented value)");
+    private static void testIronGolemKnockback() {
+        check(HeavyMobRules.IRON_GOLEM_KNOCKBACK_ENABLED,
+                "Iron Golem knockback is enabled with the authoritative vector");
+        eq(0.8, StrengthRules.IRON_GOLEM_KNOCKBACK_Y, "Vy = 0.8 blocks/tick");
+        eq(0.4, StrengthRules.IRON_GOLEM_KNOCKBACK_XZ, "Vxz = 0.4 blocks/tick");
 
-        // With the real (pending) strength nothing is pushed.
-        final HeavyMobRules.Velocity pending = HeavyMobRules.ironGolemKnockbackVelocity(
-                0.1, 0.2, 0.3, 4.0, 0.0,
-                HeavyMobRules.PENDING_AUTHORITY_IRON_GOLEM_KNOCKBACK_STRENGTH);
-        eq(0.1, pending.x(), "pending strength 0.0: x velocity unchanged");
-        eq(0.3, pending.z(), "pending strength 0.0: z velocity unchanged");
-        eq(0.0, pending.y(), "pending strength 0.0: positive y is clamped to 0 (never launched)");
+        // Direction (3,4) is length 5: horizontal components are 0.4 * 3/5, 0.4 * 4/5.
+        final HeavyMobRules.Velocity pushed = HeavyMobRules.ironGolemKnockbackVelocity(3.0, 4.0);
+        eq(0.24, pushed.x(), "horizontal x = 0.4 * 3/5");
+        eq(0.32, pushed.z(), "horizontal z = 0.4 * 4/5");
+        eq(0.8, pushed.y(), "vertical launch Vy = 0.8 (vanilla base 0.4 + golem 0.4)");
+        final double horizontalLength = Math.hypot(pushed.x(), pushed.z());
+        check(Math.abs(horizontalLength - 0.4) < 1e-9,
+                "horizontal knockback magnitude is exactly the ordinary 0.4 (never 1.45)");
 
-        // The math itself is exercised with a synthetic (non-authoritative) strength.
-        final double synthetic = 1.0;
-        final HeavyMobRules.Velocity pushed = HeavyMobRules.ironGolemKnockbackVelocity(
-                0.0, 0.0, 0.0, 3.0, 4.0, synthetic);
-        eq(0.6, pushed.x(), "synthetic strength: horizontal x along (3,4) normalized -> 0.6");
-        eq(0.8, pushed.z(), "synthetic strength: horizontal z along (3,4) normalized -> 0.8");
-        eq(0.0, pushed.y(), "synthetic strength: y stays 0 (flat ground push)");
+        final HeavyMobRules.Velocity zeroDir = HeavyMobRules.ironGolemKnockbackVelocity(0.0, 0.0);
+        eq(0.0, zeroDir.x(), "zero-length direction: no x push");
+        eq(0.0, zeroDir.y(), "zero-length direction: no y push");
+        eq(0.0, zeroDir.z(), "zero-length direction: no z push");
 
-        final HeavyMobRules.Velocity added = HeavyMobRules.ironGolemKnockbackVelocity(
-                0.2, 0.3, -0.1, 0.0, 2.0, 2.0);
-        eq(0.2, added.x(), "synthetic strength: existing x velocity kept");
-        eq(1.9, added.z(), "synthetic strength: existing z velocity + 2.0 push");
-        eq(0.0, added.y(), "synthetic strength: a jumping player is not launched further up");
+        final HeavyMobRules.Velocity nanDir =
+                HeavyMobRules.ironGolemKnockbackVelocity(Double.NaN, 1.0);
+        eq(0.0, nanDir.x(), "NaN direction: no x push");
+        eq(0.0, nanDir.y(), "NaN direction: no y push");
+        eq(0.0, nanDir.z(), "NaN direction: no z push");
 
-        final HeavyMobRules.Velocity falling = HeavyMobRules.ironGolemKnockbackVelocity(
-                0.0, -0.2, 0.0, 1.0, 0.0, 0.5);
-        eq(0.5, falling.x(), "synthetic strength: push toward +x");
-        eq(-0.2, falling.y(), "synthetic strength: a falling player's negative y velocity is kept");
-
-        final HeavyMobRules.Velocity zeroDir = HeavyMobRules.ironGolemKnockbackVelocity(
-                0.1, 0.2, 0.3, 0.0, 0.0, 5.0);
-        eq(0.1, zeroDir.x(), "zero-length direction: x unchanged");
-        eq(0.3, zeroDir.z(), "zero-length direction: z unchanged");
-        eq(0.0, zeroDir.y(), "zero-length direction: y clamped to <= 0");
-
-        final HeavyMobRules.Velocity nanDir = HeavyMobRules.ironGolemKnockbackVelocity(
-                0.1, -0.1, 0.3, Double.NaN, 1.0, 5.0);
-        eq(0.1, nanDir.x(), "NaN direction: x unchanged");
-        eq(0.3, nanDir.z(), "NaN direction: z unchanged");
-        eq(-0.1, nanDir.y(), "NaN direction: negative y kept");
-
-        final HeavyMobRules.Velocity zeroStrength = HeavyMobRules.ironGolemKnockbackVelocity(
-                0.4, 0.9, -0.4, 2.0, 0.0, 0.0);
-        eq(0.4, zeroStrength.x(), "zero strength: x unchanged");
-        eq(-0.4, zeroStrength.z(), "zero strength: z unchanged");
-        eq(0.0, zeroStrength.y(), "zero strength: positive y clamped to 0");
-
-        final HeavyMobRules.Velocity negativeStrength = HeavyMobRules.ironGolemKnockbackVelocity(
-                0.4, 0.0, -0.4, 2.0, 0.0, -3.0);
-        eq(0.4, negativeStrength.x(), "negative strength: not applied (no pull)");
-        eq(-0.4, negativeStrength.z(), "negative strength: z not applied");
-
-        // Sweep a grid of synthetic strengths: y is NEVER increased.
+        // Sweep directions: horizontal magnitude stays 0.4 and Vy stays 0.8.
         for (int i = 1; i <= 10; i++) {
-            final HeavyMobRules.Velocity v = HeavyMobRules.ironGolemKnockbackVelocity(
-                    0.0, 0.25 * i, 0.0, 1.0 + i, -2.0, 0.3 * i);
-            check(v.y() <= 0.0, "synthetic sweep " + i + ": y velocity never upward");
-            check(v.x() > 0.0, "synthetic sweep " + i + ": pushed away along +x");
-            check(v.z() < 0.0, "synthetic sweep " + i + ": pushed away along -z");
+            final HeavyMobRules.Velocity v =
+                    HeavyMobRules.ironGolemKnockbackVelocity(Math.cos(i), Math.sin(i));
+            check(Math.abs(Math.hypot(v.x(), v.z()) - 0.4) < 1e-9,
+                    "sweep " + i + ": horizontal knockback stays 0.4");
+            eq(0.8, v.y(), "sweep " + i + ": vertical knockback stays 0.8");
         }
     }
 
@@ -285,11 +256,13 @@ public final class HeavyMobRulesSelfTest {
         eq(50.0, ZombieRoundStats.GIANT_BASE_ATTACK, "Giant base Attack Power stays 50.0");
         eq(8L, ZombieRoundStats.GIANT_WEAKNESS_LEVEL, "Giant Weakness stays level 8");
 
-        // Iron Golem: xAlign table 0.0 but independent effective melee 8.0.
+        // Iron Golem: xAlign table 0.0; task-21 manual melee 1.0–2.0 from Strength.
         eq(0.0, ZombieKind.IRON_GOLEM.attackDamage(), "Iron Golem xAlign Attack Power table value stays 0.0");
-        eq(8.0, ZombieRoundStats.IRON_GOLEM_MELEE_DAMAGE, "Iron Golem independent melee stays 8.0");
-        eq(8.0, ZombieRoundStats.effectiveAttackDamage(ZombieKind.IRON_GOLEM),
-                "Iron Golem effective melee stays 8.0 (unchanged by task-38)");
+        eq(0.0, ZombieRoundStats.effectiveAttackDamage(ZombieKind.IRON_GOLEM),
+                "Iron Golem ATTACK_DAMAGE attribute stays 0.0 (manual melee)");
+        eq(1.0, StrengthRules.ironGolemMeleeDamage(31, -1, -1), "Iron Golem melee floor 1.0 at R31");
+        eq(2.0, StrengthRules.ironGolemMeleeDamage(54, -1, -1), "Iron Golem melee cap 2.0 at R54");
+        eq(1.2, StrengthRules.ironGolemMeleeDamage(41, 1, 21), "Iron Golem R41 W2 melee 1.2");
 
         // Rainbow Giant defence 7 -> 28% under the flat 1.8 formula.
         eq(7.0, ZombieRoundStats.RAINBOW_GIANT_DEFENSE, "Rainbow Giant defence points stay 7.0");
@@ -300,8 +273,9 @@ public final class HeavyMobRulesSelfTest {
         eq(15.0, ZombieRoundStats.defensePoints(ZombieKind.GIANT_IRON), "iron Giant defence stays 15.0");
         eq(20.0, ZombieRoundStats.defensePoints(ZombieKind.GIANT_DIAMOND), "diamond Giant defence stays 20.0");
 
-        // Blaze / World Ender fixed in place (task-51 stationary set).
-        check(ZombieRoundStats.isStationaryKind(ZombieKind.BLAZE), "Blaze remains a stationary kind");
+        // World Ender / Ghast / Mega Blob fixed; task-21 made Blaze mobile.
+        check(!ZombieRoundStats.isStationaryKind(ZombieKind.BLAZE),
+                "Blaze is no longer stationary (task-21 vanilla-like behaviour)");
         check(ZombieRoundStats.isStationaryKind(ZombieKind.WORLD_ENDER), "World Ender remains stationary");
         check(ZombieRoundStats.isStationaryKind(ZombieKind.GHAST), "Ghast remains stationary");
         check(ZombieRoundStats.isStationaryKind(ZombieKind.MEGA_BLOB), "Mega Blob remains stationary");

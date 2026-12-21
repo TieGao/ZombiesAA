@@ -57,10 +57,10 @@ public enum ZombieKind {
      */
     BLOB("blob", "Slime Blob", 150.0, 0.0, 0.30, false),
     SENTINEL("sentinel", "Sentinel", 28.0, 3.0, 0.28, false),
-    CLOWN("clown", "Clown", 28.0, 3.0, 0.23, true),
+    CLOWN("clown", "Clown", 28.0, 3.0, 0.36, true),
     GHAST("ghast", "Ghast", 24.0, 0.0, 0.70, true),
-    CHAGLUGLU("chagluglu", "Chagluglu", 16.0, 3.0, 0.23, false),
-    IRON_GOLEM("iron_golem", "Iron Golem", 100.0, 0.0, 0.25, false),
+    CHAGLUGLU("chagluglu", "Chagluglu", 16.0, 3.0, 0.39, false),
+    IRON_GOLEM("iron_golem", "Iron Golem", 100.0, 0.0, 0.37, false),
     /**
      * Giant (gold armour: chest + leggings + boots, no helmet; R15/R20).
      * 2026-12-20 15:2x authoritative Giant spec: base health 105, defence
@@ -153,15 +153,15 @@ public enum ZombieKind {
      */
     ZOMBIE_WOLF("zombie_wolf", "Zombie Wolf", 200.0, 4.0, 0.35, false),
     /**
-     * Blaze (BLAZE spawn class, R64-95; 20+6 per cycle round). Wiki: vanilla
-     * Blaze that cannot move and has no melee AI (its fireball is the threat);
-     * the AA R64+ variant has more health/damage
-     * than Dead End's. xAlign: R64 80 HP, Attack Power 6.0; speed 0.20 remains
-     * the fallback [remake/pending] (no task-51 numeric anchor). Task-51 makes
-     * Blaze stationary: AI/gravity/target/navigation/board-breaking are off in
-     * {@code ZombieManager}; a custom high-damage fireball is task-35 pending.
+     * Blaze (BLAZE spawn class, R64-95; 20+6 per cycle round). Task-21
+     * authoritative (user 2026-12-21): behaves like a VANILLA Blaze — AI,
+     * movement and hover are enabled, and a window spawn walks itself out;
+     * HP 80, Attack Power 6.0, fixed Strength 250, speed 0.7, defence 0.
+     * Fireball: 18.0 direct hit, 3-shot volley 0.3 s apart, 5.0 s volley CD,
+     * ±12° spread, 24-block range, 4.0 s ground fire. The kind is NOT in
+     * {@code ZombieRoundStats.isStationaryKind}.
      */
-    BLAZE("blaze", "Blaze", 80.0, 6.0, 0.20, true),
+    BLAZE("blaze", "Blaze", 80.0, 6.0, 0.70, true),
     /**
      * Fire Lord (WINDOW spawn class, R65/75/85/95). Wiki: a fire zombie that
      * can melt players, deals high damage and produces magma cubes when it

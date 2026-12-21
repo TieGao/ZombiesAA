@@ -85,6 +85,10 @@ public final class ZombieRoundStats {
     public static final double GIANT_DIAMOND_DEFENSE = 20.0;
     /** Rainbow Giant (leather armour, R54–100) defence points; health steps per round below. */
     public static final double RAINBOW_GIANT_DEFENSE = 7.0;
+    /** Task-21 authoritative Chagluglu defence points (2.0). */
+    public static final double CHAGLUGLU_DEFENSE = 2.0;
+    /** Task-21 authoritative Clown defence points (8.0 leather chest/legs/boots). */
+    public static final double CLOWN_DEFENSE = 8.0;
 
     /** Main-hand material ids used by the Giant table (Material names). */
     public static final String RAINBOW_GIANT_SWORD = "GOLDEN_SWORD";
@@ -110,36 +114,26 @@ public final class ZombieRoundStats {
             - GIANT_WEAKNESS_LEVEL * WEAKNESS_DAMAGE_PER_LEVEL;
 
     /**
-     * [remake] Independent Iron Golem melee damage. The xAlign table gives
-     * Iron Golem Attack Power 0.0 ("高血量，近战判定特殊" — not a base melee
-     * attacker), but the vanilla Iron Golem {@code MeleeAttackGoal} still
-     * fights through {@code ATTACK_DAMAGE}; keeping the old playable 8.0 as an
-     * independent value prevents the golem from becoming harmless, exactly
-     * like the Slime/Magma manual melee constants in
-     * {@link CubeSplitRules#meleeAttackDamage(ZombieKind)}.
-     */
-    public static final double IRON_GOLEM_MELEE_DAMAGE = 8.0;
-
-    /**
-     * Attack damage actually applied by a kind's melee path / written to the
-     * {@code ATTACK_DAMAGE} attribute. Equal to
-     * {@link ZombieKind#attackDamage()} except:
-     * <ul>
-     *   <li>the four Giant kinds: xAlign base 50.0 with Weakness 8 →
-     *       {@link #GIANT_MELEE_DAMAGE} (18.0), never raw 50;</li>
-     *   <li>Iron Golem: xAlign Attack Power 0.0 but its vanilla melee keeps
-     *       {@link #IRON_GOLEM_MELEE_DAMAGE} (8.0) so it stays dangerous.</li>
-     * </ul>
-     */
-    public static double effectiveAttackDamage(final ZombieKind kind) {
-        if (isGiantKind(kind)) {
-            return GIANT_MELEE_DAMAGE;
-        }
-        if (kind == ZombieKind.IRON_GOLEM) {
-            return IRON_GOLEM_MELEE_DAMAGE;
-        }
-        return kind.attackDamage();
+ * Attack damage actually applied by a kind's melee path / written to the
+ * {@code ATTACK_DAMAGE} attribute. Equal to
+ * {@link ZombieKind#attackDamage()} except:
+ * <ul>
+ *   <li>the four Giant kinds: xAlign base 50.0 with Weakness 8 →
+ *       {@link #GIANT_MELEE_DAMAGE} (18.0), never raw 50;</li>
+ *   <li>Iron Golem: xAlign Attack Power 0.0. Task-22 authoritative data keeps
+ *       the attribute at 0.0 and drives the real 1.0–2.0 HP melee manually from
+ *       {@link StrengthRules#ironGolemMeleeDamage(int, int, int)}.</li>
+ * </ul>
+ */
+public static double effectiveAttackDamage(final ZombieKind kind) {
+    if (isGiantKind(kind)) {
+        return GIANT_MELEE_DAMAGE;
     }
+    if (kind == ZombieKind.IRON_GOLEM) {
+        return 0.0;
+    }
+    return kind.attackDamage();
+}
 
     /** True for the four Giant kinds (gold / iron / diamond / rainbow). */
     public static boolean isGiantKind(final ZombieKind kind) {
@@ -256,14 +250,26 @@ public final class ZombieRoundStats {
                 return 0.42;
             case WORLD_ENDER:
                 return 0.25;
+            case CHAGLUGLU:
+                // Task-21: 0.37→0.38→0.39 (step rounds aligned to HP anchors
+                // R19/R40/R49; the user gave the sequence only — documented).
+                return StrengthRules.chaglugluSpeed(round);
+            case CLOWN:
+                // Task-21: 0.35→0.36 (step round R45 documented assumption).
+                return StrengthRules.clownSpeed(round);
+            case IRON_GOLEM:
+                // Task-21: 0.35→0.36→0.37 (R31/R46/R68 documented assumption).
+                return StrengthRules.ironGolemSpeed(round);
+            case BLAZE:
+                // Task-21 authoritative: Blaze speed 0.7 (vanilla-like hover AI).
+                return 0.70;
             case GIANT:
             case GIANT_IRON:
             case GIANT_DIAMOND:
             case RAINBOW_GIANT:
                 return round >= GIANT_FINAL_SPEED_ROUND ? 0.46 : 0.41;
             default:
-                // Includes IRON_GOLEM (known wave contexts, no numeric values in
-                // the available handoff) and every kind without a speed anchor.
+                // Every kind without a speed anchor keeps its ZombieKind value.
                 return kind.movementSpeed();
         }
     }
@@ -299,14 +305,15 @@ public final class ZombieRoundStats {
 
     /**
      * Kinds that stay fixed in place (task-51): Ghast (hovering statue),
-     * Blaze (stationary turret), Mega Blob (arena-centre stage-1 king) and
-     * World Ender (R101 stationary wipe boss). {@code ZombieManager} disables
-     * their AI/target/navigation/board-breaking (and the cube walk driver for
-     * Mega Blob); their health, armour, hit-taking, death handling and special
-     * schedulers (Ghast volleys, R101 wipe) remain active.
+     * Mega Blob (arena-centre stage-1 king) and World Ender (R101 stationary
+     * wipe boss). {@code ZombieManager} disables their AI/target/navigation/
+     * board-breaking (and the cube walk driver for Mega Blob); their health,
+     * armour, hit-taking, death handling and special schedulers remain active.
+     * <b>Task-21:</b> Blaze was removed from this set — it behaves like a
+     * vanilla Blaze (AI / movement / hover) and walks itself out of a window.
      */
     public static boolean isStationaryKind(final ZombieKind kind) {
-        return kind == ZombieKind.GHAST || kind == ZombieKind.BLAZE
+        return kind == ZombieKind.GHAST
                 || kind == ZombieKind.MEGA_BLOB || kind == ZombieKind.WORLD_ENDER;
     }
 
@@ -328,9 +335,12 @@ public final class ZombieRoundStats {
     }
 
     /**
-     * Original defence points for a Giant kind: 9 gold / 15 iron / 20 diamond /
-     * 7 rainbow leather. Non-Giant kinds return {@link #NO_GIANT_DEFENSE_TABLE}
-     * ({@code -1}) so callers keep using the {@code ARMOR} attribute for them.
+     * Original defence points for a kind. Giants: 9 gold / 15 iron / 20 diamond
+     * / 7 rainbow leather. Task-21 adds the user-supplied Chagluglu 2.0 and
+     * Clown 8.0 (their armour gear does not equal those points, so the flat 1.8
+     * formula must read this table instead of the ARMOR attribute). Every other
+     * kind returns {@link #NO_GIANT_DEFENSE_TABLE} ({@code -1}) so callers keep
+     * using the {@code ARMOR} attribute.
      */
     public static double defensePoints(final ZombieKind kind) {
         if (kind == ZombieKind.GIANT) {
@@ -344,6 +354,12 @@ public final class ZombieRoundStats {
         }
         if (kind == ZombieKind.RAINBOW_GIANT) {
             return RAINBOW_GIANT_DEFENSE;
+        }
+        if (kind == ZombieKind.CHAGLUGLU) {
+            return CHAGLUGLU_DEFENSE;
+        }
+        if (kind == ZombieKind.CLOWN) {
+            return CLOWN_DEFENSE;
         }
         return NO_GIANT_DEFENSE_TABLE;
     }
@@ -367,8 +383,11 @@ public final class ZombieRoundStats {
      * Worm Zombie R64 100 / R84 110 / R94 130; Earthworm R64 25 / R84 35 /
      * R94 50; Space Blaster R49 50 / R55 100; Rainbow Zombie R49 40; Slime
      * Blob R47 150; Sentinel R45 40 / R65 80 / R75 100 / R85 110 / R95 120;
-     * Clown R45 75 / R69 105 / R82 110 / R92 115; Ghast R40 170 / R45 210;
-     * Chagluglu R40 40 / R49 50; Iron Golem R46 250 / R54 300 / R68 400;
+ * Clown R13 40 / R20 45 / R29 55 / R45 75 / R53 83 / R69 105 / R82 110 /
+ * R92 115 (task-21 authoritative); Ghast R40 170 / R45 210;
+ * Chagluglu R19 20 / R27 30 / R40 40 / R49 50 (task-21);
+ * Iron Golem R31 150 / R41 175 / R46 200 / R54 250 / R68 300 / R78 400
+ * (task-21 authoritative, supersedes the older partial anchors);
      * Magma Blob R47 250 / R81 260 / R91 270; The Old One R40 250 / R64 650 /
      * R102 900 (paper variant); Charged Creeper R48 90 / R83 110 / R93 120;
      * Mini Space Blaster R60 250; Zombie Wolf R61 200 / R71 230 / R81 240 /
@@ -469,14 +488,19 @@ public final class ZombieRoundStats {
                 return anchoredHealth(kind, roundNumber, 45, 40.0, 65, 80.0, 75, 100.0,
                         85, 110.0, 95, 120.0);
             case CLOWN:
-                return anchoredHealth(kind, roundNumber, 45, 75.0, 69, 105.0, 82, 110.0,
-                        92, 115.0);
+                // Task-21 authoritative sequence 40→45→55→75→83→105→110→115
+                // at the eight Strength anchor rounds (interpolated/clamped).
+                return StrengthRules.clownHealth(roundNumber);
             case GHAST:
                 return anchoredHealth(kind, roundNumber, 40, 170.0, 45, 210.0);
             case CHAGLUGLU:
-                return anchoredHealth(kind, roundNumber, 40, 40.0, 49, 50.0);
+                // Task-21 authoritative 20→30→40→50 at R19/R27/R40/R49.
+                return StrengthRules.chaglugluHealth(roundNumber);
             case IRON_GOLEM:
-                return anchoredHealth(kind, roundNumber, 46, 250.0, 54, 300.0, 68, 400.0);
+                // Task-21 authoritative 150→175→200→250→300→400 at the
+                // appearing rounds R31/R41/R46/R54/R68/R78 (supersedes the
+                // older partial R46 250 / R54 300 / R68 400 anchors).
+                return StrengthRules.ironGolemHealth(roundNumber);
             case MAGMA_BLOB:
                 return anchoredHealth(kind, roundNumber, 47, 250.0, 81, 260.0, 91, 270.0);
             case THE_OLD_ONE:

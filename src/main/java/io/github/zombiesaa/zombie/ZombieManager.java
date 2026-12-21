@@ -233,27 +233,50 @@ public abstract class ZombieManager extends MapRuntime {
     private final Map<UUID, Long> eyeHunterNextShotAt = new HashMap<>();
     /** Clown juggling-ball UUID -> epoch ms when the flight safety fuse detonates it. */
     private final Map<UUID, Long> clownBallDeadlines = new HashMap<>();
-    /** Short-lived Blaze ground-fire patches (visual/DoT only, never real blocks). */
+    /** Clown juggling-ball UUID -> hologram TextDisplay UUID that follows the ball. */
+    private final Map<UUID, UUID> clownBallHolograms = new HashMap<>();
+    /** Clown UUID -> epoch ms of the current throw wind-up end (0 = not winding up). */
+    private final Map<UUID, Long> clownWindupEnds = new HashMap<>();
+    /** Clown UUID -> epoch ms of its next allowed throw (real 3.5 s CD). */
+    private final Map<UUID, Long> clownNextThrowAt = new HashMap<>();
+    /** Short-lived Blaze ground-fire patches (real Fire block + player-only burn pulses). */
     private final List<BlazeGroundFire> blazeGroundFires = new ArrayList<>();
+    /** Blaze UUID -> 3-shot volley state (0.3 s apart, 5.0 s volley CD). */
+    private final Map<UUID, BlazeVolleyState> blazeVolleys = new HashMap<>();
     /** Player UUID -> epoch ms until which an otherwise unattributed fire-tick down is credited to Blaze. */
     private final Map<UUID, Long> blazeBurnAttributedUntil = new HashMap<>();
+    /** Per-zombie spawn wave context (Iron Golem Strength rows depend on R41 W2). */
+    private final Map<UUID, WaveContext> spawnWaveContext = new HashMap<>();
 
     /** One Blaze ground-fire hazard created by a fireball impact. */
     private static final class BlazeGroundFire {
         private final Location center;
         private final UUID ownerId;
         private final long expiresAt;
+        /** Fire block placed by this hazard (restored when it expires). */
+        private final BlockPos fireBlock;
         private long nextPulseAt;
-        private long nextParticleAt;
 
         private BlazeGroundFire(final Location center, final UUID ownerId, final long expiresAt,
-                                final long nextPulseAt, final long nextParticleAt) {
+                                final BlockPos fireBlock, final long nextPulseAt) {
             this.center = center.clone();
             this.ownerId = ownerId;
             this.expiresAt = expiresAt;
+            this.fireBlock = fireBlock;
             this.nextPulseAt = nextPulseAt;
-            this.nextParticleAt = nextParticleAt;
         }
+    }
+
+    /** Three-shot Blaze volley state (one in-flight volley per Blaze). */
+    private static final class BlazeVolleyState {
+        private int shotsLeft;
+        private long nextShotAt;
+        private long nextVolleyAt;
+        private UUID targetId;
+    }
+
+    /** Wave context captured at spawn for wave-sensitive Strength rows. */
+    private record WaveContext(int waveIndex, int waveAtSeconds) {
     }
 
     /** PDC owner key (String UUID) on Eye Hunter arrows. */
@@ -412,6 +435,18 @@ public abstract class ZombieManager extends MapRuntime {
     /** Height above the Giant's feet used as the melee line-of-sight origin (torso; the vanilla eye is ~8.7 blocks up). */
     private static final double GIANT_LOS_ORIGIN_HEIGHT = 2.5;
 
+    // ---------------------- task-22 Iron Golem authoritative melee (user 2026-12-21)
+    /** Iron Golem Follow Range (user): 16.0 blocks. */
+    private static final double IRON_GOLEM_FOLLOW_RANGE = 16.0;
+    /** Iron Golem melee trigger distance (user): 2.2 blocks (horizontal centre). */
+    private static final double IRON_GOLEM_ATTACK_RANGE = 2.2;
+    /** Iron Golem attack cooldown (user): 1.5 s. */
+    private static final long IRON_GOLEM_ATTACK_COOLDOWN_MILLIS = 1_500L;
+
+    // ---------------------- task-21 Charged Creeper proximity detonation
+    /** Vanilla-like creeper trigger distance: a player this close makes it detonate immediately. */
+    private static final double CHARGED_CREEPER_TRIGGER_DISTANCE = 3.0;
+
     // ------------------------------------------ MagmaCube hop walking (2026-12-20 15:5x)
     // User feedback "岩浆怪只是偶尔会跳一下 而不是以跳走路": vanilla MagmaCube AI
     // is disabled at spawn (like Slime) and tickSlimeWalking() now drives every
@@ -445,10 +480,12 @@ public abstract class ZombieManager extends MapRuntime {
     protected int rainbowVolleySequence;
 
     /**
-     * Pending shared UFO / Giant warning sounds (15× Elder Guardian curse,
-     * pitch 1.4, volume 1.0 over 170 ticks; see
-     * {@link ElderGuardianWarningSequence}). Cancelled whenever the round ends
-     * / the session is cleaned up.
+     * Pending warning-sound tasks for the current round. Task-28: two distinct
+     * sets share this list for cancellation only — UFO uses
+     * {@link ElderGuardianWarningSequence} (15× Elder Guardian curse, pitch 1.4,
+     * volume 1.0, 0..170 ticks) and Giant uses {@link GiantWarningSequence}
+     * (6× converted pitch 2.0 + cure pitch 0.5, lead 180 ticks). Cancelled
+     * whenever the round ends / the session is cleaned up.
      */
     protected final List<org.bukkit.scheduler.BukkitTask> giantWarningTasks = new ArrayList<>();
 
@@ -569,14 +606,20 @@ public abstract class ZombieManager extends MapRuntime {
         final long roundStartMillis = roundStartedAtMillis;
         // Task-39: R10+ central UFO visuals are transient per round. Clear any
         // stale UFO visual state first (selective restore only).
-        // Task-53: the R10+ opening animation plays first (3 poses x 3 passes,
-        // 4 ticks each = 36 ticks = 1.8 s, starting at round tick 0). The
-        // task-39 static anchors/curtain are laid only when the opening ends,
-        // so the two never fight over the same y=103..96 session-block
-        // positions. Warning sounds (0..170) and wave0 (200) are untouched.
+        // Task-26 revision (2026-12-21 09:2x feedback): the opening animation
+        // plays ONLY on R10 (single pass shallow -> middle -> deep = 12 ticks /
+        // 0.6 s); R11+ never replays it and instead shows the static decoded
+        // glass dome directly. R10's opening ends exactly on the dome pose and
+        // those panes are adopted as the long-term dome (no restore flicker).
+        // Warning sounds (UFO 0..170, Giant own sequence), wave0 (200) and all
+        // airdrop mechanics are untouched.
         clearUfoRoundState();
         if (UfoDropRules.isDropRound(round.number())) {
-            startUfoOpeningAnimation(round.number());
+            if (UfoOpeningAnimation.playsOpeningAnimation(round.number())) {
+                startUfoOpeningAnimation(round.number());
+            } else {
+                setupUfoVisualsForRound();
+            }
         }
         // ETA of the first wave for the HUD (all current rounds start at
         // at=10s, so without this the HUD would show "next in 1s" for 10s).
@@ -594,10 +637,11 @@ public abstract class ZombieManager extends MapRuntime {
                         atSeconds * 20L));
             }
         }
-        // Task-39 shared UFO/Giant warning: Elder Guardian curse 15-sound
-        // sequence (pitch 1.4, volume 1.0); R10+ UFO starts at tick 0, Giant
-        // waves start at max(0, waveAtTicks - 170), overlapping rounds are
-        // de-duplicated by ElderGuardianWarningSequence.planWarningStarts.
+        // Task-28 / user 2026-12-21 12:12: UFO and Giant warnings are TWO
+        // different sound sets, scheduled independently (never de-duplicated
+        // against each other). UFO = Elder Guardian 15-sound at round tick 0
+        // (R10+ only); Giant = old converted x6 + cure sequence ending on the
+        // Giant wave (waves with waveAtTicks >= 180 only).
         scheduleGiantWarnings(round);
         updateHud();
         if (session != null && session.getPhase() == GamePhase.RUNNING && session.isRoundClear()
@@ -607,41 +651,40 @@ public abstract class ZombieManager extends MapRuntime {
     }
 
     /**
-     * Task-39 shared UFO / Giant warning scheduler. The old converted/cure
-     * Giant sequence is gone; both warnings use the 15-sound Elder Guardian
-     * curse sequence ({@link ElderGuardianWarningSequence}: pitch 1.4, volume
-     * 1.0, offsets 0..170). R10+ rounds get the UFO warning at round tick 0;
-     * each wave containing a Giant proposes {@code max(0, waveAtTicks - 170)}.
-     * {@link ElderGuardianWarningSequence#planWarningStarts(boolean, int...)}
-     * de-duplicates overlapping windows (e.g. R30 wave0 Giant + R10+ UFO
-     * warning) so a round never plays two overlapping sequences. Tasks are
-     * generation-guarded and cancelled on round end / cleanup.
+     * Task-28: independent UFO and Giant warning schedulers (user 2026-12-21
+     * 12:12 "UFO和巨人的声音不是同一套").
+     *
+     * <ul>
+     *   <li><b>UFO</b> (R10+ every round): {@link ElderGuardianWarningSequence}
+     *       — {@code entity.elder_guardian.curse}, pitch 1.4, volume 1.0, 15
+     *       sounds at offsets 0..170, starting at round tick 0. With wave0 at
+     *       200 ticks the sequence is done at 170 and 30 ticks stay silent.</li>
+     *   <li><b>Giant</b>: the original {@link GiantWarningSequence} —
+     *       {@code entity.zombie_villager.converted} ×6 at pitch 2.0
+     *       (0/20/40/80/100/120) plus {@code zombie_villager.cure} at pitch 0.5
+     *       (+180 = spawn moment). Only waves with {@code waveAtTicks >= 180}
+     *       can carry the full 9 s lead; earlier waves are skipped. One warning
+     *       per qualifying Giant wave.</li>
+     * </ul>
+     *
+     * <p>The two sets are scheduled side by side without any cross-deduplication;
+     * both use {@link #giantWarningTasks} so round end / cleanup cancels
+     * everything, and every task is generation-guarded.</p>
      */
     protected void scheduleGiantWarnings(final RoundDefinition round) {
         cancelGiantWarnings();
         if (round == null || session == null || session.getPhase() != GamePhase.RUNNING) {
             return;
         }
-        final List<Integer> giantTriggers = new ArrayList<>();
-        for (final io.github.zombiesaa.map.WaveDefinition wave : round.waves()) {
-            for (final ZombieKind kind : wave.zombies().keySet()) {
-                if (isGiantKind(kind)) {
-                    giantTriggers.add(wave.atSeconds() * 20);
-                    break;
-                }
-            }
-        }
-        final int[] giantArray = giantTriggers.stream().mapToInt(Integer::intValue).toArray();
-        final List<Integer> starts = ElderGuardianWarningSequence.planWarningStarts(
-                UfoDropRules.isDropRound(round.number()), giantArray);
         final int generation = waveGeneration;
-        for (final int start : starts) {
+        // ---- UFO warning (R10+ only) ----
+        for (final int start : ElderGuardianWarningSequence.planUfoWarningStarts(round.number())) {
             for (final int offset : ElderGuardianWarningSequence.offsets()) {
                 final int delay = start + offset;
                 if (delay <= 0) {
                     // Tick 0 sound is played synchronously at round start so
                     // R10's first play is exactly t=0 (not next-tick delay).
-                    playGiantWarningSound();
+                    playUfoWarningSound();
                     continue;
                 }
                 giantWarningTasks.add(Bukkit.getScheduler().runTaskLater(plugin, () -> {
@@ -649,22 +692,83 @@ public abstract class ZombieManager extends MapRuntime {
                             || session.getPhase() != GamePhase.RUNNING) {
                         return;
                     }
-                    playGiantWarningSound();
+                    playUfoWarningSound();
                 }, delay));
+            }
+        }
+        // ---- Giant warning (independent old converted/cure sequence) ----
+        for (final io.github.zombiesaa.map.WaveDefinition wave : round.waves()) {
+            boolean hasGiant = false;
+            for (final ZombieKind kind : wave.zombies().keySet()) {
+                if (isGiantKind(kind)) {
+                    hasGiant = true;
+                    break;
+                }
+            }
+            if (!hasGiant) {
+                continue;
+            }
+            final int waveAtTicks = wave.atSeconds() * 20;
+            if (!GiantWarningSequence.fits(waveAtTicks)) {
+                continue;
+            }
+            final int startDelay = GiantWarningSequence.startDelayTicks(waveAtTicks);
+            for (final int offset : GiantWarningSequence.convertedOffsets()) {
+                final int delay = startDelay + offset;
+                if (delay <= 0) {
+                    playGiantConvertedSound();
+                    continue;
+                }
+                giantWarningTasks.add(Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                    if (generation != waveGeneration || session == null
+                            || session.getPhase() != GamePhase.RUNNING) {
+                        return;
+                    }
+                    playGiantConvertedSound();
+                }, delay));
+            }
+            final int cureDelay = startDelay + GiantWarningSequence.CURE_OFFSET_TICKS;
+            if (cureDelay <= 0) {
+                playGiantCureSound();
+            } else {
+                giantWarningTasks.add(Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                    if (generation != waveGeneration || session == null
+                            || session.getPhase() != GamePhase.RUNNING) {
+                        return;
+                    }
+                    playGiantCureSound();
+                }, cureDelay));
             }
         }
     }
 
-    /** Plays one shared Elder Guardian curse warning sound at every participant's own position. */
-    private void playGiantWarningSound() {
+    /** Plays one UFO warning sound (Elder Guardian curse, pitch 1.4) at every participant's own position. */
+    private void playUfoWarningSound() {
+        playWarningSound(Sound.ENTITY_ELDER_GUARDIAN_CURSE,
+                ElderGuardianWarningSequence.VOLUME, ElderGuardianWarningSequence.PITCH);
+    }
+
+    /** Plays one Giant {@code converted} warning sound (pitch 2.0) at every participant. */
+    private void playGiantConvertedSound() {
+        playWarningSound(Sound.ENTITY_ZOMBIE_VILLAGER_CONVERTED,
+                GiantWarningSequence.VOLUME, GiantWarningSequence.CONVERTED_PITCH);
+    }
+
+    /** Plays the Giant {@code cure} warning sound (pitch 0.5) at every participant. */
+    private void playGiantCureSound() {
+        playWarningSound(Sound.ENTITY_ZOMBIE_VILLAGER_CURE,
+                GiantWarningSequence.VOLUME, GiantWarningSequence.CURE_PITCH);
+    }
+
+    /** Per-player warning playback at the player's own position (always audible). */
+    private void playWarningSound(final Sound sound, final float volume, final float pitch) {
         if (session == null || session.getPhase() != GamePhase.RUNNING) {
             return;
         }
         for (final GamePlayer gp : session.getPlayers()) {
             final Player player = Bukkit.getPlayer(gp.getUuid());
             if (player != null && player.isOnline()) {
-                player.playSound(player.getLocation(), Sound.ENTITY_ELDER_GUARDIAN_CURSE,
-                        ElderGuardianWarningSequence.VOLUME, ElderGuardianWarningSequence.PITCH);
+                player.playSound(player.getLocation(), sound, volume, pitch);
             }
         }
     }
@@ -1347,16 +1451,25 @@ public abstract class ZombieManager extends MapRuntime {
                 location.getX(), location.getY(), location.getZ()));
     }
 
-    /** A clear landing column (solid floor at y=71, air at y=72 and y=73) under the central UFO, or null. */
+    /**
+     * A clear landing column under the central UFO, or null.
+     *
+     * <p>Task-21 fix for "史莱姆 R10+ 空投卡在玻璃柱/不会动": the previous check
+     * only looked at y=72..73, so a column whose drop path or landing spot was
+     * blocked by the UFO glass curtain / dome still passed and the monster
+     * landed inside a glass block. The whole descent now has to be clear:
+     * solid floor at y=71 plus <b>air from y=72 up to the spawn height
+     * {@link #UFO_DROP_Y}</b> (101). This is generic: any placed UFO glass /
+     * dome block in the column excludes it, independent of how the visuals are
+     * implemented.</p>
+     */
     private int[] pickUfoLandingSpot() {
         final List<int[]> spots = new ArrayList<>();
         for (int x = UFO_LAND_X_MIN; x <= UFO_LAND_X_MAX; x++) {
             for (int z = UFO_LAND_Z_MIN; z <= UFO_LAND_Z_MAX; z++) {
                 final Block floor = activeWorld.getBlockAt(x, UFO_LAND_FLOOR_Y, z);
-                final Block feet = activeWorld.getBlockAt(x, UFO_LAND_FLOOR_Y + 1, z);
-                final Block head = activeWorld.getBlockAt(x, UFO_LAND_FLOOR_Y + 2, z);
                 if (floor.getType().isSolid() && !floor.getType().isAir()
-                        && feet.getType().isAir() && head.getType().isAir()) {
+                        && isClearUfoDropColumn(x, z)) {
                     spots.add(new int[] {x, z});
                 }
             }
@@ -1365,6 +1478,20 @@ public abstract class ZombieManager extends MapRuntime {
             return null;
         }
         return spots.get(ThreadLocalRandom.current().nextInt(spots.size()));
+    }
+
+    /** True when every block from y=72 through the UFO spawn height is air. */
+    private boolean isClearUfoDropColumn(final int x, final int z) {
+        if (activeWorld == null) {
+            return false;
+        }
+        final int top = (int) Math.floor(UFO_DROP_Y);
+        for (int y = UFO_LAND_FLOOR_Y + 1; y <= top; y++) {
+            if (!activeWorld.getBlockAt(x, y, z).getType().isAir()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** Original FALL_DAMAGE_MULTIPLIER base -> 0 for an ordinary (non-Sentinel) UFO drop. */
@@ -1456,11 +1583,15 @@ public abstract class ZombieManager extends MapRuntime {
     }
 
     /**
-     * R10+ round UFO visuals (task-39): eight smooth_stone anchors at y=104
-     * (four corners ±3,9/15 + four edge midpoints ±4,12 and 0,8/16) and the
-     * lime stained-glass pane curtain hanging for the default 8 layers
-     * (y=103..96; top 100%, middle ~60%, bottom ~30% of the eight anchor
-     * columns). Every changed block goes through setSessionBlock and is
+     * R10+ static UFO visual (task-39 geometry + task-26 real dome): the eight
+     * {@code smooth_stone} anchors at y=104 (four corners ±3,9/15 + four edge
+     * midpoints ±4,12 and 0,8/16) plus the <b>decoded glass dome</b>
+     * ({@link UfoVisualRules#domePanes()}, 155 lime panes at world x -4..4 /
+     * y 97..103 / z 8..16, each with its decoded connection state). This
+     * replaces the old 43-pane 8-column pillar curtain (“一个shit” feedback) and
+     * is used directly on every R11+ round (no animation) and as the take-over
+     * target after R10's opening. Every changed block goes through
+     * {@link #setUfoVisualBlock} (setSessionBlock + own position set) and is
      * tracked in {@link #ufoVisualBlocks} for selective restore only.
      */
     private void setupUfoVisualsForRound() {
@@ -1468,6 +1599,31 @@ public abstract class ZombieManager extends MapRuntime {
             return;
         }
         clearUfoVisuals();
+        final int stones = placeUfoAnchors();
+        int panes = 0;
+        for (final UfoVisualRules.DomePane pane : UfoVisualRules.domePanes()) {
+            final Block block = activeWorld.getBlockAt(pane.x(), pane.y(), pane.z());
+            final BlockData paneData = Bukkit.createBlockData(pane.state());
+            if (block.getBlockData().equals(paneData)) {
+                ufoActivePanes.add(pane.pane());
+                panes++;
+            } else if (block.getType().isAir() && setUfoVisualBlock(block, paneData)) {
+                ufoActivePanes.add(pane.pane());
+                panes++;
+            }
+        }
+        plugin.getLogger().fine("[ufo] dome visual active for round "
+                + (session == null ? "?" : session.getRound()) + ": anchors=" + stones
+                + " domePanes=" + panes + "/" + UfoVisualRules.DOME_PANE_COUNT
+                + " (decoded r10dymaticopen dome, R10+ long-term visual)");
+    }
+
+    /**
+     * Places the eight task-39 {@code smooth_stone} anchors at y=104 through
+     * {@link #setUfoVisualBlock} and returns how many are present. Anchors sit
+     * above the dome box, so they never collide with a pane.
+     */
+    private int placeUfoAnchors() {
         final BlockData stoneData = Material.SMOOTH_STONE.createBlockData();
         int stones = 0;
         for (final UfoVisualRules.Point point : UfoVisualRules.smoothStonePositions()) {
@@ -1478,21 +1634,7 @@ public abstract class ZombieManager extends MapRuntime {
                 stones++;
             }
         }
-        final BlockData paneData = Material.LIME_STAINED_GLASS_PANE.createBlockData();
-        int panes = 0;
-        for (final UfoVisualRules.Pane pane : UfoVisualRules.defaultPanePositions()) {
-            final Block block = activeWorld.getBlockAt(pane.x(), pane.y(), pane.z());
-            if (block.getType() == Material.LIME_STAINED_GLASS_PANE) {
-                ufoActivePanes.add(pane);
-                panes++;
-            } else if (block.getType().isAir() && setUfoVisualBlock(block, paneData)) {
-                ufoActivePanes.add(pane);
-                panes++;
-            }
-        }
-        plugin.getLogger().fine("[ufo] visuals active for round "
-                + (session == null ? "?" : session.getRound()) + ": anchors=" + stones
-                + " panes=" + panes + " beamHeight=" + UfoVisualRules.BEAM_HEIGHT_DEFAULT);
+        return stones;
     }
 
     /** Restores only this round's UFO blocks via MapRuntime selective rollback and clears particle positions. */
@@ -1505,12 +1647,13 @@ public abstract class ZombieManager extends MapRuntime {
     }
 
     /**
-     * Clears all transient UFO state (task-53 opening animation, task-39 static
-     * visuals, tags, fall protection, Slow Falling) for a round boundary
-     * (round clear, jump/skip, game over, abort, cleanup, new round). Both
-     * block layers restore only their own recorded positions through
-     * {@code restoreSessionBlocks}; the global {@code restoreBlocks()} is
-     * never used here.
+     * Clears all transient UFO state (task-26 R10 opening animation, task-39/
+     * task-26 static dome + anchors, tags, fall protection, Slow Falling) for a
+     * round boundary (round clear, jump/skip, game over, abort, cleanup, new
+     * round). Both block layers restore only their own recorded positions
+     * through {@code restoreSessionBlocks} (the opening set and the static
+     * visual set, which includes adopted R10 dome panes); the global
+     * {@code restoreBlocks()} is never used here.
      */
     private void clearUfoRoundState() {
         clearUfoOpeningAnimation();
@@ -1562,49 +1705,47 @@ public abstract class ZombieManager extends MapRuntime {
         }
     }
 
-    // ------------------------------------------------ task-53 opening animation
+    // ------------------------------------------ task-26 R10 opening animation
 
     /**
-     * Task-18 / task-53: starts the R10+ "UFO opening" animation at round start.
+     * Task-26: plays the one-off R10 "UFO opening" at round start.
      *
-     * <p>Decoded from {@code r10dymaticopen.schem}: three poses (deep → middle →
-     * shallow) played 3 passes at 4 ticks each = 36 ticks = 1.8 s
-     * ({@link UfoOpeningAnimation#defaultSchedule()}). The animation places
-     * only the 279 lime stained-glass panes of
-     * {@link UfoOpeningAnimation#animatedBlocks()} (never the three red_wool
-     * markers, never the static iron-trapdoor rim), each via
-     * {@code MapRuntime.setSessionBlock} and tracked in
-     * {@link #ufoOpeningBlocks} so it can be rolled back selectively.</p>
+     * <p>Only R10 reaches this method ({@link #spawnRound} gates on
+     * {@link UfoOpeningAnimation#playsOpeningAnimation(int)}); R11+ places the
+     * static dome directly. Decoded from {@code r10dymaticopen.schem}: a single
+     * pass shallow → middle → deep, 4 ticks per pose = 12 ticks = 0.6 s
+     * ({@link UfoOpeningAnimation#openingSchedule()}), ending exactly on the
+     * long-term dome pose (frame 0). Only lime stained-glass panes are placed
+     * (never the three red_wool markers, never the static iron-trapdoor rim),
+     * each via {@code MapRuntime.setSessionBlock} and tracked in
+     * {@link #ufoOpeningBlocks} for selective rollback.</p>
      *
-     * <p>Timing contract with task-39 (deliberately not touched here): the
-     * shared Elder Guardian warning sounds stay on round ticks 0..170
-     * ({@link ElderGuardianWarningSequence}, scheduled by
-     * {@link #scheduleGiantWarnings(RoundDefinition)} in {@code spawnRound}),
-     * wave0 of R10+ keeps its configured time (200 ticks for R10; 30 ticks of
-     * silence after the warning), and the opening ends at tick 36 — 164 ticks
-     * before wave0. The static task-39 anchors/curtain
-     * ({@link #setupUfoVisualsForRound()}) are placed only when this opening
-     * finishes: both layers use the same y=103 pane layer and session block
-     * journal, so running them concurrently would conflict.</p>
+     * <p>The 8 smooth_stone anchors are placed when the opening finishes (they
+     * would be hidden by nothing during the 0.6 s animation). Warning-timing
+     * contract untouched: the UFO Elder Guardian sequence stays on ticks 0..170
+     * (Giant uses its own converted/cure sequence), wave0 of R10 keeps its 200
+     * ticks (30 of silence after the warning); the 12-tick opening leaves 188
+     * ticks before wave0.</p>
      */
     private void startUfoOpeningAnimation(final int roundNumber) {
         clearUfoOpeningAnimation();
         if (session == null || activeWorld == null || cleaningUp
                 || session.getPhase() != GamePhase.RUNNING
-                || !UfoDropRules.isDropRound(roundNumber)) {
+                || !UfoDropRules.isDropRound(roundNumber)
+                || !UfoOpeningAnimation.playsOpeningAnimation(roundNumber)) {
             return;
         }
-        final List<UfoOpeningAnimation.Step> schedule = UfoOpeningAnimation.defaultSchedule();
+        final List<UfoOpeningAnimation.Step> schedule = UfoOpeningAnimation.openingSchedule();
         final int token = ++ufoOpeningSequence;
         ufoOpeningRound = roundNumber;
         ufoOpeningElapsedTicks = 0;
         applyUfoOpeningFrame(UfoOpeningAnimation.frameAtTick(schedule, 0L));
         plugin.getLogger().fine("[ufo] opening animation started for round " + roundNumber
-                + ": poses=" + UfoOpeningAnimation.FRAME_COUNT + " passes="
-                + UfoOpeningAnimation.DEFAULT_PASSES + " ticks/pose="
-                + UfoOpeningAnimation.DEFAULT_TICKS_PER_FRAME + " total="
-                + UfoOpeningAnimation.defaultTotalTicks() + "t frame0Panes="
-                + UfoOpeningAnimation.frame(0).glassPanes().size());
+                + ": poses=" + UfoOpeningAnimation.OPENING_SEQUENCE_FRAMES.length
+                + " (shallow->middle->deep) ticks/pose="
+                + UfoOpeningAnimation.OPENING_TICKS_PER_FRAME + " total="
+                + UfoOpeningAnimation.openingTotalTicks() + "t (R10 only) domePanes="
+                + UfoOpeningAnimation.DOME_PANE_COUNT);
         ufoOpeningTask = Bukkit.getScheduler().runTaskTimer(plugin, () -> {
             if (token != ufoOpeningSequence) {
                 return; // superseded or cancelled by a round boundary
@@ -1688,23 +1829,62 @@ public abstract class ZombieManager extends MapRuntime {
     }
 
     /**
-     * Task-53: the opening animation reached its last tick (round tick 36).
-     * Restores the animation's own panes first, then lets task-39's static
-     * anchors + lime curtain take over for the rest of the round
-     * ({@link #setupUfoVisualsForRound()}). Does nothing if the session/round
-     * changed in between (the boundary cleanup already restored everything).
+     * Task-26: the R10 opening reached its last tick (round tick 12). The
+     * final pose is already the long-term dome pose, so instead of restoring it
+     * and re-placing the same 155 panes (which would flicker), the animation's
+     * panes are <b>adopted</b> as the static dome: ownership moves from
+     * {@link #ufoOpeningBlocks} to {@link #ufoVisualBlocks}, the particle list
+     * switches to the dome positions and the 8 smooth_stone anchors are placed.
+     * If the last frame is not the dome pose (defensive), the animation is
+     * rolled back and {@link #setupUfoVisualsForRound()} places the dome
+     * normally. Does nothing if the session/round changed in between.
      */
     private void finishUfoOpeningAnimation() {
         final int roundNumber = ufoOpeningRound;
         final int elapsed = ufoOpeningElapsedTicks;
-        clearUfoOpeningAnimation();
+        final int frame = ufoOpeningFrame;
         if (session == null || cleaningUp || session.getPhase() != GamePhase.RUNNING
                 || session.getRound() != roundNumber || !UfoDropRules.isDropRound(roundNumber)) {
+            clearUfoOpeningAnimation();
             return;
         }
-        setupUfoVisualsForRound();
-        plugin.getLogger().fine("[ufo] opening animation finished at tick " + elapsed
-                + "; task-39 static anchors/curtain active for round " + roundNumber);
+        if (frame != UfoOpeningAnimation.DOME_FRAME_INDEX) {
+            clearUfoOpeningAnimation();
+            setupUfoVisualsForRound();
+            plugin.getLogger().fine("[ufo] opening finished at tick " + elapsed
+                    + " from non-dome pose " + frame + "; dome re-placed for round " + roundNumber);
+            return;
+        }
+        adoptUfoOpeningDomeAsStatic();
+        final int stones = placeUfoAnchors();
+        plugin.getLogger().fine("[ufo] opening finished at tick " + elapsed
+                + "; adopted " + ufoVisualBlocks.size() + " dome blocks as the R10+ static visual"
+                + " (anchors=" + stones + ")");
+    }
+
+    /**
+     * Task-26: turns the opening's final dome panes into the static R10+ dome
+     * without restoring/replacing them. Cancels the task, transfers the owned
+     * positions to {@link #ufoVisualBlocks} (so round-end cleanup restores
+     * exactly these blocks) and rebuilds the particle list from
+     * {@link UfoVisualRules#domePanePositions()}.
+     */
+    private void adoptUfoOpeningDomeAsStatic() {
+        endUfoOpeningTask();
+        ufoVisualBlocks.addAll(ufoOpeningBlocks);
+        ufoOpeningBlocks.clear();
+        ufoActivePanes.clear();
+        ufoActivePanes.addAll(UfoVisualRules.domePanePositions());
+        ufoOpeningFrame = -1;
+        ufoOpeningElapsedTicks = 0;
+        ufoOpeningRound = -1;
+    }
+
+    /** Cancels the opening task and bumps the token, WITHOUT restoring any block. */
+    private void endUfoOpeningTask() {
+        ufoOpeningSequence++;
+        cancelTask(ufoOpeningTask);
+        ufoOpeningTask = null;
     }
 
     /**
@@ -1717,9 +1897,7 @@ public abstract class ZombieManager extends MapRuntime {
      * abort / cleanup / next round all roll the animation back.
      */
     private void clearUfoOpeningAnimation() {
-        ufoOpeningSequence++;
-        cancelTask(ufoOpeningTask);
-        ufoOpeningTask = null;
+        endUfoOpeningTask();
         final Set<BlockPos> stale = new HashSet<>(ufoOpeningBlocks);
         if (!stale.isEmpty() && activeWorld != null) {
             restoreSessionBlocks(stale);
@@ -1840,6 +2018,12 @@ public abstract class ZombieManager extends MapRuntime {
                         : ZombieRoundStats.movementSpeed(kind, round,
                                 spawningWaveIndex, spawningWaveAtSeconds));
             }
+            if (kind == ZombieKind.IRON_GOLEM) {
+                // Task-22: Strength rows are wave-sensitive (R41 W2), so keep
+                // the spawn wave context for the manual melee damage lookup.
+                spawnWaveContext.put(living.getUniqueId(),
+                        new WaveContext(spawningWaveIndex, spawningWaveAtSeconds));
+            }
             // Mega Magma stage-1 king carries the documented 90 armour cap; the
             // smaller stages get (Size+1)×3 (set when their split children spawn).
             // G-07 (2026-12-20): the vanilla ARMOR attribute cannot express more
@@ -1918,7 +2102,10 @@ public abstract class ZombieManager extends MapRuntime {
             if (isGiantKind(kind) || kind == ZombieKind.IRON_GOLEM) {
                 final AttributeInstance followRange = living.getAttribute(Attribute.FOLLOW_RANGE);
                 if (followRange != null) {
-                    followRange.setBaseValue(HEAVY_CHASE_RANGE);
+                    // Task-22 authoritative Iron Golem Follow Range = 16.0; the
+                    // Giants keep their 64-block heavy chase range.
+                    followRange.setBaseValue(isGiantKind(kind)
+                            ? HEAVY_CHASE_RANGE : IRON_GOLEM_FOLLOW_RANGE);
                 }
             }
             if (living instanceof org.bukkit.entity.Ghast ghast) {
@@ -2037,19 +2224,16 @@ public abstract class ZombieManager extends MapRuntime {
                 ghast.setAware(false);
                 ghast.setTarget(null);
             }
-            if (living instanceof org.bukkit.entity.Blaze blaze) {
-                // 2026-12-20 task-51: Blaze is a fixed turret (no moving/hover
-                // drift). Its AI is disabled just below. Task-35's Blaze
-                // fireball path is PENDING_AUTHORITY and OFF by default, so
-                // tickSpecialMobs() currently schedules no Blaze fireballs.
-                blaze.setGravity(false);
-            }
+            // Task-21 (user 2026-12-21): Blaze behaves like a vanilla Blaze.
+            // Gravity/AI/movement/hover stay enabled and a window spawn walks
+            // itself out; it is no longer in isStationaryKind, so the generic
+            // stationary block below never touches it.
             if (ZombieRoundStats.isStationaryKind(kind) && living instanceof Mob mob) {
-                // 2026-12-20 task-51 stationary kinds: Ghast (hovering statue),
-                // Blaze (fixed turret), Mega Blob (arena-centre king) and World
-                // Ender (R101 boss) never self-move. Disable AI / awareness /
-                // target here; maintainZombies() and tickSlimeWalking() also
-                // skip their navigation, board-breaking and cube-walk drivers.
+                // Stationary kinds: Ghast (hovering statue), Mega Blob
+                // (arena-centre king) and World Ender (R101 boss) never
+                // self-move. Disable AI / awareness / target here;
+                // maintainZombies() and tickSlimeWalking() also skip their
+                // navigation, board-breaking and cube-walk drivers.
                 // HP, armour, hit-taking, death and special schedulers remain.
                 mob.setAI(false);
                 mob.setAware(false);
@@ -2584,6 +2768,7 @@ public abstract class ZombieManager extends MapRuntime {
                 burnUntil.remove(id);
                 zombieNavNext.remove(id);
                 giantNextAttackAt.remove(id);
+                spawnWaveContext.remove(id);
                 cubeNextGrowAt.remove(id);
                 cubeGrowAttempts.remove(id);
                 megaChainCubes.remove(id);
@@ -2650,6 +2835,24 @@ public abstract class ZombieManager extends MapRuntime {
                         plugin.getLogger().fine("[cube] roof cube "
                                 + entry.getValue().kind().id() + " at " + cubeLoc
                                 + " (openSky=" + openSky + ") has no street fallback");
+                    }
+                }
+                // Task-21 "史莱姆卡住不会动" safety net: a cube that landed
+                // inside a solid block (e.g. the UFO glass curtain/dome) can
+                // never move. Relocate it once to a validated street column.
+                if (!cubeRoofCorrected.contains(id)
+                        && (entity.isOnGround() || isUfoDropEntity(entity))
+                        && !entity.getLocation().getBlock().getType().isAir()) {
+                    cubeRoofCorrected.add(id);
+                    Location rescued = activeMap == null ? null : pickGiantSpawnLocation();
+                    if (rescued != null) {
+                        rescued = findCubeSpace(rescued, roofCubeSize, false);
+                    }
+                    if (rescued != null) {
+                        entity.teleport(rescued);
+                        plugin.getLogger().fine("[cube] rescued a stuck cube "
+                                + entry.getValue().kind().id() + " from inside a block at "
+                                + cubeLoc + " to " + rescued);
                     }
                 }
             }
@@ -2744,7 +2947,8 @@ public abstract class ZombieManager extends MapRuntime {
             if (isGiantKind(chaserKind) || chaserKind == ZombieKind.IRON_GOLEM) {
                 if (entity instanceof org.bukkit.entity.Mob mob) {
                     final Location chaseLoc = entity.getLocation();
-                    final Player chase = nearestAlivePlayerWithin(chaseLoc, HEAVY_CHASE_RANGE);
+                    final Player chase = nearestAlivePlayerWithin(chaseLoc,
+                            isGiantKind(chaserKind) ? HEAVY_CHASE_RANGE : IRON_GOLEM_FOLLOW_RANGE);
                     if (chase == null) {
                         // Nobody inside HEAVY_CHASE_RANGE: drop the target and hold.
                         if (mob.getTarget() != null) {
@@ -2941,15 +3145,17 @@ public abstract class ZombieManager extends MapRuntime {
      * Giants their walk + melee.</p>
      *
      * <ul>
-     *   <li><b>Iron Golem</b> — vanilla AI is kept. Its {@code MeleeAttackGoal}
-     *       (speed 1.0, follow-target) and {@code MoveTowardsTargetGoal} chase
-     *       and hit {@code mob.getTarget()}; {@code ATTACK_DAMAGE} is set to
-     *       {@link ZombieRoundStats#IRON_GOLEM_MELEE_DAMAGE} (8.0 independent
-     *       melee; the xAlign Attack Power column is 0.0) at spawn and its
-     *       {@code canAttack} allows players (playerCreated=false). Only the
-     *       target is forced here every tick, because the vanilla
-     *       {@code NearestAttackableTargetGoal<Mob>} would otherwise switch
-     *       the target to a nearby hostile mob. No manual golem melee.</li>
+     *   <li><b>Iron Golem</b> — task-22: vanilla chase AI is kept (Follow Range
+     *       16.0), but the hit itself is manual so the authoritative numbers
+     *       apply exactly: 2.2-block reach, 1.5 s cooldown, damage
+     *       {@code max(1.0, Strength/100)} = 1.0–2.0 HP
+     *       ({@link StrengthRules#ironGolemMeleeDamage(int, int, int)}) and
+     *       knockback Vy 0.8 / Vxz 0.4 blocks/tick. The {@code ATTACK_DAMAGE}
+     *       attribute stays 0.0 (xAlign Attack Power 0.0), so the vanilla
+     *       MeleeAttackGoal cannot duplicate the hit. The target is forced here
+     *       every tick because the vanilla
+     *       {@code NearestAttackableTargetGoal<Mob>} would otherwise switch the
+     *       target to a nearby hostile mob.</li>
      *   <li><b>Giant</b> — vanilla {@code Giant} / {@code Monster} register no
      *       goals at all, so {@code setTarget} alone never attacks. When the
      *       navigation has a path (from {@code maintainZombies}'s 500 ms
@@ -3001,7 +3207,10 @@ public abstract class ZombieManager extends MapRuntime {
                 continue;
             }
             final Location from = entity.getLocation();
-            final Player target = nearestAlivePlayerWithin(from, HEAVY_CHASE_RANGE);
+            // Task-22: Iron Golem Follow Range is the authoritative 16.0 (the
+            // Giants keep the 64-block heavy chase range).
+            final Player target = nearestAlivePlayerWithin(from,
+                    giant ? HEAVY_CHASE_RANGE : IRON_GOLEM_FOLLOW_RANGE);
             if (target == null) {
                 // No living participant within HEAVY_CHASE_RANGE: drop the target
                 // and hold position (no path, no direct drive).
@@ -3021,8 +3230,43 @@ public abstract class ZombieManager extends MapRuntime {
                 mob.setTarget(target);
             }
             if (!giant) {
-                // Iron Golem: vanilla MeleeAttackGoal / MoveTowardsTargetGoal do
-                // the chasing and the table's melee on mob.getTarget().
+                // ---- Task-22 Iron Golem manual melee ----
+                // Vanilla chase movement stays enabled (MeleeAttackGoal /
+                // MoveTowardsTargetGoal); the hit itself is manual so the real
+                // 2.2-block reach, 1.5 s cooldown, max(1.0, Strength/100) damage
+                // and the authoritative Vy 0.8 / Vxz 0.4 knockback apply exactly.
+                if (!entity.isOnGround()) {
+                    continue;
+                }
+                final double horizontalSq = horizontalDistanceSquared(from, target.getLocation());
+                if (horizontalSq > IRON_GOLEM_ATTACK_RANGE * IRON_GOLEM_ATTACK_RANGE) {
+                    continue;
+                }
+                if (!giantMeleeLineOfSight(entity, target)) {
+                    continue;
+                }
+                final long next = giantNextAttackAt.getOrDefault(entity.getUniqueId(), 0L);
+                if (now < next) {
+                    continue;
+                }
+                final WaveContext context = spawnWaveContext.get(entity.getUniqueId());
+                final double damage = StrengthRules.ironGolemMeleeDamage(
+                        session.getRound(),
+                        context == null ? -1 : context.waveIndex(),
+                        context == null ? -1 : context.waveAtSeconds());
+                giantNextAttackAt.put(entity.getUniqueId(),
+                        now + IRON_GOLEM_ATTACK_COOLDOWN_MILLIS);
+                target.damage(damage, entity);
+                if (session != null && session.getPhase() == GamePhase.RUNNING
+                        && target.isOnline() && !target.isDead()
+                        && target.getGameMode() != GameMode.SPECTATOR
+                        && target.getWorld() == entity.getWorld()) {
+                    final HeavyMobRules.Velocity pushed = HeavyMobRules.ironGolemKnockbackVelocity(
+                            target.getX() - from.getX(), target.getZ() - from.getZ());
+                    if (pushed.y() != 0.0) {
+                        target.setVelocity(new Vector(pushed.x(), pushed.y(), pushed.z()));
+                    }
+                }
                 continue;
             }
             // ---- Giant: manual horizontal drive when navigation has no path ----
@@ -3186,6 +3430,7 @@ public abstract class ZombieManager extends MapRuntime {
         pendingArmorBypass.clear();
         zombieNavNext.clear();
         giantNextAttackAt.clear();
+        spawnWaveContext.clear();
         cubeNextGrowAt.clear();
         cubeGrowAttempts.clear();
         megaChainCubes.clear();
@@ -3345,6 +3590,7 @@ public abstract class ZombieManager extends MapRuntime {
         nextWindowBreak.remove(entityId);
         burnUntil.remove(entityId);
         giantNextAttackAt.remove(entityId);
+        spawnWaveContext.remove(entityId);
         cubeNextGrowAt.remove(entityId);
         cubeGrowAttempts.remove(entityId);
         fixedMagmaCubes.remove(entityId);
@@ -4127,13 +4373,23 @@ public abstract class ZombieManager extends MapRuntime {
      */
     private void clearMobRangedState(final UUID id, final ZombieKind kind) {
         specialMobNextAt.remove(id);
+        spawnWaveContext.remove(id);
+        clownWindupEnds.remove(id);
+        clownNextThrowAt.remove(id);
+        blazeVolleys.remove(id);
         if (kind == ZombieKind.EYE_HUNTER) {
             eyeHunterSeeTicks.remove(id);
             eyeHunterNextShotAt.remove(id);
             removeTaggedProjectiles(mobArrowKey, id);
         } else if (kind == ZombieKind.BLAZE) {
             removeTaggedProjectiles(blazeFireballKey, id);
+            for (final BlazeGroundFire fire : new ArrayList<>(blazeGroundFires)) {
+                if (id.equals(fire.ownerId)) {
+                    restoreBlazeFireBlock(fire);
+                }
+            }
             blazeGroundFires.removeIf(fire -> id.equals(fire.ownerId));
+            blazeBurnAttributedUntil.clear();
         } else if (kind == ZombieKind.CLOWN) {
             removeClownBallsOwnedBy(id);
         }
@@ -4148,6 +4404,29 @@ public abstract class ZombieManager extends MapRuntime {
         return pdc.has(mobArrowKey, PersistentDataType.STRING)
                 || pdc.has(blazeFireballKey, PersistentDataType.STRING)
                 || pdc.has(clownBallKey, PersistentDataType.STRING);
+    }
+
+    /**
+     * Task-21: true for a warp-native Blaze {@code SmallFireball} fired by a
+     * tracked Blaze that is NOT one of our tagged fireballs. The vanilla Blaze
+     * AI keeps its movement/hover (user: behaves like a vanilla Blaze) but its
+     * own fireball attack must be cancelled so only the authoritative 3-shot
+     * volley damages players.
+     */
+    public boolean shouldCancelVanillaBlazeProjectile(final Projectile projectile) {
+        if (!(projectile instanceof org.bukkit.entity.SmallFireball smallFireball)) {
+            return false;
+        }
+        if (smallFireball.getPersistentDataContainer()
+                .has(blazeFireballKey, PersistentDataType.STRING)) {
+            return false;
+        }
+        final ProjectileSource source = smallFireball.getShooter();
+        if (!(source instanceof LivingEntity living)) {
+            return false;
+        }
+        final TrackedZombie tracked = zombies.get(living.getUniqueId());
+        return tracked != null && tracked.kind() == ZombieKind.BLAZE;
     }
 
     /** True when {@code entity} is a tracked Eye Hunter whose vanilla bow shots are replaced by our arrow scheduler. */
@@ -4166,6 +4445,11 @@ public abstract class ZombieManager extends MapRuntime {
         }
         if (projectile.getPersistentDataContainer().has(clownBallKey, PersistentDataType.STRING)) {
             explodeClownBall(projectile);
+        } else if (projectile.getPersistentDataContainer()
+                .has(blazeFireballKey, PersistentDataType.STRING)) {
+            // Task-21: a Blaze fireball landing starts the 4 s ground fire at
+            // the first solid floor (deduplicated with the damage bridge).
+            igniteBlazeGround(projectile.getLocation().clone(), blazeOwnerIdOf(projectile));
         }
     }
 
@@ -4209,10 +4493,67 @@ public abstract class ZombieManager extends MapRuntime {
             return;
         }
         if (pdc.has(blazeFireballKey, PersistentDataType.STRING)) {
-            // The controlled explosion (handleExplosionPrime -> detonateBlazeFireball)
-            // is the only damage source for a Blaze fireball.
-            event.setCancelled(true);
+            // Task-21: authoritative Blaze fireball direct hit = 18.0 HP.
+            // Overwrite the event damage in place (killer attribution stays the
+            // fireball's causing entity = the tracked Blaze) and start the 4 s
+            // ground fire at the impact point.
+            event.setDamage(FireballRules.blazeFireballDamage());
+            igniteBlazeGround(projectile.getLocation().clone(), blazeOwnerIdOf(projectile));
         }
+    }
+
+    /** Owner UUID stored on a tagged Blaze fireball, or null. */
+    private UUID blazeOwnerIdOf(final Projectile projectile) {
+        if (projectile == null) {
+            return null;
+        }
+        final String raw = projectile.getPersistentDataContainer()
+                .get(blazeFireballKey, PersistentDataType.STRING);
+        if (raw == null) {
+            return null;
+        }
+        try {
+            return UUID.fromString(raw);
+        } catch (final IllegalArgumentException ignored) {
+            return null;
+        }
+    }
+
+    /** Live tracked Blaze that fired {@code projectile}, or null when it died. */
+    private LivingEntity blazeShooterOf(final Projectile projectile) {
+        final LivingEntity owner = liveTrackedOwner(blazeOwnerIdOf(projectile), ZombieKind.BLAZE);
+        if (owner != null) {
+            return owner;
+        }
+        final ProjectileSource source = projectile == null ? null : projectile.getShooter();
+        if (source instanceof LivingEntity living && living.isValid() && !living.isDead()) {
+            final TrackedZombie tracked = zombies.get(living.getUniqueId());
+            if (tracked != null && tracked.kind() == ZombieKind.BLAZE) {
+                return living;
+            }
+        }
+        return null;
+    }
+
+    /** True when {@code player} stands inside one of the Blaze ground-fire patches. */
+    public boolean isInBlazeGroundFire(final Player player) {
+        return isInsideBlazeGroundFire(player);
+    }
+
+    /** True when {@code entity} stands inside one of the Blaze ground-fire patches. */
+    public boolean isInsideBlazeGroundFire(final Entity entity) {
+        if (entity == null || blazeGroundFires.isEmpty()) {
+            return false;
+        }
+        for (final BlazeGroundFire fire : blazeGroundFires) {
+            if (fire.center.getWorld() != entity.getWorld()) {
+                continue;
+            }
+            if (FireballRules.isInBlazeGroundFire(entity.getLocation().distance(fire.center))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Live, online, non-downed session participant in the current world. */
@@ -4237,7 +4578,20 @@ public abstract class ZombieManager extends MapRuntime {
         cancelRainbowVolleys();
         eyeHunterSeeTicks.clear();
         eyeHunterNextShotAt.clear();
+        for (final BlazeGroundFire fire : new ArrayList<>(blazeGroundFires)) {
+            restoreBlazeFireBlock(fire);
+        }
         clownBallDeadlines.clear();
+        for (final UUID hologramId : new ArrayList<>(clownBallHolograms.values())) {
+            final Entity hologram = Bukkit.getEntity(hologramId);
+            if (hologram != null && hologram.isValid()) {
+                hologram.remove();
+            }
+        }
+        clownBallHolograms.clear();
+        clownWindupEnds.clear();
+        clownNextThrowAt.clear();
+        blazeVolleys.clear();
         blazeGroundFires.clear();
         blazeBurnAttributedUntil.clear();
         specialMobNextAt.clear();
@@ -4288,6 +4642,7 @@ public abstract class ZombieManager extends MapRuntime {
             final String rawOwner = entity.getPersistentDataContainer()
                     .get(clownBallKey, PersistentDataType.STRING);
             if (ownerText == null || ownerText.equals(rawOwner)) {
+                removeClownBallHologram(entry.getKey());
                 if (entity.isValid()) {
                     entity.remove();
                 }
@@ -5105,105 +5460,42 @@ public abstract class ZombieManager extends MapRuntime {
     }
 
     /**
-     * Custom Charged Creeper detonation (gap G-04 + task-36): [remake] fall-off
-     * player damage, explosion sound, then the creeper removes itself. No
-     * blocks, no fire, no damage to other session zombies (the blast's only
-     * effect on other zombies is the scripted chain trigger below). Paper
-     * 26.2's vanilla creeper explosion ends with {@code discard(EXPLODE)} and
-     * never fires EntityDeathEvent, so each tracked victim's accounting is
-     * settled here exactly like the no-killer branch of
-     * {@link #handleEntityDeath}: remaining zombies is decremented once, no
-     * player gets a kill / gold, and no power-up drop roll is made.
-     *
-     * <p><b>Chain reaction (task-36):</b> every other live tracked Charged
-     * Creeper within {@link FireballRules#CREEPER_EXPLOSION_RADIUS} of this
-     * blast is queued and detonates in turn (breadth-first). A per-call
-     * visited set guarantees each creeper explodes at most once even for
-     * cycles/mutual coverage; a victim only enters the queue if it is still
-     * alive and tracked. Each detonation can hit players again around its own
-     * centre. The loop stops immediately if the session leaves RUNNING (e.g.
-     * the blast downs the last player) so no post-GAME_OVER chain fires.</p>
+     * Custom Charged Creeper detonation (gap G-04 + task-21 authoritative
+     * correction): fall-off player damage, explosion sound, then the creeper
+     * removes itself. No blocks, no fire, no damage to other session zombies
+     * and <b>no chain reaction</b> — user 2026-12-21 11:05: "爆炸时不会引发
+     * 周围其他苦力怕的同步链式爆炸". Each creeper only detonates itself, whether
+     * it was shot, attacked or simply walked close to a player. Paper 26.2's
+     * vanilla creeper explosion ends with {@code discard(EXPLODE)} and never
+     * fires EntityDeathEvent, so the accounting is settled here exactly like
+     * the no-killer branch of {@link #handleEntityDeath}: remaining zombies is
+     * decremented once, no player gets a kill / gold, and no power-up drop roll
+     * is made.
      */
-    private void detonateChargedCreeper(final LivingEntity first) {
-        if (first == null || session == null || cleaningUp
+    private void detonateChargedCreeper(final LivingEntity creeper) {
+        if (creeper == null || session == null || cleaningUp
                 || session.getPhase() != GamePhase.RUNNING) {
             return;
         }
-        final UUID firstId = first.getUniqueId();
-        final TrackedZombie firstTracked = zombies.get(firstId);
-        if (firstTracked == null || firstTracked.kind() != ZombieKind.CHARGED_CREEPER
-                || !first.isValid() || first.isDead()) {
+        final UUID creeperId = creeper.getUniqueId();
+        final TrackedZombie tracked = zombies.get(creeperId);
+        if (tracked == null || tracked.kind() != ZombieKind.CHARGED_CREEPER
+                || !creeper.isValid() || creeper.isDead()) {
             return;
         }
-        final Deque<LivingEntity> queue = new ArrayDeque<>();
-        final Set<UUID> visited = new HashSet<>();
-        visited.add(firstId);
-        queue.add(first);
-        int detonated = 0;
-        while (!queue.isEmpty()) {
-            if (session == null || cleaningUp || session.getPhase() != GamePhase.RUNNING) {
-                break;
-            }
-            final LivingEntity creeper = queue.poll();
-            final UUID creeperId = creeper.getUniqueId();
-            final TrackedZombie tracked = zombies.get(creeperId);
-            if (tracked == null || tracked.kind() != ZombieKind.CHARGED_CREEPER
-                    || !creeper.isValid() || creeper.isDead()) {
-                continue;
-            }
-            final Location center = creeper.getLocation().clone();
-            final World world = center.getWorld();
-            if (world == null) {
-                continue;
-            }
-            // Collect the chain before removing this creeper / settling counts.
-            final List<LivingEntity> chain = chargedCreeperChainNeighbors(center, creeperId, visited);
-            final int hit = damagePlayersAround(center, FireballRules::creeperExplosionDamage, creeper);
-            world.playSound(center, Sound.ENTITY_GENERIC_EXPLODE, 1.0f, 0.9f);
-            creeper.remove();
-            settleSelfDetonated(creeperId);
-            detonated++;
-            plugin.getLogger().info("[creeper] Charged Creeper detonated at " + center.getBlockX() + ","
-                    + center.getBlockY() + "," + center.getBlockZ() + " (remake radius "
-                    + FireballRules.CREEPER_EXPLOSION_RADIUS + "): " + hit
-                    + " player(s) hit; vanilla blocks/fire suppressed");
-            queue.addAll(chain);
-        }
-        if (detonated > 1) {
-            plugin.getLogger().info("[creeper] Charged Creeper chain detonated " + detonated
-                    + " creepers in one blast");
-        }
-    }
-
-    /**
-     * Live tracked Charged Creepers within the creeper blast radius of
-     * {@code center}, excluding {@code sourceId} and anyone already queued
-     * ({@code visited}). Snapshot iteration keeps removals safe while a
-     * detonation settles.
-     */
-    private List<LivingEntity> chargedCreeperChainNeighbors(final Location center, final UUID sourceId,
-                                                            final Set<UUID> visited) {
-        final List<LivingEntity> chain = new ArrayList<>();
-        if (center == null || center.getWorld() == null) {
-            return chain;
-        }
+        final Location center = creeper.getLocation().clone();
         final World world = center.getWorld();
-        for (final TrackedZombie tracked : new ArrayList<>(zombies.values())) {
-            if (tracked.kind() != ZombieKind.CHARGED_CREEPER) {
-                continue;
-            }
-            final LivingEntity other = tracked.entity();
-            if (other == null || sourceId.equals(other.getUniqueId())
-                    || !other.isValid() || other.isDead() || other.getWorld() != world) {
-                continue;
-            }
-            if (FireballRules.withinRadius(center.distance(other.getLocation()),
-                    FireballRules.CREEPER_EXPLOSION_RADIUS)
-                    && visited.add(other.getUniqueId())) {
-                chain.add(other);
-            }
+        if (world == null) {
+            return;
         }
-        return chain;
+        final int hit = damagePlayersAround(center, FireballRules::creeperExplosionDamage, creeper);
+        world.playSound(center, Sound.ENTITY_GENERIC_EXPLODE, 1.0f, 0.9f);
+        creeper.remove();
+        settleSelfDetonated(creeperId);
+        plugin.getLogger().info("[creeper] Charged Creeper detonated at " + center.getBlockX() + ","
+                + center.getBlockY() + "," + center.getBlockZ() + " (radius "
+                + FireballRules.CREEPER_EXPLOSION_RADIUS + "): " + hit
+                + " player(s) hit; no chain reaction, vanilla blocks/fire suppressed");
     }
 
     /**
@@ -5441,6 +5733,15 @@ public abstract class ZombieManager extends MapRuntime {
         if (session == null || session.getPhase() != GamePhase.RUNNING) {
             return;
         }
+        // Task-21: the three authoritative caster/ranged mobs now run every
+        // tick through their own small state machines.
+        tickChaglugluInk(now);
+        tickBlazeVolleys(now);
+        tickClownThrows(now);
+        tickChargedCreepers(now);
+        if (session == null || session.getPhase() != GamePhase.RUNNING) {
+            return;
+        }
         // Snapshot the entries: a damage pulse can down the last player and
         // synchronously clear zombies / timers (game over). Iterating the live
         // map/list there would throw ConcurrentModificationException.
@@ -5468,21 +5769,8 @@ public abstract class ZombieManager extends MapRuntime {
                 nextDeadline = now + (fired
                         ? SpecialMobRules.GUARDIAN_LASER_INTERVAL_MILLIS
                         : SpecialMobRules.GUARDIAN_LASER_RETRY_MILLIS);
-            } else if (kind == ZombieKind.CHAGLUGLU) {
-                final boolean fired = chaglugluInkPulse(entity);
-                nextDeadline = now + (fired
-                        ? SpecialMobRules.PENDING_AUTHORITY_CHAGLUGLU_INK_INTERVAL_MILLIS
-                        : SpecialMobRules.PENDING_AUTHORITY_CHAGLUGLU_INK_RETRY_MILLIS);
-            } else if (kind == ZombieKind.BLAZE) {
-                final boolean fired = fireBlazeFireball(entity);
-                nextDeadline = now + (fired
-                        ? FireballRules.PENDING_AUTHORITY_BLAZE_FIREBALL_INTERVAL_MILLIS
-                        : FireballRules.PENDING_AUTHORITY_BLAZE_FIREBALL_RETRY_MILLIS);
             } else {
-                final boolean fired = throwClownBall(entity);
-                nextDeadline = now + (fired
-                        ? SpecialMobRules.PENDING_AUTHORITY_CLOWN_THROW_INTERVAL_MILLIS
-                        : SpecialMobRules.PENDING_AUTHORITY_CLOWN_THROW_RETRY_MILLIS);
+                continue;
             }
             if (session == null || session.getPhase() != GamePhase.RUNNING) {
                 return;
@@ -5496,18 +5784,9 @@ public abstract class ZombieManager extends MapRuntime {
         tickClownBalls(now);
     }
 
-    /**
-     * Kinds driven by the shared periodic {@link #specialMobNextAt} timer.
-     * Fire Lord and Guardian are existing real-scheduled mechanics. Chagluglu
-     * ink, Blaze fireball and Clown juggling ball have PENDING_AUTHORITY
-     * placeholder numbers and are NOT scheduled at all while their flags are
-     * false (the default): no timer entry, projectile or ground-fire is made.
-     */
+    /** Kinds driven by the shared periodic {@link #specialMobNextAt} timer (Fire Lord / Guardian only). */
     private static boolean isPeriodicSpecialKind(final ZombieKind kind) {
-        return kind == ZombieKind.FIRE_LORD || kind == ZombieKind.GUARDIAN_ZOMBIE
-                || (kind == ZombieKind.CHAGLUGLU && SpecialMobRules.PENDING_AUTHORITY_CHAGLUGLU_INK_ENABLED)
-                || (kind == ZombieKind.BLAZE && FireballRules.PENDING_AUTHORITY_BLAZE_FIREBALL_ENABLED)
-                || (kind == ZombieKind.CLOWN && SpecialMobRules.PENDING_AUTHORITY_CLOWN_THROW_ENABLED);
+        return kind == ZombieKind.FIRE_LORD || kind == ZombieKind.GUARDIAN_ZOMBIE;
     }
 
     /** First-pulse grace / retry cadence for the periodic special-mob timer. */
@@ -5515,16 +5794,187 @@ public abstract class ZombieManager extends MapRuntime {
         if (kind == ZombieKind.FIRE_LORD) {
             return SpecialMobRules.FIRE_LORD_AURA_INTERVAL_MILLIS;
         }
-        if (kind == ZombieKind.GUARDIAN_ZOMBIE) {
-            return SpecialMobRules.GUARDIAN_LASER_INTERVAL_MILLIS;
+        return SpecialMobRules.GUARDIAN_LASER_INTERVAL_MILLIS;
+    }
+
+    /**
+     * Task-21 Chagluglu ink loop (every tick): real trigger range 8.0 blocks
+     * with LOS, 6.0 s cooldown, damage {@code 3.0×(1+Strength/35)} and the real
+     * 0.4–0.7 s blindness window. The squid's hidden carrier has zero melee
+     * damage, so ink is its only attack.
+     */
+    private void tickChaglugluInk(final long now) {
+        for (final TrackedZombie tracked : new ArrayList<>(zombies.values())) {
+            if (tracked.kind() != ZombieKind.CHAGLUGLU) {
+                continue;
+            }
+            final LivingEntity squid = tracked.entity();
+            if (squid == null || !squid.isValid() || squid.isDead()) {
+                continue;
+            }
+            final UUID id = squid.getUniqueId();
+            final long nextAt = specialMobNextAt.computeIfAbsent(id,
+                    ignored -> now + SpecialMobRules.CHAGLUGLU_INK_INTERVAL_MILLIS);
+            if (now < nextAt) {
+                continue;
+            }
+            final boolean fired = chaglugluInkPulse(squid);
+            specialMobNextAt.put(id, now + (fired
+                    ? SpecialMobRules.CHAGLUGLU_INK_INTERVAL_MILLIS
+                    : SpecialMobRules.CHAGLUGLU_INK_RETRY_MILLIS));
+            if (session == null || session.getPhase() != GamePhase.RUNNING) {
+                return;
+            }
         }
-        if (kind == ZombieKind.CHAGLUGLU) {
-            return SpecialMobRules.PENDING_AUTHORITY_CHAGLUGLU_INK_INTERVAL_MILLIS;
+    }
+
+    /**
+     * Task-21 Blaze volley loop (every tick). Each Blaze fires a 3-shot volley
+     * 0.3 s apart with ±12° spread; after the third shot the next volley is
+     * 5.0 s away. Range 24.0 blocks, line of sight required. Vanilla Blaze
+     * fireballs are cancelled by {@code GameListener} so only this controlled
+     * path damages players (18.0 direct hit + 4 s ground fire).
+     */
+    private void tickBlazeVolleys(final long now) {
+        blazeVolleys.keySet().removeIf(id -> {
+            final TrackedZombie tracked = zombies.get(id);
+            return tracked == null || tracked.kind() != ZombieKind.BLAZE
+                    || tracked.entity() == null || !tracked.entity().isValid()
+                    || tracked.entity().isDead();
+        });
+        for (final TrackedZombie tracked : new ArrayList<>(zombies.values())) {
+            if (tracked.kind() != ZombieKind.BLAZE) {
+                continue;
+            }
+            final LivingEntity blaze = tracked.entity();
+            if (blaze == null || !blaze.isValid() || blaze.isDead()) {
+                continue;
+            }
+            final UUID id = blaze.getUniqueId();
+            final BlazeVolleyState state = blazeVolleys.computeIfAbsent(id,
+                    ignored -> new BlazeVolleyState());
+            if (state.shotsLeft > 0) {
+                if (now < state.nextShotAt) {
+                    continue;
+                }
+                final Player target = Bukkit.getPlayer(state.targetId);
+                if (!isEligiblePlayerTarget(target) || target.getWorld() != blaze.getWorld()
+                        || blaze.getLocation().distanceSquared(target.getLocation())
+                        > FireballRules.BLAZE_RANGE * FireballRules.BLAZE_RANGE) {
+                    state.shotsLeft = 0;
+                    state.targetId = null;
+                    state.nextShotAt = now + FireballRules.BLAZE_RETRY_MILLIS;
+                    continue;
+                }
+                final int shotIndex = FireballRules.BLAZE_VOLLEY_SIZE - state.shotsLeft;
+                fireBlazeFireball(blaze, target, shotIndex);
+                state.shotsLeft--;
+                if (state.shotsLeft <= 0) {
+                    state.targetId = null;
+                    state.nextShotAt = state.nextVolleyAt;
+                } else {
+                    state.nextShotAt = now + FireballRules.BLAZE_SHOT_INTERVAL_MILLIS;
+                }
+            } else {
+                if (state.nextVolleyAt <= 0L) {
+                    state.nextVolleyAt = now + FireballRules.BLAZE_RETRY_MILLIS;
+                    continue;
+                }
+                if (now < state.nextVolleyAt) {
+                    continue;
+                }
+                final Player target = nearestVolleyTarget(blaze, FireballRules.BLAZE_RANGE);
+                if (target == null) {
+                    state.nextVolleyAt = now + FireballRules.BLAZE_RETRY_MILLIS;
+                    continue;
+                }
+                state.shotsLeft = FireballRules.BLAZE_VOLLEY_SIZE;
+                state.targetId = target.getUniqueId();
+                state.nextVolleyAt = now + FireballRules.BLAZE_VOLLEY_INTERVAL_MILLIS;
+                state.nextShotAt = now;
+            }
+            if (session == null || session.getPhase() != GamePhase.RUNNING) {
+                return;
+            }
         }
-        if (kind == ZombieKind.BLAZE) {
-            return FireballRules.PENDING_AUTHORITY_BLAZE_FIREBALL_INTERVAL_MILLIS;
+    }
+
+    /**
+     * Task-21 Clown throw loop (every tick): 0.5 s wind-up then one juggling
+     * ball, 3.5 s between throws, 14.0 block range / 2.0 block minimum
+     * distance, 3.5 block blast with the authoritative Strength falloff.
+     */
+    private void tickClownThrows(final long now) {
+        clownWindupEnds.keySet().removeIf(id -> !zombies.containsKey(id));
+        clownNextThrowAt.keySet().removeIf(id -> !zombies.containsKey(id));
+        for (final TrackedZombie tracked : new ArrayList<>(zombies.values())) {
+            if (tracked.kind() != ZombieKind.CLOWN) {
+                continue;
+            }
+            final LivingEntity clown = tracked.entity();
+            if (clown == null || !clown.isValid() || clown.isDead()) {
+                continue;
+            }
+            final UUID id = clown.getUniqueId();
+            final Long windupEnd = clownWindupEnds.get(id);
+            if (windupEnd != null) {
+                if (now < windupEnd) {
+                    continue;
+                }
+                clownWindupEnds.remove(id);
+                final Player target = nearestVolleyTarget(clown, SpecialMobRules.CLOWN_THROW_RANGE);
+                if (target != null
+                        && clown.getLocation().distance(target.getLocation())
+                        >= SpecialMobRules.CLOWN_THROW_MIN_DISTANCE) {
+                    throwClownBall(clown, target);
+                }
+                clownNextThrowAt.put(id, now + SpecialMobRules.CLOWN_THROW_INTERVAL_MILLIS);
+                continue;
+            }
+            final long nextAt = clownNextThrowAt.computeIfAbsent(id,
+                    ignored -> now + SpecialMobRules.CLOWN_THROW_INTERVAL_MILLIS);
+            if (now < nextAt) {
+                continue;
+            }
+            final Player target = nearestVolleyTarget(clown, SpecialMobRules.CLOWN_THROW_RANGE);
+            if (target == null
+                    || clown.getLocation().distance(target.getLocation())
+                    < SpecialMobRules.CLOWN_THROW_MIN_DISTANCE) {
+                clownNextThrowAt.put(id, now + SpecialMobRules.CLOWN_THROW_RETRY_MILLIS);
+                continue;
+            }
+            clownWindupEnds.put(id, now + SpecialMobRules.CLOWN_THROW_WINDUP_MILLIS);
+            if (session == null || session.getPhase() != GamePhase.RUNNING) {
+                return;
+            }
         }
-        return SpecialMobRules.PENDING_AUTHORITY_CLOWN_THROW_INTERVAL_MILLIS;
+    }
+
+    /**
+     * Task-21 Charged Creeper proximity trigger (every tick): a live tracked
+     * Charged Creeper within {@link #CHARGED_CREEPER_TRIGGER_DISTANCE} (3.0
+     * blocks, vanilla creeper trigger range) of an eligible participant
+     * detonates immediately at its own position. Player weapon/projectile hits
+     * are handled elsewhere. No chain reaction.
+     */
+    private void tickChargedCreepers(final long now) {
+        for (final TrackedZombie tracked : new ArrayList<>(zombies.values())) {
+            if (tracked.kind() != ZombieKind.CHARGED_CREEPER) {
+                continue;
+            }
+            final LivingEntity creeper = tracked.entity();
+            if (creeper == null || !creeper.isValid() || creeper.isDead()) {
+                continue;
+            }
+            final Player near = nearestVolleyTarget(creeper, CHARGED_CREEPER_TRIGGER_DISTANCE);
+            if (near == null) {
+                continue;
+            }
+            detonateChargedCreeper(creeper);
+            if (session == null || session.getPhase() != GamePhase.RUNNING) {
+                return;
+            }
+        }
     }
 
     /**
@@ -5662,11 +6112,8 @@ public abstract class ZombieManager extends MapRuntime {
      * melee damage stays active even while this pending attack is off.
      */
     private boolean chaglugluInkPulse(final LivingEntity squid) {
-        if (!SpecialMobRules.PENDING_AUTHORITY_CHAGLUGLU_INK_ENABLED) {
-            return false;
-        }
         final World world = squid.getWorld();
-        final Player target = nearestVolleyTarget(squid, SpecialMobRules.PENDING_AUTHORITY_CHAGLUGLU_INK_RANGE);
+        final Player target = nearestVolleyTarget(squid, SpecialMobRules.CHAGLUGLU_INK_RANGE);
         if (target == null || target.getWorld() != world) {
             return false;
         }
@@ -5689,28 +6136,27 @@ public abstract class ZombieManager extends MapRuntime {
             target.addPotionEffect(new PotionEffect(PotionEffectType.BLINDNESS,
                     ticks, 0, false, true, true));
         }
+        final int round = session == null ? 1 : session.getRound();
+        final double damage = StrengthRules.chaglugluInkDamage(round);
         target.setNoDamageTicks(0);
-        target.damage(SpecialMobRules.PENDING_AUTHORITY_CHAGLUGLU_INK_DAMAGE, squid);
-        plugin.getLogger().fine("[chagluglu] PENDING_AUTHORITY ink hit " + target.getName() + " for "
-                + SpecialMobRules.PENDING_AUTHORITY_CHAGLUGLU_INK_DAMAGE + " + blindness "
-                + (ticks * 50) + "ms (real 0.4-0.7 s window; placeholder values otherwise)");
+        target.damage(damage, squid);
+        plugin.getLogger().fine("[chagluglu] ink hit " + target.getName() + " for "
+                + String.format(Locale.ROOT, "%.1f", damage)
+                + " (3.0*(1+Strength/35), round " + round + ") + blindness "
+                + (ticks * 50) + "ms (real 0.4-0.7 s window)");
         return true;
     }
 
     /**
-     * Task-35 Clown juggling-ball throw: launches one tagged Snowball
-     * projectile with a slight ballistic arc toward the nearest visible
-     * participant within 20 blocks. The ball explodes through
-     * {@link #explodeClownBall(Projectile)} on its first block/entity impact,
-     * or on the 5 s safety fuse; direct Snowball damage is cancelled in
-     * {@code GameListener}.
+     * Task-21 Clown juggling-ball throw: launches one tagged Snowball with a
+     * parabolic arc toward {@code target} (the caller already validated the
+     * 14.0 block range / 2.0 block minimum distance and the 0.5 s wind-up).
+     * A {@code TextDisplay} hologram symbol follows the ball; the ball explodes
+     * through {@link #explodeClownBall(Projectile)} on its first impact or the
+     * safety fuse. Direct Snowball damage is cancelled in {@code GameListener}.
      */
-    private boolean throwClownBall(final LivingEntity clown) {
-        if (!SpecialMobRules.PENDING_AUTHORITY_CLOWN_THROW_ENABLED) {
-            return false;
-        }
+    private boolean throwClownBall(final LivingEntity clown, final Player target) {
         final World world = clown.getWorld();
-        final Player target = nearestVolleyTarget(clown, SpecialMobRules.PENDING_AUTHORITY_CLOWN_THROW_RANGE);
         if (target == null || target.getWorld() != world) {
             return false;
         }
@@ -5723,9 +6169,9 @@ public abstract class ZombieManager extends MapRuntime {
             return false;
         }
         final Vector direction = delta.clone().normalize();
-        final double flightTicks = distance / SpecialMobRules.PENDING_AUTHORITY_CLOWN_BALL_SPEED;
+        final double flightTicks = distance / SpecialMobRules.CLOWN_BALL_SPEED;
         final double lift = Math.min(0.65, 0.5 * 0.03 * flightTicks);
-        final Vector velocity = direction.clone().multiply(SpecialMobRules.PENDING_AUTHORITY_CLOWN_BALL_SPEED);
+        final Vector velocity = direction.clone().multiply(SpecialMobRules.CLOWN_BALL_SPEED);
         velocity.setY(velocity.getY() + lift);
         final Location spawn = eye.clone().add(direction.clone().multiply(0.7));
         try {
@@ -5738,7 +6184,8 @@ public abstract class ZombieManager extends MapRuntime {
                     });
             ball.setVelocity(velocity);
             clownBallDeadlines.put(ball.getUniqueId(), System.currentTimeMillis()
-                    + SpecialMobRules.PENDING_AUTHORITY_CLOWN_BALL_MAX_FLIGHT_MILLIS);
+                    + SpecialMobRules.CLOWN_BALL_MAX_FLIGHT_MILLIS);
+            spawnClownBallHologram(ball);
             world.playSound(eye, Sound.ENTITY_SNOWBALL_THROW, 1.0f, 0.9f);
             return true;
         } catch (final RuntimeException ex) {
@@ -5747,23 +6194,71 @@ public abstract class ZombieManager extends MapRuntime {
         }
     }
 
-    /**
-     * Detonates one tagged Clown juggling ball exactly once: [remake] radius 4,
-     * linear 12 -> 5 player-only damage, explosion/flame/smoke particles and
-     * sound, no block damage and no damage to other sessions zombies. Direct
-     * Snowball damage is cancelled; ProjectileHitEvent, the projectile-damage
-     * bridge and the 5 s fuse all call this idempotent method.
-     */
-    private void explodeClownBall(final Projectile ball) {
+    /** Spawns the quiet hologram symbol that follows one juggling ball. */
+    private void spawnClownBallHologram(final org.bukkit.entity.Snowball ball) {
         if (ball == null) {
             return;
         }
-        if (!SpecialMobRules.PENDING_AUTHORITY_CLOWN_THROW_ENABLED) {
-            final UUID disabledBallId = ball.getUniqueId();
-            clownBallDeadlines.remove(disabledBallId);
-            if (ball.isValid()) {
-                ball.remove();
-            }
+        try {
+            final org.bukkit.entity.TextDisplay display = ball.getWorld().spawn(
+                    ball.getLocation().clone().add(0.0, 0.8, 0.0),
+                    org.bukkit.entity.TextDisplay.class, d -> {
+                        d.text(Component.text(SpecialMobRules.CLOWN_BALL_HOLOGRAM_TEXT,
+                                NamedTextColor.RED));
+                        d.setBillboard(org.bukkit.entity.Display.Billboard.CENTER);
+                        d.setSeeThrough(true);
+                        d.setGravity(false);
+                        d.setInvulnerable(true);
+                        d.setPersistent(false);
+                    });
+            clownBallHolograms.put(ball.getUniqueId(), display.getUniqueId());
+        } catch (final RuntimeException ex) {
+            plugin.getLogger().log(Level.FINE, "Could not spawn Clown ball hologram", ex);
+        }
+    }
+
+    /** Keeps one ball's hologram above the ball; removes it when the ball is gone. */
+    private void followClownBallHologram(final UUID ballId, final Entity ball) {
+        final UUID hologramId = clownBallHolograms.get(ballId);
+        if (hologramId == null) {
+            return;
+        }
+        final Entity hologram = Bukkit.getEntity(hologramId);
+        if (hologram == null || !hologram.isValid()) {
+            clownBallHolograms.remove(ballId);
+            return;
+        }
+        if (ball == null || !ball.isValid()) {
+            hologram.remove();
+            clownBallHolograms.remove(ballId);
+            return;
+        }
+        hologram.teleport(ball.getLocation().clone().add(0.0, 0.8, 0.0));
+    }
+
+    /** Removes the hologram attached to one ball (detonation / cleanup). */
+    private void removeClownBallHologram(final UUID ballId) {
+        final UUID hologramId = clownBallHolograms.remove(ballId);
+        if (hologramId == null) {
+            return;
+        }
+        final Entity hologram = Bukkit.getEntity(hologramId);
+        if (hologram != null && hologram.isValid()) {
+            hologram.remove();
+        }
+    }
+
+    /**
+     * Detonates one tagged Clown juggling ball exactly once: authoritative
+     * radius 3.5 with {@code max × max(0.3, 1 − d/3.5)} player-only damage
+     * (max = {@code 3.0×(1+Strength/20)} for the current round), explosion
+     * particles/sound, no block damage and no damage to other session zombies.
+     * Direct Snowball damage is cancelled; ProjectileHitEvent, the
+     * projectile-damage bridge and the safety fuse all call this idempotent
+     * method.
+     */
+    private void explodeClownBall(final Projectile ball) {
+        if (ball == null) {
             return;
         }
         final UUID ballId = ball.getUniqueId();
@@ -5771,6 +6266,7 @@ public abstract class ZombieManager extends MapRuntime {
             return;
         }
         clownBallDeadlines.remove(ballId);
+        removeClownBallHologram(ballId);
         final World world = ball.getWorld();
         final Location center = ball.getLocation().clone();
         final String rawOwner = ball.getPersistentDataContainer()
@@ -5796,20 +6292,22 @@ public abstract class ZombieManager extends MapRuntime {
                 || session.getPhase() != GamePhase.RUNNING) {
             return;
         }
-        damagePlayersAround(center, SpecialMobRules::clownBallExplosionDamage, owner);
+        final int round = session == null ? 1 : session.getRound();
+        damagePlayersAround(center, d -> StrengthRules.clownBallDamage(d, round), owner);
         world.spawnParticle(Particle.EXPLOSION, center.clone().add(0.0, 0.3, 0.0), 1, 0.0, 0.0, 0.0, 0.0);
         world.spawnParticle(Particle.FLAME, center, 12, 1.0, 0.35, 1.0, 0.03);
         world.spawnParticle(Particle.LARGE_SMOKE, center, 8, 0.8, 0.35, 0.8, 0.025);
         world.playSound(center, Sound.ENTITY_GENERIC_EXPLODE, 1.0f, 1.05f);
         plugin.getLogger().fine("[clown] juggling ball exploded at " + center.getBlockX() + ","
-                + center.getBlockY() + "," + center.getBlockZ() + " (remake radius "
-                + SpecialMobRules.PENDING_AUTHORITY_CLOWN_BALL_EXPLOSION_RADIUS + ", player-only)");
+                + center.getBlockY() + "," + center.getBlockZ()
+                + " (radius " + StrengthRules.CLOWN_BALL_RADIUS + ", max "
+                + String.format(Locale.ROOT, "%.2f", StrengthRules.clownBallMaxDamage(round))
+                + " at round " + round + ", player-only)");
     }
 
     /** Safety-fuse / invalid-projectile sweep for in-flight Clown juggling balls. */
     private void tickClownBalls(final long now) {
-        if (!SpecialMobRules.PENDING_AUTHORITY_CLOWN_THROW_ENABLED
-                || clownBallDeadlines.isEmpty() || session == null
+        if (clownBallDeadlines.isEmpty() || session == null
                 || session.getPhase() != GamePhase.RUNNING) {
             return;
         }
@@ -5821,8 +6319,10 @@ public abstract class ZombieManager extends MapRuntime {
             final Entity entity = Bukkit.getEntity(ballId);
             if (!(entity instanceof Projectile ball) || !ball.isValid()) {
                 clownBallDeadlines.remove(ballId);
+                removeClownBallHologram(ballId);
                 continue;
             }
+            followClownBallHologram(ballId, ball);
             if (now >= deadline) {
                 explodeClownBall(ball);
                 if (session == null || session.getPhase() != GamePhase.RUNNING) {
@@ -5849,18 +6349,16 @@ public abstract class ZombieManager extends MapRuntime {
     }
 
     /**
-     * One Blaze fireball launch (task-35): stationary Blaze (AI off, task-51)
-     * fires a real tagged non-incendiary LargeFireball toward the nearest
-     * visible participant within 24 blocks with [remake] 8-degree spread.
-     * Vanilla block/fire explosion is suppressed; {@link #handleExplosionPrime}
-     * routes it to {@link #detonateBlazeFireball}.
+     * One Blaze fireball launch (task-21 authoritative): a vanilla-style
+     * {@code SmallFireball} (tagged, non-incendiary, yield 0) aimed at
+     * {@code target} with the ±12° spread. Vanilla block/fire explosion is
+     * suppressed; {@link #handleExplosionPrime} routes it to
+     * {@link #detonateBlazeFireball} (ground fire only). Direct player hits are
+     * resolved at 18.0 HP by the projectile bridge.
      */
-    private boolean fireBlazeFireball(final LivingEntity blaze) {
-        if (!FireballRules.PENDING_AUTHORITY_BLAZE_FIREBALL_ENABLED) {
-            return false;
-        }
+    private boolean fireBlazeFireball(final LivingEntity blaze, final Player target,
+                                      final int shotIndex) {
         final World world = blaze.getWorld();
-        final Player target = nearestVolleyTarget(blaze, FireballRules.PENDING_AUTHORITY_BLAZE_FIREBALL_RANGE);
         if (target == null || target.getWorld() != world) {
             return false;
         }
@@ -5872,18 +6370,20 @@ public abstract class ZombieManager extends MapRuntime {
             return false;
         }
         direction.normalize();
-        direction = spreadDirection(direction, FireballRules.PENDING_AUTHORITY_BLAZE_FIREBALL_SPREAD_DEGREES);
+        direction = spreadDirection(direction, FireballRules.BLAZE_SPREAD_DEGREES);
         final Location spawn = eye.clone().add(direction.clone().multiply(0.8));
         try {
-            final LargeFireball fireball = world.spawn(spawn, LargeFireball.class, f -> {
+            final org.bukkit.entity.SmallFireball fireball = world.spawn(spawn,
+                    org.bukkit.entity.SmallFireball.class, f -> {
                 f.setShooter(blaze);
                 f.setIsIncendiary(false);
-                f.setYield((float) FireballRules.PENDING_AUTHORITY_BLAZE_FIREBALL_EXPLOSION_RADIUS);
+                f.setYield(0.0f);
                 f.getPersistentDataContainer().set(blazeFireballKey,
                         PersistentDataType.STRING, blaze.getUniqueId().toString());
             });
-            fireball.setVelocity(direction.clone().multiply(FireballRules.PENDING_AUTHORITY_BLAZE_FIREBALL_SPEED));
-            world.playSound(eye, Sound.ENTITY_BLAZE_SHOOT, 1.0f, 1.0f);
+            fireball.setVelocity(direction.clone().multiply(FireballRules.BLAZE_FIREBALL_SPEED));
+            world.playSound(eye, Sound.ENTITY_BLAZE_SHOOT, 1.0f,
+                    0.95f + ThreadLocalRandom.current().nextFloat() * 0.1f);
             return true;
         } catch (final RuntimeException ex) {
             plugin.getLogger().log(Level.WARNING, "Could not launch Blaze fireball", ex);
@@ -5892,14 +6392,13 @@ public abstract class ZombieManager extends MapRuntime {
     }
 
     /**
-     * Controlled Blaze fireball impact (task-35): [remake] radius 2.5 linear
-     * 10 -> 4 player-only damage with Blaze attribution, explosion particles
-     * and sound, plus a short-lived ground-fire zone below the impact. No
-     * blocks are changed, no fire is spread to terrain and no other zombie is
-     * damaged.
+     * Controlled Blaze fireball impact (task-21): no block-breaking explosion
+     * (vanilla prime cancelled) and no monster damage; the impact starts the
+     * authoritative 4.0 s ground fire below the hit point. Player direct hits
+     * are handled at 18.0 HP in {@code handleMobProjectileAttack}.
      */
     private void detonateBlazeFireball(final Fireball fireball) {
-        if (!FireballRules.PENDING_AUTHORITY_BLAZE_FIREBALL_ENABLED || fireball == null) {
+        if (fireball == null) {
             return;
         }
         final Location center = fireball.getLocation().clone();
@@ -5937,29 +6436,33 @@ public abstract class ZombieManager extends MapRuntime {
         if (ownerId == null) {
             ownerId = shooter.getUniqueId();
         }
-        damagePlayersAround(center, FireballRules::blazeFireballDamage, shooter);
         igniteBlazeGround(center, ownerId);
-        world.spawnParticle(Particle.EXPLOSION, center.clone().add(0.0, 0.3, 0.0), 1, 0.0, 0.0, 0.0, 0.0);
-        world.spawnParticle(Particle.FLAME, center, 10, 0.6, 0.35, 0.6, 0.03);
-        world.spawnParticle(Particle.LARGE_SMOKE, center, 6, 0.5, 0.3, 0.5, 0.02);
-        world.playSound(center, Sound.ENTITY_GENERIC_EXPLODE, 0.9f, 1.15f);
-        plugin.getLogger().fine("[blaze] fireball impact at " + center.getBlockX() + ","
+        world.spawnParticle(Particle.SMALL_FLAME, center, 8, 0.35, 0.25, 0.35, 0.02);
+        world.spawnParticle(Particle.SMOKE, center, 5, 0.3, 0.2, 0.3, 0.02);
+        world.playSound(center, Sound.ENTITY_GENERIC_EXPLODE, 0.7f, 1.3f);
+        plugin.getLogger().fine("[blaze] fireball landed at " + center.getBlockX() + ","
                 + center.getBlockY() + "," + center.getBlockZ()
-                + " (remake radius " + FireballRules.PENDING_AUTHORITY_BLAZE_FIREBALL_EXPLOSION_RADIUS
-                + ", player-only + ground fire)");
+                + " (ground fire " + FireballRules.BLAZE_GROUND_FIRE_DURATION_MILLIS
+                + " ms, 1.0 HP/0.5 s, player-only)");
     }
 
     /**
-     * Starts a [remake] 4 s simulated ground-fire patch at the first solid
-     * floor below {@code impact}. It is purely a tracked hazard (flame/smoke
-     * particles + once-per-second burning pulse attributed to the Blaze), never
-     * a placed block, so it cannot grief the map and is cleared automatically
-     * at expiry / Blaze death / round end / cleanup.
+     * Starts the authoritative 4.0 s ground fire at the first solid floor
+     * below {@code impact}: a <b>real {@code Material.FIRE} block</b> is placed
+     * through {@code setSessionBlock} (so it is restored at expiry and by the
+     * global session rollback) and tracked for the 2.0 HP/s (1.0 per 0.5 s)
+     * player-only burn pulse. Expiry removes the fire block.
      */
     private void igniteBlazeGround(final Location impact, final UUID ownerId) {
-        if (!FireballRules.PENDING_AUTHORITY_BLAZE_FIREBALL_ENABLED
-                || impact == null || impact.getWorld() == null || ownerId == null) {
+        if (impact == null || impact.getWorld() == null || ownerId == null || activeWorld == null) {
             return;
+        }
+        for (final BlazeGroundFire existing : blazeGroundFires) {
+            if (ownerId.equals(existing.ownerId)
+                    && existing.center.getWorld() == impact.getWorld()
+                    && existing.center.distance(impact) <= 2.0) {
+                return; // same fireball hit resolves via multiple events; keep one patch
+            }
         }
         final World world = impact.getWorld();
         final int x = (int) Math.floor(impact.getX());
@@ -5972,22 +6475,29 @@ public abstract class ZombieManager extends MapRuntime {
             if (below.getType().isSolid() && !at.getType().isSolid() && !above.getType().isSolid()) {
                 final long now = System.currentTimeMillis();
                 final Location center = new Location(world, x + 0.5, y, z + 0.5);
+                final BlockPos firePos = new BlockPos(x, y, z);
+                // Place the real Fire block (recorded for restoration). If
+                // another owner already recorded this position (window / door
+                // / task-53), do not steal it and do not create a patch there.
+                if (recordedChanges.contains(firePos)) {
+                    return;
+                }
+                setSessionBlock(at, Material.FIRE.createBlockData());
                 blazeGroundFires.add(new BlazeGroundFire(center, ownerId,
-                        now + SpecialMobRules.PENDING_AUTHORITY_BLAZE_GROUND_FIRE_DURATION_MILLIS, now, now));
+                        now + FireballRules.BLAZE_GROUND_FIRE_DURATION_MILLIS, firePos, now));
                 return;
             }
         }
     }
 
     /**
-     * Ticks Blaze ground-fire patches: visual flame/smoke ring and a 1 s pulse
-     * that sets 40 fire ticks (2 s) and deals 1.0 direct damage to living
-     * participants inside radius 2.0, attributed to the owning Blaze. A patch
-     * whose Blaze died / left tracking is dropped immediately.
+     * Ticks Blaze ground-fire patches: every 0.5 s each living participant
+     * inside the 1.0-block fire footprint takes 1.0 HP (2.0 HP/s) attributed to
+     * the owning Blaze; at 4.0 s the placed Fire block is restored/extinguished.
+     * A patch whose Blaze died / left tracking is cleared immediately.
      */
     private void tickBlazeGroundFires(final long now) {
-        if (!FireballRules.PENDING_AUTHORITY_BLAZE_FIREBALL_ENABLED
-                || blazeGroundFires.isEmpty()) {
+        if (blazeGroundFires.isEmpty()) {
             return;
         }
         for (final BlazeGroundFire fire : new ArrayList<>(blazeGroundFires)) {
@@ -5996,32 +6506,19 @@ public abstract class ZombieManager extends MapRuntime {
             }
             if (now >= fire.expiresAt || session == null
                     || session.getPhase() != GamePhase.RUNNING) {
+                restoreBlazeFireBlock(fire);
                 blazeGroundFires.remove(fire);
                 continue;
             }
             final LivingEntity owner = liveTrackedOwner(fire.ownerId, ZombieKind.BLAZE);
             final World world = fire.center.getWorld();
             if (owner == null || world == null) {
+                restoreBlazeFireBlock(fire);
                 blazeGroundFires.remove(fire);
                 continue;
             }
-            if (now >= fire.nextParticleAt) {
-                fire.nextParticleAt = now + 150L;
-                for (int i = 0; i < 8; i++) {
-                    final double angle = 2.0 * Math.PI * i / 8.0 + now * 0.001;
-                    final Location ring = fire.center.clone().add(
-                            Math.cos(angle) * SpecialMobRules.PENDING_AUTHORITY_BLAZE_GROUND_FIRE_RADIUS * 0.8, 0.10,
-                            Math.sin(angle) * SpecialMobRules.PENDING_AUTHORITY_BLAZE_GROUND_FIRE_RADIUS * 0.8);
-                    world.spawnParticle(Particle.FLAME, ring, 1, 0.08, 0.05, 0.08, 0.01);
-                    if (i % 3 == 0) {
-                        world.spawnParticle(Particle.SMOKE, ring, 1, 0.05, 0.08, 0.05, 0.01);
-                    }
-                }
-                world.spawnParticle(Particle.FLAME, fire.center.clone().add(0.0, 0.15, 0.0),
-                        3, 0.35, 0.05, 0.35, 0.01);
-            }
             if (now >= fire.nextPulseAt) {
-                fire.nextPulseAt = now + SpecialMobRules.PENDING_AUTHORITY_BLAZE_GROUND_FIRE_PULSE_MILLIS;
+                fire.nextPulseAt = now + FireballRules.BLAZE_GROUND_FIRE_PULSE_MILLIS;
                 for (final GamePlayer gp : session.getPlayers()) {
                     if (gp.isDowned()) {
                         continue;
@@ -6032,21 +6529,34 @@ public abstract class ZombieManager extends MapRuntime {
                             || player.getGameMode() == GameMode.SPECTATOR) {
                         continue;
                     }
-                    if (!SpecialMobRules.isInBlazeGroundFire(
+                    if (!FireballRules.isInBlazeGroundFire(
                             player.getLocation().distance(fire.center))) {
                         continue;
                     }
                     player.setNoDamageTicks(0);
                     player.setFireTicks(Math.max(player.getFireTicks(),
-                            SpecialMobRules.PENDING_AUTHORITY_BLAZE_GROUND_FIRE_FIRE_TICKS));
+                            FireballRules.BLAZE_GROUND_FIRE_FIRE_TICKS));
                     blazeBurnAttributedUntil.put(player.getUniqueId(),
-                            now + SpecialMobRules.PENDING_AUTHORITY_BLAZE_GROUND_FIRE_FIRE_TICKS * 50L + 500L);
-                    player.damage(SpecialMobRules.PENDING_AUTHORITY_BLAZE_GROUND_FIRE_DAMAGE, owner);
+                            now + FireballRules.BLAZE_GROUND_FIRE_FIRE_TICKS * 50L + 500L);
+                    player.damage(FireballRules.BLAZE_GROUND_FIRE_DAMAGE, owner);
                     if (session == null || session.getPhase() != GamePhase.RUNNING) {
                         return;
                     }
                 }
             }
+        }
+    }
+
+    /** Restores a ground-fire patch's Fire block through the selective session rollback. */
+    private void restoreBlazeFireBlock(final BlazeGroundFire fire) {
+        if (fire == null || fire.fireBlock == null || activeWorld == null) {
+            return;
+        }
+        try {
+            restoreSessionBlocks(Set.of(fire.fireBlock));
+        } catch (final RuntimeException ex) {
+            plugin.getLogger().log(Level.FINE, "Could not extinguish Blaze ground fire at "
+                    + fire.fireBlock, ex);
         }
     }
 
@@ -6068,7 +6578,7 @@ public abstract class ZombieManager extends MapRuntime {
                 continue;
             }
             if (location.distance(fire.center)
-                    <= SpecialMobRules.PENDING_AUTHORITY_BLAZE_GROUND_FIRE_RADIUS + 0.75) {
+                    <= FireballRules.BLAZE_GROUND_FIRE_RADIUS + 0.75) {
                 return ZombieKind.BLAZE.displayName();
             }
         }
@@ -6528,6 +7038,7 @@ public abstract class ZombieManager extends MapRuntime {
             slimeNextAttackAt.clear();
             magmaNextHopAt.clear();
             giantNextAttackAt.clear();
+            spawnWaveContext.clear();
             removeAllChaglugluCarriers();
             recordedChanges.clear();
             blockChanges.clear();

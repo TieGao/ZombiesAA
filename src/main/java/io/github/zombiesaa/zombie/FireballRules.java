@@ -25,15 +25,14 @@ package io.github.zombiesaa.zombie;
  *       {@link #CREEPER_MAX_DAMAGE} at the centre falling linearly to
  *       {@link #CREEPER_MIN_DAMAGE} at the edge; no block damage, no fire, no
  *       damage to other session zombies.</li>
- *   <li><b>Blaze fireball (task-35, PENDING_AUTHORITY).</b> tofix3 only says
- *       "like a vanilla Blaze but attack quite high, stationary, fireball
- *       accuracy as low as a Ghast, fire ignites the ground"; it gives no
- *       damage / cadence / speed / spread / radius / burn numbers. The
- *       PENDING_AUTHORITY_* constants below are compile-ready placeholders, NOT
- *       real data. The entire Blaze fireball path is disabled by default
- *       ({@link #PENDING_AUTHORITY_BLAZE_FIREBALL_ENABLED} = false), so no
- *       fireball is scheduled/spawned and no ground fire is created in normal
- *       play. Do not present these placeholders as authoritative.</li>
+ *   <li><b>Blaze fireball (task-21 / task-28, authoritative 2026-12-21).</b>
+ *       User values: fireball direct hit {@code 6.0 × (1 + 250/125) = 18.0}
+ *       ({@link StrengthRules#blazeFireballDamage()}), 3 fireballs per volley
+ *       0.3 s apart, 5.0 s volley cooldown, spread ±12°, 24.0 block range, and a
+ *       4.0 s ground fire (real Fire block placed at the impact, extinguished
+ *       at the end) dealing 2.0 HP/s = 1.0 HP per 0.5 s pulse. Blaze behaves
+ *       like a vanilla Blaze (AI/movement/hover) and walks itself out of a
+ *       window; it is no longer a stationary turret.</li>
  * </ul>
  */
 public final class FireballRules {
@@ -79,34 +78,39 @@ public final class FireballRules {
     /** [remake] player damage at the edge of the Charged Creeper blast. */
     public static final double CREEPER_MIN_DAMAGE = 6.0;
 
-    // ============================================================ PENDING_AUTHORITY
-    // task-35 Blaze fireball: NO authoritative numeric values exist (tofix3
-    // only describes behaviour). The constants below are PLACEHOLDERS ONLY,
-    // kept so the independent fireball path can be wired later; they are NOT
-    // real AA data and the whole path is OFF by default (ENABLED = false):
-    // tickSpecialMobs does not schedule it, no fireball/ground fire is spawned
-    // and no attack runs in normal play. Replace only after user/owner supplies
-    // authoritative values. Ground-fire placeholders live in
-    // SpecialMobRules.PENDING_AUTHORITY_BLAZE_GROUND_FIRE_*.
-    // ============================================================ PENDING_AUTHORITY
-    /** PENDING AUTHORITY default OFF: Blaze fireball + ground-fire path (all numbers unknown). */
-    public static final boolean PENDING_AUTHORITY_BLAZE_FIREBALL_ENABLED = false;
-    /** PENDING AUTHORITY placeholder (NOT real): interval between Blaze fireballs ms. */
-    public static final long PENDING_AUTHORITY_BLAZE_FIREBALL_INTERVAL_MILLIS = 3_000L;
-    /** PENDING AUTHORITY placeholder (NOT real): retry delay when no visible target. */
-    public static final long PENDING_AUTHORITY_BLAZE_FIREBALL_RETRY_MILLIS = 250L;
-    /** PENDING AUTHORITY placeholder (NOT real): acquisition range blocks. */
-    public static final double PENDING_AUTHORITY_BLAZE_FIREBALL_RANGE = 24.0;
-    /** PENDING AUTHORITY placeholder (NOT real): initial fireball velocity. */
-    public static final double PENDING_AUTHORITY_BLAZE_FIREBALL_SPEED = 1.0;
-    /** PENDING AUTHORITY placeholder (NOT real): spread half-angle degrees. */
-    public static final double PENDING_AUTHORITY_BLAZE_FIREBALL_SPREAD_DEGREES = 8.0;
-    /** PENDING AUTHORITY placeholder (NOT real): impact damage radius blocks. */
-    public static final double PENDING_AUTHORITY_BLAZE_FIREBALL_EXPLOSION_RADIUS = 2.5;
-    /** PENDING AUTHORITY placeholder (NOT real): centre damage. */
-    public static final double PENDING_AUTHORITY_BLAZE_FIREBALL_MAX_DAMAGE = 10.0;
-    /** PENDING AUTHORITY placeholder (NOT real): edge damage. */
-    public static final double PENDING_AUTHORITY_BLAZE_FIREBALL_MIN_DAMAGE = 4.0;
+    // ================================================== task-21 Blaze (authoritative)
+    // User 2026-12-21 11:05: Attack Power 6.0, fixed Strength 250 (8-bit signed
+    // overflow), HP 80, speed 0.7, defence 0; behaviour like a vanilla Blaze but
+    // walks itself out of a window. Fireball/ground-fire numbers below are the
+    // user-supplied values; the launch speed 1.0 is the vanilla blaze fireball
+    // physics baseline (no user number was given for projectile speed).
+    // ==================================================
+    /** Three fireballs per volley (user). */
+    public static final int BLAZE_VOLLEY_SIZE = 3;
+    /** 0.3 s between the three fireballs of one volley (user: 6 ticks). */
+    public static final long BLAZE_SHOT_INTERVAL_MILLIS = 300L;
+    /** Same interval in ticks (50 ms per tick). */
+    public static final int BLAZE_SHOT_INTERVAL_TICKS = 6;
+    /** 5.0 s volley cooldown (user). */
+    public static final long BLAZE_VOLLEY_INTERVAL_MILLIS = 5_000L;
+    /** Short retry when no visible participant is in range (does not reset the volley CD). */
+    public static final long BLAZE_RETRY_MILLIS = 250L;
+    /** Target/attack range 24.0 blocks (user). */
+    public static final double BLAZE_RANGE = 24.0;
+    /** Spread ±12° per fireball (user). */
+    public static final double BLAZE_SPREAD_DEGREES = 12.0;
+    /** Vanilla blaze fireball physics baseline (blocks/tick); no user number exists. */
+    public static final double BLAZE_FIREBALL_SPEED = 1.0;
+    /** Ground fire duration after impact (user): 4.0 s. */
+    public static final long BLAZE_GROUND_FIRE_DURATION_MILLIS = 4_000L;
+    /** Ground fire damage pulse (user): 1.0 HP every 0.5 s = 2.0 HP/s. */
+    public static final long BLAZE_GROUND_FIRE_PULSE_MILLIS = 500L;
+    /** Damage per ground-fire pulse (user: 1.0 HP / 0.5 s). */
+    public static final double BLAZE_GROUND_FIRE_DAMAGE = 1.0;
+    /** Fire ticks refreshed by one ground-fire pulse (0.5 s). */
+    public static final int BLAZE_GROUND_FIRE_FIRE_TICKS = 10;
+    /** Ground-fire damage radius around the placed Fire block (no user value; one-block fire footprint). */
+    public static final double BLAZE_GROUND_FIRE_RADIUS = 1.0;
 
     private FireballRules() {
     }
@@ -148,19 +152,33 @@ public final class FireballRules {
                 CREEPER_MAX_DAMAGE, CREEPER_MIN_DAMAGE);
     }
 
-    /** PENDING_AUTHORITY placeholder helper (NOT real data; Blaze path disabled by default): target range check. */
+    /** True when a participant at {@code distance} is inside the Blaze's real 24.0-block range. */
     public static boolean isInBlazeTargetRange(final double distance) {
-        return withinRadius(distance, PENDING_AUTHORITY_BLAZE_FIREBALL_RANGE);
+        return withinRadius(distance, BLAZE_RANGE);
     }
 
-    /**
-     * PENDING_AUTHORITY placeholder falloff helper (NOT real data; Blaze path
-     * disabled by default): linear interpolation of the placeholder centre and
-     * edge values over the placeholder radius; 0 outside and for invalid input.
-     */
-    public static double blazeFireballDamage(final double distance) {
-        return linearFalloff(distance, PENDING_AUTHORITY_BLAZE_FIREBALL_EXPLOSION_RADIUS,
-                PENDING_AUTHORITY_BLAZE_FIREBALL_MAX_DAMAGE, PENDING_AUTHORITY_BLAZE_FIREBALL_MIN_DAMAGE);
+    /** Blaze fireball direct-hit damage: {@code 6.0 × (1 + 250/125) = 18.0} (user value via {@link StrengthRules}). */
+    public static double blazeFireballDamage() {
+        return StrengthRules.blazeFireballDamage();
+    }
+
+    /** True when a random spread sample {@code degreesFromAim} is inside the ±12° cone. */
+    public static boolean isWithinBlazeSpread(final double degreesFromAim) {
+        return Double.isFinite(degreesFromAim) && Math.abs(degreesFromAim) <= BLAZE_SPREAD_DEGREES;
+    }
+
+    /** Deterministic fan yaw for volley shot {@code shotIndex}: -12° / 0° / +12° for the triple volley. */
+    public static double blazeSpreadYawDegrees(final int shotIndex) {
+        if (BLAZE_VOLLEY_SIZE <= 1) {
+            return 0.0;
+        }
+        final double middle = (BLAZE_VOLLEY_SIZE - 1) / 2.0;
+        return (shotIndex - middle) * BLAZE_SPREAD_DEGREES;
+    }
+
+    /** True inside the real ground-fire damage footprint around the placed Fire block. */
+    public static boolean isInBlazeGroundFire(final double distance) {
+        return withinRadius(distance, BLAZE_GROUND_FIRE_RADIUS);
     }
 
     /** True when {@code distance} is a non-negative value inside {@code radius}. */

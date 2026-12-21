@@ -72,6 +72,8 @@ public final class PowerUpWiringSelfTest {
                 "src/main/java/io/github/zombiesaa/components/M4Runtime.java");
         final String pus = readSource(
                 "src/main/java/io/github/zombiesaa/components/PowerUpService.java");
+        final String pdr = readSource(
+                "src/main/java/io/github/zombiesaa/components/PowerUpDisplayRules.java");
 
         // ---------------- ZombieManager wiring ----------------
         final int beginRound = zm.indexOf(
@@ -164,6 +166,56 @@ public final class PowerUpWiringSelfTest {
                         + "|| deathLocation.getWorld() == null || dropChance <= 0.0) { return; }"),
                 "PowerUpService: random drop roll still requires a RUNNING session, a world and a positive chance");
         check(pus.contains("if (!powerUpDrops.isEmpty()) {"), "PowerUpService: 'at most one unclaimed drop' gate kept");
+
+        // ---------------- task-23: drops are real dropped Item entities ----------------
+        check(pus.contains("world.spawn(hoverLoc, Item.class, d -> {"),
+                "task-23: the main power-up pick-up is spawned as a real dropped Item entity");
+        check(!pus.contains("world.spawn(hoverLoc, ItemDisplay.class"),
+                "task-23: no static ItemDisplay is spawned for power-up drops any more");
+        check(pus.contains("world.spawn(titleLoc, TextDisplay.class, t -> {"),
+                "task-23: the separate floating TextDisplay title is kept");
+        check(pus.contains("d.setGravity(false);") && pus.contains("d.setVelocity(new Vector(0.0, 0.0, 0.0));"),
+                "task-23: Item gravity/velocity are off so it stays at the hoverLocation height (floor top + 2)");
+        check(pus.contains("d.setUnlimitedLifetime(true);"),
+                "task-23: Item never naturally despawns (unlimited lifetime / no age-based despawn)");
+        check(pus.contains("d.setPickupDelay(PowerUpDisplayRules.VANILLA_NEVER_PICKUP_DELAY);"),
+                "task-23: Item pickup delay is the vanilla never-auto-pickup sentinel (32767)");
+        check(pus.contains("d.setCanMobPickup(false);"),
+                "task-23: mobs cannot pick up the dropped power-up Item");
+        check(pus.contains("d.setInvulnerable(true);") && pus.contains("d.setPersistent(true);"),
+                "task-23: Item is invulnerable + persistent (fire/lava/explosion/chunk unload safe)");
+        check(pus.contains("d.setCustomNameVisible(false);"),
+                "task-23: no duplicate vanilla Item nameplate (the TextDisplay title is the only label)");
+        check(pus.contains("d.setItemStack(stack);")
+                        && pus.contains("d.getPersistentDataContainer().set(powerUpKey, PersistentDataType.STRING, type.getId());"),
+                "task-23: dropped Item keeps the type ItemStack (display name/lore/head) and the m4_power_up PDC tag");
+        check(pus.contains("powerUpDrops.put(drop.getUniqueId(), new DropState(type, expiresAt, startWhite, "
+                        + "label.getUniqueId(), lang));"),
+                "task-23: tracking map is keyed by the dropped Item entity UUID (title UUID kept in DropState)");
+        check(pus.contains("!(entity instanceof Item))")
+                        && pus.contains("!(entity instanceof Item drop) || !drop.isValid()")
+                        && pus.contains("!(Bukkit.getEntity(entry.getKey()) instanceof Item drop) || !drop.isValid()"),
+                "task-23: prune / expiry-blink / proximity-sweep all treat the tracked entity as a real Item");
+        check(pus.contains("final Location at = drop.getLocation();")
+                        && pus.contains("PowerUpDisplayRules.isWithinPickupRange(at.getX(), at.getY(), at.getZ(),"),
+                "task-23: manual proximity pickup uses the Item entity position (hover height)");
+        check(pus.contains("private void removeDropEntity(final Item item) {"),
+                "task-23: defensive EntityPickupItemEvent path removes the Item + title via removeDropEntity");
+        check(pus.contains("if (!applyPowerUp(player, type, \"pickup\")) { return; }"),
+                "task-23: a failed applyPowerUp (e.g. used Bonus Gold) never consumes the drop");
+        check(pus.contains("sweepTagged(world.getEntitiesByClass(Item.class));")
+                        && pus.contains("sweepTagged(world.getEntitiesByClass(ItemDisplay.class));")
+                        && pus.contains("sweepTagged(world.getEntitiesByClass(TextDisplay.class));"),
+                "task-23: cleanup sweeps tagged Items, legacy ItemDisplays and TextDisplays by PDC");
+        check(m4.contains("public void onPickupPowerUp(final EntityPickupItemEvent event) { powerUps.onPickupPowerUp(event); }"),
+                "M4Runtime still forwards EntityPickupItemEvent to the defensive power-up handler");
+        check(pdr.contains("public static final int VANILLA_NEVER_PICKUP_DELAY = 32_767;"),
+                "PowerUpDisplayRules: VANILLA_NEVER_PICKUP_DELAY = 32767");
+        check(pdr.contains("public static final double ITEM_HOVER_ABOVE_FLOOR = 2.0;")
+                        && pdr.contains("public static final double TITLE_ABOVE_ITEM = 0.8;"),
+                "PowerUpDisplayRules: hover height (2.0) and title offset (0.8) unchanged");
+        check(pus.contains("final Location hoverLoc = hoverLocation(dropLoc);"),
+                "task-23: hoverLocation (itemY = floor top + 2) still feeds the Item spawn location");
 
         // i18n-dev's task-49 additions must survive this wiring pass.
         check(pus.contains("pickupAnnouncement(final String lang, final String playerName, "

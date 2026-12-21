@@ -82,29 +82,64 @@ import java.util.List;
  * exact ordered place/restore list (279 glass panes, frame order, sorted by
  * localY, localZ, localX).
  *
- * <h2>Timing ([remake] — task-18 asked for 2–5 ticks/frame AND 1–3 s total)</h2>
- * With only 3 decoded poses those two bounds cannot both hold in a single
- * pass (3 × 2..5 ticks = 6..15 ticks = 0.3..0.75 s; 1–3 s needs 7..20 ticks
- * per pose). The default schedule therefore satisfies both written bounds by
- * playing the 3-pose sequence {@link #DEFAULT_PASSES} = 3 times at
- * {@link #DEFAULT_TICKS_PER_FRAME} = 4 ticks per pose:
- * {@code 3 passes × 3 frames × 4 ticks = 36 ticks = 1.8 s}. A single pass is
- * one call away: {@code schedule(1, 10)} = 30 ticks = 1.5 s (violates only
- * the 2–5 ticks/frame bound) or {@code schedule(1, 4)} = 12 ticks = 0.6 s
- * (violates only the 1–3 s bound). Everything is plain data:
- * {@link #defaultSchedule()}, {@link #schedule(int, int)},
- * {@link #totalTicks(List)}, {@link #withinTaskBounds(List)} and
+ * <h2>Task-26 revision (2026-12-21 09:2x feedback): R10-only opening + real dome</h2>
+ * The user complained “r11了还播放一次开启动画” and “这个开启动画可以返工了
+ * 一个shit” (the old long-term 43-pane 8-column curtain). The revised design:
+ * <ul>
+ *   <li><b>Opening plays only on R10</b> — {@link #playsOpeningAnimation(int)}
+ *       is true only for {@link #OPENING_FIRST_ROUND} (10); R11+ never plays
+ *       the animation.</li>
+ *   <li><b>Single pass, shallow → middle → deep</b> —
+ *       {@link #OPENING_SEQUENCE_FRAMES} = {2, 1, 0}, each pose
+ *       {@link #OPENING_TICKS_PER_FRAME} = 4 ticks:
+ *       {@link #openingSchedule()} = 12 ticks = 600 ms
+ *       ({@link #openingTotalTicks()} / {@link #openingDurationMillis()}).</li>
+ *   <li><b>The full decoded dome is the long-term R10+ visual</b> —
+ *       {@link #domeFrame()} / {@link #domeBlocks()} = frame 0, the deepest
+ *       pose with all {@link #DOME_PANE_COUNT} = 155 lime glass panes. Because
+ *       the opening ends on frame 0, the last pose can be adopted as the static
+ *       dome without a restore/re-place flicker
+ *       ({@link #panesToRestoreWhenDomeTakesOver(int)} is empty for frame 0).</li>
+ *   <li><b>Cleanup</b> — {@link #domePanesToRestoreOnCleanup()} lists exactly
+ *       the animation's own dome panes for selective
+ *       {@code restoreSessionBlocks}; the three red_wool markers and the 8
+ *       static rim trapdoors are never in any place/restore list.</li>
+ * </ul>
+ *
+ * <h2>Legacy 3-pass schedule (task-18, kept until the task-26 runtime wiring)</h2>
+ * Task-18 needed 2–5 ticks/frame AND 1–3 s total, which a single 3-pose pass
+ * cannot satisfy, so {@link #defaultSchedule()} was 3 passes × 3 poses × 4
+ * ticks = {@link #defaultTotalTicks()} = 36 ticks = 1.8 s. It is kept only so
+ * the current ZombieManager wiring keeps compiling and behaves unchanged until
+ * task-26 is wired; the new runtime wiring must switch to
+ * {@link #openingSchedule()} + {@link #playsOpeningAnimation(int)}. Everything
+ * else is plain data: {@link #schedule(int, int)}, {@link #totalTicks(List)},
+ * {@link #withinTaskBounds(List)} (task-18 bounds) and
  * {@link #frameAtTick(List, long)} ({@code -1} once finished).
  *
- * <h2>Runtime wiring (left to task-18 once task-39 lands)</h2>
- * For each {@link Step} of the schedule: place the step frame's
- * {@link Frame#glassPanes()} via {@code MapRuntime.setSessionBlock(...)} (so
- * {@code restoreBlocks()} can roll them back), removing the previous frame's
- * panes (only those not in the new frame — or simply remove all + place the
- * new set). After the last step (tick {@link #defaultTotalTicks()}) remove
- * every pane again; never place {@link #markers()}. The static rim trapdoors
- * are already in the world and untouched. This class does not touch any
- * world/Bukkit state itself.
+ * <h2>Runtime wiring (task-26, after monster-dev releases ZombieManager)</h2>
+ * Planned wiring — not done in this class (pure data only):
+ * <ol>
+ *   <li>{@code spawnRound}: play the opening only when
+ *       {@link #playsOpeningAnimation(round)}; on every other R10+ round place
+ *       the static dome directly (no animation).</li>
+ *   <li>Opening: place each {@link Step} frame's {@link Frame#glassPanes()} via
+ *       {@code MapRuntime.setSessionBlock(...)}, restoring the previous pose's
+ *       dropped panes through {@link #panesToRestoreOnSwitch(int, int)} and the
+ *       runtime's own recorded position set only.</li>
+ *   <li>End of opening (tick {@link #openingTotalTicks()}): do NOT clear frame 0
+ *       — adopt those panes as the static dome (or clear and re-place
+ *       {@link #domeBlocks()}; both are pure-data neutral).</li>
+ *   <li>Round end / jump / cleanup: {@link #domePanesToRestoreOnCleanup()} via
+ *       selective rollback. Keep the 8 smooth_stone anchors (y=104), green
+ *       particles and all task-39 mechanics/warning/airdrop timings
+ *       unchanged.</li>
+ *   <li>Replace the legacy 8-column pillar curtain in
+ *       {@code UfoVisualRules.defaultPanePositions()} with
+ *       {@code UfoVisualRules.domePanePositions()}/${@code domePanes()}.</li>
+ * </ol>
+ * Never place {@link #markers()}; the static rim trapdoors are already in the
+ * world and untouched. This class does not touch any world/Bukkit state.
  */
 public final class UfoOpeningAnimation {
     private UfoOpeningAnimation() {
@@ -825,6 +860,115 @@ public final class UfoOpeningAnimation {
             }
         }
         return false;
+    }
+
+    // ------------------------------------- task-26: R10-only opening + long-term dome
+    /** The opening animation plays only when the central UFO first opens: R10. */
+    public static final int OPENING_FIRST_ROUND = UfoDropRules.FROM_ROUND;
+    /** R10+ every round keeps the real glass dome as its long-term visual. */
+    public static final int DOME_FIRST_ROUND = UfoDropRules.FROM_ROUND;
+    /**
+     * R10 single-pass pose order: shallow (frame 2) → middle (frame 1) → deep /
+     * full dome (frame 0). The UFO "opens" from the flattest ring outward and
+     * ends on the complete decoded dome, which then stays as the long-term
+     * R10+ visual. (The schematic stores the poses deep→middle→shallow; the
+     * playback order is reversed for the opening semantic — [remake].)
+     */
+    public static final int[] OPENING_SEQUENCE_FRAMES = {2, 1, 0};
+    /** Ticks each opening pose is shown: 4 × 3 poses = 12 ticks (0.6 s). */
+    public static final int OPENING_TICKS_PER_FRAME = 4;
+    /** Total R10 opening duration: 3 poses × 4 ticks = 12 ticks = 600 ms. */
+    public static final int OPENING_TOTAL_TICKS = OPENING_SEQUENCE_FRAMES.length * OPENING_TICKS_PER_FRAME;
+    /** The pose kept as the long-term R10+ dome: the deepest/full frame. */
+    public static final int DOME_FRAME_INDEX = 0;
+    /** Static dome pane count (frame 0): 155 lime glass panes. */
+    public static final int DOME_PANE_COUNT = FRAME_PANE_COUNTS[DOME_FRAME_INDEX];
+    /** Lowest / highest world y of the static dome (world y 97..103). */
+    public static final int DOME_MIN_WORLD_Y = WORLD_MIN_Y;
+    public static final int DOME_MAX_WORLD_Y = WORLD_MAX_Y;
+
+    /** True only for R10: the opening animation is a one-off first-open. */
+    public static boolean playsOpeningAnimation(final int roundNumber) {
+        return roundNumber == OPENING_FIRST_ROUND;
+    }
+
+    /** True for every R10+ round: the real glass dome stays as the UFO visual. */
+    public static boolean hasDomeVisual(final int roundNumber) {
+        return roundNumber >= DOME_FIRST_ROUND;
+    }
+
+    /** The long-term dome pose (frame 0, deepest/full dome). */
+    public static Frame domeFrame() {
+        return FRAMES.get(DOME_FRAME_INDEX);
+    }
+
+    /**
+     * The static long-term dome panes: frame 0's 155 lime glass panes (the
+     * complete decoded dome). Placed once for R10+ and restored only at a
+     * round/session boundary; never the red_wool markers or the static rim
+     * trapdoors.
+     */
+    public static List<Block> domeBlocks() {
+        return domeFrame().glassPanes();
+    }
+
+    /** Whether {@code pane}'s world position belongs to the static dome. */
+    public static boolean isDomePosition(final Block pane) {
+        if (pane == null) {
+            return false;
+        }
+        for (final Block b : domeBlocks()) {
+            if (b.worldX() == pane.worldX() && b.worldY() == pane.worldY()
+                    && b.worldZ() == pane.worldZ()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The R10 opening schedule: one pass, frames
+     * {@link #OPENING_SEQUENCE_FRAMES} (shallow → middle → deep), each held
+     * {@link #OPENING_TICKS_PER_FRAME} ticks. 9 → 12 ticks (600 ms), and it
+     * ends exactly on the long-term dome pose (frame 0), so the runtime can
+     * adopt the last pose as the static dome instead of removing it.
+     */
+    public static List<Step> openingSchedule() {
+        final List<Step> steps = new ArrayList<>(OPENING_SEQUENCE_FRAMES.length);
+        for (final int frame : OPENING_SEQUENCE_FRAMES) {
+            steps.add(new Step(OPENING_TICKS_PER_FRAME, frame));
+        }
+        return List.copyOf(steps);
+    }
+
+    /** R10 opening duration in ticks (12). */
+    public static int openingTotalTicks() {
+        return OPENING_TOTAL_TICKS;
+    }
+
+    /** R10 opening duration in milliseconds (600). */
+    public static long openingDurationMillis() {
+        return OPENING_TOTAL_TICKS * 1000L / TICKS_PER_SECOND;
+    }
+
+    /**
+     * Panes the runtime must restore (selective rollback of its own positions)
+     * when the opening finishes on {@code fromFrame} and the static dome
+     * (frame 0) takes over. The opening's last pose is usually already frame 0
+     * → empty list (the panes can be adopted as the dome without a restore
+     * flicker). Switching from a shallower pose restores the extra panes.
+     */
+    public static List<Block> panesToRestoreWhenDomeTakesOver(final int fromFrame) {
+        return panesToRestoreOnSwitch(fromFrame, DOME_FRAME_INDEX);
+    }
+
+    /**
+     * Panes the runtime must restore when clearing the static dome / leaving
+     * R10+ visuals (all {@link #domeBlocks()} panes at their own recorded
+     * positions). Equivalent to {@code panesToRestoreOnSwitch(0, -1)}.
+     */
+    public static List<Block> domePanesToRestoreOnCleanup() {
+        return panesToRestoreOnSwitch(DOME_FRAME_INDEX, -1);
     }
 
     // ----------------------------------------------------------------- timing

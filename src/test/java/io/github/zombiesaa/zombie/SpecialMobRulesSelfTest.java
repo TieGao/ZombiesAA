@@ -207,70 +207,28 @@ public final class SpecialMobRulesSelfTest {
                         == SpecialMobRules.CHAGLUGLU_INK_BLINDNESS_MIN_TICKS,
                 "null random safely uses the real lower bound 8 ticks");
 
-        // --- task-35 PENDING_AUTHORITY placeholders (NOT real data; OFF) ---
-        // These assertions only pin placeholder mechanics/falloff; none of the
-        // numbers below is authoritative AA data. All attack paths are disabled
-        // by default and must not run until the user supplies real values.
-        check(!SpecialMobRules.PENDING_AUTHORITY_CHAGLUGLU_INK_ENABLED,
-                "PENDING_AUTHORITY: Chagluglu ink attack is disabled by default");
-        check(!SpecialMobRules.PENDING_AUTHORITY_CLOWN_THROW_ENABLED,
-                "PENDING_AUTHORITY: Clown juggling-ball throw is disabled by default");
-        check(SpecialMobRules.PENDING_AUTHORITY_CHAGLUGLU_INK_RANGE > 0.0
-                        && SpecialMobRules.PENDING_AUTHORITY_CHAGLUGLU_INK_DAMAGE > 0.0,
-                "PENDING_AUTHORITY placeholders exist for ink damage/range only");
+        // --- task-21 authoritative Chagluglu ink / Clown throw cadence/range ---
+        eq(6_000L, SpecialMobRules.CHAGLUGLU_INK_INTERVAL_MILLIS, "Chagluglu ink CD 6.0 s");
+        eq(250L, SpecialMobRules.CHAGLUGLU_INK_RETRY_MILLIS, "Chagluglu ink retry 250 ms");
+        eq(8.0, SpecialMobRules.CHAGLUGLU_INK_RANGE, "Chagluglu ink range 8.0 blocks");
         check(SpecialMobRules.isInChaglugluInkRange(0.0)
-                        && SpecialMobRules.isInChaglugluInkRange(
-                                SpecialMobRules.PENDING_AUTHORITY_CHAGLUGLU_INK_RANGE)
-                        && !SpecialMobRules.isInChaglugluInkRange(
-                                SpecialMobRules.PENDING_AUTHORITY_CHAGLUGLU_INK_RANGE + 0.0001)
+                        && SpecialMobRules.isInChaglugluInkRange(8.0)
+                        && !SpecialMobRules.isInChaglugluInkRange(8.0001)
                         && !SpecialMobRules.isInChaglugluInkRange(-0.1)
                         && !SpecialMobRules.isInChaglugluInkRange(Double.NaN),
-                "PENDING_AUTHORITY ink range helper handles edges/invalid input");
-
-        check(SpecialMobRules.PENDING_AUTHORITY_CLOWN_THROW_RANGE > 0.0
-                        && SpecialMobRules.PENDING_AUTHORITY_CLOWN_BALL_EXPLOSION_RADIUS > 0.0
-                        && SpecialMobRules.PENDING_AUTHORITY_CLOWN_BALL_SPEED > 0.0,
-                "PENDING_AUTHORITY placeholders exist for Clown throw geometry only");
-        eq(SpecialMobRules.PENDING_AUTHORITY_CLOWN_BALL_MAX_DAMAGE,
-                SpecialMobRules.clownBallExplosionDamage(0.0),
-                "PENDING_AUTHORITY Clown falloff helper starts at placeholder centre value");
-        eq(SpecialMobRules.PENDING_AUTHORITY_CLOWN_BALL_MIN_DAMAGE,
-                SpecialMobRules.clownBallExplosionDamage(
-                        SpecialMobRules.PENDING_AUTHORITY_CLOWN_BALL_EXPLOSION_RADIUS),
-                "PENDING_AUTHORITY Clown falloff helper ends at placeholder edge value");
-        eq(0.0, SpecialMobRules.clownBallExplosionDamage(
-                        SpecialMobRules.PENDING_AUTHORITY_CLOWN_BALL_EXPLOSION_RADIUS + 0.0001),
-                "PENDING_AUTHORITY Clown falloff helper is 0 outside placeholder radius");
-        eq(0.0, SpecialMobRules.clownBallExplosionDamage(-0.1),
-                "PENDING_AUTHORITY Clown falloff helper is 0 for negative distance");
-        eq(0.0, SpecialMobRules.clownBallExplosionDamage(Double.NaN),
-                "PENDING_AUTHORITY Clown falloff helper is 0 for NaN");
-        check(SpecialMobRules.clownBallExplosionDamage(
-                        SpecialMobRules.PENDING_AUTHORITY_CLOWN_BALL_EXPLOSION_RADIUS * 0.25)
-                        > SpecialMobRules.clownBallExplosionDamage(
-                        SpecialMobRules.PENDING_AUTHORITY_CLOWN_BALL_EXPLOSION_RADIUS * 0.75),
-                "PENDING_AUTHORITY Clown falloff helper decreases with distance");
+                "Chagluglu ink range helper handles edges/invalid input");
+        eq(3_500L, SpecialMobRules.CLOWN_THROW_INTERVAL_MILLIS, "Clown throw CD 3.5 s");
+        eq(500L, SpecialMobRules.CLOWN_THROW_WINDUP_MILLIS, "Clown throw wind-up 0.5 s");
+        eq(14.0, SpecialMobRules.CLOWN_THROW_RANGE, "Clown throw range 14.0 blocks");
+        eq(2.0, SpecialMobRules.CLOWN_THROW_MIN_DISTANCE, "Clown minimum throw distance 2.0");
+        eq(1.5, SpecialMobRules.CLOWN_BALL_SPEED,
+                "Clown ball launch speed = vanilla throw 1.5 blocks/tick (physics baseline)");
         check(SpecialMobRules.isInClownThrowRange(0.0)
-                        && SpecialMobRules.isInClownThrowRange(
-                                SpecialMobRules.PENDING_AUTHORITY_CLOWN_THROW_RANGE)
-                        && !SpecialMobRules.isInClownThrowRange(
-                                SpecialMobRules.PENDING_AUTHORITY_CLOWN_THROW_RANGE + 0.0001)
+                        && SpecialMobRules.isInClownThrowRange(14.0)
+                        && !SpecialMobRules.isInClownThrowRange(14.0001)
                         && !SpecialMobRules.isInClownThrowRange(-0.1)
                         && !SpecialMobRules.isInClownThrowRange(Double.NaN),
-                "PENDING_AUTHORITY Clown throw range helper handles edges/invalid input");
-
-        check(SpecialMobRules.PENDING_AUTHORITY_BLAZE_GROUND_FIRE_RADIUS > 0.0
-                        && SpecialMobRules.PENDING_AUTHORITY_BLAZE_GROUND_FIRE_FIRE_TICKS > 0
-                        && SpecialMobRules.PENDING_AUTHORITY_BLAZE_GROUND_FIRE_DAMAGE > 0.0,
-                "PENDING_AUTHORITY placeholders exist for Blaze ground fire only");
-        check(SpecialMobRules.isInBlazeGroundFire(0.0)
-                        && SpecialMobRules.isInBlazeGroundFire(
-                                SpecialMobRules.PENDING_AUTHORITY_BLAZE_GROUND_FIRE_RADIUS)
-                        && !SpecialMobRules.isInBlazeGroundFire(
-                                SpecialMobRules.PENDING_AUTHORITY_BLAZE_GROUND_FIRE_RADIUS + 0.0001)
-                        && !SpecialMobRules.isInBlazeGroundFire(-0.1)
-                        && !SpecialMobRules.isInBlazeGroundFire(Double.NaN),
-                "PENDING_AUTHORITY Blaze ground-fire radius helper handles edges/invalid input");
+                "Clown throw range helper handles edges/invalid input");
 
         // --- task-35: ranged-only kinds cannot melee ---
         check(SpecialMobRules.isMeleeDisabled(ZombieKind.RAINBOW_ZOMBIE),
@@ -281,8 +239,9 @@ public final class SpecialMobRulesSelfTest {
                 "Guardian Zombie keeps its melee attack (dual melee + laser)");
         check(ZombieKind.GUARDIAN_ZOMBIE.attackDamage() > 0.0,
                 "Guardian Zombie has a positive melee attack value alongside its 5.0 laser");
-        check(!SpecialMobRules.isMeleeDisabled(ZombieKind.CLOWN)
-                        && !SpecialMobRules.isMeleeDisabled(ZombieKind.EYE_HUNTER)
+        check(SpecialMobRules.isMeleeDisabled(ZombieKind.CLOWN),
+                "Clown has no melee attack (user: 无近战能力)");
+        check(!SpecialMobRules.isMeleeDisabled(ZombieKind.EYE_HUNTER)
                         && !SpecialMobRules.isMeleeDisabled(ZombieKind.ALIEN),
                 "other kinds keep their normal melee (not blanket-disabled)");
 

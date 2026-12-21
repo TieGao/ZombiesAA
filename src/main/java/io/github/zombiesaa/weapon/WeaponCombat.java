@@ -453,13 +453,17 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
     }
 
     /**
-     * 2026-12-20 user feedback (“贩卖机交互范围太大，玩家角落会被一直开界面”):
-     * a valid block click alone is not enough — the player must also stand in
-     * front of the machine body. Since 15:4x the whole machine is marked (29
-     * exact trigger blocks), and the front test covers the body footprint
-     * rather than only the oak_button column. Side and back clicks stay
-     * cancelled (no vanilla interaction) but never open the vending menu.
-     * See {@link VendingInteractionRules} for the body-box formula.
+     * Perk Vending Machine click gate, shared with the prompt
+     * ({@link VendingInteractionRules#isInFront}): the player may click any of
+     * the 29 marked exact-trigger blocks while standing either inside the
+     * legacy 15:4x front body-box ({@code front ∈ (-0.25, 1.5]}, x footprint
+     * [13, 17], {@code |py - 72| ≤ 1.0}) OR touching / within 0.25 of any
+     * marked block (17:2x touch rule: front, sides, back, corners, top).
+     * Task-25 (2026-12-21 “贩卖机现在点不动了”) made this a union after the
+     * touch-only rule made the machine feel unclickable from the old front
+     * band. Clicking a marked block cancels the vanilla interaction and opens
+     * the menu regardless of the held item; unmarked adjacent blocks still
+     * resolve to nothing (radius 0).
      */
     private boolean canUseVendingMachine(final Player player, final ComponentDefinition component) {
         return component.type() != ComponentType.PERK_VENDING

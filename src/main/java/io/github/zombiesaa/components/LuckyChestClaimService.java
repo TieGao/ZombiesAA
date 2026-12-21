@@ -11,6 +11,7 @@ import io.github.zombiesaa.map.BlockPos;
 import io.github.zombiesaa.map.ComponentDefinition;
 import io.github.zombiesaa.map.MapDefinition;
 import io.github.zombiesaa.weapon.WeaponItemFactory;
+import io.github.zombiesaa.weapon.WeaponFamily;
 import io.github.zombiesaa.weapon.WeaponState;
 import io.github.zombiesaa.weapon.WeaponType;
 import net.kyori.adventure.text.Component;
@@ -604,15 +605,26 @@ final class LuckyChestClaimService {
                                 + " in slot " + (slot + 1) + ")" : "");
             }
             case CLAIM_REFILL -> {
-                final WeaponType type = WeaponType.byId(reward.id());
-                final WeaponState state = type == null ? null : gp.getWeapon(type);
-                if (state != null) {
-                    state.refill();
+                final WeaponType rolled = WeaponType.byId(reward.id());
+                final WeaponFamily family = rolled == null ? null : rolled.getFamily();
+                // task-24: the decision is family-based; refill the actual
+                // owned form(s) in the gun slots (e.g. Rainbow Rifle III when
+                // the roll was base Rainbow Rifle). Items/slots/upgrades stay
+                // untouched — no new lower form is created or swapped in.
+                final List<WeaponType> refilled = LuckyChestClaimRules.refillOwnedFamilyFirearms(
+                        inventoryOf(player), family, gp);
+                if (refilled.isEmpty() && rolled != null) {
+                    // Defensive legacy fallback; decision and grant run in the
+                    // same tick against the same gun slots.
+                    final WeaponState state = gp.getWeapon(rolled);
+                    if (state != null) {
+                        state.refill();
+                    }
                 }
                 return zh
-                        ? "抽到了" + (type == null ? "一把武器" : TextNames.weapon(type, lang))
+                        ? "抽到了" + (rolled == null ? "一把武器" : TextNames.weapon(rolled, lang))
                                 + " — 已拥有，弹药已补满"
-                        : "rolled " + (type == null ? "a weapon" : type.getDisplayName())
+                        : "rolled " + (rolled == null ? "a weapon" : rolled.getDisplayName())
                                 + " — already owned, ammo refilled";
             }
             default -> {

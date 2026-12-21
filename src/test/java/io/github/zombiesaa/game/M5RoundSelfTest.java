@@ -9,11 +9,15 @@ import io.github.zombiesaa.zombie.CubeSpawnSafety;
 import io.github.zombiesaa.zombie.DamageReductionRules;
 import io.github.zombiesaa.zombie.EndgameRules;
 import io.github.zombiesaa.zombie.ElderGuardianWarningSequence;
+import io.github.zombiesaa.zombie.FireballRules;
+import io.github.zombiesaa.zombie.GiantWarningSequence;
 import io.github.zombiesaa.zombie.HeavyMobRules;
 import io.github.zombiesaa.zombie.InstaKillRules;
 import io.github.zombiesaa.zombie.RainbowArmorPalette;
 import io.github.zombiesaa.zombie.RangedVolleyRules;
+import io.github.zombiesaa.zombie.SpecialMobRules;
 import io.github.zombiesaa.zombie.SpaceBlasterRules;
+import io.github.zombiesaa.zombie.StrengthRules;
 import io.github.zombiesaa.zombie.UfoDropRules;
 import io.github.zombiesaa.zombie.UfoVisualRules;
 import io.github.zombiesaa.zombie.ZombieRoundStats;
@@ -363,6 +367,7 @@ public final class M5RoundSelfTest {
         testZombieRoundStats();
         testMovementSpeedRules();
         testTask36Rules();
+        testTask21Rules();
         testTask38HeavyMobRules();
         testEndgameRules();
         testMapMirrorsMatch();
@@ -463,8 +468,8 @@ public final class M5RoundSelfTest {
         eq(4.0, ZombieKind.SPACE_GRUNT.attackDamage(),
                 "Space Grunt is not in the xAlign table and keeps attack 4.0");
         eq(0.0, ZombieKind.IRON_GOLEM.attackDamage(), "Iron Golem Attack Power 0.0 (xAlign)");
-        eq(8.0, ZombieRoundStats.effectiveAttackDamage(ZombieKind.IRON_GOLEM),
-                "Iron Golem independent melee 8.0 (vanilla golem still fights)");
+        eq(0.0, ZombieRoundStats.effectiveAttackDamage(ZombieKind.IRON_GOLEM),
+                "Iron Golem ATTACK_DAMAGE 0.0; task-21 manual melee uses Strength instead");
         // xAlign speed column: Zombie 0.38, Worm Zombie 0.36, Earthworm max 0.465.
         eq(0.38, ZombieKind.ALIEN.movementSpeed(), "Zombie speed 0.38 (xAlign)");
         eq(0.36, ZombieKind.WORM_ZOMBIE.movementSpeed(), "Worm Zombie speed 0.36 (xAlign)");
@@ -1520,7 +1525,7 @@ public final class M5RoundSelfTest {
         }
     }
 
-    // ------------------------- task-39 shared UFO / Giant warning sounds
+    // ------------- task-39 / task-28: UFO and Giant are DIFFERENT sound sets
 
     private static void testGiantWarningSequence() {
         // Exact values from verify/2026-12-20_ufo_giant_warning_audio_analysis.md.
@@ -1556,40 +1561,48 @@ public final class M5RoundSelfTest {
         eq(30, offsets[12] - offsets[11],
                 "gap between last sound of group 4 (130) and first of group 5 (160) = 30 ticks");
 
-        // Giant: startDelay = max(0, waveAtTicks - 170); last sound lands at wave when >=170.
-        eq(30, ElderGuardianWarningSequence.giantStartDelayTicks(200),
-                "Giant wave at 200t -> warning starts 30t (last at 200t)");
-        eq(170, ElderGuardianWarningSequence.giantStartDelayTicks(340),
-                "Giant wave at 340t -> warning starts 170t (last at 340t)");
-        eq(0, ElderGuardianWarningSequence.giantStartDelayTicks(100),
-                "Giant wave before 170t clamps start to 0 (never negative)");
-        eq(0, ElderGuardianWarningSequence.giantStartDelayTicks(170),
-                "Giant wave exactly 170t starts at 0 (last at 170t)");
-        eq(0, ElderGuardianWarningSequence.giantStartDelayTicks(-20),
-                "negative waveAt clamps start to 0");
         eq(0, ElderGuardianWarningSequence.UFO_START_TICK, "UFO warning starts at round tick 0");
-        eq(List.of(0), ElderGuardianWarningSequence.planWarningStarts(true),
-                "R10+ round with no Giant plays the UFO warning once at tick 0");
-        eq(List.of(0), ElderGuardianWarningSequence.planWarningStarts(true, 200),
-                "R30 wave0 Giant warning (would start 30) is deduped against UFO 0..170");
-        eq(List.of(0), ElderGuardianWarningSequence.planWarningStarts(true, 100),
-                "early Giant warning (clamped 0) is deduped against UFO warning");
-        eq(List.of(0, 230), ElderGuardianWarningSequence.planWarningStarts(true, 200, 400),
-                "R10+ keeps UFO at 0, skips overlapping wave0 Giant, keeps non-overlapping 400t Giant at 230");
-        eq(List.of(0, 230), ElderGuardianWarningSequence.planWarningStarts(true, 400),
-                "R10+ UFO at 0 does not overlap Giant at 400t -> start 230");
-        eq(List.of(30, 230), ElderGuardianWarningSequence.planWarningStarts(false, 200, 400),
-                "non-UFO Giant round: starts 30 and 230 (non-overlapping windows)");
-        eq(List.of(30), ElderGuardianWarningSequence.planWarningStarts(false, 200, 250),
-                "non-UFO Giant round: overlapping second Giant warning is skipped");
-        eq(List.of(0), ElderGuardianWarningSequence.planWarningStarts(false, 100, 200),
-                "non-UFO Giant round: early clamp start 0 dedups overlapping wave at 200t");
-        eq(List.of(), ElderGuardianWarningSequence.planWarningStarts(false),
-                "no UFO and no Giant -> no warnings");
+        eq(List.of(), ElderGuardianWarningSequence.planUfoWarningStarts(9),
+                "R9 has no UFO warning");
+        eq(List.of(0), ElderGuardianWarningSequence.planUfoWarningStarts(10),
+                "R10 UFO warning starts at tick 0 (UFO-only, never includes Giant triggers)");
+        eq(List.of(0), ElderGuardianWarningSequence.planUfoWarningStarts(30),
+                "R30 still has exactly one UFO warning at tick 0");
         eq(java.util.List.of(0, 5, 10), java.util.Arrays.stream(offsets, 0, 3).boxed().toList(),
                 "first group ticks 0/5/10");
         eq(java.util.List.of(160, 165, 170), java.util.Arrays.stream(offsets, 12, 15).boxed().toList(),
                 "last group ticks 160/165/170");
+
+        // Task-28: Giant warnings are the ORIGINAL converted/cure sequence.
+        eq("minecraft:entity.zombie_villager.converted", GiantWarningSequence.CONVERTED_SOUND_ID,
+                "Giant converted sound id");
+        eq("minecraft:entity.zombie_villager.cure", GiantWarningSequence.CURE_SOUND_ID,
+                "Giant cure sound id");
+        eq(180, GiantWarningSequence.WARNING_LEAD_TICKS, "Giant warning lead = 180 ticks (9.0 s)");
+        eq(6, GiantWarningSequence.convertedCount(), "six converted plays");
+        eq(List.of(0, 20, 40, 80, 100, 120),
+                java.util.Arrays.stream(GiantWarningSequence.convertedOffsets()).boxed().toList(),
+                "Giant converted offsets 0/20/40/80/100/120");
+        eq(180, GiantWarningSequence.CURE_OFFSET_TICKS, "Giant cure at +180 ticks (= spawn)");
+        eq(2.0f, GiantWarningSequence.CONVERTED_PITCH, "Giant converted pitch 2.0");
+        eq(0.5f, GiantWarningSequence.CURE_PITCH, "Giant cure pitch 0.5");
+        eq(1.0f, GiantWarningSequence.VOLUME, "Giant warning per-player volume 1.0");
+        eq(20, GiantWarningSequence.startDelayTicks(200),
+                "Giant wave at 200t -> warning starts 20t (cure lands at 200t)");
+        eq(180, GiantWarningSequence.startDelayTicks(360),
+                "Giant wave at 360t -> warning starts 180t (cure lands at 360t)");
+        eq(-80, GiantWarningSequence.startDelayTicks(100),
+                "Giant wave before 180t cannot carry the full warning (-80)");
+        eq(0, GiantWarningSequence.startDelayTicks(180),
+                "Giant wave exactly 180t starts at 0");
+        check(GiantWarningSequence.fits(200) && GiantWarningSequence.fits(180),
+                "Giant waves at/after 180t fit the 9 s warning");
+        check(!GiantWarningSequence.fits(179) && !GiantWarningSequence.fits(100),
+                "Giant waves before 180t are skipped");
+        check(!ElderGuardianWarningSequence.SOUND_ID.equals(GiantWarningSequence.CONVERTED_SOUND_ID)
+                        && !ElderGuardianWarningSequence.SOUND_ID.equals(
+                        GiantWarningSequence.CURE_SOUND_ID),
+                "UFO audio and Giant audio are different sound sets (task-28)");
     }
 
     // ------------------------- task-39 UFO visual geometry / density
@@ -1720,9 +1733,19 @@ public final class M5RoundSelfTest {
         eq(210.0, ZombieRoundStats.maxHealth(ZombieKind.GHAST, 45), "R45 Ghast HP 210");
         eq(40.0, ZombieRoundStats.maxHealth(ZombieKind.CHAGLUGLU, 40), "R40 Chagluglu HP 40");
         eq(50.0, ZombieRoundStats.maxHealth(ZombieKind.CHAGLUGLU, 49), "R49 Chagluglu HP 50");
-        eq(250.0, ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 46), "R46 Iron Golem HP 250");
-        eq(300.0, ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 54), "R54 Iron Golem HP 300");
-        eq(400.0, ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 68), "R68 Iron Golem HP 400");
+        // Task-21 authoritative HP sequences (new user data supersedes the old
+        // partial R46 250 / R54 300 / R68 400 anchors).
+        eq(40.0, ZombieRoundStats.maxHealth(ZombieKind.CLOWN, 13), "R13 Clown HP 40");
+        eq(45.0, ZombieRoundStats.maxHealth(ZombieKind.CLOWN, 20), "R20 Clown HP 45");
+        eq(55.0, ZombieRoundStats.maxHealth(ZombieKind.CLOWN, 29), "R29 Clown HP 55");
+        eq(20.0, ZombieRoundStats.maxHealth(ZombieKind.CHAGLUGLU, 19), "R19 Chagluglu HP 20");
+        eq(30.0, ZombieRoundStats.maxHealth(ZombieKind.CHAGLUGLU, 27), "R27 Chagluglu HP 30");
+        eq(150.0, ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 31), "R31 Iron Golem HP 150");
+        eq(175.0, ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 41), "R41 Iron Golem HP 175");
+        eq(200.0, ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 46), "R46 Iron Golem HP 200");
+        eq(250.0, ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 54), "R54 Iron Golem HP 250");
+        eq(300.0, ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 68), "R68 Iron Golem HP 300");
+        eq(400.0, ZombieRoundStats.maxHealth(ZombieKind.IRON_GOLEM, 78), "R78 Iron Golem HP 400");
         eq(250.0, ZombieRoundStats.maxHealth(ZombieKind.MAGMA_BLOB, 47), "R47 Magma Blob HP 250");
         eq(260.0, ZombieRoundStats.maxHealth(ZombieKind.MAGMA_BLOB, 81), "R81 Magma Blob HP 260");
         eq(270.0, ZombieRoundStats.maxHealth(ZombieKind.MAGMA_BLOB, 91), "R91 Magma Blob HP 270");
@@ -1931,23 +1954,38 @@ public final class M5RoundSelfTest {
                 "Da Bomb R86 steps to 0.495 [remake step]");
         eq(0.495, ZombieRoundStats.movementSpeed(ZombieKind.DA_BOMB, 96), "Da Bomb R96 holds 0.495");
 
-        // Iron Golem: handoff lists R20W2 / R31W2 / R41 / R41W2 contexts but
-        // no numeric speed values -> base 0.25 pending the authoritative table.
-        eq(0.25, ZombieRoundStats.movementSpeed(ZombieKind.IRON_GOLEM, 20, 1, 15),
-                "Iron Golem R20W2 fallback 0.25 [pending]");
-        eq(0.25, ZombieRoundStats.movementSpeed(ZombieKind.IRON_GOLEM, 31, 1, 22),
-                "Iron Golem R31W2 fallback 0.25 [pending]");
-        eq(0.25, ZombieRoundStats.movementSpeed(ZombieKind.IRON_GOLEM, 41, 0, 10),
-                "Iron Golem R41 fallback 0.25 [pending]");
-        eq(0.25, ZombieRoundStats.movementSpeed(ZombieKind.IRON_GOLEM, 41, 1, 21),
-                "Iron Golem R41W2 fallback 0.25 [pending]");
+        // Task-21 authoritative speeds: Iron Golem 0.35→0.36→0.37 (step rounds
+        // aligned to R31/R46/R68 documented assumption), Chagluglu
+        // 0.37→0.38→0.39, Clown 0.35→0.36, Blaze fixed 0.70.
+        eq(0.35, ZombieRoundStats.movementSpeed(ZombieKind.IRON_GOLEM, 31, 1, 22),
+                "Iron Golem R31 speed 0.35");
+        eq(0.35 + (0.36 - 0.35) * 10.0 / 15.0,
+                ZombieRoundStats.movementSpeed(ZombieKind.IRON_GOLEM, 41, 1, 21),
+                "Iron Golem R41 speed interpolates 0.35->0.36 (R31->R46 anchors)");
+        eq(0.36, ZombieRoundStats.movementSpeed(ZombieKind.IRON_GOLEM, 46),
+                "Iron Golem R46 speed 0.36");
+        eq(0.37, ZombieRoundStats.movementSpeed(ZombieKind.IRON_GOLEM, 68),
+                "Iron Golem R68 speed 0.37");
+        eq(0.37, ZombieRoundStats.movementSpeed(ZombieKind.CHAGLUGLU, 19),
+                "Chagluglu R19 speed 0.37");
+        eq(0.38, ZombieRoundStats.movementSpeed(ZombieKind.CHAGLUGLU, 40),
+                "Chagluglu R40 speed 0.38");
+        eq(0.39, ZombieRoundStats.movementSpeed(ZombieKind.CHAGLUGLU, 49),
+                "Chagluglu R49 speed 0.39");
+        eq(0.35, ZombieRoundStats.movementSpeed(ZombieKind.CLOWN, 13),
+                "Clown R13 speed 0.35");
+        eq(0.36, ZombieRoundStats.movementSpeed(ZombieKind.CLOWN, 45),
+                "Clown R45 speed 0.36");
+        eq(0.70, ZombieRoundStats.movementSpeed(ZombieKind.BLAZE, 64),
+                "Blaze speed 0.70 (vanilla-like, not stationary)");
 
         // Every unanchored kind keeps its current ZombieKind base speed.
         final EnumSet<ZombieKind> tabulated = EnumSet.of(ZombieKind.ALIEN, ZombieKind.EYE_HUNTER,
                 ZombieKind.PIG_ZOMBIE, ZombieKind.GHAST, ZombieKind.GIANT, ZombieKind.GIANT_IRON,
                 ZombieKind.GIANT_DIAMOND, ZombieKind.RAINBOW_GIANT, ZombieKind.THE_OLD_ONE,
                 ZombieKind.DA_BOMB, ZombieKind.MEGA_BLOB, ZombieKind.MEGA_MAGMA,
-                ZombieKind.WORLD_ENDER, ZombieKind.IRON_GOLEM);
+                ZombieKind.WORLD_ENDER, ZombieKind.IRON_GOLEM, ZombieKind.CHAGLUGLU,
+                ZombieKind.CLOWN, ZombieKind.BLAZE);
         for (final ZombieKind kind : ZombieKind.values()) {
             if (tabulated.contains(kind)) {
                 continue;
@@ -1962,9 +2000,9 @@ public final class M5RoundSelfTest {
                     kind.id() + " enum default equals late speed anchor");
         }
 
-        // Task-51 stationary classification used by ZombieManager.
+        // Stationary classification: task-21 removed Blaze (vanilla AI/movement).
         final EnumSet<ZombieKind> stationary = EnumSet.of(ZombieKind.GHAST,
-                ZombieKind.BLAZE, ZombieKind.MEGA_BLOB, ZombieKind.WORLD_ENDER);
+                ZombieKind.MEGA_BLOB, ZombieKind.WORLD_ENDER);
         for (final ZombieKind kind : ZombieKind.values()) {
             eq(stationary.contains(kind), ZombieRoundStats.isStationaryKind(kind),
                     kind.id() + " stationary classification");
@@ -1972,6 +2010,155 @@ public final class M5RoundSelfTest {
     }
 
     // ------------------------------------ task-36 fire immunity / defense check
+
+    /**
+     * Task-21 authoritative Strength tables and derived skill damage
+     * (user 2026-12-21 11:05): Chagluglu / Clown Strength anchors, piecewise
+     * linear interpolation + boundary clamping, ink/ball damage formulas,
+     * Blaze fireball/ground fire numbers and Iron Golem melee/knockback.
+     */
+    private static void testTask21Rules() {
+        // ---- Chagluglu Strength anchors and ink damage ----
+        eq(50.0, StrengthRules.chaglugluStrength(19), "Chagluglu Strength R19 = 50");
+        eq(80.0, StrengthRules.chaglugluStrength(27), "Chagluglu Strength R27 = 80");
+        eq(110.0, StrengthRules.chaglugluStrength(40), "Chagluglu Strength R40 = 110");
+        eq(150.0, StrengthRules.chaglugluStrength(49), "Chagluglu Strength R49 = 150");
+        eq(65.0, StrengthRules.chaglugluStrength(23),
+                "Chagluglu R23 Strength interpolates linearly (50->80 midpoint 65)");
+        eq(50.0, StrengthRules.chaglugluStrength(1), "Chagluglu Strength clamps below R19");
+        eq(150.0, StrengthRules.chaglugluStrength(105), "Chagluglu Strength clamps above R49");
+        eq(3.0 * (1.0 + 50.0 / 35.0), StrengthRules.chaglugluInkDamage(19),
+                "Chagluglu ink damage R19 = 3*(1+50/35) = 7.3");
+        eq(3.0 * (1.0 + 80.0 / 35.0), StrengthRules.chaglugluInkDamage(27),
+                "Chagluglu ink damage R27 = 9.9");
+        eq(3.0 * (1.0 + 110.0 / 35.0), StrengthRules.chaglugluInkDamage(40),
+                "Chagluglu ink damage R40 = 12.4");
+        eq(3.0 * (1.0 + 150.0 / 35.0), StrengthRules.chaglugluInkDamage(49),
+                "Chagluglu ink damage R49 = 15.9");
+        check(Math.abs(StrengthRules.chaglugluInkDamage(19) - 7.3) < 0.05
+                        && Math.abs(StrengthRules.chaglugluInkDamage(49) - 15.9) < 0.05,
+                "Chagluglu ink damage rounds to the documented 7.3 / 15.9 HP");
+        eq(6_000L, SpecialMobRules.CHAGLUGLU_INK_INTERVAL_MILLIS, "Chagluglu ink CD 6.0 s");
+        eq(8.0, SpecialMobRules.CHAGLUGLU_INK_RANGE, "Chagluglu ink range 8.0 blocks");
+        check(SpecialMobRules.isInChaglugluInkRange(8.0)
+                        && !SpecialMobRules.isInChaglugluInkRange(8.0001)
+                        && !SpecialMobRules.isInChaglugluInkRange(-0.1),
+                "Chagluglu ink range inclusive at 8.0 and rejects invalid/negative");
+        eq(2.0, ZombieRoundStats.defensePoints(ZombieKind.CHAGLUGLU),
+                "Chagluglu defence points 2.0");
+        check(Math.abs(DamageReductionRules.armorReductionFactor(2.0, 6.0, 0.0) - 0.08) < 1e-9,
+                "Chagluglu defence 2 -> 8% flat 1.8 reduction");
+
+        // ---- Clown Strength anchors and juggling-ball damage ----
+        eq(10.0, StrengthRules.clownStrength(13), "Clown Strength R13 = 10");
+        eq(20.0, StrengthRules.clownStrength(20), "Clown Strength R20 = 20");
+        eq(35.0, StrengthRules.clownStrength(29), "Clown Strength R29 = 35");
+        eq(45.0, StrengthRules.clownStrength(45), "Clown Strength R45 = 45");
+        eq(47.0, StrengthRules.clownStrength(53), "Clown Strength R53 = 47");
+        eq(53.0, StrengthRules.clownStrength(69), "Clown Strength R69 = 53");
+        eq(56.0, StrengthRules.clownStrength(82), "Clown Strength R82 = 56");
+        eq(60.0, StrengthRules.clownStrength(92), "Clown Strength R92 = 60");
+        eq(10.0, StrengthRules.clownStrength(1), "Clown Strength clamps below R13");
+        eq(60.0, StrengthRules.clownStrength(105), "Clown Strength clamps above R92");
+        eq(4.5, StrengthRules.clownBallMaxDamage(13), "Clown ball max damage R13 = 4.5");
+        eq(3.0 * (1.0 + 20.0 / 20.0), StrengthRules.clownBallMaxDamage(20),
+                "Clown ball max damage R20 = 6.0");
+        eq(3.0 * (1.0 + 35.0 / 20.0), StrengthRules.clownBallMaxDamage(29),
+                "Clown ball max damage R29 = 8.25");
+        eq(10.05, StrengthRules.clownBallMaxDamage(53), "Clown ball max damage R53 = 10.05");
+        eq(12.0, StrengthRules.clownBallMaxDamage(92), "Clown ball max damage R92 = 12.0");
+        eq(10.05, StrengthRules.clownBallDamage(0.0, 53),
+                "Clown ball centre damage = max (10.05 at R53)");
+        eq(10.05 * 0.5, StrengthRules.clownBallDamage(1.75, 53),
+                "Clown ball linear falloff midpoint = 50% of max");
+        eq(10.05 * 0.3, StrengthRules.clownBallDamage(3.5, 53),
+                "Clown ball edge damage keeps the 30% floor");
+        eq(0.0, StrengthRules.clownBallDamage(3.5001, 53),
+                "Clown ball deals 0 just outside the 3.5 radius");
+        eq(0.0, StrengthRules.clownBallDamage(-0.1, 53), "Clown ball 0 for negative distance");
+        eq(0.0, StrengthRules.clownBallDamage(Double.NaN, 53), "Clown ball 0 for NaN distance");
+        check(StrengthRules.clownBallDamage(2.0, 53) > StrengthRules.clownBallDamage(3.0, 53),
+                "Clown ball damage decreases with distance");
+        eq(3.5, StrengthRules.CLOWN_BALL_RADIUS, "Clown ball radius 3.5");
+        eq(3_500L, SpecialMobRules.CLOWN_THROW_INTERVAL_MILLIS, "Clown throw CD 3.5 s");
+        eq(500L, SpecialMobRules.CLOWN_THROW_WINDUP_MILLIS, "Clown throw wind-up 0.5 s");
+        eq(14.0, SpecialMobRules.CLOWN_THROW_RANGE, "Clown throw range 14.0");
+        eq(2.0, SpecialMobRules.CLOWN_THROW_MIN_DISTANCE, "Clown minimum throw distance 2.0");
+        check(SpecialMobRules.isInClownThrowRange(14.0)
+                        && !SpecialMobRules.isInClownThrowRange(14.0001),
+                "Clown throw range inclusive at 14.0");
+        eq(8.0, ZombieRoundStats.defensePoints(ZombieKind.CLOWN),
+                "Clown defence points 8.0");
+        check(Math.abs(DamageReductionRules.armorReductionFactor(8.0, 6.0, 0.0) - 0.32) < 1e-9,
+                "Clown defence 8 -> 32% flat 1.8 reduction");
+
+        // ---- Blaze authoritative fireball / ground fire ----
+        eq(250.0, StrengthRules.blazeStrength(), "Blaze fixed Strength 250");
+        eq(18.0, StrengthRules.blazeFireballDamage(),
+                "Blaze fireball direct hit = 6*(1+250/125) = 18.0");
+        eq(18.0, FireballRules.blazeFireballDamage(), "FireballRules exposes the 18.0 direct hit");
+        eq(3, FireballRules.BLAZE_VOLLEY_SIZE, "Blaze volley = 3 fireballs");
+        eq(300L, FireballRules.BLAZE_SHOT_INTERVAL_MILLIS, "Blaze intra-volley 0.3 s");
+        eq(6, FireballRules.BLAZE_SHOT_INTERVAL_TICKS, "Blaze intra-volley 6 ticks");
+        eq(5_000L, FireballRules.BLAZE_VOLLEY_INTERVAL_MILLIS, "Blaze volley CD 5.0 s");
+        eq(24.0, FireballRules.BLAZE_RANGE, "Blaze range 24.0");
+        eq(12.0, FireballRules.BLAZE_SPREAD_DEGREES, "Blaze spread ±12°");
+        check(FireballRules.isWithinBlazeSpread(12.0)
+                        && FireballRules.isWithinBlazeSpread(-12.0)
+                        && !FireballRules.isWithinBlazeSpread(12.0001)
+                        && !FireballRules.isWithinBlazeSpread(Double.NaN),
+                "Blaze spread helper accepts exactly the ±12° cone");
+        eq(-12.0, FireballRules.blazeSpreadYawDegrees(0), "Blaze fan shot 0 = -12°");
+        eq(0.0, FireballRules.blazeSpreadYawDegrees(1), "Blaze fan shot 1 = 0°");
+        eq(12.0, FireballRules.blazeSpreadYawDegrees(2), "Blaze fan shot 2 = +12°");
+        eq(4_000L, FireballRules.BLAZE_GROUND_FIRE_DURATION_MILLIS, "Blaze ground fire lasts 4.0 s");
+        eq(500L, FireballRules.BLAZE_GROUND_FIRE_PULSE_MILLIS, "Ground fire pulses every 0.5 s");
+        eq(1.0, FireballRules.BLAZE_GROUND_FIRE_DAMAGE, "Ground fire 1.0 HP per 0.5 s = 2.0 HP/s");
+        check(FireballRules.isInBlazeGroundFire(1.0)
+                        && !FireballRules.isInBlazeGroundFire(1.0001),
+                "Ground fire damage footprint is the placed fire block radius");
+        check(!ZombieRoundStats.isStationaryKind(ZombieKind.BLAZE),
+                "Blaze is not a stationary kind (task-21 vanilla-like behaviour)");
+        eq(0.70, ZombieKind.BLAZE.movementSpeed(), "Blaze kind speed 0.70");
+
+        // ---- Iron Golem authoritative Strength / melee / knockback ----
+        eq(80.0, StrengthRules.ironGolemStrength(31, -1, -1), "Iron Golem Strength R31 = 80");
+        eq(120.0, StrengthRules.ironGolemStrength(41, 1, 21),
+                "Iron Golem Strength R41 W2 = 120");
+        eq(120.0, StrengthRules.ironGolemStrength(41, -1, -1),
+                "Iron Golem R41 anchor applies to every R41 wave (only W2 record)");
+        eq(150.0, StrengthRules.ironGolemStrength(46, -1, -1), "Iron Golem Strength R46 = 150");
+        eq(200.0, StrengthRules.ironGolemStrength(54, -1, -1), "Iron Golem Strength R54 = 200");
+        eq(44.0, StrengthRules.ironGolemStrength(68, -1, -1), "Iron Golem Strength R68 = 44");
+        eq(144.0, StrengthRules.ironGolemStrength(78, -1, -1), "Iron Golem Strength R78 = 144");
+        eq(80.0, StrengthRules.ironGolemStrength(1, -1, -1), "Iron Golem Strength clamps below R31");
+        eq(144.0, StrengthRules.ironGolemStrength(105, -1, -1), "Iron Golem Strength clamps above R78");
+        eq(1.0, StrengthRules.ironGolemMeleeDamage(31, -1, -1),
+                "Iron Golem melee R31 = max(1.0, 80/100) = 1.0");
+        eq(1.2, StrengthRules.ironGolemMeleeDamage(41, 1, 21),
+                "Iron Golem melee R41 W2 = 1.2");
+        eq(1.5, StrengthRules.ironGolemMeleeDamage(46, -1, -1), "Iron Golem melee R46 = 1.5");
+        eq(2.0, StrengthRules.ironGolemMeleeDamage(54, -1, -1), "Iron Golem melee R54 = 2.0");
+        eq(1.0, StrengthRules.ironGolemMeleeDamage(68, -1, -1),
+                "Iron Golem melee R68 = max(1.0, 0.44) = 1.0");
+        eq(1.44, StrengthRules.ironGolemMeleeDamage(78, -1, -1), "Iron Golem melee R78 = 1.44");
+        eq(0.8, StrengthRules.IRON_GOLEM_KNOCKBACK_Y, "Iron Golem Vy 0.8 blocks/tick");
+        eq(0.4, StrengthRules.IRON_GOLEM_KNOCKBACK_XZ, "Iron Golem Vxz 0.4 blocks/tick");
+        eq(ZombieRoundStats.NO_GIANT_DEFENSE_TABLE,
+                ZombieRoundStats.defensePoints(ZombieKind.IRON_GOLEM),
+                "Iron Golem has no custom defence table (ATTACK/defence 0.0, no armour gear)");
+
+        // ---- Charged Creeper: no chain reaction (task-21) ----
+        eq(4.0, FireballRules.CREEPER_EXPLOSION_RADIUS, "Charged Creeper blast radius stays 4.0");
+        eq(18.0, FireballRules.creeperExplosionDamage(0.0),
+                "Charged Creeper centre damage stays 18.0 (high damage)");
+        eq(6.0, FireballRules.creeperExplosionDamage(4.0),
+                "Charged Creeper edge damage stays 6.0");
+        check(UfoDropRules.isFixedSpawnKind(ZombieKind.BLAZE)
+                        && UfoDropRules.isFixedSpawnKind(ZombieKind.GHAST)
+                        && !UfoDropRules.isFixedSpawnKind(ZombieKind.ALIEN),
+                "UFO fixed-spawn exclusion covers Ghast/Blaze/Mega kings/R101 boss only");
+    }
 
     /**
      * 2026-12-20 task-36: Pig Zombie + ordinary Magma Blob fire immunity
@@ -2395,34 +2582,34 @@ public final class M5RoundSelfTest {
                         && HeavyMobRules.giantMeleeTargets(-1.0, candidates).isEmpty(),
                 "task-38: invalid range -> no targets");
 
-        // --- Iron Golem knockback: pending authority, disabled by default ---
-        check(!HeavyMobRules.PENDING_AUTHORITY_IRON_GOLEM_KNOCKBACK_ENABLED,
-                "task-38: Iron Golem knockback path is disabled pending an authoritative strength");
-        eq(0.0, HeavyMobRules.PENDING_AUTHORITY_IRON_GOLEM_KNOCKBACK_STRENGTH,
-                "task-38: Iron Golem knockback placeholder strength is 0.0 (no invented number)");
-        final HeavyMobRules.Velocity pending = HeavyMobRules.ironGolemKnockbackVelocity(
-                0.1, 0.2, 0.3, 4.0, 0.0, HeavyMobRules.PENDING_AUTHORITY_IRON_GOLEM_KNOCKBACK_STRENGTH);
-        check(Math.abs(pending.x() - 0.1) < 1e-9 && Math.abs(pending.z() - 0.3) < 1e-9 && pending.y() == 0.0,
-                "task-38: pending strength 0.0 leaves horizontal velocity unchanged and y clamped <= 0");
-        final HeavyMobRules.Velocity synthetic = HeavyMobRules.ironGolemKnockbackVelocity(0.0, 0.3, 0.0, 3.0, 4.0, 1.0);
-        check(Math.abs(synthetic.x() - 0.6) < 1e-9 && Math.abs(synthetic.z() - 0.8) < 1e-9 && synthetic.y() == 0.0,
-                "task-38: Iron Golem push math is horizontal-only (synthetic strength never launches upward)");
-        final HeavyMobRules.Velocity still = HeavyMobRules.ironGolemKnockbackVelocity(0.0, -0.2, 0.0, 0.0, 0.0, 5.0);
-        check(still.x() == 0.0 && still.z() == 0.0 && still.y() == -0.2,
-                "task-38: zero-length direction does not push and keeps negative y (falling) velocity");
+        // --- task-21 Iron Golem authoritative knockback: Vy 0.8 / Vxz 0.4 ---
+        check(HeavyMobRules.IRON_GOLEM_KNOCKBACK_ENABLED,
+                "task-21: Iron Golem knockback path is enabled with authoritative values");
+        final HeavyMobRules.Velocity golemPush =
+                HeavyMobRules.ironGolemKnockbackVelocity(3.0, 4.0);
+        eq(0.8, golemPush.y(), "task-21: Iron Golem vertical knockback Vy = 0.8 blocks/tick");
+        check(Math.abs(golemPush.x() - 0.4 * 3.0 / 5.0) < 1e-9,
+                "task-21: horizontal knockback Vxz = 0.4 along the normalized direction (x)");
+        check(Math.abs(golemPush.z() - 0.4 * 4.0 / 5.0) < 1e-9,
+                "task-21: horizontal knockback Vxz = 0.4 along the normalized direction (z)");
+        final HeavyMobRules.Velocity zeroDir =
+                HeavyMobRules.ironGolemKnockbackVelocity(0.0, 0.0);
+        eq(0.0, zeroDir.x(), "task-21: zero-length direction produces no push (x)");
+        eq(0.0, zeroDir.y(), "task-21: zero-length direction produces no push (y)");
+        eq(0.0, zeroDir.z(), "task-21: zero-length direction produces no push (z)");
 
         // --- unchanged values / regression pins ---
         eq(18.0, ZombieRoundStats.GIANT_MELEE_DAMAGE, "task-38: Giant melee stays 18.0");
         eq(0.0, ZombieKind.IRON_GOLEM.attackDamage(), "task-38: Iron Golem xAlign table attack stays 0.0");
-        eq(8.0, ZombieRoundStats.effectiveAttackDamage(ZombieKind.IRON_GOLEM),
-                "task-38: Iron Golem effective melee stays 8.0 (unchanged)");
+        eq(0.0, ZombieRoundStats.effectiveAttackDamage(ZombieKind.IRON_GOLEM),
+                "task-21: Iron Golem ATTACK_DAMAGE attribute stays 0.0 (manual 1.0-2.0 HP melee)");
         eq(7.0, ZombieRoundStats.defensePoints(ZombieKind.RAINBOW_GIANT),
                 "task-38: Rainbow Giant defence stays 7.0");
         check(Math.abs(DamageReductionRules.armorReductionFactor(7.0, 6.0, 0.0) - 0.28) < 1e-9,
                 "task-38: Rainbow Giant defence 7 -> 28% flat 1.8 reduction");
-        check(ZombieRoundStats.isStationaryKind(ZombieKind.BLAZE)
+        check(!ZombieRoundStats.isStationaryKind(ZombieKind.BLAZE)
                         && ZombieRoundStats.isStationaryKind(ZombieKind.WORLD_ENDER),
-                "task-38: Blaze and World Ender remain stationary kinds (task-51)");
+                "task-21: Blaze is no longer stationary; World Ender stays fixed");
         eq(5_000L, EndgameRules.WORLD_ENDER_WIPE_DELAY_MILLIS, "task-38: World Ender wipe stays 5.0 s");
         eq(100L, EndgameRules.WORLD_ENDER_WIPE_DELAY_TICKS, "task-38: World Ender wipe stays 100 ticks");
         check(EndgameRules.isPaperOldOneRound(102) && !EndgameRules.isPaperOldOneRound(101),

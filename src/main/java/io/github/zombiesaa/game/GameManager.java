@@ -1331,12 +1331,15 @@ public final class GameManager extends DebugCommands {
             event.setCancelled(true);
             return;
         }
-        // Task-38: Iron Golem high knockback. The mechanism is an independent
-        // path gated by HeavyMobRules.PENDING_AUTHORITY_IRON_GOLEM_KNOCKBACK_ENABLED
-        // (false by default — no authoritative strength exists, so nothing
-        // runs in combat). Damage itself is untouched (effective melee 8.0;
-        // xAlign Attack Power 0.0).
-        applyIronGolemKnockback(player, event);
+        // Task-21: the Blaze ground fire is a real placed Fire block; its vanilla
+        // fire tick is replaced by the authoritative 1.0 HP / 0.5 s pulse
+        // (2.0 HP/s) applied by ZombieManager so no extra fire damage stacks.
+        if ((event.getCause() == EntityDamageEvent.DamageCause.FIRE
+                || event.getCause() == EntityDamageEvent.DamageCause.FIRE_TICK)
+                && isInBlazeGroundFire(player)) {
+            event.setCancelled(true);
+            return;
+        }
         if (event.getFinalDamage() >= player.getHealth()) {
             event.setCancelled(true);
             // 2026-12-20 chat restore: attribute the down to the actual
@@ -1348,48 +1351,6 @@ public final class GameManager extends DebugCommands {
             final Entity direct = event.getDamageSource().getDirectEntity();
             downPlayer(player, killerDisplayName(causing != null ? causing : direct));
         }
-    }
-
-    /**
-     * Task-38 Iron Golem high knockback — independent path, <b>disabled by
-     * default pending an authoritative strength value</b>.
-     *
-     * <p>The archive only says qualitatively that the Iron Golem "mostly deals
-     * knockback" / launches players; there is no real strength number. Per the
-     * strict-real-numbers rule this path returns immediately while
-     * {@link HeavyMobRules#PENDING_AUTHORITY_IRON_GOLEM_KNOCKBACK_ENABLED} is
-     * {@code false} (the placeholder strength is {@code 0.0}), so combat is
-     * unchanged. When enabled with an authoritative value, a player hit by a
-     * tracked Iron Golem receives a flat horizontal push away from the golem
-     * (never upward); the damage value is not modified (effective melee 8.0;
-     * xAlign Attack Power 0.0), and no other monster kind triggers it.</p>
-     */
-    private void applyIronGolemKnockback(final Player player, final EntityDamageEvent event) {
-        if (!HeavyMobRules.PENDING_AUTHORITY_IRON_GOLEM_KNOCKBACK_ENABLED) {
-            return;
-        }
-        if (player == null || event == null || !player.isOnline() || player.isDead()) {
-            return;
-        }
-        final Entity attacker = sessionMonsterDamager(event);
-        if (attacker == null) {
-            return;
-        }
-        final TrackedZombie tracked = zombies.get(attacker.getUniqueId());
-        if (tracked == null || tracked.kind() != ZombieKind.IRON_GOLEM) {
-            return;
-        }
-        final Location from = attacker.getLocation();
-        final Location to = player.getLocation();
-        if (from.getWorld() == null || to.getWorld() == null || from.getWorld() != to.getWorld()) {
-            return;
-        }
-        final Vector current = player.getVelocity();
-        final HeavyMobRules.Velocity pushed = HeavyMobRules.ironGolemKnockbackVelocity(
-                current.getX(), current.getY(), current.getZ(),
-                to.getX() - from.getX(), to.getZ() - from.getZ(),
-                HeavyMobRules.PENDING_AUTHORITY_IRON_GOLEM_KNOCKBACK_STRENGTH);
-        player.setVelocity(new Vector(pushed.x(), pushed.y(), pushed.z()));
     }
 
     /**
@@ -1428,6 +1389,19 @@ public final class GameManager extends DebugCommands {
             return false;
         }
         if (sessionMonsterDamager(event) != null) {
+            event.setCancelled(true);
+            return true;
+        }
+        // Task-21: the Blaze ground fire places a real Fire block so players
+        // burn at the authoritative 2.0 HP/s; session monsters standing in it
+        // must not take that fire damage (only players are damaged).
+        if ((event.getCause() == EntityDamageEvent.DamageCause.FIRE
+                || event.getCause() == EntityDamageEvent.DamageCause.FIRE_TICK)
+                && isInsideBlazeGroundFire(victim)) {
+            if (victim instanceof LivingEntity livingInFire && livingInFire.getFireTicks() > 0) {
+                livingInFire.setFireTicks(0);
+            }
+            burnUntil.remove(victim.getUniqueId());
             event.setCancelled(true);
             return true;
         }

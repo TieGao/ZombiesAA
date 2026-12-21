@@ -21,8 +21,13 @@ import java.util.Set;
  * It never reads the schematic or the world: it asserts the embedded decode
  * (3 poses, 163/77/63 blocks, exact coordinates/states, no red_wool in any
  * frame, canonical SHA-256 digest), the world mapping anchors around the
- * central UFO (0,103,12) / bottom (0,105,12)=smooth_stone, and the tick
- * schedule bounds (2–5 ticks per pose, 20–60 ticks = 1–3 s total).
+ * central UFO (0,103,12) / bottom (0,105,12)=smooth_stone, the legacy
+ * task-18 3-pass schedule bounds (2–5 ticks per pose, 20–60 ticks = 1–3 s
+ * total), and the task-26 revision: opening animation only on R10 (single
+ * pass shallow→middle→deep, 3 x 4 ticks = 600 ms) ending on the real decoded
+ * glass dome (frame 0, 155 panes) that becomes the long-term R10+ visual,
+ * with the old 8-column/43-pane pillar curtain kept only for pre-wiring
+ * compatibility, no red_wool and no rim trapdoor in any place/restore list.
  *
  * The same table is re-derived from the source schematic by
  * {@code tools/parse_r10_ufo_schem.py}; the digest constant here and the one
@@ -136,6 +141,7 @@ public final class UfoOpeningAnimationSelfTest {
         testCanonicalDigest();
         testTiming();
         testSwitchDiffAndRestoreModel();
+        testR10OnlyOpeningAndRealDome();
         System.out.println("UFO_OPENING_SELFTEST_PASS=" + passed);
     }
 
@@ -762,5 +768,214 @@ public final class UfoOpeningAnimationSelfTest {
             }
         }
         return n;
+    }
+
+    // ------------------- task-26: R10-only opening + real decoded dome visual
+    private static void testR10OnlyOpeningAndRealDome() {
+        // ---- R10-only gate -------------------------------------------------
+        eq(10, UfoOpeningAnimation.OPENING_FIRST_ROUND, "opening first round is R10");
+        eq(10, UfoOpeningAnimation.DOME_FIRST_ROUND, "long-term dome starts at R10");
+        check(UfoOpeningAnimation.playsOpeningAnimation(10), "opening plays on R10");
+        for (final int round : new int[] {0, 1, 9, 11, 12, 25, 56, 105, -3}) {
+            check(!UfoOpeningAnimation.playsOpeningAnimation(round),
+                    "opening does not play on R" + round + " (R10 only)");
+        }
+        check(UfoOpeningAnimation.hasDomeVisual(10), "dome visual on R10");
+        for (final int round : new int[] {11, 12, 25, 56, 101, 105}) {
+            check(UfoOpeningAnimation.hasDomeVisual(round), "dome visual stays on R" + round);
+        }
+        for (final int round : new int[] {0, 1, 9, -1}) {
+            check(!UfoOpeningAnimation.hasDomeVisual(round), "no dome before R10 (R" + round + ")");
+        }
+
+        // ---- single-pass shallow -> middle -> deep schedule -----------------
+        eq(3, UfoOpeningAnimation.OPENING_SEQUENCE_FRAMES.length, "single pass has 3 poses");
+        check(Arrays.equals(new int[] {2, 1, 0}, UfoOpeningAnimation.OPENING_SEQUENCE_FRAMES),
+                "opening order is shallow(2) -> middle(1) -> deep dome(0)");
+        eq(4, UfoOpeningAnimation.OPENING_TICKS_PER_FRAME, "4 ticks per pose");
+        eq(12, UfoOpeningAnimation.OPENING_TOTAL_TICKS, "single pass total 12 ticks = 0.6 s");
+        eq(600L, UfoOpeningAnimation.openingDurationMillis(), "opening duration 600 ms");
+        eq(0, UfoOpeningAnimation.DOME_FRAME_INDEX, "dome pose index 0 (deepest/full)");
+        eq(155, UfoOpeningAnimation.DOME_PANE_COUNT, "dome pane count 155");
+        final List<UfoOpeningAnimation.Step> opening = UfoOpeningAnimation.openingSchedule();
+        eq(3L, (long) opening.size(), "opening schedule has 3 steps");
+        for (int i = 0; i < 3; i++) {
+            eq(4, opening.get(i).ticks(), "opening step " + i + " holds 4 ticks");
+        }
+        eq(2, opening.get(0).frameIndex(), "opening step 0 = shallow frame 2");
+        eq(1, opening.get(1).frameIndex(), "opening step 1 = middle frame 1");
+        eq(0, opening.get(2).frameIndex(), "opening step 2 = dome frame 0");
+        eq(12, UfoOpeningAnimation.totalTicks(opening), "opening schedule total 12 ticks");
+        eq(600L, UfoOpeningAnimation.durationMillis(opening), "opening schedule 600 ms");
+        eq(2, UfoOpeningAnimation.frameAtTick(opening, 0L), "opening tick 0 -> frame 2");
+        eq(2, UfoOpeningAnimation.frameAtTick(opening, 3L), "opening tick 3 -> frame 2");
+        eq(1, UfoOpeningAnimation.frameAtTick(opening, 4L), "opening tick 4 -> frame 1");
+        eq(1, UfoOpeningAnimation.frameAtTick(opening, 7L), "opening tick 7 -> frame 1");
+        eq(0, UfoOpeningAnimation.frameAtTick(opening, 8L), "opening tick 8 -> frame 0");
+        eq(0, UfoOpeningAnimation.frameAtTick(opening, 11L), "opening tick 11 -> frame 0 (dome)");
+        eq(-1, UfoOpeningAnimation.frameAtTick(opening, 12L), "opening tick 12 = finished");
+        eq(-1, UfoOpeningAnimation.frameAtTick(opening, 36L), "old 36-tick timing is gone (finished)");
+        check(UfoOpeningAnimation.frameAtTick(opening, 11L) == UfoOpeningAnimation.DOME_FRAME_INDEX,
+                "the opening ends on the long-term dome pose");
+        // Handover: the last pose IS the dome, so nothing is restored at the end.
+        eq(0, UfoOpeningAnimation.panesToRestoreWhenDomeTakesOver(0).size(),
+                "frame 0 -> dome needs no restore (adopt the panes)");
+        eq(3, UfoOpeningAnimation.panesToRestoreWhenDomeTakesOver(1).size(),
+                "frame 1 -> dome restores the 3 middle-only panes");
+        eq(0, UfoOpeningAnimation.panesToRestoreWhenDomeTakesOver(2).size(),
+                "frame 2 -> dome restores nothing (shallow panes are a subset)");
+        eq(155, UfoOpeningAnimation.domePanesToRestoreOnCleanup().size(),
+                "dome cleanup restores all 155 panes");
+
+        // ---- the decoded dome (frame 0) -------------------------------------
+        final UfoOpeningAnimation.Frame dome = UfoOpeningAnimation.domeFrame();
+        eq(0, dome.index(), "domeFrame index 0");
+        eq(163, dome.blockCount(), "dome frame has 163 decoded blocks (155 panes + 8 rim)");
+        eq(155L, (long) UfoOpeningAnimation.domeBlocks().size(), "domeBlocks = 155 lime panes");
+        final Set<String> domeKeys = new HashSet<>();
+        final Set<String> domeStates = new HashSet<>();
+        int minX = Integer.MAX_VALUE;
+        int maxX = Integer.MIN_VALUE;
+        int minY = Integer.MAX_VALUE;
+        int maxY = Integer.MIN_VALUE;
+        int minZ = Integer.MAX_VALUE;
+        int maxZ = Integer.MIN_VALUE;
+        for (final UfoOpeningAnimation.Block b : UfoOpeningAnimation.domeBlocks()) {
+            check(b.isPane() && !b.isMarker() && !b.isTrapdoor(),
+                    "dome block is a lime glass pane (no marker/trapdoor)");
+            check(b.state().startsWith("minecraft:lime_stained_glass_pane["),
+                    "dome block state is lime_stained_glass_pane: " + b.state());
+            check(!b.state().contains("red_wool"), "dome block state has no red_wool");
+            check(domeKeys.add(b.worldX() + "," + b.worldY() + "," + b.worldZ()),
+                    "dome positions are unique: " + worldKey(b));
+            domeStates.add(b.state());
+            minX = Math.min(minX, b.worldX());
+            maxX = Math.max(maxX, b.worldX());
+            minY = Math.min(minY, b.worldY());
+            maxY = Math.max(maxY, b.worldY());
+            minZ = Math.min(minZ, b.worldZ());
+            maxZ = Math.max(maxZ, b.worldZ());
+        }
+        eq(155L, (long) domeKeys.size(), "155 distinct dome positions");
+        eq(11L, (long) domeStates.size(), "dome uses all 11 decoded pane connection shapes");
+        eq(-4, minX, "dome world min x -4");
+        eq(4, maxX, "dome world max x 4");
+        eq(97, minY, "dome world min y 97");
+        eq(103, maxY, "dome world max y 103");
+        eq(8, minZ, "dome world min z 8");
+        eq(16, maxZ, "dome world max z 16");
+        check(!UfoOpeningAnimation.isDomePosition(null), "null is not a dome position");
+        check(UfoOpeningAnimation.isDomePosition(UfoOpeningAnimation.domeBlocks().get(0)),
+                "a dome pane is a dome position");
+        // The UFO centre column top cell (0,103,12) is open air inside the dome.
+        check(!domeKeys.contains("0,103,12"), "dome centre top cell (0,103,12) is open");
+        for (final UfoOpeningAnimation.Block rim : UfoOpeningAnimation.worldRimTrapdoors()) {
+            check(!domeKeys.contains(worldKey(rim)),
+                    "dome pane never overlaps a static rim trapdoor at " + worldKey(rim));
+        }
+        for (final UfoOpeningAnimation.Block marker : UfoOpeningAnimation.markers()) {
+            check(!domeKeys.contains(worldKey(marker)) && !marker.state().contains("lime"),
+                    "dome never includes a red_wool marker position");
+        }
+        // Cleanup list is exactly the dome panes, in box, no markers/trapdoors.
+        eq(155L, (long) UfoOpeningAnimation.domePanesToRestoreOnCleanup().size(),
+                "dome cleanup list size 155");
+        for (final UfoOpeningAnimation.Block b : UfoOpeningAnimation.domePanesToRestoreOnCleanup()) {
+            check(b.isPane() && !b.isMarker() && !b.isTrapdoor(),
+                    "dome cleanup list contains only lime panes");
+            check(UfoOpeningAnimation.isDomePosition(b), "dome cleanup list only dome positions");
+        }
+
+        // ---- UfoVisualRules dome API (long-term static visual) --------------
+        eq(155, UfoVisualRules.DOME_PANE_COUNT, "UfoVisualRules dome pane count 155");
+        eq(10, UfoVisualRules.DOME_FIRST_ROUND, "UfoVisualRules dome first round R10");
+        eq(10, UfoVisualRules.OPENING_ROUND, "UfoVisualRules opening round R10");
+        eq(-4, UfoVisualRules.DOME_MIN_X, "dome box min x -4");
+        eq(4, UfoVisualRules.DOME_MAX_X, "dome box max x 4");
+        eq(97, UfoVisualRules.DOME_MIN_Y, "dome box min y 97");
+        eq(103, UfoVisualRules.DOME_MAX_Y, "dome box max y 103");
+        eq(8, UfoVisualRules.DOME_MIN_Z, "dome box min z 8");
+        eq(16, UfoVisualRules.DOME_MAX_Z, "dome box max z 16");
+        check(UfoVisualRules.hasDomeVisual(10) && UfoVisualRules.hasDomeVisual(105)
+                && !UfoVisualRules.hasDomeVisual(9), "UfoVisualRules dome gate R10+");
+        check(UfoVisualRules.playsOpeningAnimation(10)
+                && !UfoVisualRules.playsOpeningAnimation(11), "UfoVisualRules opening gate R10 only");
+        final List<UfoVisualRules.DomePane> visualDome = UfoVisualRules.domePanes();
+        eq(155L, (long) visualDome.size(), "UfoVisualRules.domePanes() has 155 panes");
+        eq(155L, (long) UfoVisualRules.domePanePositions().size(), "domePanePositions() has 155 panes");
+        final List<UfoOpeningAnimation.Block> sourceDome = UfoOpeningAnimation.domeBlocks();
+        for (int i = 0; i < visualDome.size(); i++) {
+            final UfoVisualRules.DomePane pane = visualDome.get(i);
+            final UfoOpeningAnimation.Block block = sourceDome.get(i);
+            eq(block.worldX(), pane.x(), "dome pane " + i + " x matches decoded frame 0");
+            eq(block.worldY(), pane.y(), "dome pane " + i + " y matches decoded frame 0");
+            eq(block.worldZ(), pane.z(), "dome pane " + i + " z matches decoded frame 0");
+            eq(block.state(), pane.state(), "dome pane " + i + " connection state matches");
+            check(UfoVisualRules.domeContains(pane.x(), pane.y(), pane.z()),
+                    "domeContains(" + pane.x() + "," + pane.y() + "," + pane.z() + ")");
+            check(pane.state().startsWith("minecraft:lime_stained_glass_pane["),
+                    "dome pane " + i + " state is lime glass");
+        }
+        check(!UfoVisualRules.domeContains(0, 103, 12), "domeContains centre top cell = false");
+        check(!UfoVisualRules.domeContains(0, 104, 12), "domeContains above the dome box = false");
+        check(!UfoVisualRules.domeContains(-4, 103, 16),
+                "domeContains a rim corner outside the dome = false");
+        // Legacy pillar curtain is superseded: 43 panes, 36 shared with the dome.
+        eq(43L, (long) UfoVisualRules.defaultPanePositions().size(),
+                "legacy pillar curtain still has 43 panes (kept for pre-wiring compat)");
+        eq(36, UfoVisualRules.legacyCurtainDomeOverlap(),
+                "legacy curtain shares 36 positions with the real dome -> replaced, not layered");
+        int legacyOnly = 0;
+        for (final UfoVisualRules.Pane pane : UfoVisualRules.defaultPanePositions()) {
+            if (!UfoVisualRules.domeContains(pane.x(), pane.y(), pane.z())) {
+                legacyOnly++;
+            }
+        }
+        eq(7, legacyOnly, "7 legacy curtain positions are not part of the dome");
+
+        // ---- opening -> dome transition simulation --------------------------
+        final Set<String> placed = new HashSet<>();
+        int previous = -1;
+        int steps = 0;
+        for (final UfoOpeningAnimation.Step step : opening) {
+            steps++;
+            final int next = step.frameIndex();
+            if (previous >= 0 && previous != next) {
+                for (final UfoOpeningAnimation.Block b
+                        : UfoOpeningAnimation.panesToRestoreOnSwitch(previous, next)) {
+                    check(placed.remove(worldKey(b)),
+                            "opening step " + steps + " restores only panes placed before");
+                }
+            }
+            final Set<String> expected = new HashSet<>();
+            for (final UfoOpeningAnimation.Block b : UfoOpeningAnimation.frame(next).glassPanes()) {
+                placed.add(worldKey(b));
+                expected.add(worldKey(b));
+            }
+            eq(expected, placed, "opening step " + steps + " shows exactly frame " + next);
+            previous = next;
+        }
+        eq(3, steps, "opening simulated 3 steps");
+        eq(domeKeys, placed, "opening ends with exactly the long-term dome panes placed");
+        for (final UfoOpeningAnimation.Block b : UfoOpeningAnimation.panesToRestoreWhenDomeTakesOver(previous)) {
+            check(placed.remove(worldKey(b)), "handover restores a non-dome pane");
+        }
+        eq(domeKeys, placed, "handover keeps the dome panes (no flicker)");
+        for (final UfoOpeningAnimation.Block b : UfoOpeningAnimation.domePanesToRestoreOnCleanup()) {
+            check(placed.remove(worldKey(b)), "cleanup restores each dome pane");
+        }
+        check(placed.isEmpty(), "dome cleanup leaves nothing placed");
+
+        // ---- task-39 visuals kept: anchors + particles ----------------------
+        eq(8L, (long) UfoVisualRules.smoothStonePositions().size(),
+                "8 smooth_stone anchors kept for the dome visual");
+        for (final UfoVisualRules.Point anchor : UfoVisualRules.smoothStonePositions()) {
+            eq(104, anchor.y(), "anchor sits at y=104 above the dome box");
+            check(!UfoVisualRules.domeContains(anchor.x(), anchor.y(), anchor.z()),
+                    "anchor never collides with a dome pane");
+        }
+        eq(0x00FF00, UfoVisualRules.PARTICLE_COLOR_RGB, "green dust particle colour unchanged");
+        eq(155L, (long) UfoVisualRules.domePanePositions().size(),
+                "particles can iterate the dome pane positions");
     }
 }

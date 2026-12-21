@@ -12,6 +12,7 @@ import org.bukkit.event.entity.EntityShootBowEvent;
 import org.bukkit.event.entity.EntityTargetEvent;
 import org.bukkit.event.entity.ExplosionPrimeEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.entity.ProjectileLaunchEvent;
 import org.bukkit.event.entity.ProjectileHitEvent;
 import org.bukkit.event.entity.SlimeSplitEvent;
 import org.bukkit.event.player.PlayerItemConsumeEvent;
@@ -170,6 +171,19 @@ public final class GameListener implements Listener {
     public void onProjectileHit(final ProjectileHitEvent event) {
         if (event != null) {
             gameManager.handleMobProjectileHit(event.getEntity());
+        }
+    }
+
+    /**
+     * Task-21: a Blaze behaves like a vanilla Blaze (AI/movement/hover) but its
+     * native {@code SmallFireball} attack is replaced by the authoritative
+     * 3-shot volley; cancel the vanilla projectile here.
+     */
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onProjectileLaunch(final ProjectileLaunchEvent event) {
+        if (event != null && event.getEntity() instanceof Projectile projectile
+                && gameManager.shouldCancelVanillaBlazeProjectile(projectile)) {
+            event.setCancelled(true);
         }
     }
 

@@ -1694,12 +1694,12 @@ public abstract class MapRuntime extends HudManager {
     /**
      * Nearest confirmed component within its own interaction radius (or 2.5
      * blocks for the ordinary area machines). The Perk Vending Machine is the
-     * exception: it only counts while the player is touching / right next to
-     * any one of the 29 marked trigger blocks (see
-     * {@link VendingInteractionRules}; 2026-12-20 17:2x feedback “售卖机碰到
-     * 方块就能买”) and never falls back to the generic 2.5-block proximity
-     * halo — the old behaviour kept the “Right-click to open!” prompt alive
-     * from far away.
+     * exception: it only counts while the player is inside the legacy 15:4x
+     * front body-box OR touching / right next to any one of the 29 marked
+     * trigger blocks (see {@link VendingInteractionRules#isInFront}; task-25
+     * 2026-12-21 union of the old front band and the 17:2x touch rule) and
+     * never falls back to the generic 2.5-block proximity halo — the old
+     * behaviour kept the “Right-click to open!” prompt alive from far away.
      */
     private ComponentDefinition nearestComponent(final Player player) {
         ComponentDefinition best = null;
@@ -1731,13 +1731,14 @@ public abstract class MapRuntime extends HudManager {
     }
 
     /**
-     * 2026-12-20 user feedback: the Perk Vending Machine prompt must only show
-     * when the player is touching / right next to the machine body.
-     * 2026-12-20 17:2x feedback “售卖机碰到方块就能买” replaced the front-only
-     * box with a touch test over all 29 marked trigger blocks, so front,
-     * sides, back, corners and top all count. Shared with the click handler's
-     * rule ({@link VendingInteractionRules}) so hint and action always agree;
-     * every other component type is unaffected.
+     * Perk Vending Machine prompt gate, shared with the click handler
+     * ({@link VendingInteractionRules#isInFront}): the player must be inside
+     * the legacy 15:4x front body-box ({@code front ∈ (-0.25, 1.5]}, x
+     * footprint, vertical tolerance) OR touching / right next to any of the 29
+     * marked trigger blocks (17:2x touch rule: sides, back, corners, top).
+     * Task-25 (2026-12-21 “贩卖机现在点不动了”) restored the old front band as
+     * a union so standing a bit farther in front works again. Every other
+     * component type is unaffected.
      */
     private static boolean canInteractWithComponent(final Player player, final ComponentDefinition component) {
         if (player == null || component == null) {

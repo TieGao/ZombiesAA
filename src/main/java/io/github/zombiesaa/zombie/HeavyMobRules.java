@@ -15,35 +15,26 @@ import java.util.List;
  *       existing {@code GIANT_ATTACK_RANGE = 4.5}, {@code 1000 ms} cooldown and
  *       {@code 18.0} damage (xAlign 50.0 − Weakness 8 × 4.0) unchanged; this
  *       helper only decides who is inside the same swing.</li>
- *   <li><b>Iron Golem knockback</b> — no authoritative strength value exists in
- *       the archive (tofix3/Fandom only say the Iron Golem "mostly deals
- *       knockback" / launches players). Per the user's strict-real-numbers
- *       rule the mechanism is written as an independent path but is
- *       <b>disabled by default</b> ({@link #PENDING_AUTHORITY_IRON_GOLEM_KNOCKBACK_ENABLED}
- *       {@code = false}) with a placeholder strength of {@code 0.0}; the
- *       {@link #ironGolemKnockbackVelocity} math is only exercised by pure
- *       tests with a synthetic strength and never runs in combat until an
- *       authoritative value/flag is supplied. Damage itself stays at
- *       {@link ZombieRoundStats#IRON_GOLEM_MELEE_DAMAGE} (8.0; xAlign Attack
- *       Power 0.0).</li>
+ *   <li><b>Iron Golem knockback + melee</b> — task-22 / user 2026-12-21 11:05
+ *       authoritative correction: Attack Power 0.0 with high Strength, melee
+ *       damage {@code max(1.0, Strength/100)} = 1.0–2.0 HP
+ *       ({@link StrengthRules#ironGolemMeleeDamage(int, int, int)}), vertical
+ *       knockback {@code Vy = 0.8} and ordinary horizontal knockback
+ *       {@code Vxz = 0.4} blocks/tick
+ *       ({@link StrengthRules#IRON_GOLEM_KNOCKBACK_Y} /
+ *       {@link StrengthRules#IRON_GOLEM_KNOCKBACK_XZ}). Aggro 16 blocks,
+ *       melee reach 2.2 blocks, attack CD 1.5 s (constants in
+ *       {@code ZombieManager}). The old 1.45 horizontal / 0.65 vertical
+ *       design is superseded and never used.</li>
  * </ul>
  */
 public final class HeavyMobRules {
     /**
-     * Task-38 Iron Golem knockback switch — <b>pending authority, OFF</b>.
-     * No real knockback strength value is available; the path in
-     * {@code GameManager.handleEntityDamage} returns immediately while this
-     * is {@code false}, so it never changes combat.
+     * Task-22: Iron Golem knockback is now <b>enabled</b> with the authoritative
+     * vanilla-derived vector (Vy 0.8 / Vxz 0.4 blocks per tick). Kept as a
+     * constant so the runtime path can be asserted by tests.
      */
-    public static final boolean PENDING_AUTHORITY_IRON_GOLEM_KNOCKBACK_ENABLED = false;
-
-    /**
-     * Task-38 Iron Golem knockback strength placeholder — <b>no authoritative
-     * value exists</b>, so this is not a tuned number: it is {@code 0.0} until
-     * an authoritative value is provided. Do not invent a value; fill this in
-     * together with {@link #PENDING_AUTHORITY_IRON_GOLEM_KNOCKBACK_ENABLED}.
-     */
-    public static final double PENDING_AUTHORITY_IRON_GOLEM_KNOCKBACK_STRENGTH = 0.0;
+    public static final boolean IRON_GOLEM_KNOCKBACK_ENABLED = true;
 
     private HeavyMobRules() {
     }
@@ -104,7 +95,7 @@ public final class HeavyMobRules {
     }
 
     // ------------------------------------------------------------------
-    // Iron Golem knockback math (pending authority, disabled by default)
+    // Iron Golem knockback math (task-22, enabled)
     // ------------------------------------------------------------------
 
     /** Resulting player velocity after the (pending-authority) Iron Golem push. */
@@ -112,35 +103,25 @@ public final class HeavyMobRules {
     }
 
     /**
-     * Pure horizontal push math for the pending-authority Iron Golem knockback
-     * path: adds {@code strength} along the normalized horizontal direction
-     * from the golem to the player ({@code dx = playerX - golemX},
-     * {@code dz = playerZ - golemZ}) onto the player's current velocity and
-     * never adds upward velocity (Y is clamped to {@code <= 0}, so the push is
-     * a flat ground slide and never a launch).
+     * Authoritative Iron Golem knockback vector: horizontal
+     * {@link StrengthRules#IRON_GOLEM_KNOCKBACK_XZ} (0.4) along the normalized
+     * direction from the golem to the player ({@code dx = playerX - golemX},
+     * {@code dz = playerZ - golemZ}) and vertical
+     * {@link StrengthRules#IRON_GOLEM_KNOCKBACK_Y} (0.8). This replaces the
+     * earlier rejected 1.45/0.65 design.
      *
-     * <p>A non-positive / non-finite strength, a non-finite direction or a
-     * zero-length direction returns the current velocity unchanged (only Y is
-     * clamped to {@code <= 0}). This is pure math only: the real strength is
-     * not known ({@link #PENDING_AUTHORITY_IRON_GOLEM_KNOCKBACK_STRENGTH} is
-     * {@code 0.0}) and the runtime path is gated by
-     * {@link #PENDING_AUTHORITY_IRON_GOLEM_KNOCKBACK_ENABLED} ({@code false}).</p>
+     * <p>A non-finite or zero-length direction returns the zero vector (never a
+     * random push); the caller then leaves the player untouched.</p>
      */
-    public static Velocity ironGolemKnockbackVelocity(final double currentVx, final double currentVy,
-                                                       final double currentVz, final double dx,
-                                                       final double dz, final double strength) {
-        final double safeVx = Double.isFinite(currentVx) ? currentVx : 0.0;
-        final double safeVz = Double.isFinite(currentVz) ? currentVz : 0.0;
-        final double safeVy = Double.isFinite(currentVy) ? Math.min(0.0, currentVy) : 0.0;
-        if (!(strength > 0.0) || !Double.isFinite(strength)
-                || !Double.isFinite(dx) || !Double.isFinite(dz)) {
-            return new Velocity(safeVx, safeVy, safeVz);
+    public static Velocity ironGolemKnockbackVelocity(final double dx, final double dz) {
+        if (!Double.isFinite(dx) || !Double.isFinite(dz)) {
+            return new Velocity(0.0, 0.0, 0.0);
         }
         final double length = Math.sqrt(dx * dx + dz * dz);
         if (length < 1.0E-4) {
-            return new Velocity(safeVx, safeVy, safeVz);
+            return new Velocity(0.0, 0.0, 0.0);
         }
-        final double scale = strength / length;
-        return new Velocity(safeVx + dx * scale, safeVy, safeVz + dz * scale);
+        final double scale = StrengthRules.IRON_GOLEM_KNOCKBACK_XZ / length;
+        return new Velocity(dx * scale, StrengthRules.IRON_GOLEM_KNOCKBACK_Y, dz * scale);
     }
 }

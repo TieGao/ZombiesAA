@@ -70,6 +70,7 @@ public final class PowerUpDropSelfTest {
         testRoundReplacementAndBossRound();
         testScheduleSetsPreserved();
         testHoverRules();
+        testItemDropEntityRules();
 
         System.out.println("POWERUP_DROP_SELFTEST_PASS=" + passed);
     }
@@ -584,5 +585,64 @@ public final class PowerUpDropSelfTest {
                 "y=72 scan never descends to the world-bottom floor (1)");
         check(PowerUpHoverRules.MAX_FLOOR_DISTANCE > 0.0 && PowerUpHoverRules.MAX_FLOOR_DISTANCE < 16.0,
                 "MAX_FLOOR_DISTANCE is a small positive bound");
+    }
+
+    // ------------------------------------------------------------------
+    // 9. task-23: real dropped Item entity rules (hover height + no auto pickup)
+    // ------------------------------------------------------------------
+
+    /**
+     * Pins the pure constants that back the 2026-12-21 task-23 change from a
+     * static {@code ItemDisplay} to a real dropped {@code Item} entity:
+     *
+     * <ul>
+     *   <li>the Item hovers 2.0 blocks above the floor top (item centre
+     *       {@code floorTop + 2.0}, title 0.8 above it) — the same hover height
+     *       fix as task-52, applied to the Item entity's spawn Y;</li>
+     *   <li>its pickup delay is the vanilla "never auto-pickup" sentinel
+     *       {@code 32767} (Paper clamps {@code setPickupDelay(int)} to
+     *       {@code Math.min(ticks, 32767)} and the server special-cases 32767 as
+     *       never decremented / never player-pickable), so the dropped Item is
+     *       never auto-consumed by vanilla pickup or mobs — only the service's
+     *       proximity sweep claims it;</li>
+     *   <li>the existing proximity reach still lets a player standing on the
+     *       floor below the 2-block-high Item claim it.</li>
+     * </ul>
+     */
+    private static void testItemDropEntityRules() {
+        eq(32_767L, (long) PowerUpDisplayRules.VANILLA_NEVER_PICKUP_DELAY,
+                "task-23: dropped power-up Item pickup delay is the vanilla never-pickup sentinel 32767");
+        eq((long) Short.MAX_VALUE, (long) PowerUpDisplayRules.VANILLA_NEVER_PICKUP_DELAY,
+                "task-23: 32767 is Short.MAX_VALUE (Paper clamp + server special case)");
+        check(PowerUpDisplayRules.VANILLA_NEVER_PICKUP_DELAY > 0,
+                "task-23: the never-pickup delay is a positive pickup-blocking value");
+
+        eq(2.0, PowerUpDisplayRules.ITEM_HOVER_ABOVE_FLOOR,
+                "task-23: the dropped Item keeps the 2-block hover height above the floor top");
+        check(Math.abs(PowerUpDisplayRules.itemY(72.0) - 74.0) < 1e-9,
+                "task-23: floor top 72 -> Item spawn Y 74.0 (same as the ItemDisplay hover fix)");
+        check(Math.abs(PowerUpDisplayRules.titleY(72.0) - 74.8) < 1e-9,
+                "task-23: the kept floating TextDisplay title stays at item + 0.8 = 74.8");
+        check(Math.abs(PowerUpHoverRules.hoverItemY(72.0, 72.0, true) - 74.0) < 1e-9,
+                "task-23: hoverLocation result 74.0 feeds the Item spawn directly");
+        check(Math.abs(PowerUpHoverRules.hoverItemY(72.0, 1.0, true) - 74.0) < 1e-9,
+                "task-23: the block-Y fix still yields 74.0 (never the old 3.0)");
+
+        // Player standing on the floor below a floor-top-72 Item at y=74.0:
+        // dy = +2.0 <= PICKUP_RANGE_ABOVE (2.4) -> claimable by the sweep.
+        check(PowerUpDisplayRules.isWithinPickupRange(0.5, 74.0, 0.5, 0.5, 72.0, 0.5),
+                "task-23: a player standing below the 2-block-high dropped Item can still claim it");
+        check(PowerUpDisplayRules.isWithinPickupRange(0.0, 74.0, 0.0, 1.7, 72.0, 0.0),
+                "task-23: horizontal 1.7 blocks (inside the 1.75 radius) is claimable");
+        check(!PowerUpDisplayRules.isWithinPickupRange(0.0, 74.0, 0.0, 1.8, 72.0, 0.0),
+                "task-23: horizontal 1.8 blocks (outside the 1.75 radius) is rejected");
+        check(!PowerUpDisplayRules.isWithinPickupRange(0.0, 74.0, 0.0, 0.0, 71.0, 0.0),
+                "task-23: a player 3 blocks below the Item is outside the pickup reach");
+        check(!PowerUpDisplayRules.isWithinPickupRange(0.0, 74.0, 0.0, 0.0, 75.0, 0.0),
+                "task-23: a player above the Item beyond PICKUP_RANGE_BELOW is outside the pickup reach");
+        eq(1.75, PowerUpDisplayRules.PICKUP_RADIUS_XZ,
+                "task-23: the manual proximity pickup radius is unchanged (1.75)");
+        eq(2.4, PowerUpDisplayRules.PICKUP_RANGE_ABOVE,
+                "task-23: the manual pickup upward reach is unchanged (2.4: 2-block-high Item pickable)");
     }
 }

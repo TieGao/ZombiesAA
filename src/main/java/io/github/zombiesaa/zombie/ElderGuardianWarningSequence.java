@@ -1,33 +1,25 @@
 package io.github.zombiesaa.zombie;
 
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
 
 /**
- * Shared UFO / Giant spawn warning sequence (task-39, 2026-12-21).
+ * <b>UFO-only</b> spawn warning sequence (task-39, corrected by task-28):
+ * {@code minecraft:entity.elder_guardian.curse}, pitch 1.4, volume 1.0,
+ * 5 groups × 3 sounds = 15 sounds at tick offsets
+ * 0,5,10,40,45,50,80,85,90,120,125,130,160,165,170 (lead 170 ticks = 8.5 s).
  *
  * <p>Exact timings from the archived audio analysis
  * {@code verify/2026-12-20_ufo_giant_warning_audio_analysis.md} (user-provided
- * {@code Elder_Guardian_curse.ogg}, GCC-PHAT/STFT):</p>
- * <ul>
- *   <li>sound: {@code minecraft:entity.elder_guardian.curse};</li>
- *   <li>pitch 1.4, volume 1.0;</li>
- *   <li>5 groups × 3 sounds = 15 sounds;</li>
- *   <li>group starts 0 / 40 / 80 / 120 / 160 ticks; offsets inside a group
- *       0 / 5 / 10 ticks;</li>
- *   <li>all ticks: 0,5,10,40,45,50,80,85,90,120,125,130,160,165,170;</li>
- *   <li>total sequence from first to last sound = 170 ticks (8.5 s).</li>
- * </ul>
+ * {@code Elder_Guardian_curse.ogg}, GCC-PHAT/STFT). This sequence is used for
+ * the R10+ central UFO every round starting at round tick 0; with wave0 at 200
+ * ticks the last sound is at 170 and 30 ticks (1.5 s) remain silent before the
+ * airdrop.</p>
  *
- * <p>UFO (R10+) starts at round tick 0; with wave0 at 200 ticks, the last sound
- * is at 170 and 30 ticks (1.5 s) remain silent before wave0 spawns. Giant
- * warnings use the same sequence: {@code startDelay = max(0, waveAtTicks - 170)}
- * (the last sound lands on the Giant wave whenever the wave is at least 170
- * ticks into the round). {@link #planWarningStarts(boolean, int...)} applies
- * the shared-sequence de-duplication so UFO and Giant warnings in one round
- * never overlap / spam twice.</p>
+ * <p><b>Task-28 correction (user 2026-12-21 12:12):</b> Giant warnings are a
+ * different sound set and use {@link GiantWarningSequence} (converted/cure).
+ * This class no longer has any Giant start-delay/de-duplication semantics and
+ * must not be used for Giant waves.</p>
  */
 public final class ElderGuardianWarningSequence {
     /** Exact vanilla sound id from the audio analysis. */
@@ -86,59 +78,15 @@ public final class ElderGuardianWarningSequence {
     }
 
     /**
-     * Giant warning start delay for a Giant wave at {@code waveAtTicks}:
-     * {@code max(0, waveAtTicks - 170)}. A wave before 170 ticks starts its
-     * warning at round tick 0 (per task-39 clarification), never negative.
+     * UFO warning start ticks for a round: {@code [0]} for R10+ (the central
+     * UFO opens) and an empty list before R10. UFO-only: never includes Giant
+     * triggers.
      */
-    public static int giantStartDelayTicks(final int waveAtTicks) {
-        return Math.max(0, waveAtTicks - LEAD_TICKS);
-    }
-
-    /**
-     * True when two inclusive warning windows {@code [start, start+170]} share
-     * at least one tick. Used to de-duplicate UFO / Giant warnings per round.
-     */
-    public static boolean overlaps(final int startA, final int startB) {
-        return startA <= startB
-                ? startB <= startA + LEAD_TICKS
-                : startA <= startB + LEAD_TICKS;
-    }
-
-    /**
-     * Plans the shared warning starts for one round. UFO warning (R10+) is
-     * always first at tick 0. Giant triggers are considered in ascending
-     * wave time order; each proposes {@link #giantStartDelayTicks(int)} and is
-     * skipped when its window overlaps an already chosen warning, so UFO and
-     * Giant never play overlapping/duplicate sequences in the same round.
-     *
-     * @param ufoWarning true for R10+ rounds (UFO warning at tick 0)
-     * @param giantWaveAtTicks wave-at values in ticks for waves containing a Giant kind
-     * @return immutable ascending list of warning start ticks (possibly empty)
-     */
-    public static List<Integer> planWarningStarts(final boolean ufoWarning,
-                                                   final int... giantWaveAtTicks) {
-        final List<Integer> starts = new ArrayList<>();
-        if (ufoWarning) {
+    public static List<Integer> planUfoWarningStarts(final int roundNumber) {
+        final List<Integer> starts = new ArrayList<>(1);
+        if (UfoDropRules.isDropRound(roundNumber)) {
             starts.add(UFO_START_TICK);
         }
-        if (giantWaveAtTicks != null && giantWaveAtTicks.length > 0) {
-            final int[] triggers = giantWaveAtTicks.clone();
-            Arrays.sort(triggers);
-            for (final int waveAtTicks : triggers) {
-                final int proposed = giantStartDelayTicks(waveAtTicks);
-                boolean clash = false;
-                for (final int existing : starts) {
-                    if (overlaps(existing, proposed)) {
-                        clash = true;
-                        break;
-                    }
-                }
-                if (!clash) {
-                    starts.add(proposed);
-                }
-            }
-        }
-        Collections.sort(starts);
         return List.copyOf(starts);
     }
 }
