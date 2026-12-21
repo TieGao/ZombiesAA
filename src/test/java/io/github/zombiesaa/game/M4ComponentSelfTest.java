@@ -1367,11 +1367,13 @@ public final class M4ComponentSelfTest {
     /**
      * 2026-12-19 feedback: Lucky Chest roll music per the A-level capture
      * (游戏事件音效考证.md §3D.1 / 原始资料/幸运箱抽奖实抓_sound_sequence_2026-12-19_22-24-18-311.json):
-     * 9032 ms = 181 ticks normally, 68 ticks (3.4 s, B-level) under Shopping
-     * Spree; 20 {@code block.note_block.pling} notes at volume 2.0 on the
-     * captured four-note motif × 5 rounds and ritardando timeline. The old
-     * 4.0 s / 2.0 s roll, 10-note ascending arpeggio, fixed 8/4-tick interval
-     * and HAT ticks are gone.
+     * 9032 ms = 181 ticks normally, 20 {@code block.note_block.pling} notes at
+     * volume 2.0 on the captured four-note motif × 5 rounds and ritardando
+     * timeline. 2026-12-21 19:35 user feedback: Shopping Spree keeps the
+     * 68-tick / 3.4 s (B-level) roll but plays only the first 10 captured
+     * notes at the <b>original captured rate</b> (ticks 6..67, no speed-up)
+     * and reveals at tick 68. The old 4.0 s / 2.0 s roll, 10-note ascending
+     * arpeggio, fixed 8/4-tick interval and HAT ticks are gone.
      */
     private static void testLuckyChestRollTiming() {
         // Durations: captured 9032 ms normal, B-level 3.4 s Spree.
@@ -1384,6 +1386,8 @@ public final class M4ComponentSelfTest {
         eq(3400L, (long) LuckyChestClaimRules.SPREE_ROLL_DURATION_MILLIS,
                 "Shopping Spree roll lasts 3400 ms");
         eq(20L, (long) LuckyChestClaimRules.ROLL_NOTE_COUNT, "one roll has twenty pling notes");
+        eq(10L, (long) LuckyChestClaimRules.SPREE_ROLL_NOTE_COUNT,
+                "Shopping Spree plays exactly ten pling notes");
 
         // Captured volumes: open 1.0, every pling 2.0.
         eq(1.0, (double) LuckyChestClaimRules.CHEST_OPEN_VOLUME, "chest open volume is 1.0");
@@ -1405,9 +1409,12 @@ public final class M4ComponentSelfTest {
         check(pitches[18] == 1.4920635f, "fifth round high note is index 18");
         check(pitches[19] == 1.0f, "final pling is the captured middle 1.0 note");
         final float[] spreePitches = LuckyChestClaimRules.rollJinglePitches(true);
-        eq(20L, (long) spreePitches.length, "Spree jingle also has twenty notes");
-        check(java.util.Arrays.equals(pitches, spreePitches),
-                "Spree [remake] reuses the captured 20-note motif, compressed in time only");
+        eq(10L, (long) spreePitches.length, "Spree jingle has ten notes (the first 10 of the capture)");
+        for (int i = 0; i < spreePitches.length; i++) {
+            check(spreePitches[i] == pitches[i],
+                    "Spree pling #" + i + " reuses captured motif note " + (i % motif.length));
+        }
+        check(spreePitches != pitches, "Spree jingle pitches are a separate defensive copy");
         final float[] copy = LuckyChestClaimRules.rollJinglePitches();
         check(copy != pitches, "jingle pitches are a defensive copy");
         check(java.util.Arrays.equals(pitches, copy), "defensive copy keeps the captured pitches");
@@ -1449,49 +1456,61 @@ public final class M4ComponentSelfTest {
                         > LuckyChestClaimRules.rollNoteOffsetTicks(4, false),
                 "normal pling gaps widen overall (ritardando, not a fixed interval)");
 
-        // Shopping Spree [remake]: round(ms * 68 / 9032) squeezed onto 68 ticks.
+        // Shopping Spree (user 2026-12-21 19:35): only the first 10 captured
+        // notes play, at the ORIGINAL captured rate — the same round(ms / 50)
+        // ticks as the normal roll (6..67), never squeezed onto 68 ticks.
         final long[] spreeTicks = {
-                2L, 4L, 6L, 9L, 10L, 13L, 16L, 18L, 22L, 25L,
-                29L, 32L, 36L, 40L, 45L, 48L, 53L, 58L, 63L, 68L
+                6L, 10L, 16L, 23L, 27L, 35L, 41L, 48L, 57L, 67L
         };
+        eq((long) LuckyChestClaimRules.SPREE_ROLL_NOTE_COUNT, (long) spreeTicks.length,
+                "Spree tick table covers all 10 Spree notes");
         previous = -1L;
         for (int i = 0; i < spreeTicks.length; i++) {
             final long offset = LuckyChestClaimRules.rollNoteOffsetTicks(i, true);
-            eq(spreeTicks[i], offset, "spree pling #" + i + " tick offset");
+            eq(spreeTicks[i], offset, "spree pling #" + i + " tick offset (original rate)");
+            eq(normalTicks[i], offset, "spree pling #" + i + " uses the normal captured rate");
             check(offset > previous, "spree pling #" + i + " plays strictly after the previous note");
-            check(offset <= LuckyChestClaimRules.rollDurationTicks(true),
-                    "spree pling #" + i + " is not scheduled past the reveal");
+            check(offset < LuckyChestClaimRules.rollDurationTicks(true),
+                    "spree pling #" + i + " lands before the tick-68 reveal");
             previous = offset;
         }
-        eq(2L, LuckyChestClaimRules.rollNoteOffsetTicks(0, true), "spree 278 ms → 2 ticks");
-        eq(68L, LuckyChestClaimRules.rollNoteOffsetTicks(19, true),
-                "spree 9032 ms last pling is squeezed onto tick 68");
-        eq(LuckyChestClaimRules.rollDurationTicks(true),
-                LuckyChestClaimRules.rollNoteOffsetTicks(19, true),
-                "Spree roll length covers the last squeezed note");
-        check(LuckyChestClaimRules.rollNoteOffsetTicks(19, true)
-                        < LuckyChestClaimRules.rollNoteOffsetTicks(19, false),
-                "Spree squeezes the same last note earlier than the normal roll");
+        eq(6L, LuckyChestClaimRules.rollNoteOffsetTicks(0, true),
+                "spree 278 ms → 6 ticks (not squeezed)");
+        eq(67L, LuckyChestClaimRules.rollNoteOffsetTicks(9, true),
+                "spree 10th and last pling lands on tick 67");
+        eq(68L, LuckyChestClaimRules.rollDurationTicks(true),
+                "Spree reveal stays on tick 68 (3.4 s)");
+        check(LuckyChestClaimRules.rollNoteOffsetTicks(9, true)
+                        < LuckyChestClaimRules.rollDurationTicks(true),
+                "Spree's last (10th) pling lands one tick before the tick-68 reveal");
 
-        // Out-of-range note indexes are rejected (0..19 only).
+        // Out-of-range note indexes are rejected: 0..19 for a normal roll,
+        // 0..9 for Shopping Spree.
         expectThrows(IndexOutOfBoundsException.class,
                 () -> LuckyChestClaimRules.rollNoteOffsetTicks(20, false),
                 "roll note index 20 is rejected");
+        expectThrows(IndexOutOfBoundsException.class,
+                () -> LuckyChestClaimRules.rollNoteOffsetTicks(10, true),
+                "Spree roll note index 10 is rejected (only 10 notes play)");
         expectThrows(IndexOutOfBoundsException.class,
                 () -> LuckyChestClaimRules.rollNoteOffsetTicks(-1, true),
                 "roll note index -1 is rejected");
         expectThrows(IndexOutOfBoundsException.class,
                 () -> LuckyChestClaimRules.rollNoteOffsetMillis(20),
                 "roll note millisecond index 20 is rejected");
+        eq(normalTicks[10], LuckyChestClaimRules.rollNoteOffsetTicks(10, false),
+                "normal roll still plays notes 10..19 (index 10 unaffected)");
     }
 
     /**
      * 2026-12-20 feedback: Lucky Chest roll exhibit ("每个音阶更换一个展示武器").
      * The current item starts at pool index 0 and advances by one on each of
-     * the 20 captured pling ticks, wrapping around the map pool in map order;
-     * the map pool can be parsed into the exhibit cycle with a single-reward
-     * fallback. (The three-line hologram itself is built from Adventure
-     * components in the Bukkit-facing service, outside this pure-JDK test.)
+     * the roll pling ticks (20 notes normally; the first 10 at the original
+     * captured rate under Shopping Spree), wrapping around the map pool in map
+     * order; the map pool can be parsed into the exhibit cycle with a
+     * single-reward fallback. (The three-line hologram itself is built from
+     * Adventure components in the Bukkit-facing service, outside this
+     * pure-JDK test.)
      */
     private static void testLuckyChestRollExhibit() {
         // Before the first pling the chest already shows pool item 0.
@@ -1538,15 +1557,38 @@ public final class M4ComponentSelfTest {
                 "the exhibit advances once per captured pling note (20)");
         eq(LuckyChestClaimRules.rollDurationTicks(false), previousOffset,
                 "the 20th exhibit change happens on the reveal tick");
-        // Spree squeezes the same 20 ticks onto 68 and keeps strict order too.
+        // Shopping Spree plays only the first 10 notes at the original rate
+        // (ticks 6..67): the exhibit advances 10 times, once per pling, and
+        // the last change happens on tick 67 — one tick before the tick-68
+        // reveal.
+        final long[] spreeTicks = {
+                6L, 10L, 16L, 23L, 27L, 35L, 41L, 48L, 57L, 67L
+        };
+        final int spreePoolSize = 10;
+        final int[] spreeVisits = new int[spreePoolSize];
+        int spreeLastIndex = LuckyChestClaimRules.rollDisplayIndex(0, spreePoolSize);
         long spreePrevious = -1L;
-        for (int note = 0; note < LuckyChestClaimRules.ROLL_NOTE_COUNT; note++) {
+        for (int note = 0; note < LuckyChestClaimRules.SPREE_ROLL_NOTE_COUNT; note++) {
             final long offset = LuckyChestClaimRules.rollNoteOffsetTicks(note, true);
+            eq(spreeTicks[note], offset, "spree pling #" + note + " tick offset (original rate)");
             check(offset > spreePrevious, "spree pling #" + note + " tick strictly later than the previous");
             spreePrevious = offset;
+            final int index = LuckyChestClaimRules.rollDisplayIndex(note + 1, spreePoolSize);
+            check(index != spreeLastIndex, "spree exhibit changes on pling #" + (note + 1));
+            spreeLastIndex = index;
+            spreeVisits[index]++;
         }
-        eq(LuckyChestClaimRules.rollDurationTicks(true), spreePrevious,
-                "Spree's 20th exhibit change also lands on its reveal tick");
+        eq(10L, (long) LuckyChestClaimRules.SPREE_ROLL_NOTE_COUNT,
+                "Spree plays exactly 10 pling notes (10 exhibit advances)");
+        for (int i = 0; i < spreePoolSize; i++) {
+            eq(1L, (long) spreeVisits[i],
+                    "Spree pool item " + i + " is exhibited once over its 10 plings");
+        }
+        eq(67L, spreePrevious, "Spree's 10th and last exhibit change happens on tick 67");
+        eq(LuckyChestClaimRules.rollDurationTicks(true) - 1L, spreePrevious,
+                "Spree's last pling is one tick before the tick-68 reveal");
+        check(spreePrevious < LuckyChestClaimRules.rollDurationTicks(true),
+                "Spree exhibit ends before the reveal (no 20th change, no tick-68 squeeze)");
 
         // Degenerate inputs stay on item 0 / fall back safely.
         eq(0, LuckyChestClaimRules.rollDisplayIndex(5, 1), "single-item pool stays on its only item");

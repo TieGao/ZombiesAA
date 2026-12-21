@@ -507,6 +507,36 @@ final class RuntimeSelfTest {
                             + " consumable=" + barItem.hasData(DataComponentTypes.CONSUMABLE)
                             + " use_effects=" + barItem.hasData(DataComponentTypes.USE_EFFECTS));
         }
+        // 2026-12-21 19:4x user: "给剑加一个可以格挡的数据组件，抵挡50%伤害
+        // (盾牌的components)". Knife (iron sword) carries the shield-style
+        // BLOCKS_ATTACKS component; blocked = clamp(base + factor*damage, 0, damage)
+        // with base 0 / factor 0.5 / horizontal angle 90 => 50% damage reduction.
+        final ItemStack swordItem = weapons.create(WeaponType.KNIFE);
+        final io.papermc.paper.datacomponent.item.BlocksAttacks swordBlock =
+                swordItem.hasData(DataComponentTypes.BLOCKS_ATTACKS)
+                        ? swordItem.getData(DataComponentTypes.BLOCKS_ATTACKS) : null;
+        boolean swordBlockOk = swordBlock != null && swordBlock.damageReductions().size() == 1;
+        float swordBase = Float.NaN;
+        float swordFactor = Float.NaN;
+        float swordAngle = Float.NaN;
+        if (swordBlockOk) {
+            final io.papermc.paper.datacomponent.item.blocksattacks.DamageReduction reduction =
+                    swordBlock.damageReductions().get(0);
+            swordBase = reduction.base();
+            swordFactor = reduction.factor();
+            swordAngle = reduction.horizontalBlockingAngle();
+            swordBlockOk = Math.abs(swordBase) < 1.0e-6f && Math.abs(swordFactor - 0.5f) < 1.0e-6f
+                    && Math.abs(swordAngle - 90.0f) < 1.0e-6f;
+        }
+        check(lines, counts, "item.knife.sword_block", swordBlockOk,
+                "blocks_attacks=" + (swordBlock != null)
+                        + " reductions=" + (swordBlock == null ? 0 : swordBlock.damageReductions().size())
+                        + " base=" + swordBase + " factor=" + swordFactor + " angle=" + swordAngle
+                        + " (blocked=clamp(base+factor*damage,0,damage) => 50%)");
+        final boolean swordOnly = !weapons.create(WeaponType.PISTOL).hasData(DataComponentTypes.BLOCKS_ATTACKS)
+                && !weapons.create(WeaponType.PUNCHER).hasData(DataComponentTypes.BLOCKS_ATTACKS);
+        check(lines, counts, "item.sword_block.only_knife", swordOnly,
+                "pistol/puncher have BLOCKS_ATTACKS=false");
         // Explicit family→material lock so a future refactor cannot silently
         // revert the user's visual corrections (especially Gold Digger, which
         // was a golden hoe placeholder until 2026-12-18 23:41).
@@ -1083,6 +1113,67 @@ final class RuntimeSelfTest {
         } finally {
             if (spawned != null && spawned.isValid()) {
                 spawned.remove();
+            }
+        }
+
+        // 2026-12-21 19:4x: custom weapon damage type in #minecraft:bypasses_cooldown.
+        // The bundled data pack `datapacks/zombiesaa_weapon_damage` registers
+        // zombiesaa:weapon and lists it in data/minecraft/tags/damage_type/
+        // bypasses_cooldown.json; every damageZombieFromSession hit then skips
+        // vanilla's hurt invulnerability (no damage gap, Zapper repeats land).
+        final org.bukkit.damage.DamageType weaponDamageType =
+                io.github.zombiesaa.game.WeaponDamageSource.damageType();
+        final boolean weaponBypasses = io.github.zombiesaa.game.WeaponDamageSource
+                .bypassesCooldown(weaponDamageType);
+        check(lines, counts, "damage.custom_type",
+                weaponDamageType != null && weaponBypasses,
+                "zombiesaa:weapon registered=" + (weaponDamageType != null)
+                        + " bypasses_cooldown=" + weaponBypasses);
+        LivingEntity bypassProbe = null;
+        try {
+            world.getChunkAt(location);
+            final Entity probeEntity = world.spawnEntity(location, EntityType.ZOMBIE);
+            if (probeEntity instanceof LivingEntity probe) {
+                bypassProbe = probe;
+                probe.setNoDamageTicks(0);
+                final AttributeInstance probeHp = probe.getAttribute(Attribute.MAX_HEALTH);
+                if (probeHp != null) {
+                    probeHp.setBaseValue(40.0);
+                }
+                // Vanilla zombies carry 2 innate armour points (≈1.6% at 5 dmg);
+                // zero it so the expected 3 x 5.0 is exact (this probe checks
+                // the hurt-cooldown bypass, not armour).
+                final AttributeInstance probeArmor = probe.getAttribute(Attribute.ARMOR);
+                if (probeArmor != null) {
+                    probeArmor.setBaseValue(0.0);
+                }
+                probe.setHealth(40.0);
+                final org.bukkit.damage.DamageSource probeSource =
+                        io.github.zombiesaa.game.WeaponDamageSource.create(null);
+                boolean full = probeSource != null;
+                if (full) {
+                    // Three 5.0 hits in ONE tick. With the bypass tag they all land
+                    // (40 -> 25); without it vanilla would drop hits 2 and 3 (5 <= lastHurt 5)
+                    // and leave 35 HP.
+                    probe.damage(5.0, probeSource);
+                    probe.damage(5.0, probeSource);
+                    probe.damage(5.0, probeSource);
+                    full = Math.abs(probe.getHealth() - 25.0) < 0.05;
+                }
+                check(lines, counts, "damage.bypasses_cooldown", full,
+                        "3 same-tick hits x 5.0 on 40 HP zombie -> health=" + probe.getHealth()
+                                + " (expected 25.0; vanilla hurt-cooldown would leave 35.0)");
+            } else {
+                if (probeEntity != null) {
+                    probeEntity.remove();
+                }
+                check(lines, counts, "damage.bypasses_cooldown", false, "probe entity was not living");
+            }
+        } catch (final RuntimeException ex) {
+            check(lines, counts, "damage.bypasses_cooldown", false, ex.toString());
+        } finally {
+            if (bypassProbe != null && bypassProbe.isValid()) {
+                bypassProbe.remove();
             }
         }
 

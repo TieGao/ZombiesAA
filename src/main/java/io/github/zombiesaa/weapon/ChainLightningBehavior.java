@@ -39,6 +39,17 @@ import java.util.UUID;
  * full hit gold; kills are counted once per distinct target. The rotation and
  * kill ledger live in pure {@link ChainLightningRules}.</p>
  *
+ * <p><b>2026-12-21 19:4x fix (repeated-bounce damage loss):</b> every bounce
+ * of one trigger pull lands in the same tick, so after the first
+ * {@code target.damage(...)} vanilla's hurt-invulnerability
+ * ({@code noDamageTicks} / {@code lastHurt}) silently dropped every later
+ * bounce onto the same zombie — the 4 / 5 segments played, gold and hit
+ * counts were right, but with fewer targets the repeated hits dealt no
+ * damage. Each bounce now calls {@code target.setNoDamageTicks(0)} right
+ * before {@link WeaponContext#damageZombieFromSession}, so A A A A and
+ * A B A B deal all 4 / 5 full-damage hits (the same reset the Chagluglu ink
+ * and Guardian laser paths use).</p>
+ *
  * <p><b>Critical (2026-12-20):</b> the Zombie Zapper has no spread, so the
  * projectile's own direction equals the aim vector; the critical roll keeps
  * using {@code aim.getY()} (== {@code direction.getY()}) and applies the same
@@ -141,6 +152,22 @@ public final class ChainLightningBehavior implements WeaponBehavior {
             // Every chained target shares the primary's critical flag (zero
             // spread): critical -> the full 1.5x damage bypasses armor; normal
             // -> bypass 0.
+            //
+            // 2026-12-21 19:4x user feedback ("对于4个以下目标的弹射弹到同一个
+            // 怪物貌似会丢伤害"): all bounces of one trigger pull happen in the
+            // SAME tick. After the first target.damage(...) vanilla leaves the
+            // mob with ~20 hurt-invulnerability ticks and lastHurt == our
+            // amount, so every later same-tick hit with amount <= lastHurt is
+            // dropped (A A A A / A B A B only landed the first hit on each
+            // target). Clear the hurt cooldown right before every bounce so
+            // each of the 4 / 5 segments deals its full damage (same reset the
+            // Chagluglu ink and Guardian laser paths use before target.damage).
+            // The central GameRuntimeBase.damageZombieFromSession now also
+            // sends the bundled `zombiesaa:weapon` damage type (listed in
+            // #minecraft:bypasses_cooldown) so all weapon hits skip the hurt
+            // cooldown; this local reset keeps the Zapper's own guarantee and
+            // is what the invulnerability-modelling M3 fake test pins down.
+            target.setNoDamageTicks(0);
             ctx.damageZombieFromSession(target, player, damage,
                     CombatRules.armorBypassDamage(damage, critical));
             final boolean killed = !target.isValid() || target.isDead() || target.getHealth() <= 0.0;

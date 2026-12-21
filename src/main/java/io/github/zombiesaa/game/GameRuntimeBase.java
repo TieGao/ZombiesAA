@@ -814,7 +814,24 @@ public abstract class GameRuntimeBase {
             pendingArmorBypass.put(victimId, bypass);
         }
         try {
-            target.damage(withInstaKill(target, amount, now), attacker);
+            // 2026-12-21 19:4x user ("原版 hypixel zombies 没有伤害间隙";
+            // "tags/damage_type/bypasses_cooldown.json 里塞自定义枪械的伤害类型"):
+            // every session-delivered weapon/skill hit uses the bundled custom
+            // damage type `zombiesaa:weapon`, which the bundled data pack lists
+            // in `minecraft:bypasses_cooldown`. Vanilla's hurtServer then skips
+            // its invulnerableTime/lastHurt drop, so same-tick Zapper bounces
+            // onto the same zombie (A A A A / A B A B), burst hits and several
+            // shooters hitting together all land in full. Without the data pack
+            // (custom type missing) fall back to clearing the hurt cooldown for
+            // this hit so no damage is lost either way.
+            final DamageSource weaponSource =
+                    attacker == null ? null : WeaponDamageSource.create(attacker);
+            if (weaponSource != null) {
+                target.damage(withInstaKill(target, amount, now), weaponSource);
+            } else {
+                target.setNoDamageTicks(0);
+                target.damage(withInstaKill(target, amount, now), attacker);
+            }
             if (knockbackImmune) {
                 if (target.isValid()) {
                     target.setVelocity(velocityBeforeHit);

@@ -4,14 +4,21 @@ import io.github.zombiesaa.game.ItemLore;
 import io.github.zombiesaa.i18n.TextLang;
 import io.github.zombiesaa.i18n.TextNames;
 import io.papermc.paper.datacomponent.DataComponentTypes;
+import io.papermc.paper.datacomponent.item.BlocksAttacks;
 import io.papermc.paper.datacomponent.item.Consumable;
 import io.papermc.paper.datacomponent.item.UseEffects;
+import io.papermc.paper.datacomponent.item.blocksattacks.DamageReduction;
+import io.papermc.paper.datacomponent.item.blocksattacks.ItemDamageFunction;
 import io.papermc.paper.datacomponent.item.consumable.ItemUseAnimation;
+import io.papermc.paper.registry.RegistryKey;
+import io.papermc.paper.registry.tag.TagKey;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.key.Key;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.Registry;
+import org.bukkit.damage.DamageType;
 import org.bukkit.inventory.ItemFlag;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -168,7 +175,53 @@ public final class WeaponItemFactory {
                             .interactVibrations(false)
                             .build());
         }
+        if (type.getFamily() == WeaponFamily.KNIFE) {
+            // 2026-12-21 19:4x user: "给剑加一个可以格挡的数据组件，抵挡50%伤害
+            // (盾牌的components)". Shield-style blocks_attacks on the sword.
+            item.setData(DataComponentTypes.BLOCKS_ATTACKS, swordBlockComponent());
+        }
         return item;
+    }
+
+    /**
+     * Shield-style {@code minecraft:blocks_attacks} component for the Knife
+     * (the iron-sword melee weapon), user 2026-12-21 19:4x: hold right-click to
+     * block, taking <b>50 % less damage</b>.
+     *
+     * <p>The single damage reduction uses the shield's 90-degree horizontal
+     * blocking angle with {@code base = 0.0} and {@code factor = 0.5}. Vanilla
+     * ({@code BlocksAttacks.DamageReduction.resolve}) computes
+     * {@code clamp(base + factor * damage, 0, damage)} = the blocked share, so
+     * exactly half of an incoming hit is blocked and half still lands. The
+     * other values mirror a vanilla shield: block delay 0 s, disable cooldown
+     * scale 1.0, shield block / disable sounds, item-damage threshold 3 /
+     * base 1 / factor 1 (session weapon durability damage is already cancelled
+     * by {@code WeaponCombat#handlePlayerItemDamage}), and
+     * {@code bypassed_by: #minecraft:bypasses_shield}. The type-less damage
+     * reduction applies to every incoming damage type.</p>
+     */
+    public static BlocksAttacks swordBlockComponent() {
+        final BlocksAttacks.Builder builder = BlocksAttacks.blocksAttacks()
+                .blockDelaySeconds(0.0f)
+                .disableCooldownScale(1.0f)
+                .addDamageReduction(DamageReduction.damageReduction()
+                        .horizontalBlockingAngle(90.0f)
+                        .base(0.0f)
+                        .factor(0.5f)
+                        .build())
+                .itemDamage(ItemDamageFunction.itemDamageFunction()
+                        .threshold(3.0f)
+                        .base(1.0f)
+                        .factor(1.0f)
+                        .build())
+                .blockSound(Key.key("minecraft", "item.shield.block"))
+                .disableSound(Key.key("minecraft", "item.shield.break"));
+        final TagKey<DamageType> bypassedTag =
+                TagKey.create(RegistryKey.DAMAGE_TYPE, "minecraft:bypasses_shield");
+        if (Registry.DAMAGE_TYPE.hasTag(bypassedTag)) {
+            builder.bypassedBy(Registry.DAMAGE_TYPE.getTag(bypassedTag));
+        }
+        return builder.build();
     }
 
     /** Long enough that vanilla never reaches consumption during a session. */

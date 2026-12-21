@@ -58,9 +58,15 @@ public final class LuckyChestClaimRules {
     /**
      * Shopping Spree roll length in server ticks: <b>68 ticks</b> = 3.4 s.
      * The NamuWiki footnote (draw time 9 s → 3.4 s, see the same doc §3D)
-     * is B-level, and Shopping Spree was not part of the capture, so the
-     * compressed note schedule is a <strong>[remake]</strong> proportional
-     * squeeze of the captured 9032 ms timeline onto 3400 ms.
+     * is B-level and Shopping Spree was not part of the capture.
+     *
+     * <p><b>2026-12-21 19:35 user feedback:</b> under Shopping Spree the chest
+     * plays only the first {@link #SPREE_ROLL_NOTE_COUNT} = 10 pling notes at
+     * the <b>original captured rate</b> (ticks 6, 10, 16, 23, 27, 35, 41, 48,
+     * 57, 67) and then ends — it does <b>not</b> speed up or squeeze all 20
+     * notes into the 68 ticks. The 10th note lands on tick 67 and the reward
+     * is revealed at tick 68 (3.4 s). The earlier [remake] proportional
+     * squeeze is removed.</p>
      */
     public static final long SPREE_ROLL_DURATION_TICKS = 68L;
 
@@ -92,6 +98,12 @@ public final class LuckyChestClaimRules {
     private static final int ROLL_NOTE_ROUNDS = 5;
     /** Total number of {@code block.note_block.pling} notes in one roll: 20. */
     public static final int ROLL_NOTE_COUNT = ROLL_NOTE_MOTIF.length * ROLL_NOTE_ROUNDS;
+    /**
+     * Number of pling notes under Shopping Spree: <b>10</b> — the first 10 of
+     * the captured 20, played at the original captured rate (user
+     * 2026-12-21 19:35: "以原速率响10次结束 而不是加速响").
+     */
+    public static final int SPREE_ROLL_NOTE_COUNT = 10;
 
     /**
      * Captured start offset of each roll {@code block.note_block.pling} in
@@ -251,11 +263,15 @@ public final class LuckyChestClaimRules {
 
     /**
      * Jingle note pitches in play order for a normal / Shopping Spree chest
-     * (defensive copy, 20 notes). Shopping Spree was never captured, so the
-     * same captured motif is assumed and only squeezed in time
-     * (<strong>[remake]</strong>).
+     * (defensive copy): {@link #ROLL_NOTE_COUNT} = 20 notes for a normal roll;
+     * under Shopping Spree only the first {@link #SPREE_ROLL_NOTE_COUNT} = 10
+     * notes of the same captured motif play (user 2026-12-21 19:35: the chest
+     * rings at the original rate 10 times and then ends).
      */
     public static float[] rollJinglePitches(final boolean shoppingSpree) {
+        if (shoppingSpree) {
+            return java.util.Arrays.copyOf(ROLL_NOTE_PITCHES, SPREE_ROLL_NOTE_COUNT);
+        }
         return ROLL_NOTE_PITCHES.clone();
     }
 
@@ -282,19 +298,29 @@ public final class LuckyChestClaimRules {
      *       {@code round(ms / 50)} — e.g. 278 ms → 6 ticks, 9032 ms → 181
      *       ticks (the last note lands on the reveal tick, which is scheduled
      *       after the roll task so the note plays first).</li>
-     *   <li><b>Shopping Spree</b> (<strong>[remake]</strong>): the same
-     *       captured offsets squeezed proportionally onto the B-level 3.4 s /
-     *       68 tick roll: {@code round(ms * 68 / 9032)} — e.g. 278 ms → 2
-     *       ticks, 9032 ms → 68 ticks.</li>
+     *   <li><b>Shopping Spree</b> (user 2026-12-21 19:35): only the first
+     *       {@link #SPREE_ROLL_NOTE_COUNT} = 10 captured notes play, at the
+     *       <b>original captured rate</b> — the same {@code round(ms / 50)}
+     *       offsets as the normal roll: 6, 10, 16, 23, 27, 35, 41, 48, 57,
+     *       67 ticks. The 10th note lands on tick 67; the reward is revealed
+     *       at tick 68 (the 3.4 s Spree roll length). No speed-up / squeeze.</li>
      * </ul>
      *
-     * @throws IndexOutOfBoundsException if {@code index} is outside 0..19
+     * @throws IndexOutOfBoundsException if {@code index} is outside 0..19 for
+     *                                   a normal roll, or outside 0..9 under
+     *                                   Shopping Spree
      */
     public static long rollNoteOffsetTicks(final int index, final boolean shoppingSpree) {
-        final int millis = rollNoteOffsetMillis(index);
         if (shoppingSpree) {
-            return Math.round(millis * (double) SPREE_ROLL_DURATION_TICKS / ROLL_DURATION_MILLIS);
+            if (index < 0 || index >= SPREE_ROLL_NOTE_COUNT) {
+                throw new IndexOutOfBoundsException(
+                        "Shopping Spree roll note index " + index + " outside 0.."
+                                + (SPREE_ROLL_NOTE_COUNT - 1));
+            }
+            // Original captured rate: the first 10 captured notes, not squeezed.
+            return Math.round(ROLL_NOTE_OFFSET_MILLIS[index] / MILLIS_PER_TICK);
         }
+        final int millis = rollNoteOffsetMillis(index);
         return Math.round(millis / MILLIS_PER_TICK);
     }
 
@@ -304,12 +330,12 @@ public final class LuckyChestClaimRules {
      * after {@code notesPlayed} pling notes have sounded.
      *
      * <p>Before the first pling ({@code notesPlayed == 0}) the chest already
-     * shows pool item 0; each of the 20 roll pling notes advances to the next
-     * pool entry in map order and wraps around ({@code notesPlayed % poolSize}).
-     * With the bundled 8-item AA pool (2026-12-20 10:53: the normally sold
-     * Rifle/Shotgun were removed) the 20 notes cycle the exhibit 2.5 times
-     * (20 % 8 = 4). A non-positive pool size or note count yields index 0
-     * (the caller's single-item fallback).</p>
+     * shows pool item 0; each roll pling note advances to the next pool entry
+     * in map order and wraps around ({@code notesPlayed % poolSize}). A normal
+     * roll plays 20 notes (with the bundled 8-item AA pool the exhibit cycles
+     * 2.5 times: 20 % 8 = 4); Shopping Spree plays only the first 10 notes, so
+     * its exhibit advances 10 times (10 % 8 = 2). A non-positive pool size or
+     * note count yields index 0 (the caller's single-item fallback).</p>
      */
     public static int rollDisplayIndex(final int notesPlayed, final int poolSize) {
         if (poolSize <= 0 || notesPlayed <= 0) {

@@ -1397,6 +1397,14 @@ public final class M3FeatureSelfTest {
         final double width;
         final double height;
         double health;
+        /**
+         * Vanilla hurt-invulnerability model (2026-12-21 19:4x Zapper fix):
+         * {@code noDamageTicks > 10} with {@code amount <= lastHurt} drops the
+         * hit; {@code setNoDamageTicks(0)} clears it so the next same-tick
+         * bounce lands in full.
+         */
+        int noDamageTicks;
+        double lastHurt;
         final LivingEntity proxy;
 
         FakeZombie(final World world, final String name, final double x, final double y, final double z,
@@ -1431,6 +1439,11 @@ public final class M3FeatureSelfTest {
                     return health <= 0.0;
                 case "getHealth":
                     return Math.max(0.0, health);
+                case "getNoDamageTicks":
+                    return noDamageTicks;
+                case "setNoDamageTicks":
+                    noDamageTicks = (Integer) args[0];
+                    return null;
                 case "equals":
                     return proxy == args[0];
                 case "hashCode":
@@ -1472,6 +1485,8 @@ public final class M3FeatureSelfTest {
         LivingEntity pelletEntity;
         Location pelletEndpoint;
         int particleLines;
+        /** Same-tick hits dropped by the modelled vanilla hurt-invulnerability. */
+        int hurtDroppedHits;
 
         FakeWeaponContext(final World world, final GameSession session) {
             this.world = world;
@@ -1543,8 +1558,29 @@ public final class M3FeatureSelfTest {
             damageBypasses.add(armorBypassAmount);
             final FakeZombie zombie = fakeZombies.get(target.getUniqueId());
             if (zombie != null) {
+                // 2026-12-21 19:4x Zapper repeated-bounce regression: model
+                // vanilla LivingEntity hurt-invulnerability. While
+                // noDamageTicks > 10 a hit that is not bigger than lastHurt is
+                // dropped entirely; a bigger hit only adds the difference.
+                // Clearing the cooldown (setNoDamageTicks(0)) lets the hit
+                // land in full, exactly like the real server.
+                if (zombie.noDamageTicks > 10) {
+                    if (amount <= zombie.lastHurt) {
+                        hurtDroppedHits++;
+                        return;
+                    }
+                    final boolean wasAlive = zombie.health > 0.0;
+                    zombie.health -= amount - zombie.lastHurt;
+                    zombie.lastHurt = amount;
+                    if (wasAlive && zombie.health <= 0.0) {
+                        killEvents.add(zombie.id);
+                    }
+                    return;
+                }
                 final boolean wasAlive = zombie.health > 0.0;
                 zombie.health -= amount;
+                zombie.lastHurt = amount;
+                zombie.noDamageTicks = 20;
                 if (wasAlive && zombie.health <= 0.0) {
                     killEvents.add(zombie.id);
                 }
@@ -1759,6 +1795,15 @@ public final class M3FeatureSelfTest {
      * task-47 behaviour: Zapper always lands specialTargets hits (4 / 5),
      * bouncing round-robin over the living candidates when fewer are in
      * range, dropping dead targets, paying full damage + hit gold per bounce.
+     *
+     * <p><b>2026-12-21 19:4x regression (user):</b> with fewer than 4 targets
+     * the repeated bounces onto the same zombie lost their damage on the real
+     * server (vanilla hurt-invulnerability: after the first target.damage the
+     * mob has noDamageTicks ~20 and lastHurt == our amount, so later same-tick
+     * equal hits are dropped). The fake context now models that rule
+     * faithfully, and the behavior clears {@code noDamageTicks} before every
+     * bounce — so these full-damage health assertions fail if that reset is
+     * ever removed (e.g. lone zombie 100 - 4x12 = 52, two targets A/B 76 each).</p>
      */
     private static void testZapperBounceBehavior() {
         final Vector aim = new Vector(0.0, 0.0, 1.0);
@@ -1787,6 +1832,8 @@ public final class M3FeatureSelfTest {
                 "discharge sound plays at the primary zombie's location");
         close(52.0, solo.health, "4 x 12 = 48 damage leaves 52 of 100 HP");
         eq(0, soloCtx.killEvents.size(), "surviving zombie records no kill");
+        eq(0, soloCtx.hurtDroppedHits,
+                "lone zombie: no same-tick bounce is dropped by hurt-invulnerability (all 4 x 12 land)");
 
         // 1b) Lone surviving zombie, Ultimate: all 5 hits, 18 damage each.
         final FakeWeaponContext soloUltCtx = new FakeWeaponContext(fakeWorld(), runningSession());
@@ -1826,6 +1873,8 @@ public final class M3FeatureSelfTest {
         eq(List.of(60L), pairCtx.feedbackGold, "two-target volley pays 4 x 15 = 60 gold in total");
         close(76.0, a.health, "A: 100 - 2 x 12 = 76 HP");
         close(76.0, b.health, "B: 100 - 2 x 12 = 76 HP");
+        eq(0, pairCtx.hurtDroppedHits,
+                "two-target A B A B: the repeated A/B bounces all land (no hurt-invulnerability loss)");
         for (final double amount : pairCtx.damageAmounts) {
             close(12.0, amount, "each two-target base bounce deals full 12 damage");
         }
@@ -1844,6 +1893,8 @@ public final class M3FeatureSelfTest {
         for (final double amount : pairUltCtx.damageAmounts) {
             close(18.0, amount, "each two-target Ultimate bounce deals full 18 damage");
         }
+        eq(0, pairUltCtx.hurtDroppedHits,
+                "two-target Ultimate A B A B A: no repeated same-tick bounce loses damage");
 
         // 4) Enough living targets: 4 distinct for base; 4th target beyond the
         // base pool stays untouched; Ultimate reaches 5 distinct targets.

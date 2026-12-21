@@ -73,9 +73,11 @@ import java.util.UUID;
  *       181, the reveal tick). There is <b>no</b> HAT tick, no experience-orb
  *       sound and no button click — all three were absent from the capture
  *       and the old 10-note ascending arpeggio / HAT remake is gone.</li>
- *   <li>Shopping Spree: the 3.4 s (68 tick) roll is B-level (NamuWiki); the
- *       capture did not cover it, so the same 20-note motif is squeezed
- *       proportionally onto 3400 ms and marked {@code [remake]}.</li>
+ *   <li>Shopping Spree (user 2026-12-21 19:35): the roll is 3.4 s (68 ticks,
+ *       B-level NamuWiki) and plays only the first 10 captured pling notes at
+ *       the <b>original captured rate</b> — ticks 6, 10, 16, 23, 27, 35, 41,
+ *       48, 57, 67. The 10th note lands on tick 67 and the reward is revealed
+ *       at tick 68. There is no speed-up and no 20-note squeeze any more.</li>
  *   <li>Claim: {@code BLOCK_CHEST_CLOSE} + {@code ENTITY_EXPERIENCE_ORB_PICKUP}
  *       at the claiming player (unchanged, {@code [remake]}).</li>
  *   <li>Reveal fanfare ({@code [remake]} — the capture window ended at the last
@@ -98,7 +100,8 @@ import java.util.UUID;
  *   <li>the static price line is rewritten in place to
  *       {@code <opener> is rolling...} (yellow bold);</li>
  *   <li>one extra {@code <item>} line (gold) is added below the static price
- *       line and updated at every one of the 20 roll pling ticks;</li>
+ *       line and updated at every roll pling tick (20 notes normally, 10 under
+ *       Shopping Spree);</li>
  *   <li>the currently exhibited reward is a no-gravity, non-pickable drop
  *       {@code Item} at {@link LuckyChestDisplayRules#rollingItemY(double)}
  *       (one block lower than the old pre-merge layout); every pling removes
@@ -316,10 +319,11 @@ final class LuckyChestClaimService {
         for (int i = 0; i < jinglePitches.length; i++) {
             noteOffsets[i] = LuckyChestClaimRules.rollNoteOffsetTicks(i, spree);
         }
-        // One 1-tick repeating task drives the whole 20-note pling timeline so
-        // every note lands on its captured tick offset and the roll is
-        // cancelled together with the pending claim. Notes are played at the
-        // chest centre (world sound, source block, non-relative), vol 2.0.
+        // One 1-tick repeating task drives the whole pling timeline (20 notes
+        // normally; 10 notes at the original rate under Shopping Spree) so
+        // every note lands on its tick offset and the roll is cancelled
+        // together with the pending claim. Notes are played at the chest
+        // centre (world sound, source block, non-relative), vol 2.0.
         pending.rollTask = Bukkit.getScheduler().runTaskTimer(host.plugin, new Runnable() {
             private long elapsed;
             private int nextNote;
@@ -339,8 +343,8 @@ final class LuckyChestClaimService {
                                 LuckyChestClaimRules.ROLL_NOTE_VOLUME, jinglePitches[nextNote]);
                     }
                     nextNote++;
-                    // Each captured pling tick swaps the floating item (and the
-                    // bottom item text line) to the next pool entry.
+                    // Each pling tick swaps the floating item (and the bottom
+                    // item text line) to the next pool entry.
                     advanceRollDisplay(pending);
                 }
                 if (elapsed >= duration) {
@@ -349,9 +353,10 @@ final class LuckyChestClaimService {
                 }
             }
         }, 1L, 1L);
-        // Reveal is scheduled after the roll task; on the final tick the last
-        // pling (offset == duration for both 181 and 68) plays first, then
-        // reveal() runs.
+        // Reveal is scheduled after the roll task: normally the 20th pling
+        // (offset == duration == 181) plays first on the reveal tick; under
+        // Shopping Spree the 10th and last pling lands on tick 67 and the
+        // reward is revealed one tick later at tick 68.
         pending.revealTask = Bukkit.getScheduler().runTaskLater(host.plugin,
                 () -> reveal(pending.playerId), duration);
     }
@@ -760,7 +765,8 @@ final class LuckyChestClaimService {
      * One roll pling sounded: advance the exhibit to the next item of the map
      * pool (wrapping around) and update the floating item and hologram line 3
      * together. The pling count, not wall-clock time, drives the cycle so it
-     * stays exactly in step with the 20 captured notes (also under Spree).
+     * stays exactly in step with the pling notes actually played (20 captured
+     * notes normally; the first 10 at the original rate under Shopping Spree).
      */
     private void advanceRollDisplay(final Pending pending) {
         if (pending.rollPool.isEmpty()) {

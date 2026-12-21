@@ -576,6 +576,18 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
                 return;
             }
             if (held != null && held.isMelee()) {
+                if (held.getFamily() == WeaponFamily.KNIFE) {
+                    // 2026-12-21 19:4x user: the sword (Knife) carries the
+                    // shield-style blocks_attacks component (50% block). Vanilla
+                    // only starts the "using item" (blocking) state when the
+                    // interaction is not cancelled, so let item use through just
+                    // like the firearm branch; the clicked block is denied so a
+                    // plain right-click only raises the guard (machine / door
+                    // clicks were already handled and returned above).
+                    event.setUseInteractedBlock(Event.Result.DENY);
+                    event.setUseItemInHand(Event.Result.ALLOW);
+                    return;
+                }
                 event.setCancelled(true);
             }
             return;

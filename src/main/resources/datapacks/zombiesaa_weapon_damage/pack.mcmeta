@@ -1,0 +1,10 @@
+{
+  "pack": {
+    "description": "ZombiesAA weapon damage type (bypasses hurt cooldown)",
+    "min_format": [
+      107,
+      1
+    ],
+    "max_format": 107
+  }
+}
