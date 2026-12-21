@@ -2497,8 +2497,12 @@ final class RuntimeSelfTest {
                 && UfoOpeningAnimation.playsOpeningAnimation(10)
                 && !UfoOpeningAnimation.playsOpeningAnimation(11)
                 && UfoOpeningAnimation.hasDomeVisual(11)
+                && ElderGuardianWarningSequence.UFO_WARNING_ROUND == 10
                 && ElderGuardianWarningSequence.planUfoWarningStarts(10).equals(List.of(0))
                 && ElderGuardianWarningSequence.planUfoWarningStarts(9).isEmpty()
+                // user 2026-12-21 19:28: animation + warning R10 only; R11+ airdrop is silent.
+                && ElderGuardianWarningSequence.planUfoWarningStarts(11).isEmpty()
+                && ElderGuardianWarningSequence.planUfoWarningStarts(30).isEmpty()
                 // Task-28: the Giant warning is a DIFFERENT sound set.
                 && GiantWarningSequence.WARNING_LEAD_TICKS == 180
                 && GiantWarningSequence.convertedCount() == 6
@@ -2514,7 +2518,7 @@ final class RuntimeSelfTest {
                         + (UfoOpeningAnimation.openingTotalTicks() - 1) + " end="
                         + UfoOpeningAnimation.openingTotalTicks() + "t buffer="
                         + (ufoR10Wave0Ticks - UfoOpeningAnimation.openingTotalTicks())
-                        + "t (R11+ static dome, warning end + 30t = wave0, unchanged)");
+                        + "t (R11+ static dome, NO animation, NO warning; R10 warning end + 30t = wave0)");
 
         // Task-26 long-term dome visual: UfoVisualRules.domePanes() must be the
         // real decoded frame 0 (155 lime panes with their connection states),

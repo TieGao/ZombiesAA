@@ -483,7 +483,7 @@ public abstract class ZombieManager extends MapRuntime {
      * Pending warning-sound tasks for the current round. Task-28: two distinct
      * sets share this list for cancellation only — UFO uses
      * {@link ElderGuardianWarningSequence} (15× Elder Guardian curse, pitch 1.4,
-     * volume 1.0, 0..170 ticks) and Giant uses {@link GiantWarningSequence}
+     * volume 1.0, 0..170 ticks; R10 only, per user 2026-12-21 19:28) and Giant uses {@link GiantWarningSequence}
      * (6× converted pitch 2.0 + cure pitch 0.5, lead 180 ticks). Cancelled
      * whenever the round ends / the session is cleaned up.
      */
@@ -611,8 +611,8 @@ public abstract class ZombieManager extends MapRuntime {
         // 0.6 s); R11+ never replays it and instead shows the static decoded
         // glass dome directly. R10's opening ends exactly on the dome pose and
         // those panes are adopted as the long-term dome (no restore flicker).
-        // Warning sounds (UFO 0..170, Giant own sequence), wave0 (200) and all
-        // airdrop mechanics are untouched.
+        // Warning sounds (UFO 0..170 R10 only, Giant own sequence), wave0 (200)
+        // and all airdrop mechanics are untouched.
         clearUfoRoundState();
         if (UfoDropRules.isDropRound(round.number())) {
             if (UfoOpeningAnimation.playsOpeningAnimation(round.number())) {
@@ -639,9 +639,11 @@ public abstract class ZombieManager extends MapRuntime {
         }
         // Task-28 / user 2026-12-21 12:12: UFO and Giant warnings are TWO
         // different sound sets, scheduled independently (never de-duplicated
-        // against each other). UFO = Elder Guardian 15-sound at round tick 0
-        // (R10+ only); Giant = old converted x6 + cure sequence ending on the
-        // Giant wave (waves with waveAtTicks >= 180 only).
+        // against each other). User 2026-12-21 19:28: the UFO opening animation
+        // + warning play ONLY on R10. UFO = Elder Guardian 15-sound at round
+        // tick 0 (R10 only; R11+ airdrops stay silent); Giant = old converted
+        // x6 + cure sequence ending on the Giant wave (waves with waveAtTicks
+        // >= 180 only).
         scheduleGiantWarnings(round);
         updateHud();
         if (session != null && session.getPhase() == GamePhase.RUNNING && session.isRoundClear()
@@ -655,10 +657,12 @@ public abstract class ZombieManager extends MapRuntime {
      * 12:12 "UFO和巨人的声音不是同一套").
      *
      * <ul>
-     *   <li><b>UFO</b> (R10+ every round): {@link ElderGuardianWarningSequence}
+     *   <li><b>UFO</b> (<b>R10 only</b>; user 2026-12-21 19:28): {@link ElderGuardianWarningSequence}
      *       — {@code entity.elder_guardian.curse}, pitch 1.4, volume 1.0, 15
      *       sounds at offsets 0..170, starting at round tick 0. With wave0 at
-     *       200 ticks the sequence is done at 170 and 30 ticks stay silent.</li>
+     *       200 ticks the sequence is done at 170 and 30 ticks stay silent.
+     *       R11+ rounds keep the airdrop and static dome but schedule no UFO
+     *       warning (the opening animation is R10-only as well).</li>
      *   <li><b>Giant</b>: the original {@link GiantWarningSequence} —
      *       {@code entity.zombie_villager.converted} ×6 at pitch 2.0
      *       (0/20/40/80/100/120) plus {@code zombie_villager.cure} at pitch 0.5
@@ -677,7 +681,7 @@ public abstract class ZombieManager extends MapRuntime {
             return;
         }
         final int generation = waveGeneration;
-        // ---- UFO warning (R10+ only) ----
+        // ---- UFO warning (R10 only; R11+ airdrop rounds are silent) ----
         for (final int start : ElderGuardianWarningSequence.planUfoWarningStarts(round.number())) {
             for (final int offset : ElderGuardianWarningSequence.offsets()) {
                 final int delay = start + offset;

@@ -1563,12 +1563,16 @@ public final class M5RoundSelfTest {
                 "gap between last sound of group 4 (130) and first of group 5 (160) = 30 ticks");
 
         eq(0, ElderGuardianWarningSequence.UFO_START_TICK, "UFO warning starts at round tick 0");
+        eq(10, ElderGuardianWarningSequence.UFO_WARNING_ROUND,
+                "UFO animation + warning are R10 only (user 2026-12-21 19:28)");
         eq(List.of(), ElderGuardianWarningSequence.planUfoWarningStarts(9),
                 "R9 has no UFO warning");
         eq(List.of(0), ElderGuardianWarningSequence.planUfoWarningStarts(10),
                 "R10 UFO warning starts at tick 0 (UFO-only, never includes Giant triggers)");
-        eq(List.of(0), ElderGuardianWarningSequence.planUfoWarningStarts(30),
-                "R30 still has exactly one UFO warning at tick 0");
+        eq(List.of(), ElderGuardianWarningSequence.planUfoWarningStarts(11),
+                "R11 has no UFO warning (animation + warning R10 only)");
+        eq(List.of(), ElderGuardianWarningSequence.planUfoWarningStarts(30),
+                "R30 has no UFO warning (R11+ airdrop rounds are silent)");
         eq(java.util.List.of(0, 5, 10), java.util.Arrays.stream(offsets, 0, 3).boxed().toList(),
                 "first group ticks 0/5/10");
         eq(java.util.List.of(160, 165, 170), java.util.Arrays.stream(offsets, 12, 15).boxed().toList(),
