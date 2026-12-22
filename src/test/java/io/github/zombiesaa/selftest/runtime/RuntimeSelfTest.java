@@ -34,6 +34,7 @@ import io.github.zombiesaa.zombie.ZombieManager;
 import io.github.zombiesaa.zombie.ZombieRoundStats;
 import io.papermc.paper.datacomponent.DataComponentTypes;
 import io.papermc.paper.datacomponent.item.Consumable;
+import io.papermc.paper.datacomponent.item.UseCooldown;
 import io.papermc.paper.datacomponent.item.UseEffects;
 import io.papermc.paper.datacomponent.item.consumable.ItemUseAnimation;
 import net.kyori.adventure.text.Component;
@@ -387,6 +388,8 @@ public final class RuntimeSelfTest {
         }
 
         // Item PDC / material / display round-trip.
+        boolean useCooldownOk = true;
+        final StringBuilder useCooldownProblems = new StringBuilder();
         for (final WeaponType type : WeaponType.values()) {
             final ItemStack item = weapons.create(type);
             final Material expectedMaterial = WeaponItemFactory.materialFor(type);
@@ -507,7 +510,32 @@ public final class RuntimeSelfTest {
                     holdAfterMeta, "firearm=" + type.isFirearm()
                             + " consumable=" + barItem.hasData(DataComponentTypes.CONSUMABLE)
                             + " use_effects=" + barItem.hasData(DataComponentTypes.USE_EFFECTS));
+            // 2026-12-22: firearms carry the vanilla use_cooldown component with
+            // a per-form group and their base fire interval in seconds; melee
+            // weapons must not have it.
+            final UseCooldown useCooldown = barItem.hasData(DataComponentTypes.USE_COOLDOWN)
+                    ? barItem.getData(DataComponentTypes.USE_COOLDOWN) : null;
+            if (type.isFirearm()) {
+                final boolean ok = useCooldown != null
+                        && useCooldown.cooldownGroup() != null
+                        && io.github.zombiesaa.weapon.WeaponCooldownRules.groupId(type)
+                                .equals(useCooldown.cooldownGroup().asString())
+                        && Math.abs(useCooldown.seconds()
+                                - io.github.zombiesaa.weapon.WeaponCooldownRules.seconds(
+                                        type.getFireIntervalMillis())) < 1.0e-6f;
+                if (!ok) {
+                    useCooldownOk = false;
+                    useCooldownProblems.append(type.getId()).append(' ');
+                }
+            } else if (useCooldown != null) {
+                useCooldownOk = false;
+                useCooldownProblems.append(type.getId()).append("(melee) ");
+            }
         }
+        check(lines, counts, "item.use_cooldown", useCooldownOk,
+                useCooldownProblems.length() == 0
+                        ? "all firearms have per-form use_cooldown; melee has none"
+                        : "problems=" + useCooldownProblems);
         // 2026-12-21 19:4x user: "给剑加一个可以格挡的数据组件，抵挡50%伤害
         // (盾牌的components)". Knife (iron sword) carries the shield-style
         // BLOCKS_ATTACKS component; blocked = clamp(base + factor*damage, 0, damage)

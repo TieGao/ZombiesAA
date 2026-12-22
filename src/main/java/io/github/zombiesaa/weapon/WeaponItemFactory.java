@@ -7,6 +7,7 @@ import io.papermc.paper.datacomponent.DataComponentTypes;
 import io.papermc.paper.datacomponent.item.BlocksAttacks;
 import io.papermc.paper.datacomponent.item.Consumable;
 import io.papermc.paper.datacomponent.item.UseEffects;
+import io.papermc.paper.datacomponent.item.UseCooldown;
 import io.papermc.paper.datacomponent.item.blocksattacks.DamageReduction;
 import io.papermc.paper.datacomponent.item.blocksattacks.ItemDamageFunction;
 import io.papermc.paper.datacomponent.item.consumable.ItemUseAnimation;
@@ -173,6 +174,15 @@ public final class WeaponItemFactory {
                             .speedMultiplier(1.0f)
                             .canSprint(true)
                             .interactVibrations(false)
+                            .build());
+            // 2026-12-22 user request: the gun item carries the vanilla
+            // minecraft:use_cooldown component so a right-click shot can drive
+            // the client's item-cooldown overlay. The group is per weapon form;
+            // see WeaponCooldownRules for the exact rule (and why switching
+            // guns does not inherit another form's cooldown).
+            item.setData(DataComponentTypes.USE_COOLDOWN,
+                    UseCooldown.useCooldown(WeaponCooldownRules.seconds(type.getFireIntervalMillis()))
+                            .cooldownGroup(Key.key(WeaponCooldownRules.groupId(type)))
                             .build());
         }
         if (type.getFamily() == WeaponFamily.KNIFE) {

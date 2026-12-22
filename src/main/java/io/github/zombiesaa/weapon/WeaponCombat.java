@@ -791,7 +791,32 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
             behavior.fire(this, player, gp, type, eye, aim, muzzle, now, firedRounds);
         }
         spawnMuzzleEffect(muzzle, aim, type);
+        // 2026-12-22 user request: after a successful shot, start the vanilla
+        // item-use cooldown so the client draws the inventory overlay/countdown
+        // for this gun. Player#setCooldown(ItemStack, ticks) resolves the item's
+        // use_cooldown group, so each weapon form gets its own visual cooldown and
+        // switching guns cannot inherit another form's remaining cooldown.
+        applyVanillaUseCooldown(player, type, gp.getFireIntervalMillis(type));
         updateHud();
+    }
+
+    /**
+     * Starts the vanilla item cooldown for the gun currently held in the main
+     * hand. The item carries {@code minecraft:use_cooldown} from
+     * {@link WeaponItemFactory#create(WeaponType)}; passing the effective fire
+     * interval (with Quick Fire) keeps the visible countdown in sync with the
+     * actual shot cadence. Only firearms have that component.
+     */
+    private void applyVanillaUseCooldown(final Player player, final WeaponType type,
+                                         final long fireIntervalMillis) {
+        if (player == null || type == null || !type.isFirearm()) {
+            return;
+        }
+        final ItemStack held = player.getInventory().getItemInMainHand();
+        if (held == null || held.getType().isAir()) {
+            return;
+        }
+        player.setCooldown(held, WeaponCooldownRules.ticks(fireIntervalMillis));
     }
 
     /**
