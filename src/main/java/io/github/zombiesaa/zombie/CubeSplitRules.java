@@ -41,9 +41,24 @@ package io.github.zombiesaa.zombie;
  * <p>The 7-stage chain children keep their normal family kind
  * ({@code BLOB} / {@code MAGMA_BLOB}) and are flagged at runtime so they do not
  * take the growth path (see {@code ZombieManager.splitCubeOnDeath}).</p>
+ *
+ * <p><b>Paper 26.2 size convention.</b> Every {@code size} argument and table
+ * in this class is the Minecraft NBT {@code Size} tag: 0 is the smallest cube
+ * and 23 is the stage-1 king. Paper 26.2's
+ * {@code AbstractCubeMob#getSize()} instead returns the internal entity size
+ * (NBT Size + 1, clamped to 1..127), so NBT Size 0 is API size 1. Runtime code
+ * must cross the entity boundary with {@link #nbtSize(int)} (API to NBT,
+ * {@code getSize() - 1}) and {@link #apiSize(int)} (NBT to API,
+ * {@code Size + 1}). Feeding the raw API value into {@link #nextSplitSize(int)}
+ * turns terminal Size 0 (API 1) into stage 6 and makes a boss split into itself
+ * forever.</p>
  */
 public final class CubeSplitRules {
     // ----------------------------------------------------- 7-stage split chain
+    /** Paper 26.2 {@code AbstractCubeMob#getSize()} minimum (NBT Size 0). */
+    public static final int MIN_API_SIZE = 1;
+    /** Paper 26.2 {@code AbstractCubeMob#getSize()} maximum (NBT Size 126). */
+    public static final int MAX_API_SIZE = 127;
     /** NBT Size of the stage-1 Mega king (internal size 24, ~12.24 blocks). */
     public static final int KING_SIZE = 23;
     /** NBT Size of the final stage; a Size-0 cube no longer splits. */
@@ -210,6 +225,8 @@ public final class CubeSplitRules {
      * (23→15→11→7→3→1→0), or {@code -1} when {@code size} is not a chain stage.
      * Non-chain sizes (e.g. 24, 16, 4, 2, negative) never split — the chain is
      * not "round up/down" or hierarchical in between; it is exactly this list.
+     * {@code size} is the NBT {@code Size} tag, never raw
+     * {@code AbstractCubeMob#getSize()}.
      */
     public static int chainStageIndex(final int size) {
         for (int i = 0; i < SPLIT_CHAIN_SIZES.length; i++) {
@@ -228,7 +245,8 @@ public final class CubeSplitRules {
     /**
      * Next NBT Size after {@code size} in the 7-stage chain
      * (23→15→11→7→3→1→0), or {@code -1} when {@code size} is not a chain stage
-     * or is the terminal stage (0).
+     * or is the terminal stage (0). Callers reading an entity's
+     * {@code AbstractCubeMob#getSize()} must first use {@link #nbtSize(int)}.
      */
     public static int nextSplitSize(final int size) {
         for (int i = 0; i < SPLIT_CHAIN_SIZES.length - 1; i++) {
@@ -242,6 +260,25 @@ public final class CubeSplitRules {
     /** True when a cube of {@code size} still has a next split stage. */
     public static boolean splits(final int size) {
         return nextSplitSize(size) >= 0;
+    }
+
+    /**
+     * Converts Paper 26.2's internal {@code AbstractCubeMob#getSize()} value to
+     * the NBT {@code Size} tag used by every rule in this class. API size 1 is
+     * NBT Size 0 (terminal, never splits); API size 24 is NBT Size 23 (king).
+     */
+    public static int nbtSize(final int apiSize) {
+        return Math.max(TERMINAL_SIZE, apiSize - 1);
+    }
+
+    /**
+     * Converts an NBT {@code Size} tag to the value Paper 26.2's
+     * {@code AbstractCubeMob#setSize(int)} expects (internal size 1..127).
+     * In particular NBT Size 0 must be set as API size 1; passing 0 to
+     * {@code setSize} is clamped to 1 too, but reading it back yields 1, not 0.
+     */
+    public static int apiSize(final int nbtSize) {
+        return Math.min(MAX_API_SIZE, Math.max(MIN_API_SIZE, nbtSize + 1));
     }
 
     /** HP of a chain stage; falls back to {@code (Size + 1)²} for non-chain sizes. */

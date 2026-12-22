@@ -38,6 +38,7 @@ import io.github.zombiesaa.weapon.WeaponState;
 import io.github.zombiesaa.weapon.WeaponType;
 import io.github.zombiesaa.weapon.ShotBehavior;
 import io.github.zombiesaa.zombie.CubeGroundMovement;
+import io.github.zombiesaa.zombie.CubeSplitRules;
 import io.github.zombiesaa.zombie.ZombieKind;
 import io.github.zombiesaa.zombie.ZombieAppearance;
 import net.kyori.adventure.text.Component;
@@ -669,7 +670,7 @@ public abstract class DebugCommands extends WeaponCombat {
             return;
         }
         if (living instanceof AbstractCubeMob cube) {
-            cube.setSize(mega ? 23 : big ? 8 : 1);
+            cube.setSize(CubeSplitRules.apiSize(mega ? 23 : big ? 8 : 1));
         }
         final CubeGroundMovement.Result installed = CubeGroundMovement.install(living);
         sender.sendMessage(Component.text("[cubeprobe] " + kind.id() + " spawn="

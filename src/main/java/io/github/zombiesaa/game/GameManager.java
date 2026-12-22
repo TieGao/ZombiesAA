@@ -1622,7 +1622,9 @@ public final class GameManager extends DebugCommands {
             if (!(living instanceof AbstractCubeMob cube)) {
                 return;
             }
-            final double armor = CubeSplitRules.megaMagmaArmor(cube.getSize());
+            // CubeSplitRules tables use NBT Size; Paper 26.2 getSize() returns
+            // internal size (NBT Size + 1, minimum 1).
+            final double armor = CubeSplitRules.megaMagmaArmor(CubeSplitRules.nbtSize(cube.getSize()));
             if (armor <= 0.0) {
                 return;
             }

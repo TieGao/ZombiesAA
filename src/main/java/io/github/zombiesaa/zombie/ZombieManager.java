@@ -2113,9 +2113,11 @@ public abstract class ZombieManager extends MapRuntime {
             // growing blobs pass Size 0 here (task-37); Mega chain children pass
             // their explicit chain stage size (task-40: 23→15→11→7→3→1→0).
             if (slimeSizeOverride >= 0 && living instanceof org.bukkit.entity.AbstractCubeMob cube) {
-                // setSize resets health / size-derived attributes, so the
-                // overrides below are applied afterwards.
-                cube.setSize(slimeSizeOverride);
+                // slimeSizeOverride is the NBT Size (0 = terminal, 23 = king).
+                // Paper 26.2's AbstractCubeMob#setSize expects internal size
+                // (NBT + 1, clamped 1..127); setSize also resets health /
+                // size-derived attributes, so the overrides below follow it.
+                cube.setSize(CubeSplitRules.apiSize(slimeSizeOverride));
             }
             final int finalCubeSize = slimeSizeOverride >= 0 ? slimeSizeOverride
                     : (appearance != null ? appearance.slimeSize() : 0);
@@ -2452,11 +2454,13 @@ public abstract class ZombieManager extends MapRuntime {
             // Task-37 ordinary growing blobs only: spawn at Size 0 and schedule
             // the first step toward that kind's cap (Slime 8 / Magma 9). Mega
             // chain children and fixed Magma Cubes never enter this branch.
+            final int initialCubeSize = living instanceof org.bukkit.entity.AbstractCubeMob cube
+                    ? CubeSplitRules.nbtSize(cube.getSize()) : -1;
             if (growingBlob && CubeSplitRules.grows(kind)
-                    && living instanceof org.bukkit.entity.AbstractCubeMob cube
-                    && CubeSplitRules.nextGrowthSize(kind, cube.getSize()) >= 0) {
+                    && living instanceof org.bukkit.entity.AbstractCubeMob
+                    && CubeSplitRules.nextGrowthSize(kind, initialCubeSize) >= 0) {
                 cubeNextGrowAt.put(trackedId, System.currentTimeMillis()
-                        + CubeSplitRules.growthDelayMillis(kind, cube.getSize()));
+                        + CubeSplitRules.growthDelayMillis(kind, initialCubeSize));
             }
             // 2026-12-20 task-25: Chagluglu is a squid, which cannot pathfind on
             // land. Pair it with a hidden zombie carrier that carries the squid
@@ -2992,7 +2996,7 @@ public abstract class ZombieManager extends MapRuntime {
                 // spawn, so roof checks/relocation must use their current size,
                 // not the kind's initial spawn size.
                 final int roofCubeSize = entity instanceof org.bukkit.entity.AbstractCubeMob roofCube
-                        ? roofCube.getSize() : cubeSpawnSize(entry.getValue().kind());
+                        ? CubeSplitRules.nbtSize(roofCube.getSize()) : cubeSpawnSize(entry.getValue().kind());
                 // Only an unambiguous height signal triggers the relocation: the
                 // arena floor is y≈71-73, so y >= 75 means it is on the roof or
                 // above it. (An open-sky test alone would misfire in tall indoor
@@ -4390,8 +4394,9 @@ public abstract class ZombieManager extends MapRuntime {
             final boolean magma = cube instanceof org.bukkit.entity.MagmaCube;
             final boolean growingSlime = !magma && !stationary && !chainCube
                     && kind == ZombieKind.BLOB;
-            final double attackRange = magma ? cubeAttackRange(cube.getSize())
-                    : growingSlime ? cubeAttackRange(cube.getSize()) : SLIME_ATTACK_RANGE;
+            final int cubeSize = CubeSplitRules.nbtSize(cube.getSize());
+            final double attackRange = magma ? cubeAttackRange(cubeSize)
+                    : growingSlime ? cubeAttackRange(cubeSize) : SLIME_ATTACK_RANGE;
             if (delta.lengthSquared() > attackRange * attackRange) {
                 continue;
             }
@@ -4420,8 +4425,8 @@ public abstract class ZombieManager extends MapRuntime {
                 damage = CubeSplitRules.meleeAttackDamage(kind);
                 knockback = 0.0;
             } else {
-                damage = CubeSplitRules.growthAttackDamage(kind, cube.getSize());
-                knockback = CubeSplitRules.growthKnockback(kind, cube.getSize());
+                damage = CubeSplitRules.growthAttackDamage(kind, cubeSize);
+                knockback = CubeSplitRules.growthKnockback(kind, cubeSize);
             }
             target.damage(damage, cube);
             if (knockback > 0.0 && session.getPhase() == GamePhase.RUNNING
@@ -4941,7 +4946,14 @@ public abstract class ZombieManager extends MapRuntime {
         if (!(dead instanceof org.bukkit.entity.AbstractCubeMob cube)) {
             return; // covers both Slime and MagmaCube (siblings in Paper 26.2)
         }
-        final int parentSize = cube.getSize();
+        // Paper 26.2's AbstractCubeMob#getSize() is internal (1..127), i.e.
+        // NBT Size + 1. Every CubeSplitRules table uses the NBT Size. In
+        // particular an NBT Size-0 cube reads back as 1: without this conversion
+        // nextSplitSize(1) returned 0 and re-created API-size-1 children forever.
+        final int parentSize = CubeSplitRules.nbtSize(cube.getSize());
+        if (parentSize <= CubeSplitRules.TERMINAL_SIZE) {
+            return;
+        }
         final int childSize = CubeSplitRules.nextSplitSize(parentSize);
         if (childSize < 0) {
             return; // terminal stage (Size 0), or a size that is not on the chain
@@ -5198,7 +5210,8 @@ public abstract class ZombieManager extends MapRuntime {
             cubeGrowAttempts.remove(id);
             return;
         }
-        final int next = CubeSplitRules.nextGrowthSize(kind, cube.getSize());
+        final int currentSize = CubeSplitRules.nbtSize(cube.getSize());
+        final int next = CubeSplitRules.nextGrowthSize(kind, currentSize);
         if (next < 0) {
             cubeNextGrowAt.remove(id);
             cubeGrowAttempts.remove(id);
@@ -5214,7 +5227,7 @@ public abstract class ZombieManager extends MapRuntime {
                 ? oldMaxHealth.getBaseValue() : healthBefore;
         cubeGrowAttempts.remove(id);
         // setSize resets vanilla size-derived stats; apply our overrides after it.
-        cube.setSize(next);
+        cube.setSize(CubeSplitRules.apiSize(next));
         final double maxHp = CubeSplitRules.growthHealth(kind, next);
         final AttributeInstance maxHealth = entity.getAttribute(Attribute.MAX_HEALTH);
         if (maxHealth != null) {

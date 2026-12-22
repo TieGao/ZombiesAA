@@ -404,7 +404,10 @@ public final class ZombieAppearance {
         // so magma_blob really gets its full Size 9 (and split children their
         // explicit override size from CubeSplitRules).
         if (living instanceof AbstractCubeMob cube && slimeSize > 0) {
-            cube.setSize(slimeSize);
+            // Appearance entries keep the captured NBT Size. Paper 26.2's
+            // AbstractCubeMob#setSize expects the internal size (NBT Size + 1,
+            // minimum 1), so NBT 23 (mega) is API 24.
+            cube.setSize(CubeSplitRules.apiSize(slimeSize));
         }
         if (invisible) {
             living.setInvisible(true);

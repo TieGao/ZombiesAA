@@ -722,6 +722,13 @@ public final class RuntimeSelfTest {
                 && CubeSplitRules.nextSplitSize(3) == 1
                 && CubeSplitRules.nextSplitSize(1) == 0
                 && CubeSplitRules.nextSplitSize(0) == -1
+                && CubeSplitRules.nbtSize(1) == 0
+                && CubeSplitRules.nbtSize(24) == 23
+                && CubeSplitRules.apiSize(0) == 1
+                && CubeSplitRules.apiSize(23) == 24
+                && CubeSplitRules.nbtSize(CubeSplitRules.apiSize(0)) == 0
+                && CubeSplitRules.nextSplitSize(CubeSplitRules.nbtSize(CubeSplitRules.apiSize(0))) == -1
+                && !CubeSplitRules.splits(CubeSplitRules.nbtSize(CubeSplitRules.apiSize(0)))
                 && CubeSplitRules.nextSplitSize(24) == -1
                 && CubeSplitRules.nextSplitSize(4) == -1
                 && CubeSplitRules.splits(1) && !CubeSplitRules.splits(0)
@@ -787,7 +794,8 @@ public final class RuntimeSelfTest {
                 cubeSkins && splitRules && megaMagmaArmorRules && growthRules,
                 "mega=SLIME/23 HP900 mega_magma=MAGMA_CUBE/23 HP900 chain 23>15>11>7>3>1>0 "
                         + "chainHP 900/324/144/64/16/4/1 armor 90/48/36/24/12/6/3 children 2-4 "
-                        + "size0 terminal; blob full Size8 HP25->150, magma full Size9 HP50->250 speed=0.30");
+                        + "size0 terminal (API size 1 -> NBT 0); blob full Size8 HP25->150, "
+                        + "magma full Size9 HP50->250 speed=0.30");
 
         // Mega Magma armor table → flat 1.8 reduction (task-40): 90/48/36/24
         // are capped at 80% (6 dmg -> 1.2), 12 -> 48% (3.12), 6 -> 24% (4.56),
@@ -842,14 +850,18 @@ public final class RuntimeSelfTest {
                 if (megaKind == ZombieKind.MEGA_MAGMA && armor != null) {
                     armor.setBaseValue(expectedMegaArmor);
                 }
-                final boolean sizeOk = living instanceof AbstractCubeMob cube && cube.getSize() == 23;
+                final boolean sizeOk = living instanceof AbstractCubeMob cube
+                        && cube.getSize() == CubeSplitRules.apiSize(23)
+                        && CubeSplitRules.nbtSize(cube.getSize()) == 23;
                 final boolean hpOk = Math.abs(living.getHealth() - 900.0) < 0.01;
                 final boolean armorOk = megaKind != ZombieKind.MEGA_MAGMA
                         || (armor != null && Math.abs(armor.getValue() - expectedMegaArmor) < 0.01);
                 if (!(sizeOk && hpOk && armorOk)) {
                     megaOk = false;
                     megaProblems.append(megaKind.id())
-                            .append("(size=").append(living instanceof AbstractCubeMob c2 ? c2.getSize() : -1)
+                            .append("(apiSize=").append(living instanceof AbstractCubeMob c2 ? c2.getSize() : -1)
+                            .append(",nbtSize=").append(living instanceof AbstractCubeMob c2
+                                    ? CubeSplitRules.nbtSize(c2.getSize()) : -1)
                             .append(",hp=").append(living.getHealth())
                             .append(",armor=").append(armor == null ? "null" : armor.getValue()).append(") ");
                 }
@@ -863,8 +875,68 @@ public final class RuntimeSelfTest {
             }
         }
         check(lines, counts, "mega.split.spawn", megaOk,
-                "mega size 23 / hp 900 / mega_magma vanilla ARMOR=0 + custom 90-armor reduction"
+                "mega NBT size 23 (Paper API 24) / hp 900 / mega_magma vanilla ARMOR=0 + custom 90-armor reduction"
                         + (megaProblems.length() == 0 ? "" : " problems=" + megaProblems));
+
+        // Real-entity proof of Paper 26.2's size convention (AbstractCubeMob
+        // getSize() = internal 1..127 = NBT Size + 1): a terminal NBT Size-0
+        // cube must read API size 1, convert back to NBT 0, and have no next
+        // split stage. Also pin the NBT 23 king → API 24 mapping and the API
+        // setSize(0) clamp. Both Slime and MagmaCube share the wrapper.
+        final Location sizeProbeLoc = new Location(world, 0.5, 95.0, 12.5);
+        final StringBuilder sizeProblems = new StringBuilder();
+        boolean sizeMappingOk = true;
+        for (final ZombieKind cubeKind : new ZombieKind[] {ZombieKind.BLOB, ZombieKind.MAGMA_BLOB}) {
+            LivingEntity sizeProbe = null;
+            try {
+                world.getChunkAt(sizeProbeLoc);
+                final Entity created = world.spawnEntity(sizeProbeLoc,
+                        ZombieAppearance.of(cubeKind).entityType());
+                if (!(created instanceof LivingEntity living) || !(living instanceof AbstractCubeMob cube)) {
+                    created.remove();
+                    sizeMappingOk = false;
+                    sizeProblems.append(cubeKind.id()).append(":not_cube ");
+                    continue;
+                }
+                sizeProbe = living;
+                cube.setSize(CubeSplitRules.apiSize(0));
+                final int terminalApiSize = cube.getSize();
+                final int terminalNbtSize = CubeSplitRules.nbtSize(terminalApiSize);
+                final boolean terminalOk = terminalApiSize == CubeSplitRules.MIN_API_SIZE
+                        && terminalNbtSize == CubeSplitRules.TERMINAL_SIZE
+                        && CubeSplitRules.nextSplitSize(terminalNbtSize) == -1
+                        && !CubeSplitRules.splits(terminalNbtSize);
+                cube.setSize(CubeSplitRules.apiSize(CubeSplitRules.KING_SIZE));
+                final int kingApiSize = cube.getSize();
+                final boolean kingOk = kingApiSize == 24
+                        && CubeSplitRules.nbtSize(kingApiSize) == CubeSplitRules.KING_SIZE;
+                cube.setSize(0);
+                final int clampedApiSize = cube.getSize();
+                final boolean clampOk = clampedApiSize == CubeSplitRules.MIN_API_SIZE;
+                if (!(terminalOk && kingOk && clampOk)) {
+                    sizeMappingOk = false;
+                    sizeProblems.append(cubeKind.id())
+                            .append("(terminalApi=").append(terminalApiSize)
+                            .append(",terminalNbt=").append(terminalNbtSize)
+                            .append(",kingApi=").append(kingApiSize)
+                            .append(",clampedApi=").append(clampedApiSize)
+                            .append(",terminalOk=").append(terminalOk)
+                            .append(",kingOk=").append(kingOk)
+                            .append(",clampOk=").append(clampOk).append(") ");
+                }
+            } catch (final RuntimeException ex) {
+                sizeMappingOk = false;
+                sizeProblems.append(cubeKind.id()).append(':')
+                        .append(ex.getClass().getSimpleName()).append(':').append(ex.getMessage()).append(' ');
+            } finally {
+                if (sizeProbe != null && sizeProbe.isValid()) {
+                    sizeProbe.remove();
+                }
+            }
+        }
+        check(lines, counts, "cube.size_mapping.terminal", sizeMappingOk,
+                "Paper API size 1 = NBT Size 0 terminal (no next split), API 24 = NBT 23 king, setSize(0) clamps to API 1"
+                        + (sizeProblems.length() == 0 ? "" : " problems=" + sizeProblems));
 
         // 2026-12-22 user ("完全重写史莱姆和岩浆怪走路系统 应当类似僵尸 在xy移动
         // 不可跳跃 可上一格台阶"): real Slime + MagmaCube spawn probes for the
@@ -890,7 +962,7 @@ public final class RuntimeSelfTest {
                     continue;
                 }
                 probe = living;
-                cube.setSize(1);
+                cube.setSize(CubeSplitRules.apiSize(0));
                 final CubeGroundMovement.Result installed = CubeGroundMovement.install(living);
                 final AttributeInstance step = living.getAttribute(Attribute.STEP_HEIGHT);
                 final boolean stepOk = step != null
@@ -1351,10 +1423,16 @@ public final class RuntimeSelfTest {
                     // applyBody (Paper 26.2: MagmaCube is NOT a Slime — both
                     // implement AbstractCubeMob; an instanceof Slime check
                     // here silently left magma cubes at a random vanilla size).
-                    ok &= living instanceof AbstractCubeMob cube && cube.getSize() == skin.slimeSize();
-                    if (living instanceof AbstractCubeMob cube && cube.getSize() != skin.slimeSize()) {
-                        spawnProblems.append(kind.id()).append(":cubeSize=").append(cube.getSize())
-                                .append("(want ").append(skin.slimeSize()).append(") ");
+                    ok &= living instanceof AbstractCubeMob cube
+                            && cube.getSize() == CubeSplitRules.apiSize(skin.slimeSize())
+                            && CubeSplitRules.nbtSize(cube.getSize()) == skin.slimeSize();
+                    if (living instanceof AbstractCubeMob cube
+                            && (cube.getSize() != CubeSplitRules.apiSize(skin.slimeSize())
+                            || CubeSplitRules.nbtSize(cube.getSize()) != skin.slimeSize())) {
+                        spawnProblems.append(kind.id()).append(":cubeApiSize=").append(cube.getSize())
+                                .append(",nbtSize=").append(CubeSplitRules.nbtSize(cube.getSize()))
+                                .append("(want api=").append(CubeSplitRules.apiSize(skin.slimeSize()))
+                                .append(",nbt=").append(skin.slimeSize()).append(") ");
                     }
                 }
                 if (ok) {

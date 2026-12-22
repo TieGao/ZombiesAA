@@ -209,6 +209,32 @@ public final class CubeRulesSelfTest {
                 "size 0 -> no next stage (final kill spawns nothing)");
         check(!CubeSplitRules.splits(CubeSplitRules.TERMINAL_SIZE),
                 "terminal Size 0 is never split again");
+        // Paper 26.2 AbstractCubeMob#getSize() is the internal size (NBT Size + 1,
+        // min 1); the split rules are expressed in NBT Size. The old runtime fed
+        // the raw API value into nextSplitSize, so NBT Size 0 (API 1) mapped to
+        // stage 6 and kept spawning API-size-1 copies of itself.
+        eq(1, CubeSplitRules.MIN_API_SIZE, "Paper 26.2 API cube size minimum is 1");
+        eq(127, CubeSplitRules.MAX_API_SIZE, "Paper 26.2 API cube size maximum is 127");
+        eq(0, CubeSplitRules.nbtSize(1), "API size 1 is NBT Size 0");
+        eq(23, CubeSplitRules.nbtSize(24), "API size 24 is NBT Size 23 (mega king)");
+        eq(1, CubeSplitRules.apiSize(0), "NBT Size 0 maps to API size 1");
+        eq(24, CubeSplitRules.apiSize(23), "NBT Size 23 maps to API size 24");
+        eq(10, CubeSplitRules.apiSize(9), "NBT Size 9 maps to API size 10");
+        eq(1, CubeSplitRules.apiSize(-5), "negative NBT Size clamps to API size 1");
+        eq(127, CubeSplitRules.apiSize(126), "NBT Size 126 maps to API size 127");
+        eq(127, CubeSplitRules.apiSize(127), "API size above 127 clamps to 127");
+        eq(0, CubeSplitRules.nbtSize(0), "API size below 1 clamps to NBT Size 0");
+        for (final int chainSize : CubeSplitRules.SPLIT_CHAIN_SIZES) {
+            final int apiSize = CubeSplitRules.apiSize(chainSize);
+            eq(chainSize, CubeSplitRules.nbtSize(apiSize),
+                    "NBT/API round trip keeps chain Size " + chainSize);
+        }
+        eq(0, CubeSplitRules.nextSplitSize(CubeSplitRules.nbtSize(CubeSplitRules.apiSize(1))),
+                "API size 2 (NBT Size 1) splits to NBT Size 0");
+        eq(-1, CubeSplitRules.nextSplitSize(CubeSplitRules.nbtSize(CubeSplitRules.apiSize(0))),
+                "API size 1 (NBT Size 0) is terminal after conversion");
+        check(!CubeSplitRules.splits(CubeSplitRules.nbtSize(CubeSplitRules.apiSize(0))),
+                "raw API getSize()==1 (NBT Size 0) must never split");
         eq(1.0, CubeSplitRules.splitHealth(CubeSplitRules.TERMINAL_SIZE), "terminal Size 0 HP is 1");
         eq(25.0, CubeSplitRules.splitHealth(4), "off-chain splitHealth fallback (4+1)^2 = 25");
         // 16:0x correction: ONLY the cube kings split; their children are ordinary
