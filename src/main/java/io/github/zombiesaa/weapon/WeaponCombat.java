@@ -45,6 +45,7 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.title.Title;
+import io.papermc.paper.datacomponent.DataComponentTypes;
 import org.bukkit.Bukkit;
 import org.bukkit.Color;
 import org.bukkit.FluidCollisionMode;
@@ -256,18 +257,20 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
      * touched. The item count is the current magazine (infinite/melee weapons
      * stay at 1; a 0-round magazine is clamped to 1 because Minecraft cannot
      * render a zero-count stack -- HUD text still shows the exact 0/reserve).
-     * Damage follows {@link #weaponBarDamage}: 0 (bar hidden) while the
-     * magazine holds rounds; during a reload it runs from max-1 down to 1,
-     * making the durability bar fill from empty to full as the reload
-     * progresses; once the reload completes (and is settled) it returns to 0;
-     * and a firearm whose magazine is empty while it is NOT reloading shows
-     * the out-of-ammo bar at max-1 (empty/red), including when the reserve is
-     * also 0. The bar is updated for EVERY hotbar weapon -- including weapons
-     * temporarily switched away from -- so both the reload fill bar and the
-     * out-of-ammo bar stay visible in their own slot. Buying/refilling/
-     * upgrading a weapon gives a fresh item with a full magazine (damage 0),
-     * and the lobby snapshot restore puts the pre-session items back, so the
-     * out-of-ammo bar never survives a refill, upgrade or session cleanup.
+     * Damage follows {@link #weaponBarDamage}: during a reload it runs from
+     * max-1 down to 1, making the durability bar fill from empty to full as
+     * the reload progresses; a firearm with rounds and an active shot cooldown
+     * gets the same kind of fill bar driven by
+     * {@link WeaponCooldownRules#progress(long, long, long)}; once either
+     * timer completes (and the reload is settled) it returns to 0; and a
+     * firearm whose magazine is empty while it is NOT reloading shows the
+     * out-of-ammo bar at max-1 (empty/red), including when the reserve is also
+     * 0. The bar is updated for EVERY hotbar weapon -- including weapons
+     * temporarily switched away from -- so the reload/cooldown/out-of-ammo bar
+     * stays visible in its own slot. Buying/refilling/upgrading a weapon gives
+     * a fresh item with a full magazine (damage 0), and the lobby snapshot
+     * restore puts the pre-session items back, so the out-of-ammo bar never
+     * survives a refill, upgrade or session cleanup.
      */
     protected void syncWeaponItems(final Player player, final GamePlayer gp, final long now) {
         for (int slot = 0; slot < 9; slot++) {
@@ -283,14 +286,25 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
             if (state == null) {
                 continue;
             }
+            // Defensive migration: items created by the 2026-12-22 morning
+            // build still carry the removed minecraft:use_cooldown component
+            // (e.g. a hotbar restored from a pre-update snapshot). Strip it
+            // on the first sync tick instead of letting it block right-click
+            // use again.
+            final boolean legacyUseCooldown = item.hasData(DataComponentTypes.USE_COOLDOWN);
             final int desiredAmount = type.isInfiniteAmmo()
                     ? 1 : Math.max(1, Math.min(64, state.getAmmoInMagazine()));
-            final int desiredDamage = weaponBarDamage(type, state, now, item);
-            if (item.getAmount() == desiredAmount && currentItemDamage(item) == desiredDamage) {
+            final int desiredDamage = weaponBarDamage(type, state, now, item,
+                    gp.getFireIntervalMillis(type));
+            if (item.getAmount() == desiredAmount && currentItemDamage(item) == desiredDamage
+                    && !legacyUseCooldown) {
                 continue;
             }
             final ItemStack copy = item.clone();
             copy.setAmount(desiredAmount);
+            if (copy.hasData(DataComponentTypes.USE_COOLDOWN)) {
+                copy.unsetData(DataComponentTypes.USE_COOLDOWN);
+            }
             if (copy.getItemMeta() instanceof Damageable damageable) {
                 if (desiredDamage <= 0) {
                     damageable.resetDamage();
@@ -317,13 +331,10 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
      * without durability (max <= 1) never get a bar.
      */
     public static int reloadBarDamage(final ItemStack item, final double progress) {
-        final int max = item.getType().getMaxDurability();
-        if (max <= 1) {
+        if (item == null) {
             return 0;
         }
-        final double p = Math.min(1.0, Math.max(0.0, progress));
-        final int damage = (int) Math.round((max - 1) * (1.0 - p));
-        return Math.max(1, Math.min(max - 1, damage));
+        return WeaponCooldownRules.barDamage(item.getType().getMaxDurability(), progress);
     }
 
     /**
@@ -341,12 +352,27 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
      *       completely empty/red (the "-1 durability" effect). A reload that
      *       has reached its completion time but has not been settled yet is
      *       excluded: see {@link #reloadSettlementPending}.</li>
-     *   <li>Everything else (magazine &gt; 0, melee Knife/Puncher, materials
+     *   <li>A firearm with rounds in the magazine and an active shot cooldown:
+     *       the shot-cooldown fill bar from {@link WeaponCooldownRules}, 0
+     *       (empty) right after the shot and filling to 1 as the next shot
+     *       becomes legal.</li>
+     *   <li>Everything else (melee Knife/Puncher, ready firearm, materials
      *       without durability): 0, the bar hidden.</li>
      * </ul>
      */
     public static int weaponBarDamage(final WeaponType type, final WeaponState state,
                                       final long now, final ItemStack item) {
+        return weaponBarDamage(type, state, now, item,
+                type == null ? 0L : type.getFireIntervalMillis());
+    }
+
+    /**
+     * Variant using the player's effective fire interval (Quick Fire
+     * included), so the hotbar cooldown fill matches the real shot cadence.
+     */
+    public static int weaponBarDamage(final WeaponType type, final WeaponState state,
+                                      final long now, final ItemStack item,
+                                      final long intervalMillis) {
         if (type == null || state == null || item == null) {
             return 0;
         }
@@ -362,6 +388,12 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
         if (type.isFirearm() && state.getAmmoInMagazine() <= 0
                 && !reloadSettlementPending(state, now)) {
             return emptyMagazineBarDamage(item);
+        }
+        final long nextFireAt = state.getNextFireAtMillis();
+        if (type.isFirearm() && state.getAmmoInMagazine() > 0
+                && WeaponCooldownRules.isCoolingDown(now, nextFireAt)) {
+            return WeaponCooldownRules.barDamage(item.getType().getMaxDurability(),
+                    WeaponCooldownRules.progress(now, nextFireAt, intervalMillis));
         }
         return 0;
     }
@@ -671,6 +703,14 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
         if (state == null || !type.isFirearm()) {
             return;
         }
+        // A multi-round burst owns the trigger until its last projectile is
+        // delivered (one round every 2 ticks). A manual click inside that
+        // window must not consume another magazine round or replay the muzzle
+        // flash / shot sound / cooldown for a shot that MultiHitscanBehavior
+        // will refuse because the burst is already active.
+        if (activeBursts.contains(player.getUniqueId())) {
+            return;
+        }
         final long interval = gp.getFireIntervalMillis(type);
         final WeaponState.FireResult result = state.tryFire(now, interval);
         // Diagnostic for gun-swap / per-weapon cooldown reports (FINE, off by
@@ -791,32 +831,7 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
             behavior.fire(this, player, gp, type, eye, aim, muzzle, now, firedRounds);
         }
         spawnMuzzleEffect(muzzle, aim, type);
-        // 2026-12-22 user request: after a successful shot, start the vanilla
-        // item-use cooldown so the client draws the inventory overlay/countdown
-        // for this gun. Player#setCooldown(ItemStack, ticks) resolves the item's
-        // use_cooldown group, so each weapon form gets its own visual cooldown and
-        // switching guns cannot inherit another form's remaining cooldown.
-        applyVanillaUseCooldown(player, type, gp.getFireIntervalMillis(type));
         updateHud();
-    }
-
-    /**
-     * Starts the vanilla item cooldown for the gun currently held in the main
-     * hand. The item carries {@code minecraft:use_cooldown} from
-     * {@link WeaponItemFactory#create(WeaponType)}; passing the effective fire
-     * interval (with Quick Fire) keeps the visible countdown in sync with the
-     * actual shot cadence. Only firearms have that component.
-     */
-    private void applyVanillaUseCooldown(final Player player, final WeaponType type,
-                                         final long fireIntervalMillis) {
-        if (player == null || type == null || !type.isFirearm()) {
-            return;
-        }
-        final ItemStack held = player.getInventory().getItemInMainHand();
-        if (held == null || held.getType().isAir()) {
-            return;
-        }
-        player.setCooldown(held, WeaponCooldownRules.ticks(fireIntervalMillis));
     }
 
     /**

@@ -1,15 +1,17 @@
 package io.github.zombiesaa.weapon;
 
-import java.util.HashSet;
 import java.util.Objects;
-import java.util.Set;
 
 /**
- * Pure-JDK self-test for the 2026-12-22 gun use-cooldown rules: every weapon
- * form gets a unique {@code zombiesaa:weapon/<id>} cooldown group, the
- * component seconds follow the base fire interval, and the tick rounding used
- * by {@code Player#setCooldown} is exact. The actual item component is checked
- * by {@code RuntimeSelfTest.item.use_cooldown} on a real server.
+ * Pure-JDK self-test for the 2026-12-22 server-driven gun cooldown display.
+ *
+ * <p>The vanilla {@code minecraft:use_cooldown} component is deliberately
+ * absent from firearm items: its client/server gate blocks
+ * {@code useItem}/{@code useItemOn} while cooling, which kills hold-right-click
+ * auto fire and machine/door right-clicks. The runtime therefore derives both
+ * the XP-bar progress and the hotbar durability fill from the pure rules
+ * below. The actual item component check lives in
+ * {@code RuntimeSelfTest.item.no_vanilla_use_cooldown}.</p>
  */
 public final class WeaponCooldownSelfTest {
     private static int passed = 0;
@@ -36,31 +38,57 @@ public final class WeaponCooldownSelfTest {
     }
 
     public static void main(final String[] args) {
-        testRules();
+        testProgress();
+        testBarDamage();
         System.out.println("WEAPON_COOLDOWN_SELFTEST_PASS=" + passed);
     }
 
-    private static void testRules() {
-        eq("zombiesaa:weapon/pistol", WeaponCooldownRules.groupId(WeaponType.PISTOL),
-                "Pistol cooldown group is zombiesaa:weapon/pistol");
-        eq("zombiesaa:weapon/pistol_ultimate", WeaponCooldownRules.groupId(WeaponType.PISTOL_ULTIMATE),
-                "Ultimate Pistol has its own cooldown group");
-        check(!WeaponCooldownRules.groupId(WeaponType.PISTOL)
-                        .equals(WeaponCooldownRules.groupId(WeaponType.PISTOL_ULTIMATE)),
-                "base and ultimate pistol never share a cooldown group");
-        final Set<String> groups = new HashSet<>();
-        for (final WeaponType type : WeaponType.values()) {
-            check(groups.add(WeaponCooldownRules.groupId(type)),
-                    "unique cooldown group for " + type.getId());
-        }
-        eq(10, WeaponCooldownRules.ticks(500L), "500 ms -> 10 ticks");
-        eq(28, WeaponCooldownRules.ticks(1_400L), "1.4 s -> 28 ticks");
-        eq(5, WeaponCooldownRules.ticks(250L), "250 ms -> 5 ticks");
-        eq(1, WeaponCooldownRules.ticks(0L), "zero interval clamps to one tick");
-        eq(1, WeaponCooldownRules.ticks(-100L), "negative interval clamps to one tick");
-        close(0.5, WeaponCooldownRules.seconds(500L), "500 ms component seconds");
-        close(1.4, WeaponCooldownRules.seconds(1_400L), "1.4 s component seconds");
-        close(0.05, WeaponCooldownRules.seconds(0L), "zero interval clamps to 0.05 s");
+    private static void testProgress() {
+        final long interval = 500L;
+        final long firedAt = 1_000_000L;
+        final long next = firedAt + interval;
+        close(0.0, WeaponCooldownRules.progress(firedAt, next, interval),
+                "0% right after firing");
+        close(0.25, WeaponCooldownRules.progress(firedAt + 125L, next, interval),
+                "25% at quarter cooldown");
+        close(0.5, WeaponCooldownRules.progress(firedAt + 250L, next, interval),
+                "50% at half cooldown");
+        close(1.0, WeaponCooldownRules.progress(firedAt + 500L, next, interval),
+                "100% at the cooldown boundary");
+        close(1.0, WeaponCooldownRules.progress(firedAt + 5_000L, next, interval),
+                "overdue cooldown stays 100%");
+        close(1.0, WeaponCooldownRules.progress(firedAt, Long.MIN_VALUE, interval),
+                "never-fired weapon is ready");
+        close(1.0, WeaponCooldownRules.progress(firedAt, next, 0L),
+                "zero interval is always ready");
+        close(1.0, WeaponCooldownRules.progress(firedAt, next, -5L),
+                "negative interval is always ready");
+        check(WeaponCooldownRules.isCoolingDown(firedAt, next),
+                "cooling immediately after firing");
+        check(!WeaponCooldownRules.isCoolingDown(next, next),
+                "not cooling at the boundary");
+        check(!WeaponCooldownRules.isCoolingDown(firedAt, Long.MIN_VALUE),
+                "never-fired weapon is not cooling");
     }
 
+    private static void testBarDamage() {
+        eq(130, WeaponCooldownRules.barDamage(131, 0.0),
+                "max-1 damage at 0% (empty bar)");
+        eq(65, WeaponCooldownRules.barDamage(131, 0.5),
+                "half fill at 50%");
+        eq(1, WeaponCooldownRules.barDamage(131, 1.0),
+                "1 damage at 100% (full bar)");
+        eq(1, WeaponCooldownRules.barDamage(131, 2.0),
+                "progress above 1 clamps");
+        eq(130, WeaponCooldownRules.barDamage(131, -1.0),
+                "progress below 0 clamps");
+        eq(0, WeaponCooldownRules.barDamage(1, 0.5),
+                "non-durable material has no bar");
+        eq(0, WeaponCooldownRules.barDamage(0, 0.5),
+                "unknown durability has no bar");
+        eq(58, WeaponCooldownRules.barDamage(59, 0.0),
+                "wooden-hoe pistol bar at 0%");
+        eq(1, WeaponCooldownRules.barDamage(59, 1.0),
+                "wooden-hoe pistol bar at 100%");
+    }
 }

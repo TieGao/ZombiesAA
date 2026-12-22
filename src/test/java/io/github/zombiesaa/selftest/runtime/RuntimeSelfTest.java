@@ -36,7 +36,6 @@ import io.github.zombiesaa.zombie.ZombieManager;
 import io.github.zombiesaa.zombie.ZombieRoundStats;
 import io.papermc.paper.datacomponent.DataComponentTypes;
 import io.papermc.paper.datacomponent.item.Consumable;
-import io.papermc.paper.datacomponent.item.UseCooldown;
 import io.papermc.paper.datacomponent.item.UseEffects;
 import io.papermc.paper.datacomponent.item.consumable.ItemUseAnimation;
 import net.kyori.adventure.text.Component;
@@ -390,8 +389,8 @@ public final class RuntimeSelfTest {
         }
 
         // Item PDC / material / display round-trip.
-        boolean useCooldownOk = true;
-        final StringBuilder useCooldownProblems = new StringBuilder();
+        boolean noVanillaCooldownOk = true;
+        final StringBuilder noVanillaCooldownProblems = new StringBuilder();
         for (final WeaponType type : WeaponType.values()) {
             final ItemStack item = weapons.create(type);
             final Material expectedMaterial = WeaponItemFactory.materialFor(type);
@@ -512,32 +511,20 @@ public final class RuntimeSelfTest {
                     holdAfterMeta, "firearm=" + type.isFirearm()
                             + " consumable=" + barItem.hasData(DataComponentTypes.CONSUMABLE)
                             + " use_effects=" + barItem.hasData(DataComponentTypes.USE_EFFECTS));
-            // 2026-12-22: firearms carry the vanilla use_cooldown component with
-            // a per-form group and their base fire interval in seconds; melee
-            // weapons must not have it.
-            final UseCooldown useCooldown = barItem.hasData(DataComponentTypes.USE_COOLDOWN)
-                    ? barItem.getData(DataComponentTypes.USE_COOLDOWN) : null;
-            if (type.isFirearm()) {
-                final boolean ok = useCooldown != null
-                        && useCooldown.cooldownGroup() != null
-                        && io.github.zombiesaa.weapon.WeaponCooldownRules.groupId(type)
-                                .equals(useCooldown.cooldownGroup().asString())
-                        && Math.abs(useCooldown.seconds()
-                                - io.github.zombiesaa.weapon.WeaponCooldownRules.seconds(
-                                        type.getFireIntervalMillis())) < 1.0e-6f;
-                if (!ok) {
-                    useCooldownOk = false;
-                    useCooldownProblems.append(type.getId()).append(' ');
-                }
-            } else if (useCooldown != null) {
-                useCooldownOk = false;
-                useCooldownProblems.append(type.getId()).append("(melee) ");
+            // 2026-12-22 rewrite: NO weapon may carry minecraft:use_cooldown.
+            // That vanilla component gates useItem/useItemOn while cooling;
+            // the plugin fires from PlayerInteractEvent before gameMode.useItem,
+            // so it killed held-right-click auto fire and all right-click
+            // machine/door interactions. The cooldown is HUD-driven instead.
+            if (barItem.hasData(DataComponentTypes.USE_COOLDOWN)) {
+                noVanillaCooldownOk = false;
+                noVanillaCooldownProblems.append(type.getId()).append(' ');
             }
         }
-        check(lines, counts, "item.use_cooldown", useCooldownOk,
-                useCooldownProblems.length() == 0
-                        ? "all firearms have per-form use_cooldown; melee has none"
-                        : "problems=" + useCooldownProblems);
+        check(lines, counts, "item.no_vanilla_use_cooldown", noVanillaCooldownOk,
+                noVanillaCooldownProblems.length() == 0
+                        ? "all weapons avoid minecraft:use_cooldown (hold-fire/right-click unblocked)"
+                        : "problems=" + noVanillaCooldownProblems);
         // 2026-12-21 19:4x user: "给剑加一个可以格挡的数据组件，抵挡50%伤害
         // (盾牌的components)". Knife (iron sword) carries the shield-style
         // BLOCKS_ATTACKS component; blocked = clamp(base + factor*damage, 0, damage)
@@ -2467,6 +2454,20 @@ public final class RuntimeSelfTest {
                 && dryPistol.getAmmoInMagazine() == 0 && dryPistol.getReserveAmmo() == 0;
         final int dryBar = WeaponCombat.weaponBarDamage(
                 WeaponType.PISTOL, dryPistol, dryNow, pistolItem);
+        // Server-driven shot-cooldown fill bar (2026-12-22 rewrite): empty
+        // right after the shot, half at half interval, hidden exactly at the
+        // next legal fire time. This replaces the removed vanilla
+        // minecraft:use_cooldown component.
+        final WeaponState cooling = new WeaponState(WeaponType.PISTOL);
+        final long coolingStart = weaponBarT0 + 30_000L;
+        final boolean coolingFired = cooling.tryFire(coolingStart, 500L)
+                == WeaponState.FireResult.FIRED;
+        final int cooldownBarStart = WeaponCombat.weaponBarDamage(
+                WeaponType.PISTOL, cooling, coolingStart, pistolItem, 500L);
+        final int cooldownBarHalf = WeaponCombat.weaponBarDamage(
+                WeaponType.PISTOL, cooling, coolingStart + 250L, pistolItem, 500L);
+        final int cooldownBarDone = WeaponCombat.weaponBarDamage(
+                WeaponType.PISTOL, cooling, coolingStart + 500L, pistolItem, 500L);
         // Reload progress fill bar.
         final WeaponState reloading = new WeaponState(WeaponType.PISTOL);
         reloading.consumeAmmo(5);
@@ -2528,6 +2529,10 @@ public final class RuntimeSelfTest {
                         && emptyWithReserveBar == pistolMax - 1
                         && dryCyclesOk
                         && dryBar == pistolMax - 1
+                        && coolingFired
+                        && cooldownBarStart == pistolMax - 1
+                        && cooldownBarHalf == WeaponCombat.reloadBarDamage(pistolItem, 0.5)
+                        && cooldownBarDone == 0
                         && reloadStarted
                         && reloadBarStart > 0 && reloadBarStart <= pistolMax - 1
                         && reloadBarStart == expectedReloadBarOneMs
@@ -2551,6 +2556,8 @@ public final class RuntimeSelfTest {
                 "full=" + freshBar + " empty(reserve=" + emptyWithReserve.getReserveAmmo() + ")="
                         + emptyWithReserveBar + " dryCyclesOk=" + dryCyclesOk + " dry(reserve="
                         + dryPistol.getReserveAmmo() + ")=" + dryBar
+                        + " cooldown(start/half/done)=" + cooldownBarStart + "/"
+                        + cooldownBarHalf + "/" + cooldownBarDone
                         + " reload@1ms=" + reloadBarStart + " reload@half=" + reloadBarHalf
                         + " pendingBefore=" + pendingBarBefore + " pending@complete="
                         + pendingBarAtComplete + " afterTick=" + pendingBarAfterTick

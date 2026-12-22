@@ -33,6 +33,7 @@ import io.github.zombiesaa.map.SpawnPos;
 import io.github.zombiesaa.map.WindowDefinition;
 import io.github.zombiesaa.weapon.HeldFireCadence;
 import io.github.zombiesaa.weapon.ReloadFeedbackRules;
+import io.github.zombiesaa.weapon.WeaponCooldownRules;
 import io.github.zombiesaa.weapon.WeaponItemFactory;
 import io.github.zombiesaa.weapon.WeaponFamily;
 import io.github.zombiesaa.weapon.WeaponState;
@@ -899,8 +900,7 @@ public abstract class HudManager extends GameRuntimeBase {
             // Cooldown finished: 99.99%, not an empty bar.
             progress = 0.9999f;
         } else {
-            final long remaining = Math.min(interval, next - now);
-            final double elapsedRatio = (double) (interval - remaining) / (double) interval;
+            final double elapsedRatio = WeaponCooldownRules.progress(now, next, interval);
             progress = (float) Math.max(0.0, Math.min(0.9998, elapsedRatio * 0.9998));
         }
         if (player.getLevel() != level) {
