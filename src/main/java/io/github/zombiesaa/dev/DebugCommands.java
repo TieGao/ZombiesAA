@@ -37,7 +37,9 @@ import io.github.zombiesaa.weapon.WeaponFamily;
 import io.github.zombiesaa.weapon.WeaponState;
 import io.github.zombiesaa.weapon.WeaponType;
 import io.github.zombiesaa.weapon.ShotBehavior;
+import io.github.zombiesaa.zombie.CubeGroundMovement;
 import io.github.zombiesaa.zombie.ZombieKind;
+import io.github.zombiesaa.zombie.ZombieAppearance;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.title.Title;
@@ -57,6 +59,7 @@ import org.bukkit.block.Block;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.AbstractSkeleton;
+import org.bukkit.entity.AbstractCubeMob;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.LivingEntity;
@@ -631,6 +634,70 @@ public abstract class DebugCommands extends WeaponCombat {
                 "已破坏窗户 {0} 的一块窗板（已破坏数={1}）。",
                 chosen.definition.id(), session.getBrokenBoards(chosen.definition.id()));
         updateHud();
+    }
+
+    /**
+     * Admin acceptance helper for the 2026-12-22 cube ground-walk rewrite:
+     * spawns one untracked Slime / MagmaCube at the arena centre, installs the
+     * zombie-style MoveControl and logs its position while it walks 5 blocks
+     * on the flat floor. Everything is removed after 5 s.
+     */
+    public void debugCubeProbe(final CommandSender sender, final String kindArg) {
+        final World world = Bukkit.getWorld("ZombiesAA");
+        if (world == null) {
+            sender.sendMessage(Component.text("ZombiesAA world is not loaded.", NamedTextColor.RED));
+            return;
+        }
+        final boolean mega = "mega".equalsIgnoreCase(kindArg);
+        final boolean big = "big".equalsIgnoreCase(kindArg);
+        final ZombieKind kind = mega ? ZombieKind.MEGA_MAGMA
+                : "magma".equalsIgnoreCase(kindArg) ? ZombieKind.MAGMA_BLOB : ZombieKind.BLOB;
+        final ZombieAppearance skin = ZombieAppearance.of(kind);
+        if (skin == null) {
+            sender.sendMessage(Component.text("No skin for " + kind.id(), NamedTextColor.RED));
+            return;
+        }
+        final Location spawn = new Location(world, 0.5, 72.0, 12.5);
+        final Entity created = world.spawnEntity(spawn, skin.entityType());
+        if (!(created instanceof LivingEntity living)) {
+            created.remove();
+            sender.sendMessage(Component.text("Cube probe spawn failed.", NamedTextColor.RED));
+            return;
+        }
+        if (living instanceof AbstractCubeMob cube) {
+            cube.setSize(mega ? 23 : big ? 8 : 1);
+        }
+        final CubeGroundMovement.Result installed = CubeGroundMovement.install(living);
+        sender.sendMessage(Component.text("[cubeprobe] " + kind.id() + " spawn="
+                + formatLoc(living.getLocation()) + " install=" + installed.success()
+                + " " + installed.detail(), NamedTextColor.GRAY));
+        final int[] ticks = {0};
+        final BukkitTask[] task = {null};
+        task[0] = Bukkit.getScheduler().runTaskTimer(plugin, () -> {
+            ticks[0] += 10;
+            if (ticks[0] == 20 && living instanceof Mob mob) {
+                final boolean path = mob.getPathfinder().moveTo(
+                        new Location(world, 5.5, 72.0, 12.5), 1.0);
+                plugin.getLogger().info("[cubeprobe] " + kind.id()
+                        + " path=" + path + " start=" + formatLoc(living.getLocation()));
+            }
+            if (ticks[0] >= 20) {
+                plugin.getLogger().info("[cubeprobe] " + kind.id() + " t=" + ticks[0]
+                        + " loc=" + formatLoc(living.getLocation())
+                        + " onGround=" + living.isOnGround());
+            }
+            if (ticks[0] >= 100) {
+                task[0].cancel();
+                if (living.isValid()) {
+                    living.remove();
+                }
+            }
+        }, 1L, 10L);
+    }
+
+    private static String formatLoc(final Location location) {
+        return String.format(Locale.ROOT, "%.2f/%.2f/%.2f",
+                location.getX(), location.getY(), location.getZ());
     }
 
     // ------------------------------------------------- task-49 i18n helpers

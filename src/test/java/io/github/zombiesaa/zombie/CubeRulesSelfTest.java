@@ -508,10 +508,33 @@ public final class CubeRulesSelfTest {
         }
     }
 
+    /**
+     * 2026-12-22 user: "完全重写史莱姆和岩浆怪走路系统 应当类似僵尸 在xy移动
+     * 不可跳跃 可上一格台阶". Pure policy assertions for the runtime installer.
+     */
+    private static void testCubeGroundRules() {
+        check(CubeGroundRules.isCubeKind(ZombieKind.BLOB), "Slime Blob is a cube walker");
+        check(CubeGroundRules.isCubeKind(ZombieKind.MAGMA_BLOB), "Magma Blob is a cube walker");
+        check(CubeGroundRules.isCubeKind(ZombieKind.MEGA_BLOB), "Mega Blob is a cube body");
+        check(CubeGroundRules.isCubeKind(ZombieKind.MEGA_MAGMA), "Mega Magma is a cube walker");
+        check(!CubeGroundRules.isCubeKind(ZombieKind.ALIEN), "ordinary zombie is not a cube");
+        check(!CubeGroundRules.isCubeKind(ZombieKind.GIANT), "Giant is not a cube");
+        eq(CubeGroundRules.STEP_HEIGHT, 1.0, "cube step height is exactly one block");
+        check(!CubeGroundRules.JUMP_ALLOWED, "cube jumping is forbidden");
+        eq(CubeGroundRules.PATH_SPEED_MODIFIER, 1.0, "path speed modifier is the ordinary 1.0");
+        eq(CubeGroundRules.PATH_REFRESH_MILLIS, 500L, "cube path refresh matches the zombie 500 ms lane");
+        check(CubeGroundRules.walksLikeZombie(ZombieKind.BLOB), "Slime Blob walks like a zombie");
+        check(CubeGroundRules.walksLikeZombie(ZombieKind.MAGMA_BLOB), "Magma Blob walks like a zombie");
+        check(CubeGroundRules.walksLikeZombie(ZombieKind.MEGA_MAGMA), "Mega Magma walks like a zombie");
+        check(!CubeGroundRules.walksLikeZombie(ZombieKind.MEGA_BLOB), "Mega Blob stays stationary");
+        check(!CubeGroundRules.walksLikeZombie(ZombieKind.ALIEN), "non-cube never uses the cube lane");
+    }
+
     public static void main(final String[] args) throws Exception {
         testCubeSplitRules();
         testCubeSpawnSafety();
         testBundledGhastSpawnPoints();
+        testCubeGroundRules();
         System.out.println("CUBE_RULES_SELFTEST_PASS=" + passed);
     }
 }

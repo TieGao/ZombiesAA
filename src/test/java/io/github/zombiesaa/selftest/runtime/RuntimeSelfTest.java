@@ -20,6 +20,8 @@ import io.github.zombiesaa.weapon.WeaponState;
 import io.github.zombiesaa.weapon.WeaponType;
 import io.github.zombiesaa.zombie.CubeSpawnSafety;
 import io.github.zombiesaa.zombie.CubeSplitRules;
+import io.github.zombiesaa.zombie.CubeGroundMovement;
+import io.github.zombiesaa.zombie.CubeGroundRules;
 import io.github.zombiesaa.zombie.DamageReductionRules;
 import io.github.zombiesaa.zombie.ElderGuardianWarningSequence;
 import io.github.zombiesaa.zombie.GiantWarningSequence;
@@ -876,6 +878,70 @@ public final class RuntimeSelfTest {
         check(lines, counts, "mega.split.spawn", megaOk,
                 "mega size 23 / hp 900 / mega_magma vanilla ARMOR=0 + custom 90-armor reduction"
                         + (megaProblems.length() == 0 ? "" : " problems=" + megaProblems));
+
+        // 2026-12-22 user ("完全重写史莱姆和岩浆怪走路系统 应当类似僵尸 在xy移动
+        // 不可跳跃 可上一格台阶"): real Slime + MagmaCube spawn probes for the
+        // ground-walk installer. Verifies the NMS MoveControl replacement (the
+        // base walking controller, not CubeMobMoveControl), cleared cube goals,
+        // STEP_HEIGHT = 1.0 and that PathNavigation accepts a ground path.
+        // Arena centre (0.5,72,12.5) is the Mega-king spawn: a verified 13×13
+        // open floor, so the path assertion is not defeated by the narrow Park
+        // Entrance spawn corridor.
+        final Location groundProbeLoc = new Location(world, 0.5, 72.0, 12.5);
+        final StringBuilder groundProblems = new StringBuilder();
+        boolean groundOk = true;
+        for (final ZombieKind cubeKind : new ZombieKind[] {ZombieKind.BLOB, ZombieKind.MAGMA_BLOB}) {
+            LivingEntity probe = null;
+            try {
+                world.getChunkAt(groundProbeLoc);
+                final Entity created = world.spawnEntity(groundProbeLoc, ZombieAppearance.of(cubeKind).entityType());
+                if (!(created instanceof LivingEntity living) || !(living instanceof AbstractCubeMob cube)
+                        || !(living instanceof org.bukkit.entity.Mob mob)) {
+                    created.remove();
+                    groundOk = false;
+                    groundProblems.append(cubeKind.id()).append(":not_cube_mob ");
+                    continue;
+                }
+                probe = living;
+                cube.setSize(1);
+                final CubeGroundMovement.Result installed = CubeGroundMovement.install(living);
+                final AttributeInstance step = living.getAttribute(Attribute.STEP_HEIGHT);
+                final boolean stepOk = step != null
+                        && Math.abs(step.getValue() - CubeGroundRules.STEP_HEIGHT) < 1e-9;
+                final String control = nmsMoveControlName(living);
+                final boolean controlOk = "net.minecraft.world.entity.ai.control.MoveControl".equals(control);
+                final boolean goalsOk = nmsGoalCount(living) == 0;
+                // A freshly spawned entity has not run its first movement tick
+                // yet, so GroundPathNavigation.canUpdatePath() would reject the
+                // path request. Mark the probe as standing on the floor; this
+                // is exactly the state a spawn-created zombie reaches on tick 1.
+                final boolean onGroundOk = forceNmsOnGround(living);
+                final boolean pathOk = mob.getPathfinder().moveTo(
+                        groundProbeLoc.clone().add(5.0, 0.0, 0.0), CubeGroundRules.PATH_SPEED_MODIFIER);
+                if (!(installed.success() && stepOk && controlOk && goalsOk && onGroundOk && pathOk)) {
+                    groundOk = false;
+                    groundProblems.append(cubeKind.id())
+                            .append("(installed=").append(installed.success())
+                            .append(",detail=").append(installed.detail())
+                            .append(",step=").append(step == null ? "null" : step.getValue())
+                            .append(",control=").append(control)
+                            .append(",goals=").append(goalsOk)
+                            .append(",onGround=").append(onGroundOk)
+                            .append(",path=").append(pathOk).append(") ");
+                }
+            } catch (final RuntimeException ex) {
+                groundOk = false;
+                groundProblems.append(cubeKind.id()).append(':')
+                        .append(ex.getClass().getSimpleName()).append(':').append(ex.getMessage()).append(' ');
+            } finally {
+                if (probe != null && probe.isValid()) {
+                    probe.remove();
+                }
+            }
+        }
+        check(lines, counts, "cube.ground.walk", groundOk,
+                "Slime/MagmaCube: base MoveControl installed, goals cleared, stepHeight 1.0, path accepted"
+                        + (groundProblems.length() == 0 ? "" : " problems=" + groundProblems));
 
         // 2026-12-20 16:0x: chat announcement when a Mega king really spawns —
         // per-client-language text + colour, only for MEGA_BLOB / MEGA_MAGMA
@@ -2997,6 +3063,40 @@ public final class RuntimeSelfTest {
 
     private static int floor(final double value) {
         return (int) Math.floor(value);
+    }
+
+    /** NMS move-control class of a live entity, used by the cube ground-walk probe. */
+    private static String nmsMoveControlName(final LivingEntity entity) {
+        try {
+            final Object handle = entity.getClass().getMethod("getHandle").invoke(entity);
+            final Object control = handle.getClass().getMethod("getMoveControl").invoke(handle);
+            return control == null ? "null" : control.getClass().getName();
+        } catch (final ReflectiveOperationException | RuntimeException ex) {
+            return "ERR:" + ex.getClass().getSimpleName();
+        }
+    }
+
+    /** Number of remaining NMS goals (0 after the cube installer clears both selectors), -1 on error. */
+    private static int nmsGoalCount(final LivingEntity entity) {
+        try {
+            final Object handle = entity.getClass().getMethod("getHandle").invoke(entity);
+            final Object selector = handle.getClass().getMethod("getGoalSelector").invoke(handle);
+            final Object goals = selector.getClass().getMethod("getAvailableGoals").invoke(selector);
+            return goals instanceof Set<?> set ? set.size() : -1;
+        } catch (final ReflectiveOperationException | RuntimeException ex) {
+            return -1;
+        }
+    }
+
+    /** Forces the NMS onGround flag for the immediate-path probe (a real spawn gets it on its first tick). */
+    private static boolean forceNmsOnGround(final LivingEntity entity) {
+        try {
+            final Object handle = entity.getClass().getMethod("getHandle").invoke(entity);
+            handle.getClass().getField("onGround").setBoolean(handle, true);
+            return true;
+        } catch (final ReflectiveOperationException | RuntimeException ex) {
+            return false;
+        }
     }
 
     /** Count of {@code kind} in one wave of {@code round}; -1 when the wave/round is absent. */

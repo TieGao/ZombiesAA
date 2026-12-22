@@ -336,9 +336,6 @@ public abstract class ZombieManager extends MapRuntime {
     /** Slime-kind zombie UUID -> epoch ms of its next manual melee hit. */
     private final Map<UUID, Long> slimeNextAttackAt = new HashMap<>();
 
-    /** MagmaCube UUID -> epoch ms of its next hop (see tickSlimeWalking). */
-    private final Map<UUID, Long> magmaNextHopAt = new HashMap<>();
-
     // ------------------------------- 2026-12-21 22:2x split lineage budget
     // User: "岩浆怪 史莱姆分裂仍未修复 ... 还在有丝分裂". The 7-stage chain
     // (2 children per split, see CubeSplitRules.CHILDREN_PER_SPLIT) is finite
@@ -429,8 +426,6 @@ public abstract class ZombieManager extends MapRuntime {
     /** One-shot 5.0 s R101 wipe task; cancelled on boss death / round change / clear / cleanup. */
     protected BukkitTask worldEnderWipeTask;
 
-    /** [remake] Horizontal walk speed of Slime / Magma zombies, blocks per tick. */
-    private static final double SLIME_WALK_SPEED = 0.19;
     /** Reach (blocks) at which the manual slime melee lands. */
     private static final double SLIME_ATTACK_RANGE = 2.2;
     private static final long SLIME_ATTACK_COOLDOWN_MILLIS = 1_000L;
@@ -478,35 +473,6 @@ public abstract class ZombieManager extends MapRuntime {
      * the blast itself is still our player-only {@code detonateChargedCreeper}.
      */
     private static final int CHARGED_CREEPER_FUSE_TICKS = 30;
-
-    // ------------------------------------------ MagmaCube hop walking (2026-12-20 15:5x)
-    // User feedback "岩浆怪只是偶尔会跳一下 而不是以跳走路": vanilla MagmaCube AI
-    // is disabled at spawn (like Slime) and tickSlimeWalking() now drives every
-    // MagmaCube kind (MAGMA_BLOB, MEGA_MAGMA and the mega chain children, which
-    // are MAGMA_BLOB kind) as a continuous hopping walk. Slime kinds keep the
-    // 2026-12-19 horizontal glide above and are NOT affected by these values.
-    //
-    // [remake] tuning by cube Size (NBT Size: 0/1/3/7 small & chain, 9 full
-    // grown blob, 11/15 large chain children, 23 the 12-block king):
-    //   size 0-9   : hop every 700 ms (14 ticks), H=0.35, Y=0.45
-    //   size 11-15 : hop every 750 ms (15 ticks), H=0.28, Y=0.40
-    //   size 23    : hop every 800 ms (16 ticks), H=0.26, Y=0.38
-    // A hop rises ~0.7-1.0 blocks and carries the cube ~1.6-2.3 blocks, i.e.
-    // ~2.1-3.2 blocks/s toward the nearest player (Slime glide = 3.8 blocks/s).
-    // The big sizes hop softer on purpose: vanilla cube jump power grows with
-    // Size (0.42 + 0.1*Size -> >2.7 for Size 23), which would slam the 12-block
-    // Mega Magma into roofs; the capped lift keeps the king hopping on the street.
-    private static final long MAGMA_HOP_INTERVAL_MILLIS = 700L;
-    private static final long MAGMA_HOP_INTERVAL_LARGE_MILLIS = 750L;
-    private static final long MAGMA_HOP_INTERVAL_KING_MILLIS = 800L;
-    private static final double MAGMA_HOP_SPEED = 0.35;
-    private static final double MAGMA_HOP_SPEED_LARGE = 0.28;
-    private static final double MAGMA_HOP_SPEED_KING = 0.26;
-    private static final double MAGMA_HOP_LIFT = 0.45;
-    private static final double MAGMA_HOP_LIFT_LARGE = 0.40;
-    private static final double MAGMA_HOP_LIFT_KING = 0.38;
-    /** Smallest chain Size that uses the softer "large" hop (chain stages 15 and 11). */
-    private static final int MAGMA_HOP_LARGE_MIN_SIZE = 11;
 
     /** Monotonic token source for {@link #rainbowVolleyTokens} (also guards round changes). */
     protected int rainbowVolleySequence;
@@ -1251,8 +1217,7 @@ public abstract class ZombieManager extends MapRuntime {
 
     /** The four cube-mob kinds (all use the Slime/MagmaCube block-footprint checks). */
     private static boolean isCubeKind(final ZombieKind kind) {
-        return kind == ZombieKind.BLOB || kind == ZombieKind.MAGMA_BLOB
-                || kind == ZombieKind.MEGA_BLOB || kind == ZombieKind.MEGA_MAGMA;
+        return CubeGroundRules.isCubeKind(kind);
     }
 
     /** The two gigantic cube kings (12-block body; cannot fit at a window). */
@@ -2328,15 +2293,28 @@ public abstract class ZombieManager extends MapRuntime {
                 squid.setGravity(false);
             }
             if (living instanceof org.bukkit.entity.AbstractCubeMob cube) {
-                // 2026-12-19 feedback ("史莱姆应该为x轴走路 不是自己跳跃"): the
-                // vanilla Slime AI only moves by hopping. Disable it and walk
-                // Slime kinds horizontally (plus manual melee) in tickSlimeWalking.
-                // 2026-12-20 15:5x feedback ("岩浆怪只是偶尔会跳一下 而不是以跳走路"):
-                // the vanilla MagmaCube AI also only hops now and then and barely
-                // closes in. Disable it too; tickSlimeWalking drives MagmaCube
-                // kinds as a continuous hopping walk (plus the same manual melee).
-                cube.setAI(false);
+                // 2026-12-22 user ("完全重写史莱姆和岩浆怪走路系统 应当类似僵尸
+                // 在xy移动 不可跳跃 可上一格台阶"): the vanilla cube controller
+                // (CubeMobMoveControl) can only hop. Install the ordinary ground
+                // MoveControl used by Zombies instead, keep AI/PathNavigation
+                // live, and give every cube the one-block step height. Movement
+                // is then the same Pathfinder lane as the other zombies
+                // (maintainZombies -> getPathfinder().moveTo every 500 ms).
                 cube.setGravity(true);
+                if (!CubeGroundRules.walksLikeZombie(kind)) {
+                    // Mega Blob keeps its stationary arena-centre role; the
+                    // generic stationary block below disables AI as well.
+                    cube.setAI(false);
+                } else {
+                    final CubeGroundMovement.Result groundMovement = CubeGroundMovement.install(cube);
+                    if (!groundMovement.success()) {
+                        plugin.getLogger().warning("[cube] zombie-style ground movement install failed for "
+                                + kind.id() + ": " + groundMovement.detail());
+                        // Never leave a half-configured cube hopping around:
+                        // freeze it until the selftest/deployment issue is fixed.
+                        cube.setAI(false);
+                    }
+                }
             }
             living.setRemoveWhenFarAway(false);
             living.setCanPickupItems(false);
@@ -3223,16 +3201,11 @@ public abstract class ZombieManager extends MapRuntime {
                     removed = true;
                 }
             } else if (entity instanceof org.bukkit.entity.Mob mob) {
-                // 2026-12-20 15:5x: every cube kind (Slime + MagmaCube) has its
-                // vanilla AI disabled at spawn and is moved by tickSlimeWalking()
-                // (Slime: horizontal glide; MagmaCube: hop walk). getPathfinder()
-                // / setTarget() do nothing useful for them (and a stale path must
-                // not fight the MagmaCube hops), so skip the window-approach /
-                // chase navigation below for cubes. The window-breaking block
-                // above is shared with every zombie and stays unchanged.
-                if (isCubeKind(entry.getValue().kind())) {
-                    continue;
-                }
+                // 2026-12-22: Slime / MagmaCube kinds now use the ordinary
+                // ground MoveControl + PathNavigation (see CubeGroundMovement),
+                // so they take exactly the same window-approach / chase lane as
+                // every other zombie. The shared board-breaking block above is
+                // unchanged; tickSlimeWalking only performs their manual melee.
                 // 2026-12-20 task-25: for Chagluglu the squid is only a rider —
                 // the hidden zombie carrier is the entity that navigates and
                 // targets (the squid's own getPathfinder().moveTo() is never
@@ -3680,8 +3653,12 @@ public abstract class ZombieManager extends MapRuntime {
      * {@code EntityJumpEvent} right before {@code jumpFromGround()}; cancelling
      * it for a tracked Da Bomb / The Old One removes their jump ability while
      * keeping their normal walking, targeting, melee and all other zombie
-     * behaviour untouched. Only these two kinds are cancelled; players and
-     * every other kind (including Giant / Iron Golem) keep their jumps.
+     * behaviour untouched.
+     *
+     * <p>2026-12-22 user ("史莱姆和岩浆怪 ... 不可跳跃"): every cube kind is
+     * cancelled as well. Slime / MagmaCube walk on the ground MoveControl with
+     * a 1.0 step height, so they never need a jump; this is the hard guarantee
+     * that even an unexpected vanilla auto-jump cannot lift them.</p>
      */
     public void handleEntityJump(final com.destroystokyo.paper.event.entity.EntityJumpEvent event) {
         if (event == null || session == null || cleaningUp) {
@@ -3695,7 +3672,8 @@ public abstract class ZombieManager extends MapRuntime {
         if (tracked == null) {
             return;
         }
-        if (tracked.kind() == ZombieKind.DA_BOMB || tracked.kind() == ZombieKind.THE_OLD_ONE) {
+        if (tracked.kind() == ZombieKind.DA_BOMB || tracked.kind() == ZombieKind.THE_OLD_ONE
+                || CubeGroundRules.isCubeKind(tracked.kind())) {
             event.setCancelled(true);
         }
     }
@@ -3726,7 +3704,6 @@ public abstract class ZombieManager extends MapRuntime {
         chainLineageRoot.clear();
         chainLineageSpawned.clear();
         cubeRoofCorrected.clear();
-        magmaNextHopAt.clear();
         specialMobNextAt.clear();
         deathKillerNames.clear();
         // Task-52: removed zombies can no longer drop their scheduled power-up;
@@ -4361,37 +4338,22 @@ public abstract class ZombieManager extends MapRuntime {
     }
 
     /**
-     * Ground-walk driver for every cube-mob zombie (Slime + MagmaCube kinds).
+     * Manual melee driver for every cube-mob zombie (Slime + MagmaCube kinds).
      *
-     * <p>Slime kinds (2026-12-19 feedback "史莱姆应该为x轴走路 不是自己跳跃"):
-     * their vanilla AI is disabled at spawn, so this 1-tick task gives them a
-     * horizontal velocity toward the nearest participant, rotates their body
-     * to the walking direction and lands a manual melee hit every second
-     * inside {@link #SLIME_ATTACK_RANGE}.</p>
+     * <p><b>2026-12-22 user ("完全重写史莱姆和岩浆怪走路系统 应当类似僵尸 在xy移动
+     * 不可跳跃 可上一格台阶"):</b> walking is no longer implemented here. Every
+     * cube spawns with the ordinary ground {@code MoveControl} +
+     * {@code PathNavigation} (see {@link CubeGroundMovement}) and is driven by
+     * the same 500 ms {@code getPathfinder().moveTo(...)} lane as the other
+     * zombies in {@link #maintainZombies}; no hop velocity and no positive Y
+     * impulse is ever applied. This 1-tick pass keeps only the original cube
+     * melee: nearest reachable participant, per-kind reach (hitbox-widened for
+     * grown blobs, see {@link #cubeAttackRange(int)}), one hit per second,
+     * line-of-sight and the damage / flat-knockback tables.</p>
      *
-     * <p>MagmaCube kinds (2026-12-20 15:5x feedback "岩浆怪只是偶尔会跳一下
-     * 而不是以跳走路"): AI is disabled at spawn as well, because the vanilla
-     * MagmaCube AI only hops now and then and barely moves. They are driven
-     * here as a <em>hopping</em> walk: while standing on the ground, once per
-     * hop interval (see {@link #magmaHopIntervalMillis(int)}) they push off
-     * toward the nearest participant with a size-capped hop velocity (see
-     * {@link #magmaHopVelocity(int, Vector)}), rotate to face the hop and land
-     * a manual melee hit with the same cooldown / LOS rules as Slime (reach
-     * widened by the cube's hitbox half-width, see
-     * {@link #cubeAttackRange(int)}). They are never pushed while airborne,
-     * falling or knocked back, so gravity and hit reactions play out first.
-     * The ordinary growing blobs (task-37 Size 0→8/9; glide/hop speed scales
-     * with the current growth stage), the flag-protected fixed Magma Cubes
-     * (fast), the mega chain children (15/11/7/3/1/0, MAGMA_BLOB kind; unchanged)
-     * and the 12-block MEGA_MAGMA king all use this driver.</p>
-     *
-     * <p>Knockback is preserved for both families: while the cube already has
-     * significant horizontal speed (player shotgun knockback) or is still
-     * falling, the walk / hop velocity is not applied so the hit reaction
-     * plays out first.</p>
-     *
-     * <p>Task-51: Mega Blob is stationary, so the horizontal glide/rotation
-     * branch is skipped for it; its in-range manual melee still runs.</p>
+     * <p>Mega Blob is stationary (task-51) but keeps its in-range manual melee;
+     * it is the only cube whose body yaw is written here (facing its target),
+     * because it never receives a PathNavigation path.</p>
      */
     protected void tickSlimeWalking() {
         if (session == null || cleaningUp || session.getPhase() != GamePhase.RUNNING
@@ -4413,90 +4375,22 @@ public abstract class ZombieManager extends MapRuntime {
             final boolean chainCube = megaChainCubes.contains(cube.getUniqueId());
             final boolean fixedMagmaCube = fixedMagmaCubes.contains(cube.getUniqueId());
             final Player target = nearestSlimeTarget(cube);
-            final Location from = cube.getLocation();
-            final Vector delta = target == null ? new Vector()
-                    : target.getLocation().toVector().subtract(from.toVector());
-            final Vector flat = new Vector(delta.getX(), 0.0, delta.getZ());
-            // 2026-12-21 22:2x user: "移动根本不丝滑 完全就是瞬移". The old
-            // teleport escape-hatch (and the forced non-grounded hop) is gone:
-            // cubes are only ever moved by setting a normal walking / hopping
-            // velocity, so every position change is continuous physics.
-            final Vector velocity = cube.getVelocity();
-            final double horizontalSpeed = Math.hypot(velocity.getX(), velocity.getZ());
             if (target == null) {
                 continue;
             }
-            final org.bukkit.entity.MagmaCube magma =
-                    cube instanceof org.bukkit.entity.MagmaCube m ? m : null;
-            // Knockback guard: a cube flying from a hit (shotgun / skill) keeps
-            // its hit reaction; only when its horizontal speed has fallen back to
-            // the normal walking range do we steer again. 0.50 is above both the
-            // 0.30 slime cruise and the fastest hop (fixed Magma Cube 0.35×1.4 =
-            // 0.49), so a gliding / hopping cube never freezes itself.
-            if (horizontalSpeed > 0.50) {
-                continue;
-            }
-            if (magma != null) {
-                // 2026-12-20 15:5x: MagmaCube hop walk — push off toward the
-                // nearest participant at most once per hop interval. A hop only
-                // starts while the cube is standing on a block, or while it is
-                // resting on other cubes (onGround() is false there but its
-                // velocity is ~0, not a fall) — never while it is genuinely in
-                // the air, so the jump arc is never overwritten mid-flight.
-                final UUID id = magma.getUniqueId();
-                final boolean falling = !entity.isOnGround() && velocity.getY() < -0.02;
-                // 2026-12-22 gravity rewrite: only a grounded Magma Cube may
-                // start a hop. Previously a cube spawned/dropped in the air with
-                // velocity.y == 0 looked "not falling" and could hop in mid-air
-                // (this is how slimes/magma cubes ended up stuck on the UFO
-                // dome). Airborne cubes now keep their natural gravity fall.
-                if (entity.isOnGround() && !falling && flat.lengthSquared() > 1.0E-6
-                        && now >= magmaNextHopAt.getOrDefault(id, 0L)) {
-                    final int size = magma.getSize();
-                    magmaNextHopAt.put(id, now + magmaHopIntervalMillis(size));
-                    final Vector hop = magmaHopVelocity(size, flat);
-                    final double speedScale;
-                    if (fixedMagmaCube) {
-                        // Task-37 fixed Magma Cube: fast (0.42 vs full 0.30).
-                        speedScale = CubeSplitRules.MAGMA_CUBE_SPEED
-                                / CubeSplitRules.MAGMA_BLOB_FULL_SPEED;
-                    } else if (kind == ZombieKind.MAGMA_BLOB && !chainCube) {
-                        // Task-37 ordinary growing Magma Blob: hop speed follows
-                        // the current stage (0.15 at Size 0 -> 0.30 at Size 9).
-                        speedScale = CubeSplitRules.growthSpeed(kind, size)
-                                / CubeSplitRules.MAGMA_BLOB_FULL_SPEED;
-                    } else {
-                        speedScale = 1.0; // Mega chain children / Mega Magma unchanged
-                    }
-                    magma.setVelocity(new Vector(hop.getX() * speedScale, hop.getY(),
-                            hop.getZ() * speedScale));
-                    magma.setRotation((float) Math.toDegrees(Math.atan2(-flat.getX(), flat.getZ())), 0.0f);
-                }
-            } else if (!stationary && flat.lengthSquared() > 1.0E-6) {
-                // Slime kinds: 2026-12-19 horizontal glide. Task-37 ordinary
-                // growing Slime Blob scales speed by stage; Mega chain children
-                // keep the old constant and stationary Mega Blob gets none.
-                final double glideSpeed = chainCube ? SLIME_WALK_SPEED
-                        : CubeSplitRules.growthSpeed(kind, cube.getSize());
-                final Vector step = flat.normalize().multiply(glideSpeed);
-                // 2026-12-22 gravity rewrite: preserve gravity while gliding; if
-                // the cube is airborne but its Y velocity was clamped to 0 by a
-                // previous spawn/teleport, restore a downward velocity so it
-                // actually falls instead of hovering.
-                final double vertical = entity.isOnGround()
-                        ? velocity.getY() : Math.min(velocity.getY(), -0.08);
-                // Horizontal steering only: the vertical velocity is preserved
-                // (spawn drop / gravity) so a falling slime keeps falling
-                // smoothly instead of having its Y zeroed every tick.
-                cube.setVelocity(new Vector(step.getX(), vertical, step.getZ()));
-                cube.setRotation((float) Math.toDegrees(Math.atan2(-step.getX(), step.getZ())), 0.0f);
+            final Location from = cube.getLocation();
+            final Vector delta = target.getLocation().toVector().subtract(from.toVector());
+            if (stationary) {
+                // Mega Blob never gets a path; keep it facing its target.
+                cube.setRotation((float) Math.toDegrees(Math.atan2(-delta.getX(), delta.getZ())), 0.0f);
             }
             // Task-37: grown Slime Blobs also use the hitbox-widened reach so a
             // Size 8 body (half-width 2.295) can still land its manual melee;
             // Mega Blob / chain Slime children keep the old reach/SIZE rules.
-            final boolean growingSlime = magma == null && !stationary && !chainCube
+            final boolean magma = cube instanceof org.bukkit.entity.MagmaCube;
+            final boolean growingSlime = !magma && !stationary && !chainCube
                     && kind == ZombieKind.BLOB;
-            final double attackRange = magma != null ? cubeAttackRange(magma.getSize())
+            final double attackRange = magma ? cubeAttackRange(cube.getSize())
                     : growingSlime ? cubeAttackRange(cube.getSize()) : SLIME_ATTACK_RANGE;
             if (delta.lengthSquared() > attackRange * attackRange) {
                 continue;
@@ -4538,40 +4432,6 @@ public abstract class ZombieManager extends MapRuntime {
             }
         }
         slimeNextAttackAt.keySet().removeIf(id -> !zombies.containsKey(id));
-        magmaNextHopAt.keySet().removeIf(id -> !zombies.containsKey(id));
-    }
-
-    /** [remake] ms between two MagmaCube hops for a cube of {@code size}. */
-    private static long magmaHopIntervalMillis(final int size) {
-        if (size >= CubeSplitRules.KING_SIZE) {
-            return MAGMA_HOP_INTERVAL_KING_MILLIS;
-        }
-        if (size >= MAGMA_HOP_LARGE_MIN_SIZE) {
-            return MAGMA_HOP_INTERVAL_LARGE_MILLIS;
-        }
-        return MAGMA_HOP_INTERVAL_MILLIS;
-    }
-
-    /**
-     * [remake] Hop velocity for a MagmaCube of {@code size} toward the
-     * horizontal direction {@code flatDirection}: size-capped horizontal speed
-     * plus a small upward lift (see the MAGMA_HOP_* constants).
-     */
-    private static Vector magmaHopVelocity(final int size, final Vector flatDirection) {
-        final double horizontal;
-        final double lift;
-        if (size >= CubeSplitRules.KING_SIZE) {
-            horizontal = MAGMA_HOP_SPEED_KING;
-            lift = MAGMA_HOP_LIFT_KING;
-        } else if (size >= MAGMA_HOP_LARGE_MIN_SIZE) {
-            horizontal = MAGMA_HOP_SPEED_LARGE;
-            lift = MAGMA_HOP_LIFT_LARGE;
-        } else {
-            horizontal = MAGMA_HOP_SPEED;
-            lift = MAGMA_HOP_LIFT;
-        }
-        final Vector dir = flatDirection.clone().normalize();
-        return new Vector(dir.getX() * horizontal, lift, dir.getZ() * horizontal);
     }
 
     /**
@@ -7517,7 +7377,6 @@ public abstract class ZombieManager extends MapRuntime {
             pendingArmorBypass.clear();
             actionBarUntil.clear();
             slimeNextAttackAt.clear();
-            magmaNextHopAt.clear();
             chainLineageRoot.clear();
             chainLineageSpawned.clear();
             giantNextAttackAt.clear();
@@ -7611,5 +7470,3 @@ public abstract class ZombieManager extends MapRuntime {
         return nearest == null ? TextLang.EN : LocalizedText.lang(nearest);
     }
 }
-
-

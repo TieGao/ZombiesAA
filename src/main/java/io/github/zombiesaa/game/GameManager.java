@@ -1167,8 +1167,10 @@ public final class GameManager extends DebugCommands {
         powerUpBarTask = Bukkit.getScheduler().runTaskTimer(plugin, this::tickPowerUpBars, 2L, 2L);
         cancelTask(windowRepairTask);
         windowRepairTask = Bukkit.getScheduler().runTaskTimer(plugin, this::tickSneakRepairs, 10L, 10L);
-        // 2026-12-19 feedback ("史莱姆应该为x轴走路 不是自己跳跃"): their vanilla
-        // hop AI is disabled at spawn; this 1-tick task walks them on the ground.
+        // 2026-12-22: Slime / MagmaCube walking is the ordinary ground
+        // MoveControl + PathNavigation lane (installed at spawn by
+        // CubeGroundMovement, driven from maintainZombies every 500 ms). This
+        // 1-tick task now only runs their manual melee.
         cancelTask(slimeWalkTask);
         slimeWalkTask = Bukkit.getScheduler().runTaskTimer(plugin, this::tickSlimeWalking, 1L, 1L);
         // 2026-12-20 gap G-05: Ghast triple-fireball volleys. Vanilla AI is off on
