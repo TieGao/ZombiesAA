@@ -5,6 +5,7 @@ import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.entity.AbstractCubeMob;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Mob;
+import org.bukkit.util.Vector;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
@@ -21,12 +22,25 @@ import java.util.function.Predicate;
  * hop (it calls {@code JumpControl#jump}). There is no Bukkit API to replace
  * that controller. The server's ordinary ground mobs (Zombie et al.) use the
  * base {@code MoveControl}, whose {@code tick()} implements normal walking
- * and one-block stepping. This class installs that base controller on the
- * cube's NMS handle and clears the cube's own goals — those goals cast
+ * and the zombie-style jump request when a path rises more than the step
+ * height. This class installs that base controller on the cube's NMS handle
+ * and clears the cube's own goals — those goals cast
  * {@code getMoveControl()} back to {@code CubeMobMoveControl} and would
  * otherwise throw. AI/aware stay enabled so {@code PathNavigation} and the
  * new {@code MoveControl} tick normally; {@code ZombieManager} drives
  * {@code getPathfinder().moveTo(...)} exactly like an ordinary zombie.</p>
+ *
+ * <p><b>Step-up (2026-12-22 follow-up).</b> The step-height attribute is the
+ * zombie default 0.6, so vanilla {@code Entity#collide} never snaps a cube up a
+ * full block. When the ground {@code MoveControl} meets a one-block ledge it
+ * asks {@code JumpControl} to jump, which fires Paper's
+ * {@code EntityJumpEvent}. {@code ZombieManager.handleEntityJump} cancels that
+ * event for cube kinds (suppressing {@code AbstractCubeMob#jumpFromGround} and
+ * the MagmaCube's {@code 0.42 + 0.1×Size} jump power) and calls
+ * {@link #applyZombieStepJump(LivingEntity)} instead: the same flat 0.42
+ * upward velocity a zombie gets, keeping the current horizontal velocity. The
+ * cube then rises over several ticks and lands on the step — the zombie walk
+ * up, without any instant teleport and without hop-walking on flat ground.</p>
  *
  * <p>If a server update ever moves or renames the NMS fields, {@link #install}
  * returns a failed {@link Result} with the concrete exception; the caller logs
@@ -44,7 +58,8 @@ public final class CubeGroundMovement {
     public record Result(boolean success, String detail) {
         static Result ok() {
             return new Result(true, "moveControl=" + NMS_MOVE_CONTROL
-                    + ", stepHeight=" + CubeGroundRules.STEP_HEIGHT);
+                    + ", stepHeight=" + CubeGroundRules.STEP_HEIGHT
+                    + ", stepUpJump=" + CubeGroundRules.STEP_UP_JUMP_POWER);
         }
 
         static Result fail(final String detail) {
@@ -62,9 +77,14 @@ public final class CubeGroundMovement {
             return Result.fail("not an AbstractCubeMob/Mob");
         }
         try {
-            // 1. One-block step: PathNavigation's node evaluator and the
-            //    physics auto-step both read Mob#maxUpStep(), which reads this
-            //    attribute (LivingEntity#maxUpStep -> Attributes.STEP_HEIGHT).
+            // 1. Same step height as a zombie (vanilla default 0.6):
+            //    PathNavigation's node evaluator and the physics auto-step both
+            //    read Mob#maxUpStep(), which reads this attribute
+            //    (LivingEntity#maxUpStep -> Attributes.STEP_HEIGHT). Do NOT use
+            //    1.0 here: that lets vanilla collide() snap a cube up a full
+            //    block in one tick (the "teleport on steps" report). At 0.6 the
+            //    ground MoveControl asks JumpControl for the normal zombie
+            //    step-up hop when the path rises a full block.
             final AttributeInstance stepHeight = mob.getAttribute(Attribute.STEP_HEIGHT);
             if (stepHeight != null) {
                 stepHeight.setBaseValue(CubeGroundRules.STEP_HEIGHT);
@@ -102,6 +122,24 @@ public final class CubeGroundMovement {
         } catch (final ReflectiveOperationException | RuntimeException ex) {
             return Result.fail(ex.getClass().getSimpleName() + ": " + ex.getMessage());
         }
+    }
+
+    /**
+     * Zombie-style step-up hop: vertical velocity {@link CubeGroundRules#STEP_UP_JUMP_POWER}
+     * (0.42, the vanilla jump strength a zombie gets from {@code getJumpPower()}),
+     * horizontal velocity untouched. Called from the {@code EntityJumpEvent}
+     * handler instead of the cube's own {@code jumpFromGround()}, because the
+     * MagmaCube override would add {@code 0.1 × Size} and launch large cubes
+     * far too high. The event itself is cancelled so the size-scaled vanilla
+     * jump never runs; the velocity set here is used by the same tick's
+     * {@code travel()}.
+     */
+    public static void applyZombieStepJump(final LivingEntity entity) {
+        if (entity == null || entity.isDead() || !entity.isValid()) {
+            return;
+        }
+        final Vector velocity = entity.getVelocity();
+        entity.setVelocity(new Vector(velocity.getX(), CubeGroundRules.STEP_UP_JUMP_POWER, velocity.getZ()));
     }
 
     /** Walks the NMS class hierarchy because moveControl lives on {@code net.minecraft.world.entity.Mob}. */

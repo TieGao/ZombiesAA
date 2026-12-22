@@ -25,6 +25,7 @@ import io.github.zombiesaa.zombie.CubeGroundRules;
 import io.github.zombiesaa.zombie.DamageReductionRules;
 import io.github.zombiesaa.zombie.ElderGuardianWarningSequence;
 import io.github.zombiesaa.zombie.GiantWarningSequence;
+import io.github.zombiesaa.zombie.HiddenNameTagTeams;
 import io.github.zombiesaa.zombie.InstaKillRules;
 import io.github.zombiesaa.zombie.UfoDropRules;
 import io.github.zombiesaa.zombie.UfoOpeningAnimation;
@@ -34,6 +35,7 @@ import io.github.zombiesaa.zombie.ZombieHead;
 import io.github.zombiesaa.zombie.ZombieKind;
 import io.github.zombiesaa.zombie.ZombieManager;
 import io.github.zombiesaa.zombie.ZombieRoundStats;
+import io.github.zombiesaa.zombie.ZombieTags;
 import io.papermc.paper.datacomponent.DataComponentTypes;
 import io.papermc.paper.datacomponent.item.Consumable;
 import io.papermc.paper.datacomponent.item.UseEffects;
@@ -69,6 +71,7 @@ import org.bukkit.scoreboard.Criteria;
 import org.bukkit.scoreboard.DisplaySlot;
 import org.bukkit.scoreboard.Objective;
 import org.bukkit.scoreboard.Scoreboard;
+import org.bukkit.scoreboard.Team;
 import org.bukkit.util.RayTraceResult;
 import org.bukkit.util.Vector;
 
@@ -939,16 +942,53 @@ public final class RuntimeSelfTest {
                         + (sizeProblems.length() == 0 ? "" : " problems=" + sizeProblems));
 
         // 2026-12-22 user ("完全重写史莱姆和岩浆怪走路系统 应当类似僵尸 在xy移动
-        // 不可跳跃 可上一格台阶"): real Slime + MagmaCube spawn probes for the
-        // ground-walk installer. Verifies the NMS MoveControl replacement (the
-        // base walking controller, not CubeMobMoveControl), cleared cube goals,
-        // STEP_HEIGHT = 1.0 and that PathNavigation accepts a ground path.
+        // 不可跳跃 可上一格台阶") + follow-up ("史莱姆/岩浆怪移动上台阶时会瞬移
+        // 而正确的应当为僵尸正常走路那样走上去"): real Slime + MagmaCube spawn
+        // probes for the ground-walk installer. Verifies the NMS MoveControl
+        // replacement (the base walking controller, not CubeMobMoveControl),
+        // cleared cube goals, STEP_HEIGHT = zombie default 0.6 (NOT 1.0, which
+        // made vanilla collide() snap a full block in one tick), the step-up
+        // hop power equal to a zombie's JUMP_STRENGTH (0.42), and that
+        // PathNavigation accepts a ground path.
         // Arena centre (0.5,72,12.5) is the Mega-king spawn: a verified 13×13
         // open floor, so the path assertion is not defeated by the narrow Park
         // Entrance spawn corridor.
         final Location groundProbeLoc = new Location(world, 0.5, 72.0, 12.5);
+        // Reference zombie: read the live server's default step height / jump
+        // strength so the cube rules are tied to the actual zombie attributes.
+        double zombieStepHeight = -1.0;
+        double zombieJumpStrength = -1.0;
+        LivingEntity refZombie = null;
+        try {
+            world.getChunkAt(groundProbeLoc);
+            final Entity created = world.spawnEntity(groundProbeLoc.clone().add(0.0, 0.0, 2.0),
+                    EntityType.ZOMBIE);
+            if (created instanceof LivingEntity livingZombie) {
+                refZombie = livingZombie;
+                final AttributeInstance zs = livingZombie.getAttribute(Attribute.STEP_HEIGHT);
+                final AttributeInstance zj = livingZombie.getAttribute(Attribute.JUMP_STRENGTH);
+                zombieStepHeight = zs == null ? -1.0 : zs.getValue();
+                zombieJumpStrength = zj == null ? -1.0 : zj.getValue();
+            } else {
+                created.remove();
+            }
+        } catch (final RuntimeException ex) {
+            zombieStepHeight = -1.0;
+        } finally {
+            if (refZombie != null && refZombie.isValid()) {
+                refZombie.remove();
+            }
+        }
+        // JUMP_STRENGTH is stored as a float (0.42f -> 0.41999998688697815 as
+        // a double), so compare the zombie reference with a float tolerance.
+        final boolean zombieParity = Math.abs(CubeGroundRules.STEP_HEIGHT - zombieStepHeight) < 1e-6
+                && Math.abs(CubeGroundRules.STEP_UP_JUMP_POWER - zombieJumpStrength) < 1e-6;
         final StringBuilder groundProblems = new StringBuilder();
-        boolean groundOk = true;
+        boolean groundOk = zombieParity;
+        if (!zombieParity) {
+            groundProblems.append("zombieParity(zombieStep=").append(zombieStepHeight)
+                    .append(",zombieJump=").append(zombieJumpStrength).append(") ");
+        }
         for (final ZombieKind cubeKind : new ZombieKind[] {ZombieKind.BLOB, ZombieKind.MAGMA_BLOB}) {
             LivingEntity probe = null;
             try {
@@ -999,7 +1039,9 @@ public final class RuntimeSelfTest {
             }
         }
         check(lines, counts, "cube.ground.walk", groundOk,
-                "Slime/MagmaCube: base MoveControl installed, goals cleared, stepHeight 1.0, path accepted"
+                "Slime/MagmaCube: base MoveControl installed, goals cleared, stepHeight 0.6 == zombie "
+                        + zombieStepHeight + ", stepUpJump 0.42 == zombie " + zombieJumpStrength
+                        + ", path accepted"
                         + (groundProblems.length() == 0 ? "" : " problems=" + groundProblems));
 
         // 2026-12-20 16:0x: chat announcement when a Mega king really spawns —
@@ -3126,6 +3168,27 @@ public final class RuntimeSelfTest {
         check(lines, counts, "i18n.hud_hologram_powerup_zh", i18nHudHoloOk,
                 "powerUpBarZh=双倍金钱, 瞬间击杀 - 6.6秒; powerUpBarEn=Double Gold, Insta Kill - 6.6s; "
                         + "luckyHologram=幸运箱 / 1,000 金币; gold=+50 金币（电击棒）");
+
+        // 2026-12-22: no custom names on monsters; scoreboard tags carry kind +
+        // damage-source name, and the Ghast's Dinnerbone name is team-hidden.
+        final java.util.List<String> earthwormTags = ZombieTags.monsterTags(ZombieKind.EARTHWORM);
+        final boolean tagIdentityOk = earthwormTags.equals(java.util.List.of(
+                "zombiesaa_monster", "zombiesaa_kind_earthworm", "zombiesaa_name_worm_zombie"))
+                && ZombieTags.kindFromTags(earthwormTags) == ZombieKind.EARTHWORM
+                && ZombieTags.displayKindFromTags(earthwormTags) == ZombieKind.WORM_ZOMBIE
+                && ZombieTags.monsterTags(ZombieKind.GHAST).contains("zombiesaa_kind_ghast");
+        check(lines, counts, "monster.tags.earthworm_attribution", tagIdentityOk,
+                "earthwormTags=" + earthwormTags + " display="
+                        + ZombieTags.displayKindFromTags(earthwormTags));
+        final org.bukkit.scoreboard.Scoreboard selftestNameBoard =
+                Bukkit.getScoreboardManager().getNewScoreboard();
+        HiddenNameTagTeams.applyTo(selftestNameBoard);
+        final Team selftestNameTeam = selftestNameBoard.getTeam(HiddenNameTagTeams.TEAM_NAME);
+        final boolean nameTeamOk = selftestNameTeam != null
+                && selftestNameTeam.getOption(Team.Option.NAME_TAG_VISIBILITY) == Team.OptionStatus.NEVER;
+        check(lines, counts, "monster.nametag.hidden_team_option", nameTeamOk,
+                "teamVisibility=" + (selftestNameTeam == null ? "null"
+                        : selftestNameTeam.getOption(Team.Option.NAME_TAG_VISIBILITY)));
 
         lines.add("RUNTIME_SELFTEST_PASS=" + counts[0] + " FAIL=" + counts[1]);
         return lines;

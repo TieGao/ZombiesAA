@@ -145,8 +145,10 @@ public final class SpecialMobRules {
     /** Clown minimum throw distance (user): 2.0 blocks (closer targets are not thrown at). */
     public static final double CLOWN_THROW_MIN_DISTANCE = 2.0;
     /**
-     * Juggling-TNT fuse: the Clown now throws a primed TNT drop that detonates
-     * ~1 s (20 ticks) after release, per user 2026-12-21 20:1x ("过约1s后爆炸").
+     * Thrown-TNT countdown: the Clown throws an unlit TNT item that the plugin
+     * detonates ~1 s (20 ticks) after release, per user 2026-12-21 20:1x
+     * ("过约1s后爆炸") and the 2026-12-22 correction that it must be a TNT
+     * item entity rather than a primed TNT entity.
      */
     public static final int CLOWN_TNT_FUSE_TICKS = 20;
     /** Hologram text shown above the juggling ball (user: the hologram interferes with sword blocking). */
@@ -256,14 +258,18 @@ public final class SpecialMobRules {
 
     /**
      * Kinds whose contact/melee attacks are disabled: Rainbow Zombie must stay
-     * at range (tofix3 line 40), Chagluglu (plus its hidden carrier) must not
-     * melee (tofix3 line 73) and the Clown has no melee attack (user 2026-12-21
-     * 11:05 authoritative: Attack Power 3.0 but "无近战能力"). This carries no
-     * numeric tuning.
+     * at range (tofix3 line 40), the Space Blaster / Mini Space Blaster family
+     * is ranged-only too (user 2026-12-22: 彩虹僵尸 / 太空射手 / 小丑 不再能近战),
+     * Chagluglu (plus its hidden carrier) must not melee (tofix3 line 73) and
+     * the Clown has no melee attack (user 2026-12-21 11:05 authoritative:
+     * Attack Power 3.0 but "无近战能力"). The ranged stance and target gating
+     * are handled separately by {@link RangedCombatRules}; this classification
+     * keeps the ATTACK_DAMAGE attribute at zero for the same kinds. It carries
+     * no numeric tuning.
      */
     public static boolean isMeleeDisabled(final ZombieKind kind) {
         return kind == ZombieKind.RAINBOW_ZOMBIE || kind == ZombieKind.CHAGLUGLU
-                || kind == ZombieKind.CLOWN;
+                || kind == ZombieKind.CLOWN || SpaceBlasterRules.isSpaceBlaster(kind);
     }
 
     /** True when a player at {@code distance} is inside the Fire Lord aura radius. */

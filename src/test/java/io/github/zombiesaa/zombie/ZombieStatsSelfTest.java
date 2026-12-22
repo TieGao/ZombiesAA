@@ -663,7 +663,7 @@ public final class ZombieStatsSelfTest {
         eq(14.0, SpecialMobRules.CLOWN_THROW_RANGE, "Clown throw range 14.0");
         eq(2.0, SpecialMobRules.CLOWN_THROW_MIN_DISTANCE, "Clown minimum throw distance 2.0");
         eq(20, SpecialMobRules.CLOWN_TNT_FUSE_TICKS,
-                "Clown juggling TNT fuse = 1 s (20 ticks)");
+                "Clown thrown TNT item explodes after 1 s (20 ticks)");
         check(SpecialMobRules.isInClownThrowRange(14.0)
                         && !SpecialMobRules.isInClownThrowRange(14.0001),
                 "Clown throw range inclusive at 14.0");

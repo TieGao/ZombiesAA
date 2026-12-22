@@ -231,10 +231,10 @@ public abstract class ZombieManager extends MapRuntime {
     private final Map<UUID, Integer> eyeHunterSeeTicks = new HashMap<>();
     /** Eye Hunter UUID -> epoch ms when its next arrow is allowed. */
     private final Map<UUID, Long> eyeHunterNextShotAt = new HashMap<>();
-    /** Clown juggling-TNT UUID -> hologram TextDisplay UUID that follows the primed TNT. */
+    /** Clown thrown TNT item UUID -> hologram TextDisplay UUID that follows the item. */
     private final Map<UUID, UUID> clownBallHolograms = new HashMap<>();
-    /** Live Clown juggling-TNT entity UUIDs still waiting for their ~1 s fuse. */
-    private final Set<UUID> clownBallTnts = new HashSet<>();
+    /** Live Clown thrown TNT item UUID -> epoch ms when the custom blast is due. */
+    private final Map<UUID, Long> clownBallExplodeAt = new HashMap<>();
     /** Clown UUID -> epoch ms of the current throw wind-up end (0 = not winding up). */
     private final Map<UUID, Long> clownWindupEnds = new HashMap<>();
     /** Clown UUID -> epoch ms of its next allowed throw (real 3.5 s CD). */
@@ -2299,9 +2299,13 @@ public abstract class ZombieManager extends MapRuntime {
                 // 在xy移动 不可跳跃 可上一格台阶"): the vanilla cube controller
                 // (CubeMobMoveControl) can only hop. Install the ordinary ground
                 // MoveControl used by Zombies instead, keep AI/PathNavigation
-                // live, and give every cube the one-block step height. Movement
+                // live, and give every cube the zombie step height (0.6, not
+                // 1.0 — a 1.0 step height made vanilla collide() snap a full
+                // block in one tick, the "teleport on steps" report). Movement
                 // is then the same Pathfinder lane as the other zombies
-                // (maintainZombies -> getPathfinder().moveTo every 500 ms).
+                // (maintainZombies -> getPathfinder().moveTo every 500 ms);
+                // a one-block ledge uses the zombie-style step-up hop from
+                // handleEntityJump.
                 cube.setGravity(true);
                 if (!CubeGroundRules.walksLikeZombie(kind)) {
                     // Mega Blob keeps its stationary arena-centre role; the
@@ -2371,28 +2375,25 @@ public abstract class ZombieManager extends MapRuntime {
             if (equipment != null && appearance != null && appearance.rainbowArmor()) {
                 muteRainbowArmorEquipSounds(equipment);
             }
-            // task-49: visible mob nameplates follow the nearest online session
-            // participant's language at spawn (shared entity; one language per
-            // zombie like the shared hover drops). Ghasts get the exact plain
-            // "Dinnerbone" override below, which must never be localised.
-            // 2026-12-21 20:4x user: "僵尸头上的nametag隐藏掉(只在被击杀源展示)".
-            // The custom name is still written (localised kind name) so death
-            // messages / kill attribution ("<Name> was slain by ...") keep
-            // showing it, but the floating nameplate above the mob is hidden.
-            living.customName(Component.text(
-                    TextNames.zombie(kind, nearestParticipantLanguage(living.getLocation())),
-                    NamedTextColor.RED));
+            // 2026-12-22 user: "彻底移除怪物头上的名字 ... 使用tag".
+            // CustomNameVisible=false is NOT enough: MobRenderer still draws a
+            // custom-named mob's name tag while it is the crosshair pick. Every
+            // monster therefore carries NO custom name; kind / damage-source
+            // identity lives in scoreboard tags (see ZombieTags).
+            living.customName(null);
             living.setCustomNameVisible(false);
             // 2026-12-20 15:0x feedback ("ghast没有用命名牌之类的方式倒立" +
-            // "且恶魂不会看向玩家"): override the generic red display name for
-            // Ghasts only. Vanilla's name-tag easter egg renders any mob whose
-            // custom name is exactly "Dinnerbone" (or "Grumm") upside-down
-            // (LivingEntityRenderer flips the model 180° around Z). The name
-            // must be a plain, unstyled Component (a red/bold name is not the
-            // easter egg), and it is hidden so no "Dinnerbone" nameplate shows.
+            // "且恶魂不会看向玩家"): vanilla's Dinnerbone name-tag easter egg
+            // renders any LivingEntity whose custom name is exactly "Dinnerbone"
+            // (or "Grumm") upside-down (LivingEntityRenderer flips the model
+            // 180° around Z). It is the ONE custom name we must keep: the client
+            // renderer has no other upside-down switch. The name must be a plain
+            // Component; hide its name tag even when aimed at by putting the
+            // Ghast in a NameTagVisibility.NEVER scoreboard team.
             if (living instanceof org.bukkit.entity.Ghast ghast) {
                 ghast.customName(Component.text("Dinnerbone"));
                 ghast.setCustomNameVisible(false);
+                hideFloatingNameTag(ghast);
                 // Stationary upside-down statue: no awareness and no mob
                 // target. No spawn pose is recorded or pinned any more — the
                 // Ghast turns to face the nearest living player every tick via
@@ -2433,12 +2434,23 @@ public abstract class ZombieManager extends MapRuntime {
             }
             if (living instanceof Mob mob && !ZombieRoundStats.isStationaryKind(kind)) {
                 mob.setAware(true);
-                final Player target = nearestAlivePlayer(location);
-                if (target != null) {
-                    mob.setTarget(target);
+                if (RangedCombatRules.isRangedShooter(kind)) {
+                    // 2026-12-22 user: these ranged kinds must no longer acquire
+                    // melee targets. Keep their AI available for the plugin's
+                    // own Pathfinder chase, but never hand them a vanilla mob
+                    // target (which would start MeleeAttackGoal).
+                    mob.setTarget(null);
+                } else {
+                    final Player target = nearestAlivePlayer(location);
+                    if (target != null) {
+                        mob.setTarget(target);
+                    }
                 }
             }
             living.getPersistentDataContainer().set(zombieKey, PersistentDataType.STRING, session.getId().toString());
+            for (final String tag : ZombieTags.monsterTags(kind)) {
+                living.addScoreboardTag(tag);
+            }
             final UUID trackedId = living.getUniqueId();
             zombies.put(trackedId, new TrackedZombie(living, kind));
             // Rainbow Zombie / Space Blaster family: first volley only after one
@@ -2539,10 +2551,13 @@ public abstract class ZombieManager extends MapRuntime {
             carrier.setAware(true);
             carrier.setGravity(true);
             carrier.setFireTicks(0);
-            // No visible nameplate; the hidden name is only a readable fallback
-            // for killerDisplayName() (which resolves the pair explicitly).
-            carrier.customName(Component.text(kind.displayName(), NamedTextColor.RED));
+            // 2026-12-22: no custom name (it would render when aimed at); the
+            // carrier's attribution identity is the scoreboard-tag pair below.
+            carrier.customName(null);
             carrier.setCustomNameVisible(false);
+            for (final String tag : ZombieTags.carrierTags(kind)) {
+                carrier.addScoreboardTag(tag);
+            }
             final EntityEquipment carrierEquipment = carrier.getEquipment();
             if (carrierEquipment != null) {
                 carrierEquipment.clear();
@@ -2947,6 +2962,7 @@ public abstract class ZombieManager extends MapRuntime {
                             CubeSpawnSafety.DEFAULT_SAFE_MIN_Y);
             if (!entity.isValid() || entity.isDead() || fallen || carrierLost) {
                 clearUfoDropState(entity);
+                releaseFloatingNameTag(entity);
                 if ((fallen || carrierLost) && entity.isValid()) {
                     entity.remove();
                 }
@@ -3125,6 +3141,28 @@ public abstract class ZombieManager extends MapRuntime {
             // Independent of the window-break cooldown below, so they keep
             // firing while they wait on a board.
             maintainRangedVolley(entry.getValue(), entity, now);
+            // 2026-12-22 user: Rainbow Zombie, Space Blaster / Mini Space
+            // Blaster and Clown never melee-target. When one has a visible
+            // participant inside its own ranged attack range, it holds its
+            // ground and keeps shooting; otherwise the existing window /
+            // chase lane below is allowed to move it closer. Vanilla target
+            // acquisition is suppressed in handleEntityTarget and never set
+            // here, so only the plugin's Pathfinder performs the chase.
+            final ZombieKind engagementKind = entry.getValue().kind();
+            if (entity instanceof org.bukkit.entity.Mob engagementMob
+                    && RangedCombatRules.isRangedShooter(engagementKind)) {
+                final Player shootTarget = nearestVolleyTarget(entity,
+                        RangedCombatRules.attackRange(engagementKind));
+                if (shootTarget != null) {
+                    if (engagementMob.getTarget() != null) {
+                        engagementMob.setTarget(null);
+                    }
+                    if (engagementMob.getPathfinder().hasPath()) {
+                        engagementMob.getPathfinder().stopPathfinding();
+                    }
+                    continue;
+                }
+            }
             // 2026-12-20 15:5x "检查巨人 铁傀儡是否做好了索敌": the four Giant kinds
             // and the Iron Golem are street-only heavy chasers. They must never
             // break boards or walk to a window, so they skip the ENTIRE window
@@ -3273,7 +3311,12 @@ public abstract class ZombieManager extends MapRuntime {
         }
     }
 
-    /** Keeps a monster's target on a live player instead of another mob. */
+    /**
+     * Keeps a melee monster's target on a live player instead of another mob.
+     * Ranged shooters stay deliberately target-less: they only use the
+     * plugin's Pathfinder for movement and their own ranged target helper for
+     * attacks, so a mob target can never re-enable vanilla MeleeAttackGoal.
+     */
     protected void retargetToPlayer(final Mob mob, final Location loc) {
         // Stationary kinds (task-51: Ghast / Blaze / Mega Blob / World Ender)
         // are never given a mob target. maintainZombies() already skips them
@@ -3284,6 +3327,9 @@ public abstract class ZombieManager extends MapRuntime {
         }
         final TrackedZombie tracked = zombies.get(mob.getUniqueId());
         if (tracked != null && ZombieRoundStats.isStationaryKind(tracked.kind())) {
+            return;
+        }
+        if (tracked != null && RangedCombatRules.isRangedShooter(tracked.kind())) {
             return;
         }
         final Entity current = mob.getTarget();
@@ -3623,8 +3669,11 @@ public abstract class ZombieManager extends MapRuntime {
      * {@code MeleeAttackGoal} briefly chases that mob instead of the player.
      * Stationary kinds (task-51: Ghast / Blaze / Mega Blob / World Ender) also
      * cancel non-null target acquisitions, so no vanilla goal can give them a
-     * target after spawn. Other zombies, target=null (forget) and target=Player
-     * events are untouched.
+     * target after spawn. Rainbow Zombie, Space Blaster / Mini Space Blaster
+     * and Clown also cancel every non-null target acquisition (2026-12-22):
+     * their movement is plugin-driven via Pathfinder, so vanilla
+     * MeleeAttackGoal and target goals must never start. Other zombies,
+     * target=null (forget) and target=Player events are untouched.
      */
     public void handleEntityTarget(final EntityTargetEvent event) {
         if (session == null || cleaningUp || event == null) {
@@ -3636,6 +3685,12 @@ public abstract class ZombieManager extends MapRuntime {
         }
         final ZombieKind kind = tracked.kind();
         if (ZombieRoundStats.isStationaryKind(kind)) {
+            if (event.getTarget() != null) {
+                event.setCancelled(true);
+            }
+            return;
+        }
+        if (RangedCombatRules.isRangedShooter(kind)) {
             if (event.getTarget() != null) {
                 event.setCancelled(true);
             }
@@ -3659,27 +3714,47 @@ public abstract class ZombieManager extends MapRuntime {
      * keeping their normal walking, targeting, melee and all other zombie
      * behaviour untouched.
      *
-     * <p>2026-12-22 user ("史莱姆和岩浆怪 ... 不可跳跃"): every cube kind is
-     * cancelled as well. Slime / MagmaCube walk on the ground MoveControl with
-     * a 1.0 step height, so they never need a jump; this is the hard guarantee
-     * that even an unexpected vanilla auto-jump cannot lift them.</p>
+     * <p><b>2026-12-22 follow-up ("史莱姆/岩浆怪移动上台阶时会瞬移 而正确的应当为
+     * 僵尸正常走路那样走上去"):</b> cube kinds are handled here too, but not by
+     * freezing them. The first rewrite set STEP_HEIGHT 1.0, so vanilla
+     * {@code Entity#collide} auto-stepped a full block in one tick (the
+     * teleport). Cubes now keep the zombie step height 0.6 and the ordinary
+     * ground MoveControl asks for a jump at a one-block ledge — the same
+     * trigger a zombie uses. We cancel the cube's own {@code jumpFromGround}
+     * (MagmaCube would add 0.1×Size to the jump power and rocket away) and
+     * apply the flat zombie jump velocity ({@link CubeGroundRules#STEP_UP_JUMP_POWER})
+     * instead, so Slime and MagmaCube rise over several ticks and land on the
+     * step exactly like a walking zombie. Flat ground never fires this event:
+     * cubes still never hop-walk. The cube rule also covers untracked cube
+     * bodies (e.g. the {@code /zombies debug cubeprobe} entities outside a
+     * session), so every Slime / MagmaCube uses the zombie step-up hop.</p>
      */
     public void handleEntityJump(final com.destroystokyo.paper.event.entity.EntityJumpEvent event) {
-        if (event == null || session == null || cleaningUp) {
+        if (event == null) {
             return;
         }
-        final Entity jumper = event.getEntity();
+        final LivingEntity jumper = event.getEntity();
         if (jumper == null) {
             return;
         }
-        final TrackedZombie tracked = zombies.get(jumper.getUniqueId());
-        if (tracked == null) {
+        final TrackedZombie tracked = session != null && !cleaningUp
+                ? zombies.get(jumper.getUniqueId()) : null;
+        if (tracked != null) {
+            if (tracked.kind() == ZombieKind.DA_BOMB || tracked.kind() == ZombieKind.THE_OLD_ONE) {
+                event.setCancelled(true);
+                return;
+            }
+            if (!CubeGroundRules.isCubeKind(tracked.kind())) {
+                return;
+            }
+        } else if (!(jumper instanceof org.bukkit.entity.AbstractCubeMob)) {
             return;
         }
-        if (tracked.kind() == ZombieKind.DA_BOMB || tracked.kind() == ZombieKind.THE_OLD_ONE
-                || CubeGroundRules.isCubeKind(tracked.kind())) {
-            event.setCancelled(true);
-        }
+        // Slime / MagmaCube: suppress the cube's own jumpFromGround (MagmaCube
+        // scales it by Size: 0.42 + 0.1×Size) and give the zombie's flat
+        // step-up hop in the same tick instead. Tracked or not (probes too).
+        event.setCancelled(true);
+        CubeGroundMovement.applyZombieStepJump(jumper);
     }
 
     protected void clearZombies() {
@@ -3719,6 +3794,7 @@ public abstract class ZombieManager extends MapRuntime {
         removeAllChaglugluCarriers();
         for (final TrackedZombie tracked : snapshot) {
             if (tracked.entity().isValid()) {
+                releaseFloatingNameTag(tracked.entity());
                 tracked.entity().remove();
             }
         }
@@ -3735,6 +3811,7 @@ public abstract class ZombieManager extends MapRuntime {
                         // their own PDC marker (value = squid UUID).
                         || living.getPersistentDataContainer().has(
                                 chaglugluCarrierKey, PersistentDataType.STRING))) {
+                    releaseFloatingNameTag(living);
                     living.remove();
                 }
             }
@@ -3805,9 +3882,28 @@ public abstract class ZombieManager extends MapRuntime {
     }
 
     /**
-     * Display name used as the "killer" in the original knocked-down chat line:
-     * tracked session zombies use their kind name (Sentinel / Blob / Alien ...),
-     * any other entity its plain name, and an absent source "Unknown".
+     * Registers a living entity's name tag as hidden on the main board and on
+     * every online player's active (per-player HUD) scoreboard. Only the Ghast
+     * needs this: its Dinnerbone custom name is kept solely for the vanilla
+     * upside-down renderer. See {@link HiddenNameTagTeams} for the full why.
+     */
+    private static void hideFloatingNameTag(final LivingEntity entity) {
+        HiddenNameTagTeams.hide(entity);
+    }
+
+    /** Releases the hidden-name-tag team entry when an entity dies or is cleared. */
+    private static void releaseFloatingNameTag(final Entity entity) {
+        HiddenNameTagTeams.release(entity);
+    }
+
+    /**
+     * Display name used as the "killer" in the knocked-down chat line.
+     * 2026-12-22: mobs no longer carry a custom name; attribution comes from
+     * their scoreboard tags first (see {@link ZombieTags}). A split Earthworm
+     * carries {@code zombiesaa_name_worm_zombie}, so it keeps "Worm Zombie"
+     * here and "蠕虫僵尸" after ReviveService localisation. The tracked-kind
+     * fallback uses the same mapping for untagged test / legacy entities; the
+     * carrier and Ghast checks remain as belt-and-braces.
      */
     protected String killerDisplayName(final Entity entity) {
         if (entity == null) {
@@ -3817,9 +3913,13 @@ public abstract class ZombieManager extends MapRuntime {
         if (override != null) {
             return override;
         }
+        final ZombieKind taggedDisplayKind = ZombieTags.displayKindFromTags(entity.getScoreboardTags());
+        if (taggedDisplayKind != null) {
+            return taggedDisplayKind.displayName();
+        }
         final TrackedZombie tracked = zombies.get(entity.getUniqueId());
         if (tracked != null) {
-            return tracked.kind().displayName();
+            return ZombieTags.attributionKind(tracked.kind()).displayName();
         }
         // 2026-12-20 task-25: the hidden Chagluglu carrier zombie is not tracked;
         // when its melee knocks a player down the kill must still be attributed
@@ -3827,10 +3927,10 @@ public abstract class ZombieManager extends MapRuntime {
         if (isChaglugluCarrier(entity)) {
             return ZombieKind.CHAGLUGLU.displayName();
         }
-        // 2026-12-20: every session Ghast is renamed "Dinnerbone" for the
-        // upside-down easter egg, so its plain entity name is not a player-facing
-        // killer name. A fireball that lands after its shooter died (or any
-        // other untracked Ghast source) must still be attributed to "Ghast".
+        // Ghast keeps the Dinnerbone custom name for the vanilla upside-down
+        // renderer (hidden by a scoreboard team), so its plain entity name is
+        // never used as a killer name. Fireballs whose shooter is already gone
+        // still attribute to "Ghast" through this fallback.
         if (entity instanceof org.bukkit.entity.Ghast) {
             return ZombieKind.GHAST.displayName();
         }
@@ -3846,6 +3946,7 @@ public abstract class ZombieManager extends MapRuntime {
             return;
         }
         final UUID entityId = event.getEntity().getUniqueId();
+        releaseFloatingNameTag(event.getEntity());
         final TrackedZombie tracked = zombies.remove(entityId);
         if (tracked == null) {
             // 2026-12-20 task-25: hidden Chagluglu carrier zombies are not in
@@ -4641,7 +4742,7 @@ public abstract class ZombieManager extends MapRuntime {
         return tracked != null && tracked.kind() == ZombieKind.EYE_HUNTER;
     }
 
-    /** GameListener bridge: ProjectileHitEvent for our tagged Blaze fireballs (Clown now throws primed TNT, not a projectile). */
+    /** GameListener bridge: ProjectileHitEvent for our tagged Blaze fireballs (Clown throws a TNT item, not a projectile). */
     public void handleMobProjectileHit(final Projectile projectile) {
         if (projectile == null) {
             return;
@@ -4659,7 +4760,7 @@ public abstract class ZombieManager extends MapRuntime {
      * projectile: Blaze fireballs only damage through the controlled
      * ExplosionPrime takeover, and Eye Hunter arrows may hurt only live,
      * non-downed participants (flat armor still applies normally). Clown no
-     * longer uses a projectile (it throws a primed TNT entity).
+     * longer uses a projectile (it throws a TNT item entity with a custom blast).
      */
     public void handleMobProjectileAttack(final EntityDamageByEntityEvent event,
                                           final Projectile projectile) {
@@ -4762,14 +4863,14 @@ public abstract class ZombieManager extends MapRuntime {
         for (final BlazeGroundFire fire : new ArrayList<>(blazeGroundFires)) {
             restoreBlazeFireBlock(fire);
         }
-        for (final UUID tntId : new ArrayList<>(clownBallTnts)) {
-            removeClownBallHologram(tntId);
-            final Entity tnt = Bukkit.getEntity(tntId);
-            if (tnt != null && tnt.isValid()) {
-                tnt.remove();
+        for (final UUID itemId : new ArrayList<>(clownBallExplodeAt.keySet())) {
+            removeClownBallHologram(itemId);
+            final Entity item = Bukkit.getEntity(itemId);
+            if (item != null && item.isValid()) {
+                item.remove();
             }
         }
-        clownBallTnts.clear();
+        clownBallExplodeAt.clear();
         clownBallHolograms.clear();
         clownWindupEnds.clear();
         clownNextThrowAt.clear();
@@ -4810,22 +4911,22 @@ public abstract class ZombieManager extends MapRuntime {
         }
     }
 
-    /** Removes live Clown juggling TNT owned by {@code ownerId} (or all when null) and their holograms. */
+    /** Removes live Clown thrown TNT items owned by {@code ownerId} (or all when null) and their holograms. */
     private void removeClownBallsOwnedBy(final UUID ownerId) {
         final String ownerText = ownerId == null ? null : ownerId.toString();
-        final Iterator<UUID> iterator = clownBallTnts.iterator();
+        final Iterator<UUID> iterator = clownBallExplodeAt.keySet().iterator();
         while (iterator.hasNext()) {
-            final UUID tntId = iterator.next();
-            final Entity entity = Bukkit.getEntity(tntId);
+            final UUID itemId = iterator.next();
+            final Entity entity = Bukkit.getEntity(itemId);
             if (entity == null) {
-                removeClownBallHologram(tntId);
+                removeClownBallHologram(itemId);
                 iterator.remove();
                 continue;
             }
             final String rawOwner = entity.getPersistentDataContainer()
                     .get(clownBallKey, PersistentDataType.STRING);
             if (ownerText == null || ownerText.equals(rawOwner)) {
-                removeClownBallHologram(tntId);
+                removeClownBallHologram(itemId);
                 if (entity.isValid()) {
                     entity.remove();
                 }
@@ -5343,10 +5444,6 @@ public abstract class ZombieManager extends MapRuntime {
      *       {@link FireballRules#creeperExplosionDamage}, then the creeper is
      *       removed and settled like a no-killer death (never a player kill).
      *       In any other phase the vanilla swell simply resets.</li>
-     *   <li>A Clown juggling TNT (PDC-tagged {@link org.bukkit.entity.TNTPrimed}):
-     *       cancel the vanilla explosion unconditionally (no blocks, no fire, no
-     *       damage to mobs) and, while RUNNING, apply our player-only blast
-     *       through {@link #explodeClownBallTnt}.</li>
      * </ul>
      * Because the event is cancelled, the vanilla block-destruction, fire and
      * entity-damage stages never run for these two attacks.
@@ -5356,21 +5453,6 @@ public abstract class ZombieManager extends MapRuntime {
             return;
         }
         final Entity entity = event.getEntity();
-        if (entity instanceof final org.bukkit.entity.TNTPrimed tnt
-                && tnt.getPersistentDataContainer().has(clownBallKey, PersistentDataType.STRING)) {
-            // Clown juggling TNT: never let vanilla TNT break blocks / start
-            // fires / damage mobs. Cancelling the prime event stops the vanilla
-            // explosion (yield is also forced to 0 on spawn); our player-only
-            // blast is applied here. The primed entity still discards itself.
-            event.setCancelled(true);
-            if (session != null && !cleaningUp && session.getPhase() == GamePhase.RUNNING) {
-                explodeClownBallTnt(tnt);
-            } else {
-                clownBallTnts.remove(tnt.getUniqueId());
-                removeClownBallHologram(tnt.getUniqueId());
-            }
-            return;
-        }
         if (entity instanceof final Fireball fireball && isGhastFireball(fireball)) {
             event.setCancelled(true);
             if (session != null && !cleaningUp && session.getPhase() == GamePhase.RUNNING) {
@@ -5520,10 +5602,6 @@ public abstract class ZombieManager extends MapRuntime {
     private boolean isSessionExplosionSource(final Entity entity) {
         if (entity == null) {
             return false;
-        }
-        if (entity instanceof final org.bukkit.entity.TNTPrimed tnt
-                && tnt.getPersistentDataContainer().has(clownBallKey, PersistentDataType.STRING)) {
-            return true;
         }
         if (entity instanceof final Fireball fireball && isGhastFireball(fireball)) {
             return true;
@@ -6243,7 +6321,7 @@ public abstract class ZombieManager extends MapRuntime {
                 if (target != null
                         && clown.getLocation().distance(target.getLocation())
                         >= SpecialMobRules.CLOWN_THROW_MIN_DISTANCE) {
-                    throwClownBall(clown, target);
+                    throwClownBall(clown, target, now);
                 }
                 clownNextThrowAt.put(id, now + SpecialMobRules.CLOWN_THROW_INTERVAL_MILLIS);
                 continue;
@@ -6467,16 +6545,17 @@ public abstract class ZombieManager extends MapRuntime {
     }
 
     /**
-     * Task-21 Clown juggling-TNT throw (user 2026-12-21 20:1x "向玩家方向丢出TNT
-     * 掉落物 过约1s后爆炸"): spawns one tagged {@link org.bukkit.entity.TNTPrimed}
-     * aimed at {@code target} (the caller already validated the 14.0 block range /
-     * 2.0 block minimum distance and the 0.5 s wind-up). The ~1 s (20-tick)
-     * fuse is the TNT's own {@code setFuseTicks}; the explosion is never the
-     * vanilla one — {@link #handleExplosionPrime} cancels the prime and applies
-     * the player-only blast through {@link #explodeClownBallTnt}. A
-     * {@code TextDisplay} hologram symbol follows the TNT.
+     * Task-21 Clown TNT throw (user 2026-12-21 20:1x "向玩家方向丢出TNT掉落物
+     * 过约1s后爆炸"; corrected 2026-12-22 to a real TNT item entity, not a
+     * primed TNT): spawns one unpickupable {@link org.bukkit.entity.Item}
+     * showing a vanilla TNT item and launches it toward {@code target} (the
+     * caller already validated the 14.0 block range / 2.0 block minimum
+     * distance and the 0.5 s wind-up). Only the plugin's deadline explodes it
+     * after {@link SpecialMobRules#CLOWN_TNT_FUSE_TICKS} ticks through
+     * {@link #explodeClownBallItem}, so no primed-TNT entity or vanilla
+     * explosion is involved. A {@code TextDisplay} hologram follows the item.
      */
-    private boolean throwClownBall(final LivingEntity clown, final Player target) {
+    private boolean throwClownBall(final LivingEntity clown, final Player target, final long now) {
         final World world = clown.getWorld();
         if (target == null || target.getWorld() != world) {
             return false;
@@ -6490,30 +6569,38 @@ public abstract class ZombieManager extends MapRuntime {
         }
         final Location spawn = eye.clone().add(delta.clone().normalize().multiply(0.7));
         final Vector velocity = clownTntVelocity(spawn, aim);
+        final UUID ownerId = clown.getUniqueId();
+        final ItemStack tntStack = new ItemStack(Material.TNT);
+        final ItemMeta tntMeta = tntStack.getItemMeta();
+        tntMeta.getPersistentDataContainer().set(clownBallKey,
+                PersistentDataType.STRING, ownerId.toString());
+        tntStack.setItemMeta(tntMeta);
         try {
-            final org.bukkit.entity.TNTPrimed tnt = world.spawn(spawn,
-                    org.bukkit.entity.TNTPrimed.class, t -> {
-                        t.setFuseTicks(SpecialMobRules.CLOWN_TNT_FUSE_TICKS);
-                        t.setSource(clown);
-                        t.setYield(0.0f);
-                        t.setIsIncendiary(false);
-                        t.getPersistentDataContainer().set(clownBallKey,
-                                PersistentDataType.STRING, clown.getUniqueId().toString());
+            final org.bukkit.entity.Item tnt = world.spawn(spawn,
+                    org.bukkit.entity.Item.class, item -> {
+                        item.setItemStack(tntStack);
+                        item.setPickupDelay(Short.MAX_VALUE);
+                        item.setCanPlayerPickup(false);
+                        item.setCanMobPickup(false);
+                        item.setWillAge(false);
+                        item.setUnlimitedLifetime(true);
+                        item.getPersistentDataContainer().set(clownBallKey,
+                                PersistentDataType.STRING, ownerId.toString());
                     });
             tnt.setVelocity(velocity);
-            clownBallTnts.add(tnt.getUniqueId());
+            clownBallExplodeAt.put(tnt.getUniqueId(),
+                    now + SpecialMobRules.CLOWN_TNT_FUSE_TICKS * 50L);
             spawnClownBallHologram(tnt);
-            world.playSound(eye, Sound.ENTITY_TNT_PRIMED, 1.0f, 1.0f);
             return true;
         } catch (final RuntimeException ex) {
-            plugin.getLogger().log(Level.WARNING, "Could not launch Clown juggling TNT", ex);
+            plugin.getLogger().log(Level.WARNING, "Could not launch Clown thrown TNT item", ex);
             return false;
         }
     }
 
     /**
-     * Ballistic launch velocity that lands a primed TNT (per-tick drag 0.98 and
-     * gravity 0.04) from {@code spawn} at {@code aim} in exactly
+     * Ballistic launch velocity that lands a thrown item (per-tick drag 0.98
+     * and gravity 0.04) from {@code spawn} at {@code aim} in exactly
      * {@link SpecialMobRules#CLOWN_TNT_FUSE_TICKS} ticks, so the fuse detonates
      * right at the player. Horizontal speed comes from the closed-form per-tick
      * drag sum; the vertical component is found by a short bisection against the
@@ -6562,7 +6649,7 @@ public abstract class ZombieManager extends MapRuntime {
         return travelled;
     }
 
-    /** Spawns the quiet hologram symbol that follows one juggling TNT. */
+    /** Spawns the quiet hologram symbol that follows one thrown TNT item. */
     private void spawnClownBallHologram(final Entity ball) {
         if (ball == null) {
             return;
@@ -6617,23 +6704,24 @@ public abstract class ZombieManager extends MapRuntime {
     }
 
     /**
-     * Detonates one tagged Clown juggling TNT: authoritative radius 3.5 with
-     * {@code max × max(0.3, 1 − d/3.5)} player-only damage (max =
+     * Detonates one tagged Clown thrown TNT item: authoritative radius 3.5
+     * with {@code max × max(0.3, 1 − d/3.5)} player-only damage (max =
      * {@code 3.0×(1+Strength/20)} for the current round), explosion
      * particles/sound, no block damage and no damage to other session zombies.
-     * Called from {@link #handleExplosionPrime} when the TNT fuse primes (the
-     * vanilla explosion is cancelled there, so this is the only blast).
+     * Called by {@link #tickClownBalls} when the item's 20-tick countdown
+     * expires. The item entity is removed and the blast is fully custom — no
+     * primed TNT or vanilla explosion event is involved.
      */
-    private void explodeClownBallTnt(final org.bukkit.entity.TNTPrimed tnt) {
-        if (tnt == null) {
+    private void explodeClownBallItem(final org.bukkit.entity.Item tntItem) {
+        if (tntItem == null) {
             return;
         }
-        final UUID tntId = tnt.getUniqueId();
-        clownBallTnts.remove(tntId);
-        removeClownBallHologram(tntId);
-        final World world = tnt.getWorld();
-        final Location center = tnt.getLocation().clone();
-        final String rawOwner = tnt.getPersistentDataContainer()
+        final UUID itemId = tntItem.getUniqueId();
+        clownBallExplodeAt.remove(itemId);
+        removeClownBallHologram(itemId);
+        final World world = tntItem.getWorld();
+        final Location center = tntItem.getLocation().clone();
+        final String rawOwner = tntItem.getPersistentDataContainer()
                 .get(clownBallKey, PersistentDataType.STRING);
         LivingEntity owner = null;
         if (rawOwner != null) {
@@ -6649,8 +6737,8 @@ public abstract class ZombieManager extends MapRuntime {
                 owner = null;
             }
         }
-        if (tnt.isValid()) {
-            tnt.remove();
+        if (tntItem.isValid()) {
+            tntItem.remove();
         }
         if (owner == null || world == null || session == null
                 || session.getPhase() != GamePhase.RUNNING) {
@@ -6662,27 +6750,37 @@ public abstract class ZombieManager extends MapRuntime {
         world.spawnParticle(Particle.FLAME, center, 12, 1.0, 0.35, 1.0, 0.03);
         world.spawnParticle(Particle.LARGE_SMOKE, center, 8, 0.8, 0.35, 0.8, 0.025);
         world.playSound(center, Sound.ENTITY_GENERIC_EXPLODE, 1.0f, 1.05f);
-        plugin.getLogger().fine("[clown] juggling TNT exploded at " + center.getBlockX() + ","
+        plugin.getLogger().fine("[clown] thrown TNT item exploded at " + center.getBlockX() + ","
                 + center.getBlockY() + "," + center.getBlockZ()
                 + " (radius " + StrengthRules.CLOWN_BALL_RADIUS + ", max "
                 + String.format(Locale.ROOT, "%.2f", StrengthRules.clownBallMaxDamage(round))
                 + " at round " + round + ", player-only)");
     }
 
-    /** Hologram-follow / invalid-entity sweep for live Clown juggling TNT (its fuse is vanilla). */
+    /**
+     * Per-tick Clown TNT item driver: once a thrown item's countdown expires,
+     * detonate it through the custom player-only blast and remove it. Between
+     * launch and detonation (and for cleanup of missing/invalid items) the
+     * hologram follows the item entity.
+     */
     private void tickClownBalls(final long now) {
-        if (clownBallTnts.isEmpty() || session == null
+        if (clownBallExplodeAt.isEmpty() || session == null
                 || session.getPhase() != GamePhase.RUNNING) {
             return;
         }
-        for (final UUID tntId : new ArrayList<>(clownBallTnts)) {
-            final Entity entity = Bukkit.getEntity(tntId);
-            if (!(entity instanceof org.bukkit.entity.TNTPrimed tnt) || !tnt.isValid()) {
-                clownBallTnts.remove(tntId);
-                removeClownBallHologram(tntId);
+        for (final UUID itemId : new ArrayList<>(clownBallExplodeAt.keySet())) {
+            final Entity entity = Bukkit.getEntity(itemId);
+            if (!(entity instanceof org.bukkit.entity.Item tntItem)
+                    || !tntItem.isValid() || tntItem.isDead()) {
+                clownBallExplodeAt.remove(itemId);
+                removeClownBallHologram(itemId);
                 continue;
             }
-            followClownBallHologram(tntId, tnt);
+            if (now >= clownBallExplodeAt.getOrDefault(itemId, Long.MAX_VALUE)) {
+                explodeClownBallItem(tntItem);
+                continue;
+            }
+            followClownBallHologram(itemId, tntItem);
         }
     }
 

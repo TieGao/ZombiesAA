@@ -537,6 +537,10 @@ public final class CubeRulesSelfTest {
     /**
      * 2026-12-22 user: "完全重写史莱姆和岩浆怪走路系统 应当类似僵尸 在xy移动
      * 不可跳跃 可上一格台阶". Pure policy assertions for the runtime installer.
+     * Follow-up: "史莱姆/岩浆怪移动上台阶时会瞬移 而正确的应当为僵尸正常走路那样
+     * 走上去" — the step height must be the zombie default (0.6), not 1.0 (which
+     * let vanilla collide() snap a full block in one tick), and the step-up hop
+     * uses the vanilla zombie jump velocity 0.42.
      */
     private static void testCubeGroundRules() {
         check(CubeGroundRules.isCubeKind(ZombieKind.BLOB), "Slime Blob is a cube walker");
@@ -545,8 +549,10 @@ public final class CubeRulesSelfTest {
         check(CubeGroundRules.isCubeKind(ZombieKind.MEGA_MAGMA), "Mega Magma is a cube walker");
         check(!CubeGroundRules.isCubeKind(ZombieKind.ALIEN), "ordinary zombie is not a cube");
         check(!CubeGroundRules.isCubeKind(ZombieKind.GIANT), "Giant is not a cube");
-        eq(CubeGroundRules.STEP_HEIGHT, 1.0, "cube step height is exactly one block");
-        check(!CubeGroundRules.JUMP_ALLOWED, "cube jumping is forbidden");
+        eq(CubeGroundRules.STEP_HEIGHT, 0.6, "cube step height equals the vanilla zombie default 0.6");
+        check(CubeGroundRules.STEP_HEIGHT < 1.0,
+                "one-block ledge is above the auto-step height: no one-tick snap, zombie-style hop instead");
+        eq(CubeGroundRules.STEP_UP_JUMP_POWER, 0.42, "step-up hop uses the vanilla zombie jump velocity 0.42");
         eq(CubeGroundRules.PATH_SPEED_MODIFIER, 1.0, "path speed modifier is the ordinary 1.0");
         eq(CubeGroundRules.PATH_REFRESH_MILLIS, 500L, "cube path refresh matches the zombie 500 ms lane");
         check(CubeGroundRules.walksLikeZombie(ZombieKind.BLOB), "Slime Blob walks like a zombie");

@@ -222,7 +222,7 @@ public final class SpecialMobRulesSelfTest {
         eq(14.0, SpecialMobRules.CLOWN_THROW_RANGE, "Clown throw range 14.0 blocks");
         eq(2.0, SpecialMobRules.CLOWN_THROW_MIN_DISTANCE, "Clown minimum throw distance 2.0");
         eq(20, SpecialMobRules.CLOWN_TNT_FUSE_TICKS,
-                "Clown juggling TNT fuse = 1 s (20 ticks)");
+                "Clown thrown TNT item explodes after 1 s (20 ticks)");
         check(SpecialMobRules.isInClownThrowRange(0.0)
                         && SpecialMobRules.isInClownThrowRange(14.0)
                         && !SpecialMobRules.isInClownThrowRange(14.0001)
@@ -241,6 +241,9 @@ public final class SpecialMobRulesSelfTest {
                 "Guardian Zombie has a positive melee attack value alongside its 5.0 laser");
         check(SpecialMobRules.isMeleeDisabled(ZombieKind.CLOWN),
                 "Clown has no melee attack (user: 无近战能力)");
+        check(SpecialMobRules.isMeleeDisabled(ZombieKind.SPACE_BLASTER)
+                        && SpecialMobRules.isMeleeDisabled(ZombieKind.MINI_SPACE_BLASTER),
+                "Space Blaster and Mini Space Blaster are ranged-only (2026-12-22)");
         check(!SpecialMobRules.isMeleeDisabled(ZombieKind.EYE_HUNTER)
                         && !SpecialMobRules.isMeleeDisabled(ZombieKind.ALIEN),
                 "other kinds keep their normal melee (not blanket-disabled)");

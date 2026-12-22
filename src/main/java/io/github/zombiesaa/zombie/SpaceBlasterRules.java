@@ -15,7 +15,9 @@ package io.github.zombiesaa.zombie;
  *       is the one that gets hit. A player wearing diamond leggings or better
  *       takes no actual damage from it; from round 55 its attack power rises
  *       sharply and from round 60 dozens of stronger mini versions appear.
- *       It can also melee (unlike the Rainbow Zombie, which cannot).</li>
+ *       The archived source says it can also melee, but the user's 2026-12-22
+ *       rule makes the Space Blaster family ranged-only like the Rainbow
+ *       Zombie: no melee target acquisition and no contact damage.</li>
  *   <li><b>Mini Space Blaster</b> (tofix3): a baby Space Blaster, 250 HP,
  *       3/4 iron armor + iron horse armor; even a full diamond set loses
  *       "about 5 HP" per hit, so its attack power is far superior to the

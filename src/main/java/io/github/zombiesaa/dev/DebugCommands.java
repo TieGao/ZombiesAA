@@ -641,7 +641,10 @@ public abstract class DebugCommands extends WeaponCombat {
      * Admin acceptance helper for the 2026-12-22 cube ground-walk rewrite:
      * spawns one untracked Slime / MagmaCube at the arena centre, installs the
      * zombie-style MoveControl and logs its position while it walks 5 blocks
-     * on the flat floor. Everything is removed after 5 s.
+     * on the flat floor. {@code step} starts on the lower terrace
+     * (9.5,71,12.5) and walks up the one-block ledge to (7.5,72,12.5); the
+     * per-tick log shows the zombie-style arc (no one-tick Y snap). Everything
+     * is removed after 5 s.
      */
     public void debugCubeProbe(final CommandSender sender, final String kindArg) {
         final World world = Bukkit.getWorld("ZombiesAA");
@@ -649,11 +652,17 @@ public abstract class DebugCommands extends WeaponCombat {
             sender.sendMessage(Component.text("ZombiesAA world is not loaded.", NamedTextColor.RED));
             return;
         }
-        final boolean mega = "mega".equalsIgnoreCase(kindArg);
-        final boolean big = "big".equalsIgnoreCase(kindArg);
-        final boolean step = "step".equalsIgnoreCase(kindArg);
+        final String arg = kindArg == null ? "blob" : kindArg.toLowerCase(Locale.ROOT);
+        final boolean mega = arg.contains("mega");
+        final boolean big = arg.contains("big");
+        // "husk" spawns an ordinary zombie body at the same spot for a
+        // side-by-side comparison of the step-up motion. Keywords combine:
+        // "step" = one-block ledge route, "magma" = MagmaCube, "stepmagma" =
+        // MagmaCube on the ledge route.
+        final boolean husk = arg.contains("husk");
+        final boolean step = arg.contains("step") || husk;
         final ZombieKind kind = mega ? ZombieKind.MEGA_MAGMA
-                : "magma".equalsIgnoreCase(kindArg) ? ZombieKind.MAGMA_BLOB : ZombieKind.BLOB;
+                : arg.contains("magma") ? ZombieKind.MAGMA_BLOB : ZombieKind.BLOB;
         final ZombieAppearance skin = ZombieAppearance.of(kind);
         if (skin == null) {
             sender.sendMessage(Component.text("No skin for " + kind.id(), NamedTextColor.RED));
@@ -663,33 +672,43 @@ public abstract class DebugCommands extends WeaponCombat {
                 : new Location(world, 0.5, 72.0, 12.5);
         final Location target = step ? new Location(world, 7.5, 72.0, 12.5)
                 : new Location(world, 5.5, 72.0, 12.5);
-        final Entity created = world.spawnEntity(spawn, skin.entityType());
+        final Entity created = husk ? world.spawnEntity(spawn, EntityType.HUSK)
+                : world.spawnEntity(spawn, skin.entityType());
         if (!(created instanceof LivingEntity living)) {
             created.remove();
             sender.sendMessage(Component.text("Cube probe spawn failed.", NamedTextColor.RED));
             return;
         }
-        if (living instanceof AbstractCubeMob cube) {
-            cube.setSize(CubeSplitRules.apiSize(mega ? 23 : big ? 8 : 1));
+        final String label = husk ? "husk" : kind.id();
+        if (husk) {
+            sender.sendMessage(Component.text("[cubeprobe] husk spawn="
+                    + formatLoc(living.getLocation()), NamedTextColor.GRAY));
+        } else {
+            if (living instanceof AbstractCubeMob cube) {
+                cube.setSize(CubeSplitRules.apiSize(mega ? 23 : big ? 8 : 1));
+            }
+            final CubeGroundMovement.Result installed = CubeGroundMovement.install(living);
+            sender.sendMessage(Component.text("[cubeprobe] " + label + " spawn="
+                    + formatLoc(living.getLocation()) + " install=" + installed.success()
+                    + " " + installed.detail(), NamedTextColor.GRAY));
         }
-        final CubeGroundMovement.Result installed = CubeGroundMovement.install(living);
-        sender.sendMessage(Component.text("[cubeprobe] " + kind.id() + " spawn="
-                + formatLoc(living.getLocation()) + " install=" + installed.success()
-                + " " + installed.detail(), NamedTextColor.GRAY));
         final int[] ticks = {0};
         final BukkitTask[] task = {null};
         task[0] = Bukkit.getScheduler().runTaskTimer(plugin, () -> {
-            ticks[0] += 10;
+            ticks[0] += 1;
             if (ticks[0] == 20 && living instanceof Mob mob) {
                 final boolean path = mob.getPathfinder().moveTo(
                         target, 1.0);
-                plugin.getLogger().info("[cubeprobe] " + kind.id()
-                        + " path=" + path + " start=" + formatLoc(living.getLocation()));
+                final var current = mob.getPathfinder().getCurrentPath();
+                plugin.getLogger().info("[cubeprobe] " + label
+                        + " path=" + path + " start=" + formatLoc(living.getLocation())
+                        + " points=" + (current == null ? "null" : current.getPoints()));
             }
             if (ticks[0] >= 20) {
-                plugin.getLogger().info("[cubeprobe] " + kind.id() + " t=" + ticks[0]
+                plugin.getLogger().info("[cubeprobe] " + label + " t=" + ticks[0]
                         + " loc=" + formatLoc(living.getLocation())
-                        + " onGround=" + living.isOnGround());
+                        + " onGround=" + living.isOnGround()
+                        + " vy=" + String.format(Locale.ROOT, "%.3f", living.getVelocity().getY()));
             }
             if (ticks[0] >= 100) {
                 task[0].cancel();
@@ -697,7 +716,7 @@ public abstract class DebugCommands extends WeaponCombat {
                     living.remove();
                 }
             }
-        }, 1L, 10L);
+        }, 1L, 1L);
     }
 
     private static String formatLoc(final Location location) {
