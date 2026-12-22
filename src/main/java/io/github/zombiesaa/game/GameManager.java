@@ -1008,7 +1008,15 @@ public final class GameManager extends DebugCommands {
         final UUID id = gp.getUuid();
         snapshots.put(id, PlayerSnapshot.capture(player));
         final RejoinState saved = rejoinInventories.remove(id);
-        gp.reviveAtRoundStart();
+        // 2026-12-22 user rule: a quitter who comes back mid-round starts in
+        // the DEAD state; only the next round start revives them. Do not clear
+        // the quit flag via the normal round-start/resurrection path here.
+        final boolean wasQuit = gp.isQuit();
+        if (wasQuit) {
+            gp.markRejoinedDead();
+        } else {
+            gp.reviveAtRoundStart();
+        }
         if (saved != null) {
             // task-41: markDowned() no longer wipes perks, so a quitter may
             // still own the same perks / Extra Health tiers that were saved.
@@ -1038,6 +1046,9 @@ public final class GameManager extends DebugCommands {
         syncPerkEffects(player, gp);
         player.setHealth(gp.getMaxHealth());
         m4Runtime.applyArmor(player, gp);
+        if (gp.isDead()) {
+            player.setGameMode(GameMode.SPECTATOR);
+        }
         // task-43: /rejoin and /forcejoin (existing participant) re-pin hunger
         // after preparePlayer + inventory restore, before the HUD refresh.
         lockHunger(player);
@@ -1772,6 +1783,10 @@ public final class GameManager extends DebugCommands {
                     handleGameOverAfterState(false);
                 }
             }
+            // 2026-12-22 user rule: quitting is its own sidebar state ("已退出")
+            // and the next-round auto-revive must skip this participant even if
+            // the session continues.
+            gp.markQuit();
             return;
         }
         if (session.getPhase() == GamePhase.GAME_OVER && snapshots.isEmpty()) {

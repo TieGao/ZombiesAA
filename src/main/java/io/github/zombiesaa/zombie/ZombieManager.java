@@ -452,8 +452,8 @@ public abstract class ZombieManager extends MapRuntime {
     // ---------------------- task-22 Iron Golem authoritative melee (user 2026-12-21)
     /** Iron Golem Follow Range (user): 16.0 blocks. */
     private static final double IRON_GOLEM_FOLLOW_RANGE = 16.0;
-    /** Iron Golem melee trigger distance (user): 2.2 blocks (horizontal centre). */
-    private static final double IRON_GOLEM_ATTACK_RANGE = 2.2;
+    /** Iron Golem melee trigger distance (user 2026-12-22): 2.0 blocks (horizontal centre). */
+    private static final double IRON_GOLEM_ATTACK_RANGE = 2.0;
     /** Iron Golem attack cooldown (user): 1.5 s. */
     private static final long IRON_GOLEM_ATTACK_COOLDOWN_MILLIS = 1_500L;
     /**
@@ -3362,7 +3362,7 @@ public abstract class ZombieManager extends MapRuntime {
             }
             final Player player = Bukkit.getPlayer(gp.getUuid());
             if (player == null || !player.isOnline() || player.isDead()
-                    || player.getGameMode() == GameMode.SPECTATOR
+                    || (player.getGameMode() == GameMode.SPECTATOR || player.getGameMode() == GameMode.CREATIVE)
                     || player.getWorld() != from.getWorld()) {
                 continue;
             }
@@ -3520,7 +3520,7 @@ public abstract class ZombieManager extends MapRuntime {
                 target.damage(damage, entity);
                 if (session != null && session.getPhase() == GamePhase.RUNNING
                         && target.isOnline() && !target.isDead()
-                        && target.getGameMode() != GameMode.SPECTATOR
+                        && target.getGameMode() != GameMode.SPECTATOR && target.getGameMode() != GameMode.CREATIVE
                         && target.getWorld() == entity.getWorld()) {
                     final HeavyMobRules.Velocity pushed = HeavyMobRules.ironGolemKnockbackVelocity(
                             target.getX() - from.getX(), target.getZ() - from.getZ());
@@ -3572,7 +3572,7 @@ public abstract class ZombieManager extends MapRuntime {
                     continue;
                 }
                 final boolean alive = !gp.isDowned() && !candidate.isDead() && candidate.isOnline()
-                        && candidate.getGameMode() != GameMode.SPECTATOR
+                        && candidate.getGameMode() != GameMode.SPECTATOR && candidate.getGameMode() != GameMode.CREATIVE
                         && candidate.getWorld() == entity.getWorld();
                 final double dx = candidate.getX() - from.getX();
                 final double dz = candidate.getZ() - from.getZ();
@@ -3603,7 +3603,7 @@ public abstract class ZombieManager extends MapRuntime {
                 final GamePlayer victimGp = sweepSession.getPlayer(victim.getUniqueId());
                 // Re-check the victim after earlier hits in this same swing.
                 if (victimGp == null || victimGp.isDowned() || victim.isDead() || !victim.isOnline()
-                        || victim.getGameMode() == GameMode.SPECTATOR
+                        || victim.getGameMode() == GameMode.SPECTATOR || victim.getGameMode() == GameMode.CREATIVE
                         || victim.getWorld() != entity.getWorld()) {
                     continue;
                 }
@@ -4092,7 +4092,7 @@ public abstract class ZombieManager extends MapRuntime {
             }
             final Player player = Bukkit.getPlayer(gp.getUuid());
             if (player == null || !player.isOnline() || player.isDead()
-                    || player.getGameMode() == GameMode.SPECTATOR) {
+                    || (player.getGameMode() == GameMode.SPECTATOR || player.getGameMode() == GameMode.CREATIVE)) {
                 continue;
             }
             if (player.getWorld() != from.getWorld()) {
@@ -4155,7 +4155,7 @@ public abstract class ZombieManager extends MapRuntime {
                     return;
                 }
                 if (!target.isOnline() || target.isDead()
-                        || target.getGameMode() == GameMode.SPECTATOR
+                        || target.getGameMode() == GameMode.SPECTATOR || target.getGameMode() == GameMode.CREATIVE
                         || tracked.entity().getWorld() != target.getWorld()) {
                     finishRainbowVolley(id, token);
                     return;
@@ -4277,7 +4277,7 @@ public abstract class ZombieManager extends MapRuntime {
     /** Whether {@code player} is a live, not-downed participant this volley may hit. */
     private boolean isVolleyTarget(final Player player) {
         if (session == null || player == null || player.isDead() || !player.isOnline()
-                || player.getGameMode() == GameMode.SPECTATOR) {
+                || (player.getGameMode() == GameMode.SPECTATOR || player.getGameMode() == GameMode.CREATIVE)) {
             return false;
         }
         final GamePlayer gp = session.getPlayer(player.getUniqueId());
@@ -4503,7 +4503,7 @@ public abstract class ZombieManager extends MapRuntime {
             }
             final GamePlayer gp = session.getPlayer(target.getUniqueId());
             if (gp == null || gp.isDowned() || target.isDead() || !target.isOnline()
-                    || target.getGameMode() == GameMode.SPECTATOR
+                    || target.getGameMode() == GameMode.SPECTATOR || target.getGameMode() == GameMode.CREATIVE
                     || !cube.hasLineOfSight(target)) {
                 continue;
             }
@@ -4532,7 +4532,7 @@ public abstract class ZombieManager extends MapRuntime {
             target.damage(damage, cube);
             if (knockback > 0.0 && session.getPhase() == GamePhase.RUNNING
                     && target.isOnline() && !target.isDead()
-                    && target.getGameMode() != GameMode.SPECTATOR
+                    && target.getGameMode() != GameMode.SPECTATOR && target.getGameMode() != GameMode.CREATIVE
                     && target.getWorld() == cube.getWorld()) {
                 applyCubeKnockback(cube, target, knockback);
             }
@@ -4642,7 +4642,7 @@ public abstract class ZombieManager extends MapRuntime {
             }
             final Player player = Bukkit.getPlayer(gp.getUuid());
             if (player == null || !player.isOnline() || player.isDead()
-                    || player.getGameMode() == GameMode.SPECTATOR
+                    || (player.getGameMode() == GameMode.SPECTATOR || player.getGameMode() == GameMode.CREATIVE)
                     || player.getWorld() != slime.getWorld()) {
                 continue;
             }
@@ -4876,7 +4876,7 @@ public abstract class ZombieManager extends MapRuntime {
     private boolean isEligiblePlayerTarget(final Entity entity) {
         if (!(entity instanceof Player player) || session == null || cleaningUp
                 || session.getPhase() != GamePhase.RUNNING || !player.isOnline()
-                || player.isDead() || player.getGameMode() == GameMode.SPECTATOR) {
+                || player.isDead() || (player.getGameMode() == GameMode.SPECTATOR || player.getGameMode() == GameMode.CREATIVE)) {
             return false;
         }
         final GamePlayer gp = session.getPlayer(player.getUniqueId());
@@ -7007,7 +7007,7 @@ public abstract class ZombieManager extends MapRuntime {
                     final Player player = Bukkit.getPlayer(gp.getUuid());
                     if (player == null || !player.isOnline() || player.isDead()
                             || player.getWorld() != world
-                            || player.getGameMode() == GameMode.SPECTATOR) {
+                            || (player.getGameMode() == GameMode.SPECTATOR || player.getGameMode() == GameMode.CREATIVE)) {
                         continue;
                     }
                     if (!FireballRules.isInBlazeGroundFire(
@@ -7101,7 +7101,7 @@ public abstract class ZombieManager extends MapRuntime {
             }
             final Player player = Bukkit.getPlayer(gp.getUuid());
             if (player == null || !player.isOnline() || player.isDead()
-                    || player.getWorld() != world || player.getGameMode() == GameMode.SPECTATOR) {
+                    || player.getWorld() != world || (player.getGameMode() == GameMode.SPECTATOR || player.getGameMode() == GameMode.CREATIVE)) {
                 continue;
             }
             if (!SpecialMobRules.isInFireLordAura(player.getLocation().distance(center))) {
@@ -7140,7 +7140,7 @@ public abstract class ZombieManager extends MapRuntime {
         }
         final Player target = nearestAlivePlayer(from);
         if (target == null || target.getWorld() != world || target.isDead()
-                || target.getGameMode() == GameMode.SPECTATOR
+                || target.getGameMode() == GameMode.SPECTATOR || target.getGameMode() == GameMode.CREATIVE
                 || !SpecialMobRules.isInGuardianRange(from.distance(target.getLocation()))) {
             return false;
         }
@@ -7611,3 +7611,5 @@ public abstract class ZombieManager extends MapRuntime {
         return nearest == null ? TextLang.EN : LocalizedText.lang(nearest);
     }
 }
+
+

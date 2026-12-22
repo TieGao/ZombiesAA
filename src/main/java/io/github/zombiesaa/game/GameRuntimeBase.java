@@ -564,7 +564,7 @@ public abstract class GameRuntimeBase {
                 continue;
             }
             final Player player = Bukkit.getPlayer(gp.getUuid());
-            if (player == null || !player.isOnline() || player.getGameMode() == GameMode.SPECTATOR) {
+            if (player == null || !player.isOnline() || (player.getGameMode() == GameMode.SPECTATOR || player.getGameMode() == GameMode.CREATIVE)) {
                 continue;
             }
             if (player.getWorld() != from.getWorld()) {

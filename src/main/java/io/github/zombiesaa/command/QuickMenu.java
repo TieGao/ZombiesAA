@@ -6,6 +6,7 @@ import io.github.zombiesaa.game.GamePhase;
 import io.github.zombiesaa.game.GamePlayer;
 import io.github.zombiesaa.game.GameSession;
 import io.github.zombiesaa.game.HotbarLayout;
+import io.github.zombiesaa.game.WeaponSlotRules;
 import io.github.zombiesaa.game.ItemLore;
 import io.github.zombiesaa.components.PerkType;
 import io.github.zombiesaa.components.SkillItemFactory;
@@ -330,17 +331,13 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
         if (type.isMelee()) {
             return HotbarLayout.MELEE_SLOT;
         }
-        for (int candidate = HotbarLayout.FIRST_GUN_SLOT;
-             candidate <= HotbarLayout.LAST_GUN_SLOT; candidate++) {
-            final WeaponType existing = weaponItems.weaponOf(player.getInventory().getItem(candidate));
-            if (existing == null || !existing.isFirearm()) {
-                return candidate;
-            }
+        final java.util.List<WeaponType> gunSlots = new java.util.ArrayList<>(HotbarLayout.GUN_SLOT_COUNT);
+        for (int slot = HotbarLayout.FIRST_GUN_SLOT; slot <= HotbarLayout.LAST_GUN_SLOT; slot++) {
+            final WeaponType existing = weaponItems.weaponOf(player.getInventory().getItem(slot));
+            gunSlots.add(existing != null && existing.isFirearm() ? existing : null);
         }
-        final int held = player.getInventory().getHeldItemSlot();
-        final WeaponType heldType = weaponItems.weaponOf(player.getInventory().getItem(held));
-        return HotbarLayout.isGunSlot(held) && heldType != null && heldType.isFirearm()
-                ? held : HotbarLayout.FIRST_GUN_SLOT;
+        final int chosen = WeaponSlotRules.chooseGunSlot(gunSlots, player.getInventory().getHeldItemSlot());
+        return chosen >= 0 ? chosen : HotbarLayout.FIRST_GUN_SLOT;
     }
 
     private void grantPerk(final Player player, final GamePlayer gp, final PerkType perk) {
@@ -588,10 +585,11 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
     private static Material perkIcon(final PerkType perk) {
         return switch (perk) {
             case SPEED -> Material.SUGAR;
-            case FROZEN_BULLETS -> Material.SNOWBALL;
-            case QUICK_FIRE -> Material.BLAZE_POWDER;
-            case QUICK_REVIVE -> Material.TOTEM_OF_UNDYING;
-            case EXTRA_HEALTH -> Material.GLISTERING_MELON_SLICE;
+            // 2026-12-22 user: original perk-item mapping.
+            case FROZEN_BULLETS -> Material.GHAST_TEAR;
+            case QUICK_FIRE -> Material.REDSTONE;
+            case QUICK_REVIVE -> Material.COOKIE;
+            case EXTRA_HEALTH -> Material.GOLD_NUGGET;
         };
     }
 

@@ -31,7 +31,7 @@ import java.util.stream.Collectors;
 public final class ZombiesAdminTabCompleter implements TabCompleter {
 
     private static final List<String> DEBUG_SUBCOMMANDS = List.of(
-            "gold", "killzombies", "down", "round", "breakwindow", "weapon", "upgrade", "skill",
+            "gold", "killzombies", "down", "revive", "round", "breakwindow", "weapon", "upgrade", "skill",
             "buyperk", "grantperk", "refill", "powerup", "machine", "drop");
 
     private static final List<String> TEAM_MACHINE_OPTIONS = List.of(

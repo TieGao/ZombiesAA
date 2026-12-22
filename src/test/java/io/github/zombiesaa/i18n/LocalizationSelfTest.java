@@ -212,7 +212,7 @@ public final class LocalizationSelfTest {
                 "upgrade target zh DBSG II");
         eq("Gold Digger III", GameFeedbackText.ultimateUpgradeTarget(WeaponType.GOLD_DIGGER_III),
                 "upgrade target en GD III");
-        eq("黄金挖掘者 III", GameFeedbackText.ultimateUpgradeTarget(WeaponType.GOLD_DIGGER_III, "zh"),
+        eq("黄金矿枪 III", GameFeedbackText.ultimateUpgradeTarget(WeaponType.GOLD_DIGGER_III, "zh"),
                 "upgrade target zh GD III");
         eq("Ultimate", GameFeedbackText.ultimateUpgradeTarget(null), "upgrade target null en");
         eq("终极", GameFeedbackText.ultimateUpgradeTarget(null, "zh"), "upgrade target null zh");
@@ -322,7 +322,7 @@ public final class LocalizationSelfTest {
         eq("小刀", TextNames.weapon(WeaponType.KNIFE, "zh"), "Knife zh");
         eq("手枪", TextNames.weapon(WeaponType.PISTOL, "zh"), "Pistol zh");
         eq("终极手枪", TextNames.weapon(WeaponType.PISTOL_ULTIMATE, "zh"), "Ultimate Pistol zh");
-        eq("黄金挖掘者 V", TextNames.weapon(WeaponType.GOLD_DIGGER_V, "zh"), "Gold Digger V zh");
+        eq("黄金矿枪 V", TextNames.weapon(WeaponType.GOLD_DIGGER_V, "zh"), "Gold Digger V zh");
         eq("双管霰弹枪 III", TextNames.weapon(WeaponType.DOUBLE_BARREL_SHOTGUN_III, "zh"), "DBSG III zh");
         eq("", TextNames.weapon(null, "zh"), "weapon null");
         eq("", TextNames.weaponFamily(null, "zh"), "family null");

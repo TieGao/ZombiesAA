@@ -1755,6 +1755,24 @@ public final class GameCoreSelfTest {
                 "ZH DEAD label stays red (§c)");
         check(SidebarPlayerStatus.label(false, true, true).startsWith("\u00a7c"),
                 "EN DEAD label stays red (§c)");
+
+        // 2026-12-22 quit state: sidebar shows 已退出 and the next-round
+        // auto-revive must skip the quitter until they rejoin and a round ends.
+        eq("\u00a77已退出", SidebarPlayerStatus.label(true, true, true, true),
+                "ZH quit label is gray 已退出");
+        eq("\u00a77QUIT", SidebarPlayerStatus.label(false, true, true, true),
+                "EN quit label is gray QUIT");
+        final GamePlayer quitter = new GamePlayer(id(107), "Quitter");
+        quitter.markQuit();
+        check(quitter.isQuit() && quitter.isDowned() && quitter.isDead(),
+                "quit marks the participant as quit / downed / dead");
+        check(!quitter.reviveAtRoundStart(),
+                "a quit participant is skipped by next-round auto-revive");
+        quitter.markRejoinedDead();
+        check(!quitter.isQuit() && quitter.isDowned() && quitter.isDead(),
+                "rejoin restores a DEAD (not alive) participant");
+        check(quitter.reviveAtRoundStart(),
+                "a rejoined DEAD participant is revived at the next round start");
     }
 
     // ------------------------------------------------------------------

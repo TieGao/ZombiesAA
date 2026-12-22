@@ -3,9 +3,9 @@ package io.github.zombiesaa.components;
 /**
  * Pure-JDK geometry / pickup rules for the power-up hover drop.
  *
- * <p>2026-12-22 user ruling: PowerUps must spawn on the ground (not float in
- * the sky). The item rests just above the collision surface, with its title as
- * a separate floating line just above the item. 2026-12-21 task-23: the main item is a real dropped
+ * <p>2026-12-22 user ruling: PowerUps float exactly <b>one block</b> above the
+ * collision surface (not two, not on the ground). The title is a separate
+ * floating line just above the item. 2026-12-21 task-23: the main item is a real dropped
  * {@code Item} entity (naturally rotating / bobbing dropped-item render), not a
  * static {@code ItemDisplay}; gravity/velocity are off so it stays at this
  * height, and the runtime ({@link PowerUpService}) pairs it with a
@@ -14,7 +14,7 @@ package io.github.zombiesaa.components;
  * running Paper server.</p>
  *
  * <p>Vertical layout for a floor whose collision top is {@code y}: item centre
- * {@code y + 0.25} (a dropped-item rests on the floor), title {@code y + 1.05}
+ * {@code y + 1.0}, title {@code y + 1.8}
  * (0.8 blocks above the item).</p>
  *
  * <p>Pickup is a per-HUD-tick proximity test ({@link #isWithinPickupRange}).
@@ -25,11 +25,11 @@ package io.github.zombiesaa.components;
  * by the service's sweep can take it — no vanilla auto-attract, no lobby
  * visitor / mob stealing, no double pickup. The vertical bounds mimic vanilla
  * item pickup reach: a player standing on the floor beside/under the
- * ground-level drop can claim it.</p>
+ * one-block-high drop can claim it.</p>
  */
 public final class PowerUpDisplayRules {
-    /** 2026-12-22: dropped item rests on the collision surface (0.25 = item half-height). */
-    public static final double ITEM_HOVER_ABOVE_FLOOR = 0.25;
+    /** 2026-12-22 12:3x user revision: dropped item floats one block above the floor. */
+    public static final double ITEM_HOVER_ABOVE_FLOOR = 1.0;
 
     /**
      * Vanilla "never auto-pickup" pickup delay for the dropped power-up

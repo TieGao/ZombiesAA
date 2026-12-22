@@ -105,10 +105,11 @@ public final class PerkVendingMachine implements MachineHandler {
 
         final Material material = switch (perk) {
             case SPEED -> Material.SUGAR;
-            case FROZEN_BULLETS -> Material.SNOWBALL;
-            case QUICK_FIRE -> Material.BLAZE_POWDER;
-            case QUICK_REVIVE -> Material.GOLDEN_APPLE;
-            case EXTRA_HEALTH -> Material.TOTEM_OF_UNDYING;
+            // 2026-12-22 user: original perk-item mapping.
+            case FROZEN_BULLETS -> Material.GHAST_TEAR;
+            case QUICK_FIRE -> Material.REDSTONE;
+            case QUICK_REVIVE -> Material.COOKIE;
+            case EXTRA_HEALTH -> Material.GOLD_NUGGET;
         };
         final String title;
         if (owned) {

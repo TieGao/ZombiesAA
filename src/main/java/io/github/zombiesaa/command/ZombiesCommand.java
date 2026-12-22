@@ -259,6 +259,13 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
                 }
                 gameManager.debugDown(sender, args[2]);
             }
+            case "revive" -> {
+                if (args.length > 3) {
+                    sendDebugUsage(sender);
+                    return;
+                }
+                gameManager.debugRevive(sender, args.length == 3 ? args[2] : null);
+            }
             case "round" -> {
                 if (args.length != 3) {
                     sendDebugUsage(sender);
@@ -348,7 +355,7 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
 
     private static void sendDebugUsage(final CommandSender sender) {
         reply(sender, NamedTextColor.YELLOW,
-                "Usage: /zombies debug gold <player> <amount> | killzombies <player> | down <player>"
+                "Usage: /zombies debug gold <player> <amount> | killzombies <player> | down <player> | revive [player]"
                         + " | round <n>"
                         + " | breakwindow [windowId] | weapon <player> <weaponId> [1-4]"
                         + " | upgrade <player> | skill <player> <heal|lightning_rod>"
@@ -356,7 +363,7 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
                         + " | powerup <player> <insta_kill|max_ammo|double_gold|shopping_spree|carpenter|bonus_gold>"
                         + " | machine <player> <componentId> [ammo_supply|full_revive|dragons_wrath]"
                         + " | drop <player> <powerUpId>",
-                "用法：/zombies debug gold <玩家> <数量> | killzombies <玩家> | down <玩家>"
+                "用法：/zombies debug gold <玩家> <数量> | killzombies <玩家> | down <玩家> | revive [玩家]"
                         + " | round <回合>"
                         + " | breakwindow [窗口id] | weapon <玩家> <武器id> [1-4]"
                         + " | upgrade <玩家> | skill <玩家> <heal|lightning_rod>"

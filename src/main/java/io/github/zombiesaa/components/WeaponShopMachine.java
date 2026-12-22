@@ -4,6 +4,7 @@ import io.github.zombiesaa.game.GamePlayer;
 import io.github.zombiesaa.game.GameFeedbackText;
 import io.github.zombiesaa.game.GameSession;
 import io.github.zombiesaa.game.HotbarLayout;
+import io.github.zombiesaa.game.WeaponSlotRules;
 import io.github.zombiesaa.i18n.LocalizedText;
 import io.github.zombiesaa.i18n.TextLang;
 import io.github.zombiesaa.i18n.TextNames;
@@ -159,12 +160,11 @@ public final class WeaponShopMachine implements MachineHandler {
      * all three gun slots already hold firearms.
      */
     private static int findFreeGunSlot(final M4Runtime host, final Player player) {
+        final List<WeaponType> gunSlots = new ArrayList<>(HotbarLayout.GUN_SLOT_COUNT);
         for (int slot = HotbarLayout.FIRST_GUN_SLOT; slot <= HotbarLayout.LAST_GUN_SLOT; slot++) {
             final WeaponType existing = host.weaponItems.weaponOf(player.getInventory().getItem(slot));
-            if (existing == null || !existing.isFirearm()) {
-                return slot;
-            }
+            gunSlots.add(existing != null && existing.isFirearm() ? existing : null);
         }
-        return -1;
+        return WeaponSlotRules.chooseGunSlot(gunSlots, player.getInventory().getHeldItemSlot());
     }
 }

@@ -31,7 +31,7 @@ public final class TextNames {
 
     // ---------------------------------------------------------------- weapons
 
-    /** Player-visible weapon form name, e.g. {@code Gold Digger III} / {@code 黄金挖掘者 III}. */
+    /** Player-visible weapon form name, e.g. {@code Gold Digger III} / {@code 黄金矿枪 III}. */
     public static String weapon(final WeaponType type, final String lang) {
         if (type == null) {
             return "";
@@ -49,12 +49,12 @@ public final class TextNames {
             case "shotgun_ultimate" -> "终极霰弹枪";
             case "flamethrower" -> "火焰喷射器";
             case "flamethrower_ultimate" -> "终极火焰喷射器";
-            case "gold_digger" -> "黄金挖掘者";
-            case "gold_digger_i" -> "黄金挖掘者 I";
-            case "gold_digger_ii" -> "黄金挖掘者 II";
-            case "gold_digger_iii" -> "黄金挖掘者 III";
-            case "gold_digger_iv" -> "黄金挖掘者 IV";
-            case "gold_digger_v" -> "黄金挖掘者 V";
+            case "gold_digger" -> "黄金矿枪";
+            case "gold_digger_i" -> "黄金矿枪 I";
+            case "gold_digger_ii" -> "黄金矿枪 II";
+            case "gold_digger_iii" -> "黄金矿枪 III";
+            case "gold_digger_iv" -> "黄金矿枪 IV";
+            case "gold_digger_v" -> "黄金矿枪 V";
             case "puncher" -> "重拳";
             case "puncher_upgraded" -> "强化重拳";
             case "zapper" -> "僵尸电击枪";
@@ -85,7 +85,7 @@ public final class TextNames {
             case "rifle" -> "步枪";
             case "shotgun" -> "霰弹枪";
             case "flamethrower" -> "火焰喷射器";
-            case "gold_digger" -> "黄金挖掘者";
+            case "gold_digger" -> "黄金矿枪";
             case "puncher" -> "重拳";
             case "zapper" -> "僵尸电击枪";
             case "rainbow_rifle" -> "彩虹步枪";

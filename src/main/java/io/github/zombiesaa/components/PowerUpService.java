@@ -918,7 +918,7 @@ public final class PowerUpService {
      * {@code box.getMaxY()} directly as the absolute surface top: a full floor
      * block always gave 1.0, so {@code PowerUpDisplayRules.itemY(1.0)} put
      * every drop at y=3.0. This scan adds the block's {@code y} to get the
-     * real world-space top (e.g. y=71 + 1.0 = 72.0 → item y=72.25).</p>
+     * real world-space top (e.g. y=71 + 1.0 = 72.0 → item y=73.0).</p>
      *
      * <p>Two further guards from {@link PowerUpHoverRules}: the old single
      * column scan at the map spawn {@code (0.5, 72.0, 8.9)} (block z=8's

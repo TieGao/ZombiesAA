@@ -514,6 +514,20 @@ public final class M4Runtime implements Listener {
         return revives.reviveAtRoundStart(spawn);
     }
 
+    /**
+     * Debug/admin force revive: clears the player's QUIT/DOWNED/DEAD state and
+     * restores them through the normal revive body path. Used by
+     * {@code /zombies debug revive} so a dead tester can self-revive.
+     */
+    public boolean debugRevive(final org.bukkit.entity.Player player, final GamePlayer gp) {
+        if (player == null || gp == null || !gp.forceRevive()) {
+            return false;
+        }
+        revives.reviveRuntime(player, gp, game.activeSpawn());
+        game.refreshHud();
+        return true;
+    }
+
     void sweepStaleMarkers() {
         luckyClaims.sweepStaleMarkers();
         revives.sweepStaleMarkers();

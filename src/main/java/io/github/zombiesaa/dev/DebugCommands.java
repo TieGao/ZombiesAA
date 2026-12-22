@@ -7,6 +7,7 @@ import io.github.zombiesaa.game.GamePlayer;
 import io.github.zombiesaa.game.GameRules;
 import io.github.zombiesaa.game.GameSession;
 import io.github.zombiesaa.game.HotbarLayout;
+import io.github.zombiesaa.game.WeaponSlotRules;
 import io.github.zombiesaa.components.M4Runtime;
 import io.github.zombiesaa.game.PlayerSnapshot;
 
@@ -200,19 +201,17 @@ public abstract class DebugCommands extends WeaponCombat {
             if (type.isMelee()) {
                 slot = HotbarLayout.MELEE_SLOT;
             } else {
+                final java.util.List<WeaponType> gunSlots =
+                        new java.util.ArrayList<>(HotbarLayout.GUN_SLOT_COUNT);
                 for (int candidate = HotbarLayout.FIRST_GUN_SLOT;
                      candidate <= HotbarLayout.LAST_GUN_SLOT; candidate++) {
                     final WeaponType existing = weaponItems.weaponOf(target.getInventory().getItem(candidate));
-                    if (existing == null || !existing.isFirearm()) {
-                        slot = candidate;
-                        break;
-                    }
+                    gunSlots.add(existing != null && existing.isFirearm() ? existing : null);
                 }
+                slot = WeaponSlotRules.chooseGunSlot(
+                        gunSlots, target.getInventory().getHeldItemSlot());
                 if (slot < 0) {
-                    final int held = target.getInventory().getHeldItemSlot();
-                    final WeaponType heldType = weaponItems.weaponOf(target.getInventory().getItem(held));
-                    slot = HotbarLayout.isGunSlot(held) && heldType != null && heldType.isFirearm()
-                            ? held : HotbarLayout.FIRST_GUN_SLOT;
+                    slot = HotbarLayout.FIRST_GUN_SLOT;
                 }
             }
         }
@@ -557,6 +556,37 @@ public abstract class DebugCommands extends WeaponCombat {
         i18nSendf(sender, NamedTextColor.GREEN,
                 "Downed {0} via the runtime down path.",
                 "已通过运行时倒地流程击倒 {0}。", target.getName());
+    }
+
+    /**
+     * Admin-only debug helper: force-revive a downed/dead participant (or the
+     * sender when no name is supplied) so a tester can self-revive.
+     */
+    public void debugRevive(final CommandSender sender, final String playerName) {
+        if (session == null || session.getPhase() != GamePhase.RUNNING) {
+            i18nSend(sender, NamedTextColor.RED,
+                    "No RUNNING game to revive a player in.",
+                    "当前没有进行中的对局，无法复活玩家。");
+            return;
+        }
+        final String name = playerName == null || playerName.isBlank()
+                ? (sender instanceof Player player ? player.getName() : null)
+                : playerName;
+        final Player target = name == null ? null : Bukkit.getPlayerExact(name);
+        final GamePlayer gp = target == null ? null : session.getPlayer(target.getUniqueId());
+        if (target == null || gp == null) {
+            i18nSendf(sender, NamedTextColor.RED,
+                    "Not a player in the active game: {0}",
+                    "{0} 不是当前对局中的玩家。", String.valueOf(name));
+            return;
+        }
+        if (!m4Runtime.debugRevive(target, gp)) {
+            i18nSendf(sender, NamedTextColor.YELLOW,
+                    "{0} is not downed or dead.", "{0} 当前没有倒地或死亡。", target.getName());
+            return;
+        }
+        i18nSendf(sender, NamedTextColor.GREEN,
+                "Revived {0} via the debug path.", "已通过调试路径复活 {0}。", target.getName());
     }
 
     /** Admin-only M2 verification helper: break one intact board of a window. */

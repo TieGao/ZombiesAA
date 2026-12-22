@@ -53,6 +53,13 @@ public final class GamePlayer {
      * at the start of the next round. Always implies {@link #downed}.
      */
     private boolean dead;
+    /**
+     * True while a participant has disconnected from an active session. A
+     * quitter is shown as "已退出" in the sidebar and is skipped by the
+     * next-round auto-revive; if they rejoin mid-round they become DEAD and
+     * only return at the next round start.
+     */
+    private boolean quit;
 
     /** Highest armor ladder tier owned, or null before buying Leather. */
     private ArmorTier armorTier;
@@ -202,6 +209,49 @@ public final class GamePlayer {
     }
 
     /**
+     * Marks a participant as having quit the session. The quit flag is
+     * intentionally independent of DOWNED/DEAD: it survives until the player
+     * rejoins (or the session ends), and {@link #reviveAtRoundStart()} skips
+     * quit players so an offline quitter is never auto-revived.
+     */
+    public void markQuit() {
+        quit = true;
+        downed = true;
+        dead = true;
+    }
+
+    /** Whether this participant has quit the active session. */
+    public boolean isQuit() {
+        return quit;
+    }
+
+    /**
+     * State used by /rejoin: the player is back in the session, but starts in
+     * the DEAD state for the current round. The next round start clears
+     * DOWNED/DEAD and brings them back normally.
+     */
+    public void markRejoinedDead() {
+        quit = false;
+        downed = true;
+        dead = true;
+    }
+
+    /**
+     * Debug/admin force revive: clears QUIT/DOWNED/DEAD regardless of the
+     * normal round-start gate. Used by {@code /zombies debug revive} so a
+     * tester can self-revive after a death without waiting for the next round.
+     */
+    public boolean forceRevive() {
+        if (!quit && !downed && !dead) {
+            return false;
+        }
+        quit = false;
+        downed = false;
+        dead = false;
+        return true;
+    }
+
+    /**
      * Revives a downed player (Team Machine Full Revive or a teammate revive).
      * A DEAD player (revive window expired) is refused here; only
      * {@link #reviveAtRoundStart()} clears DEAD.
@@ -223,6 +273,9 @@ public final class GamePlayer {
      * @return {@code true} only when the player was downed/dead before the call
      */
     public boolean reviveAtRoundStart() {
+        if (quit) {
+            return false;
+        }
         if (!downed && !dead) {
             return false;
         }

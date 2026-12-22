@@ -15,6 +15,7 @@ import io.papermc.paper.registry.RegistryKey;
 import io.papermc.paper.registry.tag.TagKey;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.key.Key;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -138,7 +139,12 @@ public final class WeaponItemFactory {
         if (meta == null) {
             return item;
         }
-        meta.displayName(Component.text(TextNames.weapon(type, lang), NamedTextColor.GOLD));
+        // 2026-12-22 user: all gun item display names are upright, bold, gold;
+        // the two melee forms (Knife / Puncher) are upright, bold, green.
+        final NamedTextColor nameColor = type.isMelee() ? NamedTextColor.GREEN : NamedTextColor.GOLD;
+        meta.displayName(Component.text(TextNames.weapon(type, lang), nameColor)
+                .decoration(TextDecoration.BOLD, true)
+                .decoration(TextDecoration.ITALIC, false));
         meta.lore(lore(type, lang));
         // Magazine ammo is rendered as the item stack count on the hotbar
         // (Flamethrower 50, Rainbow III 42, ...). Vanilla tools normally cap

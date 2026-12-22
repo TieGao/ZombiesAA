@@ -23,7 +23,7 @@ import java.util.List;
  *       {@code Vxz = 0.4} blocks/tick
  *       ({@link StrengthRules#IRON_GOLEM_KNOCKBACK_Y} /
  *       {@link StrengthRules#IRON_GOLEM_KNOCKBACK_XZ}). Aggro 16 blocks,
- *       melee reach 2.2 blocks, attack CD 1.5 s (constants in
+ *       melee reach 2.0 blocks, attack CD 1.5 s (constants in
  *       {@code ZombieManager}). The old 1.45 horizontal / 0.65 vertical
  *       design is superseded and never used.</li>
  *   <li><b>Iron Golem Strength source</b> — user-authoritative 18-row
@@ -244,3 +244,4 @@ public final class HeavyMobRules {
         return dx * dx + dy * dy + dz * dz <= range * range;
     }
 }
+

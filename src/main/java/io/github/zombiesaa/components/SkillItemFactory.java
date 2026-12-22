@@ -5,6 +5,7 @@ import io.github.zombiesaa.i18n.TextLang;
 import io.github.zombiesaa.i18n.TextNames;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.inventory.ItemFlag;
@@ -53,8 +54,9 @@ public final class SkillItemFactory {
             return item;
         }
         final String skillName = TextNames.skill(type, lang);
+        // 2026-12-22 user: both skill item display names are cyan (aqua).
         meta.displayName(Component.text(zh ? skillName + "技能" : skillName + " Skill",
-                NamedTextColor.AQUA));
+                NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false));
         meta.lore(ItemLore.plain(List.of(
                 Component.text(zh
                         ? (type == SkillType.HEAL

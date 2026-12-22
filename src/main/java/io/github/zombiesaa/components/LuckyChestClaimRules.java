@@ -238,6 +238,20 @@ public final class LuckyChestClaimRules {
             return -1;
         }
 
+        /**
+         * 2026-12-22 slot rule: a held empty gun slot wins over the lowest
+         * empty slot; otherwise the normal lowest-first search applies.
+         */
+        public int firstEmptyGunSlotPreferHeld() {
+            if (HotbarLayout.isGunSlot(heldSlot) && heldWeapon == null) {
+                final int index = heldSlot - HotbarLayout.FIRST_GUN_SLOT;
+                if (index >= 0 && index < gunSlots.size() && gunSlots.get(index) == null) {
+                    return index;
+                }
+            }
+            return firstEmptyGunSlot();
+        }
+
         /** Whether the held slot is a gun slot and holds a firearm. */
         public boolean holdingGun() {
             return HotbarLayout.isGunSlot(heldSlot) && heldWeapon != null && heldWeapon.isFirearm();
@@ -412,7 +426,7 @@ public final class LuckyChestClaimRules {
         if (inventory.ownsWeapon(type)) {
             return new ClaimDecision(ClaimOutcome.CLAIM_REFILL, -1);
         }
-        final int empty = inventory.firstEmptyGunSlot();
+        final int empty = inventory.firstEmptyGunSlotPreferHeld();
         if (empty >= 0) {
             return new ClaimDecision(ClaimOutcome.CLAIM_EMPTY_SLOT, HotbarLayout.FIRST_GUN_SLOT + empty);
         }

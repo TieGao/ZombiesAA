@@ -336,7 +336,8 @@ public abstract class HudManager extends GameRuntimeBase {
                     // task-41: downed (still revivable) = yellow "Waiting for
                     // revive" / "等待救援"; DEAD (window expired) stays red
                     // "DEAD" / "已死亡"; alive = the gold amount row.
-                    final String status = SidebarPlayerStatus.label(zh, row.isDead(), row.isDowned());
+                    final String status = SidebarPlayerStatus.label(zh, row.isDead(), row.isDowned(),
+                            row.isQuit());
                     if (status != null) {
                         lines.add("\u00a7f" + row.getName() + ": " + status);
                     } else {
