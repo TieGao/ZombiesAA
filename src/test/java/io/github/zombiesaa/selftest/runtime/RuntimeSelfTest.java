@@ -1923,19 +1923,18 @@ public final class RuntimeSelfTest {
                         + "," + io.github.zombiesaa.components.LuckyChestDisplayRules
                                 .averageCenterZ(luckyTriggers)
                         + " (no chest body, no spin)");
-        // 2026-12-20 user ruling: PowerUps hover two blocks above the collision
-        // surface with a separate title line 0.8 blocks above the item, not a
-        // ground drop. Pure geometry / proximity assertions only.
-        check(lines, counts, "powerup.display.two_block_hover",
-                Math.abs(PowerUpDisplayRules.itemY(70.0) - 72.0) < 1e-9
-                        && Math.abs(PowerUpDisplayRules.titleY(70.0) - 72.8) < 1e-9
+        // 2026-12-22 user ruling: PowerUps spawn on the ground (not floating in
+        // the sky), with a separate title line 0.8 blocks above the item.
+        check(lines, counts, "powerup.display.ground_rest",
+                Math.abs(PowerUpDisplayRules.itemY(70.0) - 70.25) < 1e-9
+                        && Math.abs(PowerUpDisplayRules.titleY(70.0) - 71.05) < 1e-9
                         && Math.abs(PowerUpDisplayRules.TITLE_ABOVE_ITEM - 0.8) < 1e-9,
                 "itemY(70)=" + PowerUpDisplayRules.itemY(70.0)
                         + " titleY(70)=" + PowerUpDisplayRules.titleY(70.0));
         check(lines, counts, "powerup.display.pickup_range",
-                PowerUpDisplayRules.isWithinPickupRange(0.0, 72.0, 0.0, 0.0, 70.0, 0.0)
-                        && !PowerUpDisplayRules.isWithinPickupRange(0.0, 72.0, 0.0, 2.0, 70.0, 0.0),
-                "player 2.0 below the item allowed; horizontal 2.0 blocks rejected");
+                PowerUpDisplayRules.isWithinPickupRange(0.0, 70.25, 0.0, 0.0, 70.0, 0.0)
+                        && !PowerUpDisplayRules.isWithinPickupRange(0.0, 70.25, 0.0, 2.0, 70.0, 0.0),
+                "player on the floor can claim the ground-level item; horizontal 2.0 blocks rejected");
 
         // ---- 2026-12-20 15:0x batch: Lucky Chest merged display layout --------
         // The chest now reuses MapRuntime's static name/price marker lines and
@@ -2877,16 +2876,16 @@ public final class RuntimeSelfTest {
                         + "boss rounds empty");
 
         final boolean p52HoverOk =
-                io.github.zombiesaa.components.PowerUpHoverRules.hoverItemY(72.0, 72.0, true) == 74.0
-                        && io.github.zombiesaa.components.PowerUpHoverRules.hoverItemY(72.0, 1.0, true) == 74.0
-                        && io.github.zombiesaa.components.PowerUpHoverRules.hoverItemY(72.0, 1.0, true) != 3.0
+                io.github.zombiesaa.components.PowerUpHoverRules.hoverItemY(72.0, 72.0, true) == 72.25
+                        && io.github.zombiesaa.components.PowerUpHoverRules.hoverItemY(72.0, 1.0, true) == 72.25
+                        && io.github.zombiesaa.components.PowerUpHoverRules.hoverItemY(72.0, 1.0, true) != 1.25
                         && io.github.zombiesaa.components.PowerUpHoverRules.acceptableSurface(72.0, 72.0)
                         && !io.github.zombiesaa.components.PowerUpHoverRules.acceptableSurface(72.0, 1.0)
-                        && io.github.zombiesaa.components.PowerUpHoverRules.lowestScanY(72.0, -64) == 64
+                        && io.github.zombiesaa.components.PowerUpHoverRules.lowestScanY(72.0, -64) == 8
                         && io.github.zombiesaa.components.PowerUpHoverRules.footprintOffsets().size() == 9;
         check(lines, counts, "powerup.task52.hover_block_y_fix", p52HoverOk,
-                "world top = blockY + local box maxY (71+1.0=72 -> item 74.0); raw local 1.0 -> 74.0 not 3.0; "
-                        + "bounded scan y>=64; 9-sample footprint");
+                "world top = blockY + local box maxY (71+1.0=72 -> item 72.25); raw local 1.0 -> 72.25 not 3.0; "
+                        + "bounded scan y>=8; 9-sample footprint");
 
         boolean p52FacadeOk;
         try {

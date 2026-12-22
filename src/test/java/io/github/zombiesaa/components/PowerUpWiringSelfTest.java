@@ -211,9 +211,9 @@ public final class PowerUpWiringSelfTest {
                 "M4Runtime still forwards EntityPickupItemEvent to the defensive power-up handler");
         check(pdr.contains("public static final int VANILLA_NEVER_PICKUP_DELAY = 32_767;"),
                 "PowerUpDisplayRules: VANILLA_NEVER_PICKUP_DELAY = 32767");
-        check(pdr.contains("public static final double ITEM_HOVER_ABOVE_FLOOR = 2.0;")
-                        && pdr.contains("public static final double TITLE_ABOVE_ITEM = 0.8;"),
-                "PowerUpDisplayRules: hover height (2.0) and title offset (0.8) unchanged");
+        check(pdr.contains("public static final double ITEM_HOVER_ABOVE_FLOOR = 0.25;")
+                && pdr.contains("public static final double TITLE_ABOVE_ITEM = 0.8;"),
+                "PowerUpDisplayRules: ground rest height (0.25) and title offset (0.8)");
         check(pus.contains("final Location hoverLoc = hoverLocation(dropLoc);"),
                 "task-23: hoverLocation (itemY = floor top + 2) still feeds the Item spawn location");
 

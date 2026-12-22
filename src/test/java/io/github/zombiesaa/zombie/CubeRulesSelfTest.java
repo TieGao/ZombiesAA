@@ -296,6 +296,14 @@ public final class CubeRulesSelfTest {
         eq(150.0, CubeSplitRules.growthHealth(ZombieKind.BLOB, 8), "Slime Size 8 HP 150");
         eq(50.0, CubeSplitRules.growthHealth(ZombieKind.MAGMA_BLOB, 0), "Magma Size 0 HP 50");
         eq(250.0, CubeSplitRules.growthHealth(ZombieKind.MAGMA_BLOB, 9), "Magma Size 9 HP 250");
+        eq(90.0, CubeSplitRules.healthAfterGrowth(50.0, 100.0, 140.0),
+                "growth keeps missing HP: 50/100 + 40 max -> 90/140");
+        eq(140.0, CubeSplitRules.healthAfterGrowth(100.0, 100.0, 140.0),
+                "growth caps at the new max");
+        eq(10.0, CubeSplitRules.healthAfterGrowth(10.0, 100.0, 80.0),
+                "a shrinking max does not heal");
+        eq(0.0, CubeSplitRules.healthAfterGrowth(Double.NaN, 100.0, 140.0),
+                "non-finite growth health is rejected");
         eq(150.0, CubeSplitRules.growthHealth(ZombieKind.BLOB, 99), "Slime oversize HP clamps to 150");
         eq(250.0, CubeSplitRules.growthHealth(ZombieKind.MAGMA_BLOB, 99), "Magma oversize HP clamps to 250");
         eq(0.0, CubeSplitRules.growthDefensePoints(ZombieKind.BLOB, 0), "Slime Size 0 defense 0");
@@ -381,18 +389,22 @@ public final class CubeRulesSelfTest {
         check(!UfoDropRules.isAirdropKind(ZombieKind.ALIEN), "Alien is not itself an always-airdrop kind");
         check(UfoDropRules.shouldAirdrop(10, 0, ZombieKind.ALIEN),
                 "R10 wave0 ordinary Alien is dropped from the UFO");
-        check(UfoDropRules.shouldAirdrop(10, 0, ZombieKind.GIANT_DIAMOND)
+        check(!UfoDropRules.shouldAirdrop(10, 0, ZombieKind.GIANT_DIAMOND)
                         && UfoDropRules.shouldAirdrop(10, 0, ZombieKind.WORM_ZOMBIE)
-                        && UfoDropRules.shouldAirdrop(10, 0, ZombieKind.BLOB),
-                "whole R10+ wave0 composition is airdropped using existing wave counts");
+                        && !UfoDropRules.shouldAirdrop(10, 0, ZombieKind.BLOB),
+                "2026-12-22: Giants/cubes use fixed points; ordinary wave0 mobs still airdrop");
         check(!UfoDropRules.shouldAirdrop(10, 1, ZombieKind.ALIEN)
                         && !UfoDropRules.shouldAirdrop(9, 0, ZombieKind.ALIEN),
                 "later waves and R<10 ordinary kinds spawn normally");
         check(!UfoDropRules.shouldAirdrop(18, 0, ZombieKind.GHAST)
                         && !UfoDropRules.shouldAirdrop(25, 0, ZombieKind.MEGA_BLOB)
                         && !UfoDropRules.shouldAirdrop(35, 0, ZombieKind.MEGA_MAGMA)
-                        && !UfoDropRules.shouldAirdrop(101, 0, ZombieKind.WORLD_ENDER),
-                "stationary/fixed-spawn kinds keep existing paths (Ghast / Mega kings / R101 World Ender)");
+                        && !UfoDropRules.shouldAirdrop(101, 0, ZombieKind.WORLD_ENDER)
+                        && !UfoDropRules.shouldAirdrop(10, 0, ZombieKind.GIANT)
+                        && !UfoDropRules.shouldAirdrop(10, 0, ZombieKind.GIANT_IRON)
+                        && !UfoDropRules.shouldAirdrop(10, 0, ZombieKind.RAINBOW_GIANT)
+                        && !UfoDropRules.shouldAirdrop(10, 0, ZombieKind.MAGMA_BLOB),
+                "fixed-spawn kinds keep existing paths (Ghast / Mega / World Ender / Giants / cubes)");
         check(UfoDropRules.shouldAirdrop(10, 0, ZombieKind.SENTINEL)
                         && UfoDropRules.shouldAirdrop(10, 3, ZombieKind.SENTINEL)
                         && UfoDropRules.shouldAirdrop(30, 2, ZombieKind.SENTINEL),

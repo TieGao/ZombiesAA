@@ -400,6 +400,27 @@ public final class CubeSplitRules {
     }
 
     /**
+     * 2026-12-22 user rule: growing must not refill a magma cube's missing
+     * health. New current HP = current HP + the max-HP gained by the growth
+     * step, capped at the new max. This is deliberately applied to both cube
+     * families (the same pure formula is harmless for slimes and pins the
+     * behavior in one place).
+     *
+     * @param currentHealth health before the size change
+     * @param oldMax        max health before the size change
+     * @param newMax        max health after the size change
+     */
+    public static double healthAfterGrowth(final double currentHealth, final double oldMax,
+                                           final double newMax) {
+        if (!Double.isFinite(currentHealth) || !Double.isFinite(oldMax) || !Double.isFinite(newMax)
+                || newMax <= 0.0) {
+            return 0.0;
+        }
+        final double gained = Math.max(0.0, newMax - oldMax);
+        return Math.max(0.0, Math.min(newMax, currentHealth + gained));
+    }
+
+    /**
      * Defence points at a growth stage (task-37): Slime Blob 0 at every size;
      * Magma Blob 3 at Size 0 plus 3 per size → 30 at Size 9
      * ({@code 3 + 3 × Size}). Runtime writes this to the ARMOR attribute so the

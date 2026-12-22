@@ -3,9 +3,9 @@ package io.github.zombiesaa.components;
 /**
  * Pure-JDK geometry / pickup rules for the power-up hover drop.
  *
- * <p>2026-12-20 user ruling: a PowerUp hovers a fixed <b>two blocks</b> above
- * the collision surface, with its title as a separate floating line just above
- * the item. 2026-12-21 task-23: the main item is a real dropped
+ * <p>2026-12-22 user ruling: PowerUps must spawn on the ground (not float in
+ * the sky). The item rests just above the collision surface, with its title as
+ * a separate floating line just above the item. 2026-12-21 task-23: the main item is a real dropped
  * {@code Item} entity (naturally rotating / bobbing dropped-item render), not a
  * static {@code ItemDisplay}; gravity/velocity are off so it stays at this
  * height, and the runtime ({@link PowerUpService}) pairs it with a
@@ -14,8 +14,8 @@ package io.github.zombiesaa.components;
  * running Paper server.</p>
  *
  * <p>Vertical layout for a floor whose collision top is {@code y}: item centre
- * {@code y + 2.0}, title {@code y + 2.8} (0.8 blocks above the item, inside the
- * requested 0.6–1.0 range).</p>
+ * {@code y + 0.25} (a dropped-item rests on the floor), title {@code y + 1.05}
+ * (0.8 blocks above the item).</p>
  *
  * <p>Pickup is a per-HUD-tick proximity test ({@link #isWithinPickupRange}).
  * The dropped Item's pickup delay is pinned to
@@ -24,12 +24,12 @@ package io.github.zombiesaa.components;
  * {@code canMobPickup=false}), so only eligible session participants claimed
  * by the service's sweep can take it — no vanilla auto-attract, no lobby
  * visitor / mob stealing, no double pickup. The vertical bounds mimic vanilla
- * item pickup reach: a player standing on the floor below a 2-block-high drop
- * can still claim it.</p>
+ * item pickup reach: a player standing on the floor beside/under the
+ * ground-level drop can claim it.</p>
  */
 public final class PowerUpDisplayRules {
-    /** [remake] §1: the item hovers two blocks above the collision surface. */
-    public static final double ITEM_HOVER_ABOVE_FLOOR = 2.0;
+    /** 2026-12-22: dropped item rests on the collision surface (0.25 = item half-height). */
+    public static final double ITEM_HOVER_ABOVE_FLOOR = 0.25;
 
     /**
      * Vanilla "never auto-pickup" pickup delay for the dropped power-up

@@ -531,8 +531,8 @@ public final class PowerUpDropSelfTest {
                 "carpet top 72.0625 (inside the tolerance) is acceptable");
         check(PowerUpHoverRules.acceptableSurface(72.0, 72.6), "tolerance upper boundary 72.6 is inclusive");
         check(!PowerUpHoverRules.acceptableSurface(72.0, 72.61), "surface above the tolerance is rejected");
-        check(PowerUpHoverRules.acceptableSurface(72.0, 64.0), "max-drop lower boundary 64.0 is inclusive");
-        check(!PowerUpHoverRules.acceptableSurface(72.0, 63.99), "surface below MAX_FLOOR_DISTANCE is rejected");
+        check(PowerUpHoverRules.acceptableSurface(72.0, 8.0), "max-drop lower boundary 8.0 is inclusive");
+        check(!PowerUpHoverRules.acceptableSurface(72.0, 7.99), "surface below MAX_FLOOR_DISTANCE is rejected");
         check(!PowerUpHoverRules.acceptableSurface(72.0, 1.0),
                 "world-bottom floor top 1.0 is NOT acceptable for an origin at y=72");
         check(!PowerUpHoverRules.acceptableSurface(72.0, Double.NaN), "NaN surface is rejected");
@@ -549,42 +549,43 @@ public final class PowerUpDropSelfTest {
         eq(72.0, PowerUpHoverRules.selectFloorTop(72.0, 72.0, false),
                 "selectFloorTop falls back to origin Y when no surface was found");
 
-        eq(74.0, PowerUpHoverRules.hoverItemY(72.0, 72.0, true), "normal floor -> item hovers at 74.0");
-        eq(74.0, PowerUpHoverRules.hoverItemY(72.0, 72.0, false),
-                "no surface found -> item hovers at itemY(origin=72) = 74.0");
-        eq(74.0, PowerUpHoverRules.hoverItemY(72.0, 1.0, true),
-                "the old world-bottom result (top 1.0) is ignored -> 74.0");
+        eq(72.25, PowerUpHoverRules.hoverItemY(72.0, 72.0, true),
+                "normal floor -> item rests at 72.25 (ground)");
+        eq(72.25, PowerUpHoverRules.hoverItemY(72.0, 72.0, false),
+                "no surface found -> item rests at itemY(origin=72) = 72.25");
+        eq(72.25, PowerUpHoverRules.hoverItemY(72.0, 1.0, true),
+                "the old world-bottom result (top 1.0) is ignored -> 72.25");
         // Root cause of the RCON y=3.0: Block#getCollisionShape() returns
         // block-relative boxes, so the old scan's box.getMaxY() = 1.0 became
         // itemY(1.0) = 3.0 for every full floor block. The runtime fix adds the
         // block Y before these world-space rules (block y=71 + 1.0 = 72.0).
-        eq(3.0, PowerUpDisplayRules.itemY(1.0),
-                "documents the old anomaly: raw local box top 1.0 -> itemY(1.0) = 3.0 (RCON y=3.0)");
-        eq(74.0, PowerUpHoverRules.hoverItemY(72.0, 1.0, true),
-                "the raw local top 1.0 is not a world-space floor top -> ignored -> 74.0");
-        eq(74.0, PowerUpHoverRules.hoverItemY(72.0, 72.0, true),
-                "with the block Y added (71 + 1.0 = 72.0) a full floor block -> 74.0");
-        check(PowerUpHoverRules.hoverItemY(72.0, 1.0, true) != 3.0,
-                "fixed hover never lands at the RCON-observed y=3.0");
-        eq(74.0, PowerUpHoverRules.hoverItemY(75.0, 72.0, true),
-                "mid-air death at y=75 anchors on the floor top 72 -> 74.0");
-        eq(74.0625, PowerUpHoverRules.hoverItemY(72.0625, 72.0625, true),
-                "carpet floor top 72.0625 -> 74.0625");
-        eq(97.0, PowerUpHoverRules.hoverItemY(95.0, 95.0, true), "higher floor y=95 -> 97.0");
-        eq(62.0, PowerUpHoverRules.hoverItemY(60.0, 60.0, false),
-                "death over a void at y=60 anchors at the death spot -> 62.0 (not world bottom)");
-        eq(74.0, PowerUpHoverRules.hoverItemY(72.0, 80.0, true),
-                "a surface above the tolerance is ignored -> itemY(origin) = 74.0");
+        eq(1.25, PowerUpDisplayRules.itemY(1.0),
+                "old raw local box top 1.0 now gives itemY(1.0) = 1.25, not the old 3.0");
+        eq(72.25, PowerUpHoverRules.hoverItemY(72.0, 1.0, true),
+                "the raw local top 1.0 is not a world-space floor top -> ignored -> 72.25");
+        eq(72.25, PowerUpHoverRules.hoverItemY(72.0, 72.0, true),
+                "with the block Y added (71 + 1.0 = 72.0) a full floor block -> 72.25");
+        check(PowerUpHoverRules.hoverItemY(72.0, 1.0, true) != 1.25,
+                "a rejected raw top never produces the old y=3.0 anomaly");
+        eq(72.25, PowerUpHoverRules.hoverItemY(75.0, 72.0, true),
+                "mid-air death at y=75 anchors on the floor top 72 -> 72.25");
+        eq(72.3125, PowerUpHoverRules.hoverItemY(72.0625, 72.0625, true),
+                "carpet floor top 72.0625 -> 72.3125");
+        eq(95.25, PowerUpHoverRules.hoverItemY(95.0, 95.0, true), "higher floor y=95 -> 95.25");
+        eq(60.25, PowerUpHoverRules.hoverItemY(60.0, 60.0, false),
+                "death over a void at y=60 anchors at the death spot -> 60.25 (not world bottom)");
+        eq(72.25, PowerUpHoverRules.hoverItemY(72.0, 80.0, true),
+                "a surface above the tolerance is ignored -> itemY(origin) = 72.25");
 
         // --- bounded downward scan window ---
-        eq(64, PowerUpHoverRules.lowestScanY(72.0, -64), "scan window for y=72 in a min -64 world starts at 64");
-        eq(67, PowerUpHoverRules.lowestScanY(75.5, -64), "scan window for y=75.5 starts at 67");
-        eq(-8, PowerUpHoverRules.lowestScanY(0.0, -64), "scan window for y=0 is -8 (bounded, not world bottom)");
+        eq(8, PowerUpHoverRules.lowestScanY(72.0, -64), "scan window for y=72 in a min -64 world starts at 8");
+        eq(11, PowerUpHoverRules.lowestScanY(75.5, -64), "scan window for y=75.5 starts at 11");
+        eq(-64, PowerUpHoverRules.lowestScanY(0.0, -64), "scan window for y=0 reaches world min");
         eq(-64, PowerUpHoverRules.lowestScanY(-60.0, -64), "scan window clamps to the world min height");
-        check(PowerUpHoverRules.lowestScanY(72.0, -64) >= 64,
+        check(PowerUpHoverRules.lowestScanY(72.0, -64) >= 8,
                 "y=72 scan never descends to the world-bottom floor (1)");
-        check(PowerUpHoverRules.MAX_FLOOR_DISTANCE > 0.0 && PowerUpHoverRules.MAX_FLOOR_DISTANCE < 16.0,
-                "MAX_FLOOR_DISTANCE is a small positive bound");
+        check(PowerUpHoverRules.MAX_FLOOR_DISTANCE >= 32.0 && PowerUpHoverRules.MAX_FLOOR_DISTANCE <= 128.0,
+                "MAX_FLOOR_DISTANCE covers dome-height deaths but stays bounded");
     }
 
     // ------------------------------------------------------------------
@@ -617,29 +618,28 @@ public final class PowerUpDropSelfTest {
         check(PowerUpDisplayRules.VANILLA_NEVER_PICKUP_DELAY > 0,
                 "task-23: the never-pickup delay is a positive pickup-blocking value");
 
-        eq(2.0, PowerUpDisplayRules.ITEM_HOVER_ABOVE_FLOOR,
-                "task-23: the dropped Item keeps the 2-block hover height above the floor top");
-        check(Math.abs(PowerUpDisplayRules.itemY(72.0) - 74.0) < 1e-9,
-                "task-23: floor top 72 -> Item spawn Y 74.0 (same as the ItemDisplay hover fix)");
-        check(Math.abs(PowerUpDisplayRules.titleY(72.0) - 74.8) < 1e-9,
-                "task-23: the kept floating TextDisplay title stays at item + 0.8 = 74.8");
-        check(Math.abs(PowerUpHoverRules.hoverItemY(72.0, 72.0, true) - 74.0) < 1e-9,
-                "task-23: hoverLocation result 74.0 feeds the Item spawn directly");
-        check(Math.abs(PowerUpHoverRules.hoverItemY(72.0, 1.0, true) - 74.0) < 1e-9,
-                "task-23: the block-Y fix still yields 74.0 (never the old 3.0)");
+        eq(0.25, PowerUpDisplayRules.ITEM_HOVER_ABOVE_FLOOR,
+                "2026-12-22: the dropped Item rests 0.25 blocks above the floor top");
+        check(Math.abs(PowerUpDisplayRules.itemY(72.0) - 72.25) < 1e-9,
+                "floor top 72 -> Item spawn Y 72.25 (on the ground)");
+        check(Math.abs(PowerUpDisplayRules.titleY(72.0) - 73.05) < 1e-9,
+                "floating TextDisplay title stays at item + 0.8 = 73.05");
+        check(Math.abs(PowerUpHoverRules.hoverItemY(72.0, 72.0, true) - 72.25) < 1e-9,
+                "hoverLocation result 72.25 feeds the Item spawn directly");
+        check(Math.abs(PowerUpHoverRules.hoverItemY(72.0, 1.0, true) - 72.25) < 1e-9,
+                "the block-Y fix still yields 72.25 (never the old y=3.0)");
 
-        // Player standing on the floor below a floor-top-72 Item at y=74.0:
-        // dy = +2.0 <= PICKUP_RANGE_ABOVE (2.4) -> claimable by the sweep.
-        check(PowerUpDisplayRules.isWithinPickupRange(0.5, 74.0, 0.5, 0.5, 72.0, 0.5),
-                "task-23: a player standing below the 2-block-high dropped Item can still claim it");
-        check(PowerUpDisplayRules.isWithinPickupRange(0.0, 74.0, 0.0, 1.7, 72.0, 0.0),
+        // Player standing on the floor below a ground-level Item at y=72.25.
+        check(PowerUpDisplayRules.isWithinPickupRange(0.5, 72.25, 0.5, 0.5, 72.0, 0.5),
+                "a player standing on the floor can claim the ground-level drop");
+        check(PowerUpDisplayRules.isWithinPickupRange(0.0, 72.25, 0.0, 1.7, 72.0, 0.0),
                 "task-23: horizontal 1.7 blocks (inside the 1.75 radius) is claimable");
-        check(!PowerUpDisplayRules.isWithinPickupRange(0.0, 74.0, 0.0, 1.8, 72.0, 0.0),
+        check(!PowerUpDisplayRules.isWithinPickupRange(0.0, 72.25, 0.0, 1.8, 72.0, 0.0),
                 "task-23: horizontal 1.8 blocks (outside the 1.75 radius) is rejected");
-        check(!PowerUpDisplayRules.isWithinPickupRange(0.0, 74.0, 0.0, 0.0, 71.0, 0.0),
-                "task-23: a player 3 blocks below the Item is outside the pickup reach");
-        check(!PowerUpDisplayRules.isWithinPickupRange(0.0, 74.0, 0.0, 0.0, 75.0, 0.0),
-                "task-23: a player above the Item beyond PICKUP_RANGE_BELOW is outside the pickup reach");
+        check(!PowerUpDisplayRules.isWithinPickupRange(0.0, 72.25, 0.0, 0.0, 69.0, 0.0),
+                "a player far below the ground-level item is outside the pickup reach");
+        check(!PowerUpDisplayRules.isWithinPickupRange(0.0, 72.25, 0.0, 0.0, 75.0, 0.0),
+                "a player above the item beyond pickup reach is outside the pickup reach");
         eq(1.75, PowerUpDisplayRules.PICKUP_RADIUS_XZ,
                 "task-23: the manual proximity pickup radius is unchanged (1.75)");
         eq(2.4, PowerUpDisplayRules.PICKUP_RANGE_ABOVE,

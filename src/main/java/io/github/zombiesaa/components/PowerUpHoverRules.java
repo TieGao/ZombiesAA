@@ -42,8 +42,13 @@ public final class PowerUpHoverRules {
     /** Horizontal footprint sampled around the drop point (entity half-width, blocks). */
     public static final double FOOTPRINT_HALF_WIDTH = 0.3;
 
-    /** Never chase a floor more than this many blocks below the drop origin. */
-    public static final double MAX_FLOOR_DISTANCE = 8.0;
+    /**
+     * Never chase a floor more than this many blocks below the drop origin.
+     * 2026-12-22: widened from 8 to 64 so a mid-air kill (e.g. a UFO/dome
+     * height y≈101) still anchors to the arena floor at y≈72 instead of
+     * leaving the drop in the sky.
+     */
+    public static final double MAX_FLOOR_DISTANCE = 64.0;
 
     /** Collision tops up to this far above the origin are accepted (slabs / carpets). */
     public static final double SURFACE_TOLERANCE = 0.6;

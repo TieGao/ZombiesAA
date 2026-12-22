@@ -937,12 +937,26 @@ public abstract class ZombieManager extends MapRuntime {
         // Mega Blob/Mega Magma) are STREET spawns too; they never spawn inside a
         // window. That is also the real fix for the "slime on the roof" report:
         // a street spawn is open air and can never climb through a window roof.
-        if (isStreetSpawnKind(kind) && !activeMap.giantSpawnPoints().isEmpty()) {
+        if (isGiantKind(kind) && !activeMap.giantSpawnPoints().isEmpty()) {
             // Task-36: only the four Giant kinds need the 3.6 x 10.8 hitbox
-            // clearance; Iron Golem and cube street points keep the column check.
-            final Location giantLocation = pickGiantSpawnLocation(isGiantKind(kind));
-            if (giantLocation != null) {
-                location = giantLocation;
+            // clearance. 2026-12-22: Giants are fixed-point only (no UFO
+            // airdrop); if the three fixed neighborhoods are all blocked we
+            // skip the spawn rather than wedging a Giant at a window point.
+            final Location giantLocation = pickGiantSpawnLocation(true);
+            if (giantLocation == null) {
+                plugin.getLogger().warning("[giant] fixed-point spawn unavailable; "
+                        + "discarding this " + kind.id() + " spawn instead of using a window");
+                session.discardRemainingZombie();
+                return;
+            }
+            location = giantLocation;
+        } else if (isStreetSpawnKind(kind) && !activeMap.giantSpawnPoints().isEmpty()) {
+            // Iron Golem / cube street spawns keep the old column-only pick; the
+            // following cube-specific branch replaces it with a size-validated
+            // column.
+            final Location streetLocation = pickGiantSpawnLocation(false);
+            if (streetLocation != null) {
+                location = streetLocation;
             }
         }
         // Ghasts are street spawns as well: 8 fixed points on the R=8 ring around
@@ -1139,10 +1153,18 @@ public abstract class ZombieManager extends MapRuntime {
         }
         final ThreadLocalRandom rnd = ThreadLocalRandom.current();
         Location columnFallback = null;
-        for (int attempt = 0; attempt < 16; attempt++) {
-            final io.github.zombiesaa.map.SpawnPos g = pts.get(rnd.nextInt(pts.size()));
-            final int x = (int) Math.floor(g.x()) + rnd.nextInt(3) - 1;
-            final int z = (int) Math.floor(g.z()) + rnd.nextInt(3) - 1;
+        // Try every configured fixed point exactly first, then a few jittered
+        // attempts around each. Giants MUST keep these three fixed street
+        // points (2026-12-22 user: no UFO airdrop); the wider retry below only
+        // searches the neighbourhood of those same points, it never invents a
+        // fourth spawn point.
+        for (int attempt = 0; attempt < pts.size() * 8; attempt++) {
+            final io.github.zombiesaa.map.SpawnPos g = pts.get(attempt % pts.size());
+            final boolean exact = attempt < pts.size();
+            final int jitterX = exact ? 0 : rnd.nextInt(3) - 1;
+            final int jitterZ = exact ? 0 : rnd.nextInt(3) - 1;
+            final int x = (int) Math.floor(g.x()) + jitterX;
+            final int z = (int) Math.floor(g.z()) + jitterZ;
             int y = (int) Math.floor(g.y());
             for (int k = 0; k < 4; k++, y++) {
                 final Block feet = activeWorld.getBlockAt(x, y, z);
@@ -1154,17 +1176,44 @@ public abstract class ZombieManager extends MapRuntime {
                     if (!requireGiantClearance || giantSpawnColumnClear(x + 0.5, y, z + 0.5)) {
                         return candidate;
                     }
-                    if (columnFallback == null) {
+                    if (!requireGiantClearance && columnFallback == null) {
                         columnFallback = candidate;
                     }
                 }
             }
         }
-        if (columnFallback != null && requireGiantClearance) {
-            plugin.getLogger().warning("[giant] no 3.6x10.8-clear street column among the Giant "
-                    + "spawn candidates; using the first column-only candidate " + columnFallback);
+        if (!requireGiantClearance) {
+            return columnFallback;
         }
-        return columnFallback;
+        // Last local-only search: a 5x5 footprint around each configured point,
+        // still "fixed point" spawning. This is the targeted fix for the one
+        // plaza point whose ±1 jitter columns sat against the east window
+        // barrier; never fall back to a column-only (wedge-prone) candidate.
+        for (final io.github.zombiesaa.map.SpawnPos g : pts) {
+            final int baseX = (int) Math.floor(g.x());
+            final int baseZ = (int) Math.floor(g.z());
+            final int baseY = (int) Math.floor(g.y());
+            for (int dx = -2; dx <= 2; dx++) {
+                for (int dz = -2; dz <= 2; dz++) {
+                    for (int dy = 0; dy < 4; dy++) {
+                        final int x = baseX + dx;
+                        final int z = baseZ + dz;
+                        final int y = baseY + dy;
+                        final Block feet = activeWorld.getBlockAt(x, y, z);
+                        final Block head = activeWorld.getBlockAt(x, y + 1, z);
+                        final Block below = activeWorld.getBlockAt(x, y - 1, z);
+                        if (feet.getType().isAir() && head.getType().isAir()
+                                && !below.getType().isAir() && below.getType().isSolid()
+                                && giantSpawnColumnClear(x + 0.5, y, z + 0.5)) {
+                            return new Location(activeWorld, x + 0.5, y, z + 0.5);
+                        }
+                    }
+                }
+            }
+        }
+        plugin.getLogger().warning("[giant] no 3.6x10.8-clear fixed-point column among the Giant "
+                + "spawn neighbourhoods; spawn skipped instead of wedging a Giant");
+        return null;
     }
 
     /**
@@ -2933,7 +2982,6 @@ public abstract class ZombieManager extends MapRuntime {
                 megaChainCubes.remove(id);
                 fixedMagmaCubes.remove(id);
                 chainLineageRoot.remove(id);
-                chainLineageSpawned.remove(id);
                 cubeRoofCorrected.remove(id);
                 clearRainbowVolleyState(id);
                 clearMobRangedState(id, entry.getValue().kind());
@@ -3835,7 +3883,9 @@ public abstract class ZombieManager extends MapRuntime {
         spawnWaveContext.remove(entityId);
         cubeNextGrowAt.remove(entityId);
         cubeGrowAttempts.remove(entityId);
-        chainLineageRoot.remove(entityId);
+        // Keep chainLineageRoot until splitCubeOnDeath: removing it here made
+        // every chain child its own lineage root and reset the 126-child budget
+        // (the giant-cube infinite multiplication report).
         fixedMagmaCubes.remove(entityId);
         clearRainbowVolleyState(entityId);
         clearMobRangedState(entityId, tracked.kind());
@@ -4395,7 +4445,12 @@ public abstract class ZombieManager extends MapRuntime {
                 // the air, so the jump arc is never overwritten mid-flight.
                 final UUID id = magma.getUniqueId();
                 final boolean falling = !entity.isOnGround() && velocity.getY() < -0.02;
-                if (!falling && flat.lengthSquared() > 1.0E-6
+                // 2026-12-22 gravity rewrite: only a grounded Magma Cube may
+                // start a hop. Previously a cube spawned/dropped in the air with
+                // velocity.y == 0 looked "not falling" and could hop in mid-air
+                // (this is how slimes/magma cubes ended up stuck on the UFO
+                // dome). Airborne cubes now keep their natural gravity fall.
+                if (entity.isOnGround() && !falling && flat.lengthSquared() > 1.0E-6
                         && now >= magmaNextHopAt.getOrDefault(id, 0L)) {
                     final int size = magma.getSize();
                     magmaNextHopAt.put(id, now + magmaHopIntervalMillis(size));
@@ -4424,10 +4479,16 @@ public abstract class ZombieManager extends MapRuntime {
                 final double glideSpeed = chainCube ? SLIME_WALK_SPEED
                         : CubeSplitRules.growthSpeed(kind, cube.getSize());
                 final Vector step = flat.normalize().multiply(glideSpeed);
+                // 2026-12-22 gravity rewrite: preserve gravity while gliding; if
+                // the cube is airborne but its Y velocity was clamped to 0 by a
+                // previous spawn/teleport, restore a downward velocity so it
+                // actually falls instead of hovering.
+                final double vertical = entity.isOnGround()
+                        ? velocity.getY() : Math.min(velocity.getY(), -0.08);
                 // Horizontal steering only: the vertical velocity is preserved
                 // (spawn drop / gravity) so a falling slime keeps falling
                 // smoothly instead of having its Y zeroed every tick.
-                cube.setVelocity(new Vector(step.getX(), velocity.getY(), step.getZ()));
+                cube.setVelocity(new Vector(step.getX(), vertical, step.getZ()));
                 cube.setRotation((float) Math.toDegrees(Math.atan2(-step.getX(), step.getZ())), 0.0f);
             }
             // Task-37: grown Slime Blobs also use the hitbox-widened reach so a
@@ -5283,29 +5344,15 @@ public abstract class ZombieManager extends MapRuntime {
             cubeGrowAttempts.remove(id);
             return;
         }
-        // 2026-12-19 18:2x fix: never grow into a wall. Check the NEXT size's
-        // block footprint (passable cells + a solid floor); if it does not fit,
-        // delay the growth (bounded retries) instead of suffocating. A cube
-        // stuck in a corner first tries to relocate upward to an open column.
-        final Location safe = findCubeSpace(entity.getLocation(), next);
-        if (safe == null) {
-            final int attempts = cubeGrowAttempts.merge(id, 1, Integer::sum);
-            if (CubeSpawnSafety.withinGrowRetryBudget(attempts)) {
-                cubeNextGrowAt.put(id, now + CubeSpawnSafety.GROW_RETRY_MILLIS);
-            } else {
-                // Give up growing this one (keep its current size) — it can still
-                // be killed normally; avoids an endless grow-retry loop.
-                cubeNextGrowAt.remove(id);
-                cubeGrowAttempts.remove(id);
-            }
-            return;
-        }
+        // 2026-12-22 user rule: the official server has no custom suffocation
+        // check, so growth is never delayed/blocked by a footprint scan. The
+        // cube simply grows at its current position; the old findCubeSpace +
+        // retry-budget path made blobs stop before their maximum size.
+        final double healthBefore = entity.getHealth();
+        final AttributeInstance oldMaxHealth = entity.getAttribute(Attribute.MAX_HEALTH);
+        final double oldMaxHealthValue = oldMaxHealth != null
+                ? oldMaxHealth.getBaseValue() : healthBefore;
         cubeGrowAttempts.remove(id);
-        final Location current = entity.getLocation();
-        if (current.getBlockX() != safe.getBlockX() || current.getBlockY() != safe.getBlockY()
-                || current.getBlockZ() != safe.getBlockZ()) {
-            entity.teleport(safe);
-        }
         // setSize resets vanilla size-derived stats; apply our overrides after it.
         cube.setSize(next);
         final double maxHp = CubeSplitRules.growthHealth(kind, next);
@@ -5313,7 +5360,10 @@ public abstract class ZombieManager extends MapRuntime {
         if (maxHealth != null) {
             maxHealth.setBaseValue(maxHp);
         }
-        entity.setHealth(maxHp);
+        // 2026-12-22: do NOT refill the cube. Keep missing HP and only add the
+        // HP gained by this growth step (e.g. 50/100 -> 90/140 for +40 max).
+        entity.setHealth(CubeSplitRules.healthAfterGrowth(
+                healthBefore, oldMaxHealthValue, maxHp));
         final AttributeInstance attack = entity.getAttribute(Attribute.ATTACK_DAMAGE);
         if (attack != null) {
             attack.setBaseValue(CubeSplitRules.growthAttackDamage(kind, next));
@@ -5954,7 +6004,6 @@ public abstract class ZombieManager extends MapRuntime {
         megaChainCubes.remove(zombieId);
         fixedMagmaCubes.remove(zombieId);
         chainLineageRoot.remove(zombieId);
-        chainLineageSpawned.remove(zombieId);
         removeChaglugluCarrier(zombieId);
         clearRainbowVolleyState(zombieId);
         clearMobRangedState(zombieId, tracked.kind());
