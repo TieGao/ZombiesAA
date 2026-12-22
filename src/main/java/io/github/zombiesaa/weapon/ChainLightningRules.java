@@ -1,8 +1,10 @@
 package io.github.zombiesaa.weapon;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -23,6 +25,12 @@ import java.util.UUID;
  *   <li>a target that dies is removed from the rotation immediately, so it is
  *       never hit again and the remaining hits keep cycling over the
  *       survivors; when no living target remains the chain stops;</li>
+ *   <li>2026-12-22 single-target cap: one target may receive at most
+ *       {@link #maxHitsPerTarget(WeaponType)} hits per trigger pull
+ *       (2 base Zapper / 3 Ultimate Zapper). With enough different targets the
+ *       chain still spends its full 4 / 5 hit budget; with too few targets it
+ *       stops once every survivor has reached its cap (e.g. a lone base Zapper
+ *       target takes only 2 hits);</li>
  *   <li>kills are counted once per distinct target, never once per hit.</li>
  * </ul>
  *
@@ -39,6 +47,14 @@ public final class ChainLightningRules {
     }
 
     /**
+     * Maximum hits the same unit may receive from one Zapper trigger pull:
+     * base Zapper 2, Ultimate Zapper 3 (2026-12-22 user rule).
+     */
+    public static int maxHitsPerTarget(final WeaponType type) {
+        return type != null && type.getUpgradeLevel() > 0 ? 3 : 2;
+    }
+
+    /**
      * Round-robin target rotation over a pool of chain candidates. Pool index 0
      * is the primary target, the following indices are the nearby candidates in
      * distance order. {@link #next()} hands out the next living target and
@@ -46,12 +62,20 @@ public final class ChainLightningRules {
      */
     public static final class BounceRotation {
         private final List<Integer> living = new ArrayList<>();
+        private final Map<Integer, Integer> hitsByTarget = new HashMap<>();
+        private final int maxHitsPerTarget;
         private int cursor;
 
+        /** Unlimited rotation retained for the generic task-47 rule tests. */
         public BounceRotation(final int poolSize) {
+            this(poolSize, Integer.MAX_VALUE);
+        }
+
+        public BounceRotation(final int poolSize, final int maxHitsPerTarget) {
             for (int i = 0; i < Math.max(0, poolSize); i++) {
                 living.add(i);
             }
+            this.maxHitsPerTarget = Math.max(1, maxHitsPerTarget);
         }
 
         /** Number of targets still in the rotation. */
@@ -59,17 +83,30 @@ public final class ChainLightningRules {
             return living.size();
         }
 
-        /** Next living pool index in round-robin order, or -1 when every target is gone. */
+        /**
+         * Next pool index in round-robin order that is still alive and below
+         * its per-target hit cap, or -1 when no such target remains.
+         */
         public int next() {
             if (living.isEmpty()) {
                 return -1;
             }
-            if (cursor >= living.size()) {
-                cursor = 0;
+            for (int attempts = 0; attempts < living.size(); attempts++) {
+                if (cursor >= living.size()) {
+                    cursor = 0;
+                }
+                final int index = living.get(cursor);
+                cursor++;
+                if (hitsByTarget.getOrDefault(index, 0) < maxHitsPerTarget) {
+                    return index;
+                }
             }
-            final int index = living.get(cursor);
-            cursor++;
-            return index;
+            return -1;
+        }
+
+        /** Records one delivered hit on {@code poolIndex}. */
+        public void recordHit(final int poolIndex) {
+            hitsByTarget.merge(poolIndex, 1, Integer::sum);
         }
 
         /** Removes a target that died (or otherwise stopped being hittable); unknown indices are ignored. */

@@ -875,6 +875,31 @@ public final class WeaponCatalogSelfTest {
         return sequence;
     }
 
+    private static List<Integer> cappedBounceSequence(final int poolSize, final int hits, final int cap,
+                                                       final int... diesOnFirstHit) {
+        final Set<Integer> dies = new HashSet<>();
+        for (final int index : diesOnFirstHit) {
+            dies.add(index);
+        }
+        final ChainLightningRules.BounceRotation rotation =
+                new ChainLightningRules.BounceRotation(poolSize, cap);
+        final List<Integer> sequence = new ArrayList<>();
+        final Set<Integer> removed = new HashSet<>();
+        for (int delivered = 0; delivered < hits; delivered++) {
+            final int index = rotation.next();
+            if (index < 0) {
+                break;
+            }
+            sequence.add(index);
+            if (dies.contains(index) && removed.add(index)) {
+                rotation.remove(index);
+            } else {
+                rotation.recordHit(index);
+            }
+        }
+        return sequence;
+    }
+
     private static void testChainLightningRules() {
         eq(4, ChainLightningRules.hitCount(WeaponType.ZAPPER.getSpecialTargets()),
                 "Zapper base lands 4 hits (specialTargets)");
@@ -882,10 +907,24 @@ public final class WeaponCatalogSelfTest {
                 "Ultimate Zapper lands 5 hits (specialTargets)");
         eq(1, ChainLightningRules.hitCount(0), "hitCount floors at 1 for a defensive zero");
         eq(1, ChainLightningRules.hitCount(-7), "hitCount floors at 1 for a negative value");
+        eq(2, ChainLightningRules.maxHitsPerTarget(WeaponType.ZAPPER),
+                "base Zapper per-target cap = 2 hits");
+        eq(3, ChainLightningRules.maxHitsPerTarget(WeaponType.ZAPPER_ULTIMATE),
+                "Ultimate Zapper per-target cap = 3 hits");
 
         // Enough living targets: each of the 4 / 5 different targets exactly once.
         eq(List.of(0, 1, 2, 3), bounceSequence(4, 4), "4 targets -> 4 distinct hits");
         eq(List.of(0, 1, 2, 3, 4), bounceSequence(5, 5), "5 targets -> 5 distinct hits");
+        eq(List.of(0, 0), cappedBounceSequence(1, 4, 2),
+                "lone base target is capped at 2 hits");
+        eq(List.of(0, 0, 0), cappedBounceSequence(1, 5, 3),
+                "lone Ultimate target is capped at 3 hits");
+        eq(List.of(0, 1, 0, 1), cappedBounceSequence(2, 4, 2),
+                "two targets each take 2 base hits (A B A B)");
+        eq(List.of(0, 1, 0, 1, 0), cappedBounceSequence(2, 5, 3),
+                "two targets take 3 + 2 Ultimate hits (A B A B A)");
+        eq(List.of(0, 1, 2, 0), cappedBounceSequence(3, 4, 2),
+                "three targets take base hits A B C A before the primary caps");
         // Fewer targets: keep bouncing over the living ones until hits are spent.
         eq(List.of(0), bounceSequence(1, 1), "one target, 1 hit");
         eq(List.of(0, 0, 0, 0), bounceSequence(1, 4), "single target is hit 4 times (A A A A)");

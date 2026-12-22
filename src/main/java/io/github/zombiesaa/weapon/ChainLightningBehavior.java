@@ -39,6 +39,12 @@ import java.util.UUID;
  * full hit gold; kills are counted once per distinct target. The rotation and
  * kill ledger live in pure {@link ChainLightningRules}.</p>
  *
+ * <p><b>2026-12-22 per-target cap:</b> one unit may receive at most
+ * <b>2</b> hits from a base Zapper and <b>3</b> from the Ultimate Zapper per
+ * trigger pull. Multi-target volleys keep the full 4 / 5 hit budget by
+ * spreading hits over different units; a lone unit simply stops at its cap
+ * (2 / 3 hits), instead of taking all 4 / 5 bounces.</p>
+ *
  * <p><b>2026-12-21 19:4x fix (repeated-bounce damage loss):</b> every bounce
  * of one trigger pull lands in the same tick, so after the first
  * {@code target.damage(...)} vanilla's hurt-invulnerability
@@ -115,7 +121,12 @@ public final class ChainLightningBehavior implements WeaponBehavior {
         // 2026-12-20 task-47: round-robin rotation over the living candidates
         // plus a distinct-target kill ledger (a target dying on a bounce is
         // removed from the rotation and counted once).
-        final ChainLightningRules.BounceRotation rotation = new ChainLightningRules.BounceRotation(pool.size());
+        // 2026-12-22 user rule: a single unit may absorb at most 2 (base) /
+        // 3 (Ultimate) Zapper hits per trigger pull. The total 4 / 5 hit budget
+        // is unchanged for multi-target volleys; with too few targets the
+        // rotation simply runs dry once each survivor is capped.
+        final ChainLightningRules.BounceRotation rotation = new ChainLightningRules.BounceRotation(
+                pool.size(), ChainLightningRules.maxHitsPerTarget(type));
         final ChainLightningRules.KillLedger kills = new ChainLightningRules.KillLedger();
         long totalGold = 0L;
         boolean anyInstaKill = false;
@@ -177,6 +188,7 @@ public final class ChainLightningBehavior implements WeaponBehavior {
                 rotation.remove(poolIndex);
                 kills.recordKill(target.getUniqueId());
             } else {
+                rotation.recordHit(poolIndex);
                 ctx.applyBulletEffects(target, gp, type, now);
             }
             final HitAccumulator acc = hits.computeIfAbsent(target.getUniqueId(),

@@ -562,9 +562,11 @@ public final class WeaponBehaviorSelfTest {
     }
 
     /**
-     * task-47 behaviour: Zapper always lands specialTargets hits (4 / 5),
-     * bouncing round-robin over the living candidates when fewer are in
-     * range, dropping dead targets, paying full damage + hit gold per bounce.
+     * task-47 behaviour plus the 2026-12-22 per-target cap: the Zapper tries
+     * to spend its specialTargets hit budget (4 / 5) bouncing round-robin over
+     * the living candidates, but one unit may receive at most 2 (base) / 3
+     * (Ultimate) hits per trigger pull; dead targets are dropped and full
+     * damage + hit gold are paid per delivered bounce.
      *
      * <p><b>2026-12-21 19:4x regression (user):</b> with fewer than 4 targets
      * the repeated bounces onto the same zombie lost their damage on the real
@@ -573,48 +575,49 @@ public final class WeaponBehaviorSelfTest {
      * equal hits are dropped). The fake context now models that rule
      * faithfully, and the behavior clears {@code noDamageTicks} before every
      * bounce — so these full-damage health assertions fail if that reset is
-     * ever removed (e.g. lone zombie 100 - 4x12 = 52, two targets A/B 76 each).</p>
+     * ever removed (e.g. lone zombie is capped at 2 x 12 = 24 damage, two
+     * targets A/B take 2 hits each).</p>
      */
     private static void testZapperBounceBehavior() {
         final Vector aim = new Vector(0.0, 0.0, 1.0);
 
-        // 1) Lone surviving zombie: all 4 base hits land on it.
+        // 1) Lone surviving zombie: the base per-target cap is 2 hits.
         final FakeWeaponContext soloCtx = new FakeWeaponContext(fakeWorld(), runningSession());
         final FakeZombie solo = soloCtx.spawn("Solo", 0.0, 0.0, 0.0, 0.6, 1.95, 100.0);
         fireZapper(soloCtx, WeaponType.ZAPPER, solo, aim);
-        eq(4, soloCtx.damageTargets.size(), "lone surviving zombie receives all 4 Zapper hits");
-        for (int i = 0; i < 4; i++) {
+        eq(2, soloCtx.damageTargets.size(), "lone surviving zombie is capped at 2 base Zapper hits");
+        for (int i = 0; i < 2; i++) {
             check(soloCtx.damageTargets.get(i) == solo.proxy, "single-target bounce " + i + " hits the lone zombie");
             close(12.0, soloCtx.damageAmounts.get(i), "single-target bounce " + i + " deals full 12 damage");
             close(0.0, soloCtx.damageBypasses.get(i), "non-critical bounce " + i + " bypasses no armor");
         }
-        eq(4, soloCtx.goldBaseAmounts.size(), "each of the 4 bounces pays hit gold");
+        eq(2, soloCtx.goldBaseAmounts.size(), "each of the 2 bounces pays hit gold");
         for (final long base : soloCtx.goldBaseAmounts) {
             eq(15L, base, "each bounce asks for 15 base hit gold");
         }
-        eq(List.of(60L), soloCtx.feedbackGold, "one aggregated +60 Gold line for 4 x 15");
+        eq(List.of(30L), soloCtx.feedbackGold, "one aggregated +30 Gold line for 2 x 15");
         eq(List.of(Boolean.FALSE), soloCtx.feedbackCritical, "level aim reports non-critical gold");
-        eq(4, soloCtx.bulletEffectTargets.size(), "surviving zombie receives bullet effects on every bounce");
-        eq(4, soloCtx.impacts.size(), "every bounce spawns its impact particles");
-        eq(4, soloCtx.particleLines, "every bounce draws its lightning arc");
+        eq(2, soloCtx.bulletEffectTargets.size(), "surviving zombie receives bullet effects on every bounce");
+        eq(2, soloCtx.impacts.size(), "every bounce spawns its impact particles");
+        eq(2, soloCtx.particleLines, "every bounce draws its lightning arc");
         eq(1, soloCtx.chainSounds.size(), "one Zapper discharge sound per volley");
         eqLocation(new Location(soloCtx.world, 0.0, 0.0, 0.0), soloCtx.chainSounds.get(0),
                 "discharge sound plays at the primary zombie's location");
-        close(52.0, solo.health, "4 x 12 = 48 damage leaves 52 of 100 HP");
+        close(76.0, solo.health, "2 x 12 = 24 damage leaves 76 of 100 HP");
         eq(0, soloCtx.killEvents.size(), "surviving zombie records no kill");
         eq(0, soloCtx.hurtDroppedHits,
-                "lone zombie: no same-tick bounce is dropped by hurt-invulnerability (all 4 x 12 land)");
+                "lone zombie: no same-tick bounce is dropped by hurt-invulnerability (both 12s land)");
 
-        // 1b) Lone surviving zombie, Ultimate: all 5 hits, 18 damage each.
+        // 1b) Lone surviving zombie, Ultimate: cap is 3 hits, 18 damage each.
         final FakeWeaponContext soloUltCtx = new FakeWeaponContext(fakeWorld(), runningSession());
         final FakeZombie soloUlt = soloUltCtx.spawn("SoloUlt", 0.0, 0.0, 0.0, 0.6, 1.95, 100.0);
         fireZapper(soloUltCtx, WeaponType.ZAPPER_ULTIMATE, soloUlt, aim);
-        eq(5, soloUltCtx.damageTargets.size(), "lone Ultimate Zapper target receives all 5 hits");
+        eq(3, soloUltCtx.damageTargets.size(), "lone Ultimate Zapper target is capped at 3 hits");
         for (final double amount : soloUltCtx.damageAmounts) {
             close(18.0, amount, "Ultimate bounce deals full 18 damage");
         }
-        eq(List.of(75L), soloUltCtx.feedbackGold, "Ultimate lone-target volley pays 5 x 15 = 75 gold");
-        close(10.0, soloUlt.health, "Ultimate: 100 - 5 x 18 = 10 HP");
+        eq(List.of(45L), soloUltCtx.feedbackGold, "Ultimate lone-target volley pays 3 x 15 = 45 gold");
+        close(46.0, soloUlt.health, "Ultimate: 100 - 3 x 18 = 46 HP");
 
         // 2) Single zombie dies on the second hit: dead target removed, chain stops.
         final FakeWeaponContext soloDeadCtx = new FakeWeaponContext(fakeWorld(), runningSession());
@@ -702,22 +705,23 @@ public final class WeaponBehaviorSelfTest {
         eq(1, hitsOn(fiveUltCtx, u4), "Ultimate pool reaches the 5th (farthest) target once");
         eq(List.of(75L), fiveUltCtx.feedbackGold, "5-target Ultimate volley pays 75 gold");
 
-        // 5) Death removal mid-chain: A (12 HP) dies on hit 1; B absorbs the remaining three.
+        // 5) Death removal mid-chain: A (12 HP) dies on hit 1; B absorbs the
+        // remaining base hits up to its own 2-hit cap.
         final FakeWeaponContext deathCtx = new FakeWeaponContext(fakeWorld(), runningSession());
         final FakeZombie da = deathCtx.spawn("A", 0.0, 0.0, 0.0, 0.6, 1.95, 12.0);
         final FakeZombie db = deathCtx.spawn("B", 1.0, 0.0, 0.0, 0.6, 1.95, 100.0);
         fireZapper(deathCtx, WeaponType.ZAPPER, da, aim);
-        eq(4, deathCtx.damageTargets.size(), "A dies on hit 1, B absorbs the remaining 3: still 4 hits total");
+        eq(3, deathCtx.damageTargets.size(), "A dies on hit 1, B absorbs 2 more and caps: 3 hits total");
         check(deathCtx.damageTargets.get(0) == da.proxy, "hit 1 goes to primary A");
-        check(deathCtx.damageTargets.get(1) == db.proxy && deathCtx.damageTargets.get(2) == db.proxy
-                && deathCtx.damageTargets.get(3) == db.proxy, "hits 2-4 all bounce to the only survivor B");
+        check(deathCtx.damageTargets.get(1) == db.proxy && deathCtx.damageTargets.get(2) == db.proxy,
+                "hits 2-3 bounce to the only survivor B");
         eq(1, hitsOn(deathCtx, da), "dead A is never hit again");
-        eq(3, hitsOn(deathCtx, db), "B takes 3 full hits");
+        eq(2, hitsOn(deathCtx, db), "B takes 2 full hits before its cap");
         eq(List.of(da.id), deathCtx.killEvents, "A dies once");
-        eq(List.of(60L), deathCtx.feedbackGold, "all 4 hits pay gold (4 x 15 = 60)");
-        eq(3, deathCtx.bulletEffectTargets.size(), "bullet effects only on B's 3 surviving hits");
-        close(64.0, db.health, "B: 100 - 3 x 12 = 64 HP");
-        eq(4, deathCtx.impacts.size(), "all 4 delivered hits spawn impact particles");
+        eq(List.of(45L), deathCtx.feedbackGold, "all 3 hits pay gold (3 x 15 = 45)");
+        eq(2, deathCtx.bulletEffectTargets.size(), "bullet effects only on B's 2 surviving hits");
+        close(76.0, db.health, "B: 100 - 2 x 12 = 76 HP");
+        eq(3, deathCtx.impacts.size(), "all 3 delivered hits spawn impact particles");
 
         // 6) Death after surviving one bounce (A 20 HP): A B A(dead) B.
         final FakeWeaponContext death2Ctx = new FakeWeaponContext(fakeWorld(), runningSession());
@@ -747,28 +751,28 @@ public final class WeaponBehaviorSelfTest {
         final FakeZombie fp = farCtx.spawn("Primary", 0.0, 0.0, 0.0, 0.6, 1.95, 100.0);
         final FakeZombie far = farCtx.spawn("Far", 7.0, 0.0, 0.0, 0.6, 1.95, 100.0);
         fireZapper(farCtx, WeaponType.ZAPPER, fp, aim);
-        eq(4, farCtx.damageTargets.size(), "zombie beyond the 6-block chain radius is not chained: 4 hits total");
-        eq(4, hitsOn(farCtx, fp), "primary takes all 4 bounces when no other zombie is in chain radius");
+        eq(2, farCtx.damageTargets.size(), "zombie beyond the 6-block chain radius is not chained: base cap is 2 hits");
+        eq(2, hitsOn(farCtx, fp), "primary takes the 2 base hits when no other zombie is in chain radius");
         eq(0, hitsOn(farCtx, far), "out-of-radius zombie is untouched");
         close(100.0, far.health, "out-of-radius zombie keeps its 100 HP");
 
-        // 8) Critical aim: every bounce deals 1.5x (18) bypassing armor and pays 1.5x gold (22).
+        // 8) Critical aim: each capped bounce deals 1.5x (18) bypassing armor and pays 1.5x gold (22).
         final FakeWeaponContext critCtx = new FakeWeaponContext(fakeWorld(), runningSession());
         final FakeZombie crit = critCtx.spawn("Crit", 0.0, 0.0, 0.0, 0.6, 1.95, 100.0);
         final Vector upAim = new Vector(0.0, 0.1, 1.0).normalize();
         check(CombatRules.isCriticalShot(upAim.getY()), "upward Zapper aim rolls a critical");
         fireZapper(critCtx, WeaponType.ZAPPER, crit, upAim);
-        eq(4, critCtx.damageTargets.size(), "critical Zapper still lands 4 hits on a lone survivor");
-        for (int i = 0; i < 4; i++) {
+        eq(2, critCtx.damageTargets.size(), "critical Zapper is still capped at 2 hits on a lone survivor");
+        for (int i = 0; i < 2; i++) {
             close(18.0, critCtx.damageAmounts.get(i), "critical bounce " + i + " deals 1.5 x 12 = 18");
             close(18.0, critCtx.damageBypasses.get(i), "critical bounce " + i + " bypasses armor with its full 18");
         }
         for (final long base : critCtx.goldBaseAmounts) {
             eq(22L, base, "critical per-hit gold is 15 x 1.5 = 22");
         }
-        eq(List.of(88L), critCtx.feedbackGold, "4 x 22 = 88 critical gold");
+        eq(List.of(44L), critCtx.feedbackGold, "2 x 22 = 44 critical gold");
         eq(List.of(Boolean.TRUE), critCtx.feedbackCritical, "gold feedback carries the critical flag");
-        close(28.0, crit.health, "Crit: 100 - 4 x 18 = 28 HP");
+        close(64.0, crit.health, "Crit: 100 - 2 x 18 = 64 HP");
 
         // 9) No primary under the crosshair: unchanged -- only the aim tracer.
         final FakeWeaponContext missCtx = new FakeWeaponContext(fakeWorld(), runningSession());
