@@ -139,7 +139,7 @@ import java.util.concurrent.ThreadLocalRandom;
  * {@code ZombieManager.handleEntityDeath}; the legacy location-only hook is a
  * fallback) spawns the power-up at its death location. Nothing is spawned on
  * the floor at round start any more. All drops still use {@link #spawnPowerUpDrop} (a real
- * dropped {@link Item} entity held at the 2-block hover height, separate
+ * dropped {@link Item} entity resting on the ground, separate
  * floating title, 10 s white blink, particles, PDC identity tag) and keep the
  * debug/drop hooks working. The dropped Item's pickup delay is the vanilla
  * "never auto-pickup" sentinel, so claiming is done by the proximity sweep in
@@ -697,7 +697,7 @@ public final class PowerUpService {
      * height — {@link PowerUpDisplayRules#itemY(double)} above the collision
      * surface below the drop point. A vanilla dropped item rotates / bobs on
      * the client (the original spinning power-up look); gravity and velocity
-     * are switched off so it stays at that 2-block hover height instead of
+     * are switched off so it stays at that ground-level rest height instead of
      * falling to the floor. {@code setUnlimitedLifetime(true)},
      * {@code setInvulnerable(true)}, {@code setPersistent(true)} and
      * {@code setCanMobPickup(false)} keep it alive and out of other systems;
@@ -918,7 +918,7 @@ public final class PowerUpService {
      * {@code box.getMaxY()} directly as the absolute surface top: a full floor
      * block always gave 1.0, so {@code PowerUpDisplayRules.itemY(1.0)} put
      * every drop at y=3.0. This scan adds the block's {@code y} to get the
-     * real world-space top (e.g. y=71 + 1.0 = 72.0 → item y=74.0).</p>
+     * real world-space top (e.g. y=71 + 1.0 = 72.0 → item y=72.25).</p>
      *
      * <p>Two further guards from {@link PowerUpHoverRules}: the old single
      * column scan at the map spawn {@code (0.5, 72.0, 8.9)} (block z=8's
