@@ -650,6 +650,7 @@ public abstract class DebugCommands extends WeaponCombat {
         }
         final boolean mega = "mega".equalsIgnoreCase(kindArg);
         final boolean big = "big".equalsIgnoreCase(kindArg);
+        final boolean step = "step".equalsIgnoreCase(kindArg);
         final ZombieKind kind = mega ? ZombieKind.MEGA_MAGMA
                 : "magma".equalsIgnoreCase(kindArg) ? ZombieKind.MAGMA_BLOB : ZombieKind.BLOB;
         final ZombieAppearance skin = ZombieAppearance.of(kind);
@@ -657,7 +658,10 @@ public abstract class DebugCommands extends WeaponCombat {
             sender.sendMessage(Component.text("No skin for " + kind.id(), NamedTextColor.RED));
             return;
         }
-        final Location spawn = new Location(world, 0.5, 72.0, 12.5);
+        final Location spawn = step ? new Location(world, 9.5, 71.0, 12.5)
+                : new Location(world, 0.5, 72.0, 12.5);
+        final Location target = step ? new Location(world, 7.5, 72.0, 12.5)
+                : new Location(world, 5.5, 72.0, 12.5);
         final Entity created = world.spawnEntity(spawn, skin.entityType());
         if (!(created instanceof LivingEntity living)) {
             created.remove();
@@ -677,7 +681,7 @@ public abstract class DebugCommands extends WeaponCombat {
             ticks[0] += 10;
             if (ticks[0] == 20 && living instanceof Mob mob) {
                 final boolean path = mob.getPathfinder().moveTo(
-                        new Location(world, 5.5, 72.0, 12.5), 1.0);
+                        target, 1.0);
                 plugin.getLogger().info("[cubeprobe] " + kind.id()
                         + " path=" + path + " start=" + formatLoc(living.getLocation()));
             }
