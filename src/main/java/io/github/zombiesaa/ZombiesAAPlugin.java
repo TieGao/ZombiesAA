@@ -16,6 +16,7 @@ import io.github.zombiesaa.mark.MarkManager;
 import io.github.zombiesaa.party.PartyCommand;
 import io.github.zombiesaa.party.PartyListener;
 import io.github.zombiesaa.party.PartyManager;
+import io.github.zombiesaa.runtime.GameRuntime;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.command.PluginCommand;
@@ -28,6 +29,7 @@ public final class ZombiesAAPlugin extends JavaPlugin {
     private WorldManager worldManager;
     private PartyManager partyManager;
     private GameManager gameManager;
+    private GameRuntime gameRuntime;
     private LobbyManager lobbyManager;
     private HealthRegenManager healthRegenManager;
     private MarkManager markManager;
@@ -44,6 +46,12 @@ public final class ZombiesAAPlugin extends JavaPlugin {
         getServer().getPluginManager().registerEvents(new PartyListener(partyManager), this);
 
         gameManager = new GameManager(this, worldManager);
+        // P3 R3-03: the new composition-root skeleton wraps the one existing
+        // GameManager (the live GameContext port). It is created here once and
+        // never replaces the legacy manager, registers no listeners and owns no
+        // second session/map/state; listener registration order below is
+        // unchanged.
+        gameRuntime = new GameRuntime(gameManager);
         gameManager.loadMaps();
         getServer().getPluginManager().registerEvents(new GameListener(gameManager), this);
         getServer().getPluginManager().registerEvents(gameManager.settingsMenu(), this);
@@ -188,6 +196,15 @@ public final class ZombiesAAPlugin extends JavaPlugin {
 
     public GameManager getGameManager() {
         return gameManager;
+    }
+
+    /**
+     * The P3 runtime skeleton (one {@link GameRuntime} wrapping the single
+     * {@code GameManager} instance). Coexists with {@link #getGameManager()};
+     * the legacy manager stays the live authority in P3.
+     */
+    public GameRuntime getGameRuntime() {
+        return gameRuntime;
     }
 
     public LobbyManager getLobbyManager() {

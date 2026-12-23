@@ -30,6 +30,7 @@ import io.github.zombiesaa.map.RoundDefinition;
 import io.github.zombiesaa.map.SpawnPointDefinition;
 import io.github.zombiesaa.map.SpawnPos;
 import io.github.zombiesaa.map.WindowDefinition;
+import io.github.zombiesaa.runtime.GameContext;
 import io.github.zombiesaa.weapon.HeldFireCadence;
 import io.github.zombiesaa.weapon.WeaponItemFactory;
 import io.github.zombiesaa.weapon.WeaponFamily;
@@ -95,6 +96,7 @@ import java.io.InputStream;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -133,9 +135,17 @@ import io.github.zombiesaa.zombie.ZombieManager;
  * <p>State is held here once so every feature layer sees the same session,
  * world, zombies, window runtimes and block-change journal. Pure authority for
  * economy/rounds remains in {@link GameSession}.</p>
+ *
+ * <p>Since P3 (R3-01) this class also implements the read-only
+ * {@link GameContext} port. Every port method below returns the existing live
+ * field / a live unmodifiable view / the one existing service instance — no
+ * state is copied, cached or migrated, and the legacy fields remain the only
+ * authority until the P4 service migration. {@code zombies()} is not
+ * redeclared here: {@code WeaponCombat} already implements the identical
+ * public accessor (for {@code WeaponContext}); it is reused as-is.</p>
  */
 
-public abstract class GameRuntimeBase {
+public abstract class GameRuntimeBase implements GameContext {
 
     protected GameRuntimeBase(final ZombiesAAPlugin plugin, final WorldManager worldManager) {
         this.plugin = plugin;
@@ -493,6 +503,87 @@ public abstract class GameRuntimeBase {
      */
     public MapRules currentMapRules() {
         return MapRuleResolver.forMap(activeMap);
+    }
+
+    // ------------------------------------------------- GameContext port (R3-01)
+    //
+    // Read-only views over the existing fields declared above. Nothing is
+    // copied, cached or migrated: these accessors are the port through which
+    // future services read the single live state. Writes stay on the existing
+    // GameManager / GameSession / feature-layer paths in P3.
+
+    @Override
+    public ZombiesAAPlugin plugin() {
+        return plugin;
+    }
+
+    @Override
+    public WorldManager worldManager() {
+        return worldManager;
+    }
+
+    /**
+     * Live unmodifiable view of {@link #maps} (never a copy): maps added or
+     * removed through the existing loading path stay visible, while callers
+     * cannot mutate the backing map through this port.
+     */
+    @Override
+    public Map<String, MapDefinition> maps() {
+        return Collections.unmodifiableMap(maps);
+    }
+
+    @Override
+    public GameSession session() {
+        return session;
+    }
+
+    @Override
+    public MapDefinition activeMap() {
+        return activeMap;
+    }
+
+    @Override
+    public World activeWorld() {
+        return activeWorld;
+    }
+
+    /**
+     * Defensive clone, matching the existing {@code GameManager.activeSpawn()}
+     * contract: mutating the returned {@link Location} never changes state.
+     */
+    @Override
+    public Location activeSpawn() {
+        return activeSpawn == null ? null : activeSpawn.clone();
+    }
+
+    /**
+     * Delegates to {@link #currentMapRules()}: resolves the rules of
+     * {@link #activeMap} on every call (AA default when no map is active).
+     * Nothing is cached.
+     */
+    @Override
+    public MapRules mapRules() {
+        return currentMapRules();
+    }
+
+    @Override
+    public WeaponItemFactory weaponItems() {
+        return weaponItems;
+    }
+
+    @Override
+    public SkillItemFactory skillItems() {
+        return skillItems;
+    }
+
+    @Override
+    public M4Runtime m4Runtime() {
+        return m4Runtime;
+    }
+
+    @Override
+    public boolean cleaningUp() {
+        return cleaningUp;
     }
 
     /** True while the current round still has waves waiting to be released. */
