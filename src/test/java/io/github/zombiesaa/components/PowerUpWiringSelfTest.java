@@ -227,22 +227,25 @@ public final class PowerUpWiringSelfTest {
                 "i18n preserved: DropState.lang");
         check(pus.contains("dropLanguage(dropLoc)") && pus.contains("dropTitle(state.lang, state.type, whiteFlash)"),
                 "i18n preserved: spawn-time drop language + stored-language blink refresh");
-        // 2026-12-23: pickup title goes to every online session player and is
-        // just the power-up's name in its theme colour (no subtitle, no prefix).
-        check(pus.contains("showPickupTitle(type);"),
-                "pickup title: ACTIVATED branch calls showPickupTitle(type)");
-        check(!pus.contains("showPickupSubtitle"),
-                "pickup title: old picker-only showPickupSubtitle is gone");
-        check(pus.contains("private void showPickupTitle(final PowerUpType type) {")
+        // 2026-12-23 follow-up: pickup banner still goes to every online session
+        // player as just the power-up's name in its theme colour (no prefix), but
+        // is now rendered in the SUBTITLE slot (empty main title) with a 4 s stay.
+        check(pus.contains("showPickupSubtitle(type);"),
+                "pickup subtitle: ACTIVATED branch calls showPickupSubtitle(type)");
+        check(!pus.contains("showPickupTitle("),
+                "pickup subtitle: old main-title showPickupTitle is gone");
+        check(pus.contains("private void showPickupSubtitle(final PowerUpType type) {")
                         && pus.contains("for (final GamePlayer gp : session.getPlayers()) {")
-                        && pus.contains("viewer.showTitle(Title.title(title, Component.empty(), times));"),
-                "pickup title: broadcast to every online session player as the main title");
+                        && pus.contains("viewer.showTitle(Title.title(Component.empty(), subtitle, times));"),
+                "pickup subtitle: broadcast to every online session player as subtitle (empty main title)");
         check(pus.contains("Component.text(PowerUpPickupFeedback.title(type, lang),")
                         && pus.contains("themeColor(type), TextDecoration.BOLD);"),
-                "pickup title: main title is the power-up name in its theme colour");
-        check(pus.contains("showPickupTitle(type);")
-                        && pus.indexOf("showPickupTitle(type);") > pus.indexOf("if (source != null) {"),
-                "pickup title: shown even when source is null (not picker-gated)");
+                "pickup subtitle: subtitle is the power-up name in its theme colour");
+        check(pus.contains("Duration.ofMillis(PowerUpPickupFeedback.TITLE_STAY_MILLIS)"),
+                "pickup subtitle: stay duration comes from TITLE_STAY_MILLIS (4 s)");
+        check(pus.contains("showPickupSubtitle(type);")
+                        && pus.indexOf("showPickupSubtitle(type);") > pus.indexOf("if (source != null) {"),
+                "pickup subtitle: shown even when source is null (not picker-gated)");
 
         System.out.println("POWERUP_WIRING_SELFTEST_PASS=" + passed);
     }

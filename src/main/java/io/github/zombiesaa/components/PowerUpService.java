@@ -286,7 +286,7 @@ public final class PowerUpService {
                 if (source != null) {
                     playPickupSound(source, type);
                 }
-                showPickupTitle(type);
+                showPickupSubtitle(type);
                 host.game.refreshHud();
                 return true;
             }
@@ -350,22 +350,22 @@ public final class PowerUpService {
     }
 
     /**
-     * Shows the pickup title to every online session player (2026-12-23 user
-     * ruling: "拾取 power up 的展示标题设置为所有人可见 且标题直接为 powerup
-     * 名字(以及对应颜色)"). The main title is just the power-up's localised name
-     * in its theme colour (bold, matching the ground drop label); the subtitle
-     * is empty. Each viewer gets their own client language. Timing stays
-     * 250 ms fade-in / 1.5 s stay / 250 ms fade-out
+     * Shows the pickup banner to every online session player in the <b>subtitle</b>
+     * slot (2026-12-23 user ruling: visible to everyone, text is just the power-up's
+     * name in its theme colour; follow-up ruling: "持续4s 用副标题呈现").
+     * The main title is empty and the subtitle is the power-up's localised name in
+     * its theme colour (bold, matching the ground drop label). Each viewer gets
+     * their own client language. Timing is 250 ms fade-in / 4 s stay / 250 ms fade-out
      * ({@link PowerUpPickupFeedback} constants).
      *
      * <p>Trade-off: this is only reached from the {@code ACTIVATED} branch of
      * {@link #applyPowerUp}, and {@code GameSession.activatePowerUp} returns
      * {@code NOT_RUNNING} outside {@code GamePhase.RUNNING}, so it can never
      * stomp a lobby / end-game title. It may briefly replace a round banner
-     * while the game is RUNNING; the short 1.5 s stay keeps that acceptable and
-     * keeps the pickup feedback immediate for everyone.</p>
+     * while the game is RUNNING; using the subtitle slot avoids covering the
+     * centre main-title line and keeps the pickup feedback immediate for everyone.</p>
      */
-    private void showPickupTitle(final PowerUpType type) {
+    private void showPickupSubtitle(final PowerUpType type) {
         if (type == null) {
             return;
         }
@@ -383,9 +383,9 @@ public final class PowerUpService {
                 continue;
             }
             final String lang = LocalizedText.lang(viewer);
-            final Component title = Component.text(PowerUpPickupFeedback.title(type, lang),
+            final Component subtitle = Component.text(PowerUpPickupFeedback.title(type, lang),
                     themeColor(type), TextDecoration.BOLD);
-            viewer.showTitle(Title.title(title, Component.empty(), times));
+            viewer.showTitle(Title.title(Component.empty(), subtitle, times));
         }
     }
 

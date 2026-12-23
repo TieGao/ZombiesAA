@@ -6,7 +6,8 @@ import io.github.zombiesaa.i18n.TextNames;
  * Pure-JDK pickup-feedback table for a power-up (2026-12-21 20:3x user ruling:
  * "捡东西应当有一个子标题 展示你捡到了啥", plus the follow-up per-type pickup
  * sound list; 2026-12-23 user ruling: the pickup title is visible to everyone
- * and is just the power-up's name in its theme colour).
+ * and is just the power-up's name in its theme colour; same-day follow-up: show
+ * it in the subtitle slot and keep it on screen for 4 s).
  *
  * <p>This is the single source of truth for the two pieces of presentation
  * shown on the shared pickup path
@@ -38,8 +39,8 @@ public final class PowerUpPickupFeedback {
     public static final float INSTA_KILL_PITCH = 0.0f;
     /** Pickup title fade-in (ms) — task-41 spec. */
     public static final long TITLE_FADE_IN_MILLIS = 250L;
-    /** Pickup title stay (ms) — task-41 spec. */
-    public static final long TITLE_STAY_MILLIS = 1_500L;
+    /** Pickup title stay (ms) — 2026-12-23 user ruling: 持续 4s. */
+    public static final long TITLE_STAY_MILLIS = 4_000L;
     /** Pickup title fade-out (ms) — task-41 spec. */
     public static final long TITLE_FADE_OUT_MILLIS = 250L;
 
@@ -75,9 +76,10 @@ public final class PowerUpPickupFeedback {
     }
 
     /**
-     * Pickup title text in {@code lang}: the power-up's localised name itself
+     * Pickup banner text in {@code lang}: the power-up's localised name itself
      * (no {@code "Picked up "} / {@code "捡到了 "} prefix), as ruled by the user
-     * on 2026-12-23. The caller colours it with the power-up's theme colour.
+     * on 2026-12-23. The caller colours it with the power-up's theme colour and
+     * renders it in the subtitle slot.
      */
     public static String title(final PowerUpType type, final String lang) {
         if (type == null) {

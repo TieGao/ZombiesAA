@@ -507,10 +507,11 @@ public final class PowerUpComponentSelfTest {
 
         eq(null, PowerUpPickupFeedback.soundFor(null), "null power-up has no pickup sound");
         eq(250L, PowerUpPickupFeedback.TITLE_FADE_IN_MILLIS, "title fade-in 250ms");
-        eq(1_500L, PowerUpPickupFeedback.TITLE_STAY_MILLIS, "title stay 1500ms");
+        eq(4_000L, PowerUpPickupFeedback.TITLE_STAY_MILLIS, "title stay 4000ms (4s)");
         eq(250L, PowerUpPickupFeedback.TITLE_FADE_OUT_MILLIS, "title fade-out 250ms");
 
-        // 2026-12-23: the title is the power-up's name itself, no "Picked up"/"捡到了" prefix.
+        // 2026-12-23: text is the power-up's name itself, no "Picked up"/"捡到了" prefix;
+        // PowerUpService renders it in the subtitle slot (locked by PowerUpWiringSelfTest).
         eq("瞬间击杀", PowerUpPickupFeedback.title(PowerUpType.INSTA_KILL, TextLang.ZH),
                 "insta kill title zh");
         eq("Insta Kill", PowerUpPickupFeedback.title(PowerUpType.INSTA_KILL, TextLang.EN),
