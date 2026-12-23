@@ -163,7 +163,8 @@ public final class AdminDebugServiceSelfTest {
         check(Modifier.isFinal(service.getModifiers()), "AdminDebugService is final");
         eq(Object.class, service.getSuperclass(), "AdminDebugService extends Object (a service, not a base class)");
 
-        // The full chain: no DebugCommands node remains; GameManager depth 8 -> 7.
+        // The full chain (R4-05 + R4-01): neither DebugCommands nor HudManager
+        // remains on it; GameManager depth 8 (P3) -> 6 now.
         final List<String> chain = new ArrayList<>();
         for (Class<?> current = gameManager; current != null; current = current.getSuperclass()) {
             chain.add(current.getName());
@@ -175,14 +176,16 @@ public final class AdminDebugServiceSelfTest {
                         "io.github.zombiesaa.weapon.WeaponEffects",
                         "io.github.zombiesaa.zombie.ZombieManager",
                         "io.github.zombiesaa.map.MapRuntime",
-                        "io.github.zombiesaa.hud.HudManager",
                         "io.github.zombiesaa.game.GameRuntimeBase",
                         "java.lang.Object"),
                 chain,
-                "GameManager -> WeaponCombat -> ... -> GameRuntimeBase -> Object (DebugCommands node gone)");
-        eq(7, chain.size() - 2, "GameManager inheritance depth is 7 (was 8)");
+                "GameManager -> WeaponCombat -> ... -> MapRuntime -> GameRuntimeBase -> Object "
+                        + "(DebugCommands and HudManager nodes gone)");
+        eq(6, chain.size() - 2, "GameManager inheritance depth is 6 (was 8 at P3)");
         check(!chain.contains("io.github.zombiesaa.dev.DebugCommands"),
                 "DebugCommands is not in the GameManager inheritance chain");
+        check(!chain.contains("io.github.zombiesaa.hud.HudManager"),
+                "HudManager is not in the GameManager inheritance chain (R4-01)");
         // Host port reuses the P3 read-only context; it is not a state holder.
         check(host.isInterface(), "AdminDebugHost is an interface");
         check(context.isAssignableFrom(host), "AdminDebugHost extends GameContext (reuses the P3 read-only port)");
@@ -316,8 +319,8 @@ public final class AdminDebugServiceSelfTest {
         check(!managerSource.contains("new M4Runtime("), "GameManager still never constructs M4Runtime itself");
         check(!managerSource.contains("import io.github.zombiesaa.dev.DebugCommands;"),
                 "GameManager no longer imports DebugCommands");
-        check(managerSource.contains("public final class GameManager extends WeaponCombat implements AdminDebugHost {"),
-                "GameManager declaration: extends WeaponCombat implements AdminDebugHost");
+        check(managerSource.contains("public final class GameManager extends WeaponCombat implements AdminDebugHost, HudHost {"),
+                "GameManager declaration: extends WeaponCombat implements AdminDebugHost, HudHost");
         check(managerSource.contains("private final AdminDebugService adminDebugService;"),
                 "GameManager has one private final AdminDebugService field");
         final int superAt = managerSource.indexOf("        super(plugin, worldManager);");

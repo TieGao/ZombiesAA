@@ -7721,8 +7721,7 @@ public abstract class ZombieManager extends MapRuntime {
             cancelTask(reloadBarTask);
             reloadBarTask = null;
             // 2026-12-20: merged power-up bossbar 2-tick refresh task.
-            cancelTask(powerUpBarTask);
-            powerUpBarTask = null;
+            cancelPowerUpBarTask();
             cancelBurstTasks();
             cancelTask(countdownTask);
             countdownTask = null;
@@ -7806,8 +7805,7 @@ public abstract class ZombieManager extends MapRuntime {
             cancelTask(reloadBarTask);
             reloadBarTask = null;
             // 2026-12-20: merged power-up bossbar 2-tick refresh task.
-            cancelTask(powerUpBarTask);
-            powerUpBarTask = null;
+            cancelPowerUpBarTask();
             cancelBurstTasks();
             cancelTask(roundTask);
             roundTask = null;

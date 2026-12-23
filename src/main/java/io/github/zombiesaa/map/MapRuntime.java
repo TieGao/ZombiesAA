@@ -106,7 +106,6 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.logging.Level;
 import io.github.zombiesaa.game.GameRuntimeBase;
-import io.github.zombiesaa.hud.HudManager;
 import io.github.zombiesaa.hud.PlayerHud;
 import io.github.zombiesaa.map.MapRuntime;
 import io.github.zombiesaa.weapon.WeaponCombat;
@@ -117,7 +116,7 @@ import io.github.zombiesaa.zombie.ZombieManager;
  * change journal and rollback, and spawn-area activation gating.
  */
 
-public abstract class MapRuntime extends HudManager {
+public abstract class MapRuntime extends GameRuntimeBase {
 
     protected MapRuntime(final ZombiesAAPlugin plugin, final WorldManager worldManager) {
         super(plugin, worldManager);

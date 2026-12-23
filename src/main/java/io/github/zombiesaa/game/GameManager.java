@@ -120,12 +120,14 @@ import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.logging.Level;
 import io.github.zombiesaa.game.GameRuntimeBase;
-import io.github.zombiesaa.hud.HudManager;
 import io.github.zombiesaa.hud.HotbarPlaceholders;
 import io.github.zombiesaa.hud.PlayerHud;
 import io.github.zombiesaa.map.MapRuntime;
+import io.github.zombiesaa.runtime.hud.HudHost;
+import io.github.zombiesaa.runtime.hud.HudService;
 import io.github.zombiesaa.weapon.WeaponCombat;
 import io.github.zombiesaa.zombie.ZombieManager;
+import static io.github.zombiesaa.hud.HudManager.lockHunger;
 
 /**
  * Coordinator for one Alien Arcadium session at a time.
@@ -136,7 +138,7 @@ import io.github.zombiesaa.zombie.ZombieManager;
  * (start/countdown/rounds/stop/cleanup), the public command API and the
  * Bukkit event entry points.</p>
  */
-public final class GameManager extends WeaponCombat implements AdminDebugHost {
+public final class GameManager extends WeaponCombat implements AdminDebugHost, HudHost {
 
     /** R4-05: former DebugCommands behaviour, wired once to this live runtime. */
     private final AdminDebugService adminDebugService;
@@ -194,10 +196,67 @@ public final class GameManager extends WeaponCombat implements AdminDebugHost {
 
     public GameManager(final ZombiesAAPlugin plugin, final WorldManager worldManager) {
         super(plugin, worldManager);
+        this.hudService = new HudService(this);
         this.adminDebugService = new AdminDebugService(this);
         this.settingsMenu = new GameSettingsMenu(this, plugin);
         this.loadoutProtection = new LoadoutProtectionListener(this, weaponItems, skillItems, settingsMenu);
         this.practiceDummies = new PracticeDummyManager(this, plugin);
+    }
+
+    // ---------------------------------------------------------- R4-01 HUD host
+    //
+    // HudManager is no longer a superclass: all HUD state/behaviour lives in the
+    // single runtime.hud.HudService assigned above (first statement after
+    // super(...)). GameManager implements its narrow HudHost port; each method
+    // below is a one-line read of the existing live state / existing runtime
+    // method. No state is copied and no protected field is made public.
+
+    @Override
+    public int countdownLeft() {
+        return countdownLeft;
+    }
+
+    @Override
+    public boolean roundTransitionPending() {
+        return roundTransitionPending;
+    }
+
+    @Override
+    public int wavesSpawned() {
+        return wavesSpawned;
+    }
+
+    @Override
+    public int wavesTotal() {
+        return wavesTotal;
+    }
+
+    @Override
+    public PlayerHud hud(final UUID playerId) {
+        return huds.get(playerId);
+    }
+
+    @Override
+    public void putHud(final UUID playerId, final PlayerHud hud) {
+        huds.put(playerId, hud);
+    }
+
+    @Override
+    public Long actionBarUntil(final UUID playerId) {
+        return actionBarUntil.get(playerId);
+    }
+
+    @Override
+    public void clearActionBarUntil(final UUID playerId) {
+        actionBarUntil.remove(playerId);
+    }
+
+    @Override
+    public boolean hudInteractionHint(final UUID playerId) {
+        // Virtual dispatch resolves to MapRuntime.hasInteractionHint(UUID);
+        // the GameRuntimeBase default is false. This is NOT a HudService
+        // forwarder, so HudService -> host -> here -> MapRuntime cannot recurse.
+        return hasInteractionHint(playerId);
     }
 
     // ------------------------------------------ R4-05 admin debug service / host
@@ -1653,8 +1712,7 @@ public final class GameManager extends WeaponCombat implements AdminDebugHost {
         // 2026-12-20 feedback (merged power-up bossbar "Double Gold, Insta Kill - 6.6s"):
         // refresh the single merged bar every 2 ticks so its countdown shows 0.1 s
         // precision; the 10-tick HUD task above alone would only update it every 0.5 s.
-        cancelTask(powerUpBarTask);
-        powerUpBarTask = Bukkit.getScheduler().runTaskTimer(plugin, this::tickPowerUpBars, 2L, 2L);
+        startPowerUpBarTask();
         cancelTask(windowRepairTask);
         windowRepairTask = Bukkit.getScheduler().runTaskTimer(plugin, this::tickSneakRepairs, 10L, 10L);
         // 2026-12-22: Slime / MagmaCube walking is the ordinary ground

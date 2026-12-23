@@ -111,9 +111,9 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.logging.Level;
 import io.github.zombiesaa.game.GameRuntimeBase;
-import io.github.zombiesaa.hud.HudManager;
 import io.github.zombiesaa.hud.PlayerHud;
 import io.github.zombiesaa.map.MapRuntime;
+import io.github.zombiesaa.runtime.hud.HudService;
 import io.github.zombiesaa.weapon.WeaponCombat;
 import io.github.zombiesaa.zombie.ZombieManager;
 
@@ -123,18 +123,25 @@ import io.github.zombiesaa.zombie.ZombieManager;
  * layers live in their own packages and extend each other in this order:
  *
  * <pre>
- *   GameRuntimeBase (game)  - state, constants, feedback, damage helpers
- *     HudManager (hud)      - sidebar / XP-bar HUD
- *       MapRuntime (map)    - windows, doors, holograms, component displays, rollback
- *         ZombieManager (zombie) - spawning, navigation, rounds, death, cleanup
- *           WeaponCombat (weapon) - firing, reload, skills, weapon item sync, effects
- *             GameManager (game) - lifecycle, status, public entry points
+ *   GameRuntimeBase (game)  - state, constants, feedback, damage helpers, HUD forwarding
+ *     MapRuntime (map)      - windows, doors, holograms, component displays, rollback
+ *       ZombieManager (zombie) - spawning, navigation, rounds, death, cleanup
+ *         WeaponCombat (weapon) - firing, reload, skills, weapon item sync, effects
+ *           GameManager (game) - lifecycle, status, public entry points
  * </pre>
  *
  * <p>R4-05 removed the former {@code DebugCommands} base class from this
  * chain: its {@code /zombies debug} behaviour now lives in
  * {@code runtime.admin.AdminDebugService}, wired to the live runtime through
  * the {@code AdminDebugHost} port implemented by {@code GameManager}.</p>
+ *
+ * <p>R4-01 removed the former {@code HudManager} superclass from this chain as
+ * well: all HUD state and behaviour now lives in the single
+ * {@code runtime.hud.HudService} instance, reached through the {@code HudHost}
+ * port implemented by {@code GameManager}. The one-line protected HUD
+ * forwarders below keep the historical {@code updateHud()/syncPerkEffects()/…}
+ * call sites in the chain unchanged; {@code hud.HudManager} is a static-helper
+ * utility only.</p>
  *
  * <p>State is held here once so every feature layer sees the same session,
  * world, zombies, window runtimes and block-change journal. Pure authority for
@@ -360,6 +367,15 @@ public abstract class GameRuntimeBase implements GameContext {
     protected final SkillItemFactory skillItems;
 
     protected final M4Runtime m4Runtime;
+
+    /**
+     * The single HUD service (R4-01). It owns all HUD state (sidebar, XP bar,
+     * boss bars, Tab names, action-bar feedback). Assigned once by the
+     * {@code GameManager} constructor immediately after {@code super(...)} and
+     * null only during construction before that assignment; the chain
+     * talks to it through the one-line forwarders below.
+     */
+    protected HudService hudService;
 
     protected final NamespacedKey zombieKey;
 
@@ -588,6 +604,76 @@ public abstract class GameRuntimeBase implements GameContext {
     @Override
     public boolean cleaningUp() {
         return cleaningUp;
+    }
+
+    // ------------------------------------------------- HUD forwarding layer (R4-01)
+    //
+    // HudManager is no longer a superclass: its instance state and behaviour
+    // live in the single runtime.hud.HudService assigned by GameManager right
+    // after super(...). These forwarders keep the existing updateHud() /
+    // syncPerkEffects() / updateXpBar() / ... call sites in the chain unchanged
+    // and hold no state of their own.
+
+    protected void updateHud() {
+        hudService.updateHud();
+    }
+
+    protected void updateTabNames() {
+        hudService.updateTabNames();
+    }
+
+    protected void restoreTabNames() {
+        hudService.restoreTabNames();
+    }
+
+    protected void updateXpBar(final Player player, final GamePlayer gp, final long now) {
+        hudService.updateXpBar(player, gp, now);
+    }
+
+    protected void syncPerkEffects(final Player player, final GamePlayer gp) {
+        hudService.syncPerkEffects(player, gp);
+    }
+
+    protected void renderHotbarPlaceholders(final Player player, final GamePlayer gp) {
+        hudService.renderHotbarPlaceholders(player, gp);
+    }
+
+    protected void tickPowerUpBars() {
+        hudService.tickPowerUpBars();
+    }
+
+    protected void clearPowerUpBars() {
+        hudService.clearPowerUpBars();
+    }
+
+    protected void clearPowerUpBars(final UUID playerId) {
+        hudService.clearPowerUpBars(playerId);
+    }
+
+    protected void clearIntroBars() {
+        hudService.clearIntroBars();
+    }
+
+    /** Starts the 2-tick merged power-up bossbar refresh (was the inherited powerUpBarTask field). */
+    protected void startPowerUpBarTask() {
+        hudService.startPowerUpBarTask();
+    }
+
+    /** Cancels the 2-tick merged power-up bossbar refresh (was the inherited powerUpBarTask field). */
+    protected void cancelPowerUpBarTask() {
+        hudService.cancelPowerUpBarTask();
+    }
+
+    /**
+     * Map-layer override point: whether the map layer currently shows a
+     * persistent interaction prompt (right-click / sneak hint) in this
+     * player's actionbar. It is deliberately a plain default-{@code false}
+     * hook (not a HudService forwarder): {@code MapRuntime} overrides it and
+     * {@code HudService} asks through {@code HudHost.hudInteractionHint(...)},
+     * which resolves back to this override without recursing.
+     */
+    protected boolean hasInteractionHint(final UUID playerId) {
+        return false;
     }
 
     /** True while the current round still has waves waiting to be released. */

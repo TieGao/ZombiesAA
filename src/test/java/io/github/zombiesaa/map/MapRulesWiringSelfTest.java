@@ -266,6 +266,7 @@ public final class MapRulesWiringSelfTest {
     private static void testIntroWiring() {
         final String gm = readSource("src/main/java/io/github/zombiesaa/game/GameManager.java");
         final String hud = readSource("src/main/java/io/github/zombiesaa/hud/HudManager.java");
+        final String hudService = readSource("src/main/java/io/github/zombiesaa/runtime/hud/HudService.java");
         final String ph = readSource("src/main/java/io/github/zombiesaa/hud/PlayerHud.java");
         final String git = readSource("src/main/java/io/github/zombiesaa/game/GameIntroText.java");
         final String base = readSource("src/main/java/io/github/zombiesaa/game/GameRuntimeBase.java");
@@ -299,31 +300,32 @@ public final class MapRulesWiringSelfTest {
         check(gm.contains("final MapIntroProfile startIntro = currentMapRules().intro();") && count(gm, "currentMapRules().intro()") >= 3,
                 "GameManager: intro title, broadcast and start message all use currentMapRules().intro()");
 
-        // HudManager intro paths
+        // HudManager keeps the pure static intro title helper; since R4-01 the
+        // updateHud/updateIntroBar instance paths live in runtime.hud.HudService.
         check(hud.contains("import io.github.zombiesaa.core.map.MapIntroProfile;"), "HudManager imports the pure intro profile");
-        check(hud.contains("hud = new PlayerHud(player, currentMapRules().intro());"),
-                "HudManager.updateHud: creates PlayerHud with the active intro profile");
-        check(hud.contains("final MapIntroProfile intro = currentMapRules().intro(); sidebarHeader = "
+        check(hudService.contains("hud = new PlayerHud(player, currentMapRules().intro());"),
+                "HudService.updateHud: creates PlayerHud with the active intro profile");
+        check(hudService.contains("final MapIntroProfile intro = currentMapRules().intro(); sidebarHeader = "
                         + "Component.text(intro.lobbyHeader(introLang), NamedTextColor.GOLD)")
-                        && hud.contains(".decorate(TextDecoration.BOLD); lines.addAll(intro.waitingLobbyBodyLines("),
-                "HudManager: COUNTDOWN sidebar header comes from the active intro profile");
-        check(hud.contains("lines.addAll(intro.waitingLobbyBodyLines( introLang, LocalDate.now().format(SIDEBAR_DATE), "
+                        && hudService.contains(".decorate(TextDecoration.BOLD); lines.addAll(intro.waitingLobbyBodyLines("),
+                "HudService: COUNTDOWN sidebar header comes from the active intro profile");
+        check(hudService.contains("lines.addAll(intro.waitingLobbyBodyLines( introLang, LocalDate.now().format(SIDEBAR_DATE), "
                         + "players.size(), activeMap == null ? players.size() : activeMap.maxPlayers(), Math.max(0, countdownLeft)));"),
-                "HudManager: COUNTDOWN sidebar body uses the profile's own map names (no mapId/AA-name arguments)");
-        check(!hud.contains("GameIntroText.waitingLobbyBodyLines(") && !hud.contains("GameIntroText.lobbyHeader("),
-                "HudManager: no direct GameIntroText lobby-header/body call remains");
-        check(hud.contains("sidebarHeader = Component.text(currentMapRules().intro().lobbyHeader(language), NamedTextColor.GOLD)"),
-                "HudManager: RUNNING sidebar header also comes from the active profile");
+                "HudService: COUNTDOWN sidebar body uses the profile's own map names (no mapId/AA-name arguments)");
+        check(!hudService.contains("GameIntroText.waitingLobbyBodyLines(") && !hudService.contains("GameIntroText.lobbyHeader("),
+                "HudService: no direct GameIntroText lobby-header/body call remains");
+        check(hudService.contains("sidebarHeader = Component.text(currentMapRules().intro().lobbyHeader(language), NamedTextColor.GOLD)"),
+                "HudService: RUNNING sidebar header also comes from the active profile");
         check(hud.contains("public static Component introBossBarTitle(final MapIntroProfile intro, final String language) {"),
                 "HudManager: rules-aware introBossBarTitle(profile, lang) overload exists");
         check(hud.contains("final String text = profile.bossBarText(language);"),
                 "HudManager.introBossBarTitle: bossbar text comes from the profile");
-        check(hud.contains("final MapIntroProfile intro = currentMapRules().intro(); if (existing == null) { "
+        check(hudService.contains("final MapIntroProfile intro = currentMapRules().intro(); if (existing == null) { "
                         + "final BossBar bar = BossBar.bossBar(introBossBarTitle(intro, language), 1.0f, BossBar.Color.PINK, "
                         + "BossBar.Overlay.PROGRESS);"),
-                "HudManager.updateIntroBar: PINK bossbar uses the active profile's title");
-        check(hud.contains("existing.bar.name(introBossBarTitle(intro, language));"),
-                "HudManager.updateIntroBar: language-change refresh also uses the profile");
+                "HudService.updateIntroBar: PINK bossbar uses the active profile's title");
+        check(hudService.contains("existing.bar.name(introBossBarTitle(intro, language));"),
+                "HudService.updateIntroBar: language-change refresh also uses the profile");
         check(hud.contains("public static Component introBossBarTitle(final String language) {")
                         && hud.contains("return introBossBarTitle(MapIntroProfile.alienArcadium(), language); }"),
                 "HudManager.introBossBarTitle(lang): legacy two-arg method kept as the AA-profile facade");
@@ -365,6 +367,7 @@ public final class MapRulesWiringSelfTest {
         final String lpl = readSource("src/main/java/io/github/zombiesaa/game/LoadoutProtectionListener.java");
         final String gm = readSource("src/main/java/io/github/zombiesaa/game/GameManager.java");
         final String hud = readSource("src/main/java/io/github/zombiesaa/hud/HudManager.java");
+        final String hudService = readSource("src/main/java/io/github/zombiesaa/runtime/hud/HudService.java");
         final String quick = readSource("src/main/java/io/github/zombiesaa/command/QuickMenu.java");
         final String shop = readSource("src/main/java/io/github/zombiesaa/components/WeaponShopMachine.java");
         // R4-05: debugGiveWeapon moved from dev/DebugCommands to
@@ -478,9 +481,9 @@ public final class MapRulesWiringSelfTest {
         check(gm.contains("applyInGameLoadout:") || gm.indexOf("HotbarLayout.gunSlotCount(rules, false)") <
                         gm.indexOf("HotbarPlaceholders.skillSlot(language)"),
                 "GameManager.applyInGameLoadout: gun-slot loop runs before the fixed skill slot (index 4 unchanged)");
-        check(hud.contains("final int lastGunSlot = HotbarLayout.lastGunSlot(currentMapRules(), false); "
+        check(hudService.contains("final int lastGunSlot = HotbarLayout.lastGunSlot(currentMapRules(), false); "
                         + "for (int slot = HotbarLayout.FIRST_GUN_SLOT; slot <= lastGunSlot; slot++) {"),
-                "HudManager.renderHotbarPlaceholders: gun placeholder loop bounded by the active rules");
+                "HudService.renderHotbarPlaceholders: gun placeholder loop bounded by the active rules");
         check(quick.contains("final MapRules mapRules = game.currentMapRules(); final int gunSlotCount = "
                         + "HotbarLayout.gunSlotCount(mapRules, false);"),
                 "QuickMenu.findWeaponSlot: candidate list sized by the active rules");
