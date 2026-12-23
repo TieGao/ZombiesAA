@@ -346,6 +346,7 @@ public final class HudServiceSelfTest {
         final String gmSource = readSource(root.resolve("game").resolve("GameManager.java"));
         final String mrSource = readSource(root.resolve("map").resolve("MapRuntime.java"));
         final String zmSource = readSource(root.resolve("zombie").resolve("ZombieManager.java"));
+        final String cleanupSource = readSource(root.resolve("runtime").resolve("zombie").resolve("ZombieCleanupService.java"));
 
         check(baseSource.contains("protected HudService hudService;"),
                 "GameRuntimeBase declares the single protected HudService hudService field");
@@ -424,8 +425,8 @@ public final class HudServiceSelfTest {
                 "ZombieManager no longer touches powerUpBarTask directly");
         eq(1, countOccurrences(gmSource, "startPowerUpBarTask();"),
                 "GameManager.startHudTask starts the power-up bar refresh through startPowerUpBarTask()");
-        eq(2, countOccurrences(zmSource, "cancelPowerUpBarTask();"),
-                "ZombieManager cleanup paths cancel the power-up bar refresh through cancelPowerUpBarTask() (2 sites)");
+        eq(2, countOccurrences(cleanupSource, "cancelPowerUpBarTask();"),
+                "ZombieCleanupService cleanup paths cancel the power-up bar refresh through cancelPowerUpBarTask() (2 sites)");
         check(serviceSource.contains("Bukkit.getScheduler().runTaskTimer(host.plugin(), this::tickPowerUpBars, 2L, 2L);"),
                 "HudService.startPowerUpBarTask keeps the original scheduler call shape (plugin host, 2-tick period)");
         check(serviceSource.contains("powerUpBarTask = null;"),

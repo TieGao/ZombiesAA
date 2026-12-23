@@ -727,7 +727,7 @@ public final class ZombieRangedService implements ZombieManager.RangedOperations
         if (aim.lengthSquared() < 1.0E-6) {
             return null;
         }
-        final Vector direction = ZombieManager.spreadDirection(aim.normalize(), spreadDegrees);
+        final Vector direction = ZombieFxService.spreadDirection(aim.normalize(), spreadDegrees);
         final RayTraceResult blockHit = world.rayTraceBlocks(eye, direction, maxDistance,
                 FluidCollisionMode.NEVER, true);
         final double reach = blockHit == null ? maxDistance
@@ -1453,7 +1453,7 @@ public final class ZombieRangedService implements ZombieManager.RangedOperations
             return false;
         }
         direction.normalize();
-        direction = ZombieManager.spreadDirection(direction, FireballRules.BLAZE_SPREAD_DEGREES);
+        direction = ZombieFxService.spreadDirection(direction, FireballRules.BLAZE_SPREAD_DEGREES);
         final Location spawn = eye.clone().add(direction.clone().multiply(0.8));
         try {
             final org.bukkit.entity.SmallFireball fireball = world.spawn(spawn,

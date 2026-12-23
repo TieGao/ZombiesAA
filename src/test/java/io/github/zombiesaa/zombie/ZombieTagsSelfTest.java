@@ -138,6 +138,8 @@ public final class ZombieTagsSelfTest {
                 "src/main/java/io/github/zombiesaa/runtime/zombie/ZombieSpawnService.java");
         final String life = readSource(
                 "src/main/java/io/github/zombiesaa/runtime/zombie/ZombieLifecycleService.java");
+        final String carrier = readSource(
+                "src/main/java/io/github/zombiesaa/runtime/zombie/ZombieCarrierService.java");
         final String hidden = readSource(
                 "src/main/java/io/github/zombiesaa/zombie/HiddenNameTagTeams.java");
         final String hud = readSource(
@@ -150,17 +152,18 @@ public final class ZombieTagsSelfTest {
                 "old localized red spawn name is gone");
         check(spawn.contains("for (final String tag : ZombieTags.monsterTags(kind)) { living.addScoreboardTag(tag); }"),
                 "every tracked spawn writes its scoreboard tags");
-        check(zm.contains("carrier.customName(null); carrier.setCustomNameVisible(false);"),
+        check(carrier.contains("carrier.customName(null); carrier.setCustomNameVisible(false);"),
                 "hidden Chagluglu carrier has no custom name either");
-        check(zm.contains("for (final String tag : ZombieTags.carrierTags(kind)) { carrier.addScoreboardTag(tag); }"),
+        check(carrier.contains("for (final String tag : ZombieTags.carrierTags(kind)) { carrier.addScoreboardTag(tag); }"),
                 "hidden carrier gets its own attribution tags");
         check(spawn.contains("ghast.customName(Component.text(\"Dinnerbone\")); ghast.setCustomNameVisible(false); "
-                        + "ZombieManager.hideFloatingNameTag(ghast);"),
+                        + "ZombieFxService.hideFloatingNameTag(ghast);"),
                 "only the Ghast keeps Dinnerbone for the vanilla upside-down renderer and hides it via team");
         check(spawn.indexOf("customName(Component") == spawn.lastIndexOf("customName(Component")
                         && spawn.indexOf("customName(Component") >= 0
-                        && !zm.contains("customName(Component") && !life.contains("customName(Component"),
-                "Ghast Dinnerbone is the sole Component customName left in ZombieManager/Spawn/Lifecycle");
+                        && !zm.contains("customName(Component") && !life.contains("customName(Component")
+                        && !carrier.contains("customName(Component"),
+                "Ghast Dinnerbone is the sole Component customName left in ZombieManager/Spawn/Lifecycle/Carrier");
         check(hidden.contains("team.setOption(Team.Option.NAME_TAG_VISIBILITY, Team.OptionStatus.NEVER);"),
                 "Ghast name-tag-hiding team uses NameTagVisibility.NEVER");
         check(hidden.contains("for (final Player player : Bukkit.getOnlinePlayers()) { applyTo(player.getScoreboard()); }"),

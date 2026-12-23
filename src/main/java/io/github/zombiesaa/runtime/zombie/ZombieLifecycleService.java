@@ -206,7 +206,7 @@ public final class ZombieLifecycleService implements ZombieManager.LifecycleOper
         host.removeAllChaglugluCarriers();
         for (final TrackedZombie tracked : snapshot) {
             if (tracked.entity().isValid()) {
-                ZombieManager.releaseFloatingNameTag(tracked.entity());
+                ZombieFxService.releaseFloatingNameTag(tracked.entity());
                 tracked.entity().remove();
             }
         }
@@ -224,7 +224,7 @@ public final class ZombieLifecycleService implements ZombieManager.LifecycleOper
                         // their own PDC marker (value = squid UUID).
                         || living.getPersistentDataContainer().has(
                                 host.chaglugluCarrierKey(), PersistentDataType.STRING))) {
-                    ZombieManager.releaseFloatingNameTag(living);
+                    ZombieFxService.releaseFloatingNameTag(living);
                     living.remove();
                 }
             }
@@ -335,7 +335,7 @@ public final class ZombieLifecycleService implements ZombieManager.LifecycleOper
             return;
         }
         final UUID entityId = event.getEntity().getUniqueId();
-        ZombieManager.releaseFloatingNameTag(event.getEntity());
+        ZombieFxService.releaseFloatingNameTag(event.getEntity());
         ZombieCollisionTeams.leave(event.getEntity());
         final TrackedZombie tracked = host.zombies().remove(entityId);
         if (tracked == null) {

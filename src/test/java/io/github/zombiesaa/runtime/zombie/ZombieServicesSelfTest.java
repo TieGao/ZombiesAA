@@ -423,7 +423,7 @@ public final class ZombieServicesSelfTest {
         check(ufoLines < 1000, "ZombieUfoService is well below 2000 lines (" + ufoLines + ")");
         check(bossLines < 1000, "ZombieBossService is well below 2000 lines (" + bossLines + ")");
         check(zmLines < 7980, "ZombieManager shrank from 7980 lines (" + zmLines + ")");
-        check(zmLines > 2000, "ZombieManager is still the known >2000 legacy class (not split further in this subslice)");
+        check(zmLines <= 2000, "ZombieManager is now within the 2000-line limit after R4-03d (" + zmLines + " lines)");
         final String gmSrcLines = gmSrc;
         check(gmSrcLines.split("\n").length < 3000, "GameManager line count stays bounded (" + gmSrcLines.split("\n").length + ")");
 
@@ -686,7 +686,7 @@ public final class ZombieServicesSelfTest {
             check(!hasDeclaredField(zm, moved), "ZombieManager no longer declares moved ranged/cube field " + moved);
         }
         for (final String kept : new String[]{"waveGeneration", "spawnWaveContext", "blazeBurnAttributedUntil",
-                "rainbowArmorFrame", "BLAZE_WINDOW_EXIT_SEARCH_RADIUS", "blazeFireballKey"}) {
+                "BLAZE_WINDOW_EXIT_SEARCH_RADIUS", "blazeFireballKey"}) {
             check(hasDeclaredField(zm, kept), "ZombieManager keeps shared host state " + kept);
         }
         check(!hasDeclaredField(ranged, "ghastVolleys") && !hasDeclaredField(ranged, "rainbowArmorFrame"),
@@ -716,10 +716,11 @@ public final class ZombieServicesSelfTest {
                 "ZombieManager.isInteriorSide(...) host wrapper is public");
         check(Modifier.isPublic(declared(zm, "playWorldSound", org.bukkit.Location.class, org.bukkit.Sound.class,
                         float.class, float.class).getModifiers()), "ZombieManager.playWorldSound(...) host wrapper is public");
-        check(Modifier.isStatic(declared(zm, "spreadDirection", org.bukkit.util.Vector.class, double.class).getModifiers()),
-                "ZombieManager.spreadDirection stays a shared static helper");
-        check(Modifier.isPublic(declared(zm, "spreadDirection", org.bukkit.util.Vector.class, double.class).getModifiers()),
-                "ZombieManager.spreadDirection is public for the services");
+        final Class<?> fxType = load("io.github.zombiesaa.runtime.zombie.ZombieFxService");
+        check(Modifier.isStatic(declared(fxType, "spreadDirection", org.bukkit.util.Vector.class, double.class).getModifiers()),
+                "ZombieFxService.spreadDirection stays a shared static helper");
+        check(Modifier.isPublic(declared(fxType, "spreadDirection", org.bukkit.util.Vector.class, double.class).getModifiers()),
+                "ZombieFxService.spreadDirection is public for the services");
         check(Modifier.isStatic(declared(zm, "isCubeKind", ZombieKind.class).getModifiers()),
                 "ZombieManager.isCubeKind stays a shared static helper");
         for (final Object[] pub : new Object[][]{
@@ -755,7 +756,7 @@ public final class ZombieServicesSelfTest {
         check(rangedLines < 2000, "ZombieRangedService is below 2000 lines (" + rangedLines + ")");
         check(cubeLines < 2000, "ZombieCubeService is below 2000 lines (" + cubeLines + ")");
         check(zmLines < 7443, "ZombieManager shrank below the R4-03a 7443 lines (" + zmLines + ")");
-        check(zmLines > 2000, "ZombieManager is still the known >2000 legacy class (full detach remaining)");
+        check(zmLines <= 2000, "ZombieManager is now within the 2000-line limit after R4-03d (" + zmLines + " lines)");
         check(gmLines < 3000, "GameManager stays bounded (" + gmLines + ")");
         check(gmSrc.contains("this.weaponCombatService = new WeaponCombatService(this, weaponFxService, weaponSkillService);"),
                 "GameManager weapon services line present");
@@ -774,7 +775,8 @@ public final class ZombieServicesSelfTest {
         check(gmSrc.contains("megaChainCubes().contains(victimId)"),
                 "GameManager reads the live megaChainCubes via the ZombieManager accessor");
         eq(20, countOccurrences(zmSrc, "rangedOperations."), "ZombieManager calls RangedOperations 20 times (18 delegators + 2 helper calls)");
-        check(countOccurrences(zmSrc, "cubeOperations.") >= 20, "ZombieManager calls CubeOperations by delegators + live accessors");
+        eq(15, countOccurrences(zmSrc, "cubeOperations."),
+                "ZombieManager keeps 15 CubeOperations delegators + live accessor calls (AI/Cleanup now read the host cube getters)");
         check(zmSrc.contains("protected void installRangedService(final RangedOperations ranged) {")
                         && zmSrc.contains("protected void installCubeService(final CubeOperations cube) {"),
                 "ZombieManager declares the two one-time installers");
@@ -790,7 +792,7 @@ public final class ZombieServicesSelfTest {
                 "host.guardianLaserPulse(", "host.isGhastFireball(", "host.removeSpawnWaveContext(",
                 "host.blazeFireballKey()", "host.blazeBurnAttributedUntil()", "host.rainbowArmorFrame()",
                 "host.nearestAlivePlayer(", "host.nearestWindowTo(", "host.isInteriorSide(",
-                "host.playWorldSound(", "ZombieManager.spreadDirection("}) {
+                "host.playWorldSound(", "ZombieFxService.spreadDirection("}) {
             check(rangedSrc.contains(needle), "ZombieRangedService reads live host/shared helper: " + needle);
         }
         for (final String needle : new String[]{"host.spawnZombieAt(", "host.removeChaglugluCarrier(",
@@ -816,7 +818,7 @@ public final class ZombieServicesSelfTest {
         for (final String oldOneLine : new String[]{
                 "public boolean isManagedMobProjectile(final Projectile projectile) {\n        return rangedOperations.isManagedMobProjectile(projectile);\n    }",
                 "public void handleSlimeSplit(final SlimeSplitEvent event) {\n        cubeOperations.handleSlimeSplit(event);\n    }",
-                "protected void maintainRangedVolley(final TrackedZombie tracked, final LivingEntity entity, final long now) {\n        rangedOperations.maintainRangedVolley(tracked, entity, now);\n    }"}) {
+                "public void maintainRangedVolley(final TrackedZombie tracked, final LivingEntity entity, final long now) {\n        rangedOperations.maintainRangedVolley(tracked, entity, now);\n    }"}) {
             check(zmSrc.contains(oldOneLine), "thin one-line delegator preserved: " + oldOneLine.substring(0, Math.min(60, oldOneLine.length())));
         }
         // no new zombie -> runtime imports (one-way runtime -> zombie only)
@@ -990,7 +992,7 @@ public final class ZombieServicesSelfTest {
         }
         for (final String kept : new String[]{"waveGeneration", "roundSpawnIndex_", "spawningWaveIndex_",
                 "spawnWaveContext", "pigZombieBaseSpeed", "giantNextAttackAt", "ghastVolleyTask", "heavyChaserTask",
-                "chaglugluCarrierKey", "blazeBurnAttributedUntil", "blazeFireballKey"}) {
+                "blazeBurnAttributedUntil", "blazeFireballKey"}) {
             if (kept.endsWith("_")) {
                 continue;
             }
@@ -1068,7 +1070,7 @@ public final class ZombieServicesSelfTest {
         check(spawnLines < 2000, "ZombieSpawnService is below 2000 lines (" + spawnLines + ")");
         check(lifeLines < 2000, "ZombieLifecycleService is below 2000 lines (" + lifeLines + ")");
         check(zmLines < 4997, "ZombieManager shrank below the R4-03b 4997 lines (" + zmLines + ")");
-        check(zmLines > 2000, "ZombieManager is still above 2000 lines (target ~2000-2500 not fully reached)");
+        check(zmLines <= 2000, "ZombieManager is now within the 2000-line limit after R4-03d (" + zmLines + " lines)");
         check(gmSrc.split("\n").length < 3000, "GameManager stays bounded (" + gmSrc.split("\n").length + ")");
         final int cubeAt = gmSrc.indexOf("installCubeService(new ZombieCubeService(this));");
         final int spawnAt = gmSrc.indexOf("installSpawnService(new ZombieSpawnService(this));");
@@ -1098,7 +1100,7 @@ public final class ZombieServicesSelfTest {
                 "host.worldEnderSpawnLocation(", "host.onWorldEnderSpawned(", "host.onRoundCleared()",
                 "host.handleGameOverAfterState(", "host.showRoundBanner(", "host.attachChaglugluCarrier(",
                 "ZombieManager.isGiantKind(", "ZombieManager.isStreetSpawnKind(", "ZombieManager.isLargeCube(",
-                "ZombieManager.isCubeKind(", "ZombieManager.megaSpawnMessage(", "ZombieManager.hideFloatingNameTag("}) {
+                "ZombieManager.isCubeKind(", "ZombieManager.megaSpawnMessage(", "ZombieFxService.hideFloatingNameTag("}) {
             check(spawnSrc.contains(needle), "ZombieSpawnService reads live host/shared helper: " + needle);
         }
         for (final String needle : new String[]{"host.session()", "host.activeWorld()", "host.plugin()", "host.zombies()",
@@ -1111,7 +1113,7 @@ public final class ZombieServicesSelfTest {
                 "host.hasPendingWaves()", "host.burnUntil()", "host.nextWindowBreak()", "host.zombieNavNext()",
                 "host.internalDamageVictims()", "host.pendingArmorBypass()",
                 "host.pigZombieBaseSpeed()", "host.giantNextAttackAt()",
-                "host.chaglugluCarrierKey()", "ZombieManager.releaseFloatingNameTag("}) {
+                "host.chaglugluCarrierKey()", "ZombieFxService.releaseFloatingNameTag("}) {
             check(lifeSrc.contains(needle), "ZombieLifecycleService reads live host/shared helper: " + needle);
         }
         for (final String forbidden : new String[]{"new ZombieManager(", "new GameManager(", "new M4Runtime(",
@@ -1166,6 +1168,310 @@ public final class ZombieServicesSelfTest {
         check(lifeNpe, "ZombieLifecycleService rejects a null host");
     }
 
+    // ------------------------------------------------- 7. R4-03d: AI + Carrier + Cleanup + FX services
+
+    private static void testAiCarrierCleanupFxServices() {
+        final Class<?> zm = load(ZM);
+        final Class<?> gm = load(GM);
+        final Class<?> base = load(GRB);
+        final Class<?> ai = load("io.github.zombiesaa.runtime.zombie.ZombieAiService");
+        final Class<?> carrier = load("io.github.zombiesaa.runtime.zombie.ZombieCarrierService");
+        final Class<?> cleanup = load("io.github.zombiesaa.runtime.zombie.ZombieCleanupService");
+        final Class<?> fx = load("io.github.zombiesaa.runtime.zombie.ZombieFxService");
+        final Class<?> aiOps = load("io.github.zombiesaa.zombie.ZombieManager$AiOperations");
+        final Class<?> carrierOps = load("io.github.zombiesaa.zombie.ZombieManager$CarrierOperations");
+        final Class<?> cleanupOps = load("io.github.zombiesaa.zombie.ZombieManager$CleanupOperations");
+        final Class<?> fxOps = load("io.github.zombiesaa.zombie.ZombieManager$FxOperations");
+        final Class<?>[] services = {ai, carrier, cleanup, fx};
+        final Class<?>[] interfaces = {aiOps, carrierOps, cleanupOps, fxOps};
+
+        for (final Class<?> type : services) {
+            check(Modifier.isFinal(type.getModifiers()), type.getSimpleName() + " is final");
+            eq(Object.class, type.getSuperclass(), type.getSimpleName() + " extends Object (focused service)");
+            check(!base.isAssignableFrom(type), type.getSimpleName() + " is not a GameRuntimeBase subclass");
+            check(!zm.isAssignableFrom(type), type.getSimpleName() + " is not a ZombieManager subclass");
+            check(!org.bukkit.event.Listener.class.isAssignableFrom(type), type.getSimpleName() + " is not a Bukkit listener");
+            eq(1, type.getDeclaredConstructors().length, type.getSimpleName() + " has exactly one constructor");
+            final Constructor<?> ctor = type.getDeclaredConstructors()[0];
+            check(Modifier.isPublic(ctor.getModifiers()), type.getSimpleName() + " constructor is public");
+            eq(zm, ctor.getParameterTypes()[0], type.getSimpleName() + " constructor takes the live ZombieManager host");
+        }
+        for (final Class<?> iface : interfaces) {
+            check(iface.isInterface() && Modifier.isPublic(iface.getModifiers()),
+                    "ZombieManager." + iface.getSimpleName() + " is a public nested interface");
+        }
+        check(aiOps.isAssignableFrom(ai), "ZombieAiService implements ZombieManager.AiOperations");
+        check(carrierOps.isAssignableFrom(carrier), "ZombieCarrierService implements ZombieManager.CarrierOperations");
+        check(cleanupOps.isAssignableFrom(cleanup), "ZombieCleanupService implements ZombieManager.CleanupOperations");
+        check(fxOps.isAssignableFrom(fx), "ZombieFxService implements ZombieManager.FxOperations");
+
+        eq(8, aiOps.getDeclaredMethods().length, "AiOperations declares exactly 8 methods");
+        eq(new LinkedHashSet<>(Arrays.asList("handleCreatureSpawn", "handleEntityJump", "handleEntityMount",
+                        "handleEntityTarget", "handleEntityTransform", "maintainZombies", "retargetToPlayer",
+                        "tickHeavyChasers")),
+                methodNames(aiOps), "AiOperations method names");
+        eq(8, carrierOps.getDeclaredMethods().length, "CarrierOperations declares exactly 8 methods");
+        eq(new LinkedHashSet<>(Arrays.asList("attachChaglugluCarrier", "chaglugluCarrierEntity",
+                        "chaglugluCarrierKey", "handleChaglugluCarrierDeath", "hasValidChaglugluCarrier",
+                        "isChaglugluCarrier", "removeAllChaglugluCarriers", "removeChaglugluCarrier")),
+                methodNames(carrierOps), "CarrierOperations method names");
+        eq(2, cleanupOps.getDeclaredMethods().length, "CleanupOperations declares exactly 2 methods");
+        eq(new LinkedHashSet<>(Arrays.asList("abortSetup", "cleanupSession")), methodNames(cleanupOps),
+                "CleanupOperations method names");
+        eq(2, fxOps.getDeclaredMethods().length, "FxOperations declares exactly 2 methods");
+        eq(new LinkedHashSet<>(Arrays.asList("tickRainbowArmor", "rainbowArmorFrame")), methodNames(fxOps),
+                "FxOperations method names");
+
+        eq(new LinkedHashSet<>(Arrays.asList("handleCreatureSpawn", "handleEntityJump", "handleEntityMount",
+                        "handleEntityTarget", "handleEntityTransform", "maintainZombies", "retargetToPlayer",
+                        "tickHeavyChasers")), publicMethodNames(ai), "ZombieAiService public API");
+        eq(new LinkedHashSet<>(Arrays.asList("attachChaglugluCarrier", "chaglugluCarrierEntity", "chaglugluCarrierKey",
+                        "handleChaglugluCarrierDeath", "hasValidChaglugluCarrier", "isChaglugluCarrier",
+                        "removeAllChaglugluCarriers", "removeChaglugluCarrier")),
+                publicMethodNames(carrier), "ZombieCarrierService public API");
+        eq(new LinkedHashSet<>(Arrays.asList("abortSetup", "cleanupSession")), publicMethodNames(cleanup),
+                "ZombieCleanupService public API");
+        eq(new LinkedHashSet<>(Arrays.asList("hideFloatingNameTag", "muteEquipSound", "muteRainbowArmorEquipSounds",
+                        "rainbowArmorFrame", "releaseFloatingNameTag", "spreadDirection", "tickRainbowArmor")),
+                publicMethodNames(fx), "ZombieFxService public API (static helpers + tick/frame)");
+        for (int i = 0; i < services.length; i++) {
+            for (final Method port : interfaces[i].getDeclaredMethods()) {
+                final Method impl = declared(services[i], port.getName(), port.getParameterTypes());
+                eq(port.getReturnType(), impl.getReturnType(),
+                        services[i].getSimpleName() + "." + port.getName() + " return type");
+                check(Modifier.isPublic(impl.getModifiers()),
+                        services[i].getSimpleName() + "." + port.getName() + " is public");
+            }
+        }
+
+        // state ownership
+        eq(new LinkedHashSet<>(Arrays.asList("host", "pigZombieSpeedCompensationKey")),
+                instanceFieldNames(ai), "ZombieAiService owns host + the pig-zombie speed PDC key");
+        eq(new LinkedHashSet<>(Arrays.asList("GIANT_ATTACK_RANGE", "GIANT_ATTACK_COOLDOWN_MILLIS",
+                        "GIANT_STOP_DISTANCE", "GIANT_LOS_ORIGIN_HEIGHT", "IRON_GOLEM_ATTACK_RANGE",
+                        "IRON_GOLEM_ATTACK_COOLDOWN_MILLIS", "IRON_GOLEM_TARGET_MAX_Y_DELTA")),
+                staticFieldNames(ai), "ZombieAiService owns the 7 AI combat constants");
+        eq(zm, fieldType(ai, "host"), "ZombieAiService.host type is ZombieManager");
+        eq(org.bukkit.NamespacedKey.class, fieldType(ai, "pigZombieSpeedCompensationKey"),
+                "pigZombieSpeedCompensationKey type is NamespacedKey");
+        eq(new LinkedHashSet<>(Arrays.asList("host", "chaglugluCarriers", "chaglugluCarrierKey")),
+                instanceFieldNames(carrier), "ZombieCarrierService owns host + carrier map + PDC key");
+        eq(0, staticFieldNames(carrier).size(), "ZombieCarrierService has no static fields");
+        eq(zm, fieldType(carrier, "host"), "ZombieCarrierService.host type is ZombieManager");
+        eq(java.util.Map.class, fieldType(carrier, "chaglugluCarriers"), "chaglugluCarriers type is Map");
+        eq(org.bukkit.NamespacedKey.class, fieldType(carrier, "chaglugluCarrierKey"), "chaglugluCarrierKey type is NamespacedKey");
+        eq(new LinkedHashSet<>(Arrays.asList("host")), instanceFieldNames(cleanup),
+                "ZombieCleanupService holds only the live host (stateless)");
+        eq(0, staticFieldNames(cleanup).size(), "ZombieCleanupService has no static fields");
+        eq(zm, fieldType(cleanup, "host"), "ZombieCleanupService.host type is ZombieManager");
+        eq(new LinkedHashSet<>(Arrays.asList("host", "rainbowArmorFrame")), instanceFieldNames(fx),
+                "ZombieFxService owns host + the rainbow armour frame counter");
+        eq(0, staticFieldNames(fx).size(), "ZombieFxService has no static fields");
+        eq(zm, fieldType(fx, "host"), "ZombieFxService.host type is ZombieManager");
+        eq(int.class, fieldType(fx, "rainbowArmorFrame"), "rainbowArmorFrame type is int");
+        for (final Class<?> type : services) {
+            for (final Field field : type.getDeclaredFields()) {
+                check(Modifier.isPrivate(field.getModifiers()), type.getSimpleName() + " field is private: " + field.getName());
+                if (Modifier.isStatic(field.getModifiers())) {
+                    check(Modifier.isFinal(field.getModifiers()), type.getSimpleName() + " static field is final: " + field.getName());
+                }
+            }
+        }
+
+        // ZombieManager field ownership after R4-03d
+        eq(23, zm.getDeclaredFields().length, "ZombieManager declares 23 fields after R4-03d (shared state + ops refs + constants)");
+        for (final Object[] entry : new Object[][]{
+                {"aiOperations", aiOps}, {"carrierOperations", carrierOps},
+                {"cleanupOperations", cleanupOps}, {"fxOperations", fxOps}}) {
+            eq(entry[1], fieldType(zm, (String) entry[0]), "ZombieManager." + entry[0] + " field type");
+            check(!Modifier.isFinal(declaredField(zm, (String) entry[0]).getModifiers()),
+                    "ZombieManager." + entry[0] + " is installed after super()");
+        }
+        for (final String moved : new String[]{"pigZombieSpeedCompensationKey", "GIANT_ATTACK_RANGE",
+                "GIANT_ATTACK_COOLDOWN_MILLIS", "GIANT_STOP_DISTANCE", "GIANT_LOS_ORIGIN_HEIGHT",
+                "IRON_GOLEM_ATTACK_RANGE", "IRON_GOLEM_ATTACK_COOLDOWN_MILLIS", "IRON_GOLEM_TARGET_MAX_Y_DELTA",
+                "chaglugluCarriers", "chaglugluCarrierKey", "rainbowArmorFrame"}) {
+            check(!hasDeclaredField(zm, moved), "ZombieManager no longer declares moved R4-03d field " + moved);
+        }
+        for (final String kept : new String[]{"waveGeneration", "spawnWaveContext", "pigZombieBaseSpeed",
+                "giantNextAttackAt", "ghastVolleyTask", "heavyChaserTask", "blazeBurnAttributedUntil",
+                "blazeFireballKey", "HEAVY_CHASE_RANGE", "IRON_GOLEM_FOLLOW_RANGE",
+                "BLAZE_WINDOW_EXIT_SEARCH_RADIUS", "UFO_DROP_TAG", "UFO_FROM_ROUND"}) {
+            check(hasDeclaredField(zm, kept), "ZombieManager keeps shared/static-API field " + kept);
+        }
+        for (final String helper : new String[]{"megaSpawnMessage", "megaSpawnColor", "isGiantKind",
+                "isStreetSpawnKind", "isCubeKind", "isLargeCube"}) {
+            final boolean found = Arrays.stream(zm.getDeclaredMethods())
+                    .anyMatch(m -> m.getName().equals(helper) && Modifier.isStatic(m.getModifiers()));
+            check(found, "ZombieManager keeps static helper " + helper);
+        }
+        final Method megaMsg = declared(zm, "megaSpawnMessage", ZombieKind.class, String.class);
+        final Method megaColor = declared(zm, "megaSpawnColor", ZombieKind.class);
+        check(Modifier.isPublic(megaMsg.getModifiers()) && Modifier.isStatic(megaMsg.getModifiers()),
+                "RuntimeSelfTest API ZombieManager.megaSpawnMessage stays public static");
+        check(Modifier.isPublic(megaColor.getModifiers()) && Modifier.isStatic(megaColor.getModifiers()),
+                "RuntimeSelfTest API ZombieManager.megaSpawnColor stays public static");
+
+        // installers + preserved public API / live accessors
+        for (final Object[] entry : new Object[][]{
+                {"installAiService", aiOps}, {"installCarrierService", carrierOps},
+                {"installCleanupService", cleanupOps}, {"installFxService", fxOps}}) {
+            final Method m = declared(zm, (String) entry[0], (Class<?>) entry[1]);
+            check(Modifier.isProtected(m.getModifiers()), "ZombieManager." + entry[0] + " is protected");
+            eq(void.class, m.getReturnType(), "ZombieManager." + entry[0] + " returns void");
+        }
+        eq(org.bukkit.NamespacedKey.class, declared(zm, "chaglugluCarrierKey").getReturnType(),
+                "ZombieManager.chaglugluCarrierKey() getter preserved");
+        eq(int.class, declared(zm, "rainbowArmorFrame").getReturnType(),
+                "ZombieManager.rainbowArmorFrame() getter preserved");
+        for (final Object[] pub : new Object[][]{
+                {"maintainZombies", "void", "long"},
+                {"tickHeavyChasers", "void"},
+                {"retargetToPlayer", "void", "org.bukkit.entity.Mob", "org.bukkit.Location"},
+                {"handleEntityTarget", "void", "org.bukkit.event.entity.EntityTargetEvent"},
+                {"handleCreatureSpawn", "void", "org.bukkit.event.entity.CreatureSpawnEvent"},
+                {"handleEntityMount", "void", "org.bukkit.event.entity.EntityMountEvent"},
+                {"handleEntityTransform", "void", "org.bukkit.event.entity.EntityTransformEvent"},
+                {"handleEntityJump", "void", "com.destroystokyo.paper.event.entity.EntityJumpEvent"},
+                {"attachChaglugluCarrier", "boolean", "org.bukkit.entity.Squid",
+                        "io.github.zombiesaa.zombie.ZombieKind", "org.bukkit.Location"},
+                {"cleanupSession", "void", "java.lang.String"},
+                {"abortSetup", "void"},
+                {"tickRainbowArmor", "void"}}) {
+            final Class<?>[] params = new Class<?>[pub.length - 2];
+            for (int i = 2; i < pub.length; i++) {
+                params[i - 2] = typeFor((String) pub[i]);
+            }
+            final Method m = declared(zm, (String) pub[0], params);
+            check(Modifier.isPublic(m.getModifiers()) && !Modifier.isStatic(m.getModifiers()),
+                    "old public ZombieManager API kept as delegator: " + pub[0]);
+            eq(typeFor((String) pub[1]), m.getReturnType(), "delegator return type for " + pub[0]);
+        }
+
+        // source / sizes / wiring
+        final Path root = sourceRoot();
+        final String zmSrc = readSource(root.resolve("zombie").resolve("ZombieManager.java"));
+        final String gmSrc = readSource(root.resolve("game").resolve("GameManager.java"));
+        final String aiSrc = readSource(root.resolve("runtime").resolve("zombie").resolve("ZombieAiService.java"));
+        final String carrierSrc = readSource(root.resolve("runtime").resolve("zombie").resolve("ZombieCarrierService.java"));
+        final String cleanupSrc = readSource(root.resolve("runtime").resolve("zombie").resolve("ZombieCleanupService.java"));
+        final String fxSrc = readSource(root.resolve("runtime").resolve("zombie").resolve("ZombieFxService.java"));
+        final int zmLines = zmSrc.split("\n").length;
+        final int aiLines = aiSrc.split("\n").length;
+        final int carrierLines = carrierSrc.split("\n").length;
+        final int cleanupLines = cleanupSrc.split("\n").length;
+        final int fxLines = fxSrc.split("\n").length;
+        check(aiLines < 2000, "ZombieAiService is below 2000 lines (" + aiLines + ")");
+        check(carrierLines < 2000, "ZombieCarrierService is below 2000 lines (" + carrierLines + ")");
+        check(cleanupLines < 2000, "ZombieCleanupService is below 2000 lines (" + cleanupLines + ")");
+        check(fxLines < 2000, "ZombieFxService is below 2000 lines (" + fxLines + ")");
+        check(zmLines <= 2000, "ZombieManager is now within 2000 lines after R4-03d (" + zmLines + ")");
+        check(zmLines > 0 && gmSrc.split("\n").length < 3000, "GameManager stays bounded (" + gmSrc.split("\n").length + ")");
+        final int aiAt = gmSrc.indexOf("installAiService(new ZombieAiService(this));");
+        final int carrierAt = gmSrc.indexOf("installCarrierService(new ZombieCarrierService(this));");
+        final int cleanupAt = gmSrc.indexOf("installCleanupService(new ZombieCleanupService(this));");
+        final int fxAt = gmSrc.indexOf("installFxService(new ZombieFxService(this));");
+        final int debugAt = gmSrc.indexOf("this.adminDebugService = new AdminDebugService(this);");
+        check(aiAt > 0 && carrierAt > aiAt && cleanupAt > carrierAt && fxAt > cleanupAt && debugAt > fxAt,
+                "GameManager installs AI -> Carrier -> Cleanup -> FX before adminDebugService");
+        eq(1, countOccurrences(gmSrc, "new ZombieAiService("), "GameManager creates exactly one ZombieAiService");
+        eq(1, countOccurrences(gmSrc, "new ZombieCarrierService("), "GameManager creates exactly one ZombieCarrierService");
+        eq(1, countOccurrences(gmSrc, "new ZombieCleanupService("), "GameManager creates exactly one ZombieCleanupService");
+        eq(1, countOccurrences(gmSrc, "new ZombieFxService("), "GameManager creates exactly one ZombieFxService");
+        check(gmSrc.contains("import io.github.zombiesaa.runtime.zombie.ZombieAiService;")
+                        && gmSrc.contains("import io.github.zombiesaa.runtime.zombie.ZombieCarrierService;")
+                        && gmSrc.contains("import io.github.zombiesaa.runtime.zombie.ZombieCleanupService;")
+                        && gmSrc.contains("import io.github.zombiesaa.runtime.zombie.ZombieFxService;"),
+                "GameManager imports the four R4-03d service classes");
+        eq(8, countOccurrences(zmSrc, "aiOperations."), "ZombieManager calls AiOperations 8 times");
+        eq(8, countOccurrences(zmSrc, "carrierOperations."), "ZombieManager calls CarrierOperations 8 times");
+        eq(2, countOccurrences(zmSrc, "cleanupOperations."), "ZombieManager calls CleanupOperations 2 times");
+        eq(2, countOccurrences(zmSrc, "fxOperations."), "ZombieManager calls FxOperations 2 times");
+        for (final String ifaceDecl : new String[]{"public interface AiOperations {", "public interface CarrierOperations {",
+                "public interface CleanupOperations {", "public interface FxOperations {"}) {
+            check(zmSrc.contains(ifaceDecl), "ZombieManager declares " + ifaceDecl);
+        }
+        for (final String needle : new String[]{"host.session()", "host.activeWorld()", "host.plugin()", "host.zombies()",
+                "host.spawnWaveContext()", "host.giantNextAttackAt()", "host.pigZombieBaseSpeed()",
+                "host.cubeNextGrowAt()", "host.cubeGrowAttempts()", "host.megaChainCubes()", "host.fixedMagmaCubes()",
+                "ZombieManager.isGiantKind("}) {
+            check(aiSrc.contains(needle), "ZombieAiService reads live host/shared helper: " + needle);
+        }
+        for (final String needle : new String[]{"host.session()", "host.zombies()", "host.plugin()",
+                "host.spawningWaveIndex()", "host.spawningWaveAtSeconds()", "host.zombieNavNext()"}) {
+            check(carrierSrc.contains(needle), "ZombieCarrierService reads live host: " + needle);
+        }
+        for (final String needle : new String[]{"host.session()", "host.cleaningUp()", "host.m4Runtime()",
+                "host.onlineParticipants()", "host.huds()", "host.snapshots()", "host.blockChanges()",
+                "host.windowRuntimes()", "host.nextWindowBreak()", "host.burnUntil()",
+                "host.clearSpawnWaveContext()", "host.removeAllChaglugluCarriers()",
+                "host.clearZombies()", "host.resetWaveState()", "host.cancelWaveTasks()", "host.cancelPowerUpBarTask()",
+                "host.cancelBurstTasks()", "host.clearPowerUpBars()", "host.clearDoorHolograms()",
+                "host.clearComponentDisplays()", "host.restoreBlocks()", "host.worldManager()"}) {
+            check(cleanupSrc.contains(needle), "ZombieCleanupService reads/writes live host: " + needle);
+        }
+        for (final String needle : new String[]{"host.session()", "host.zombies()", "private int rainbowArmorFrame;",
+                "public static void hideFloatingNameTag(", "public static void releaseFloatingNameTag(",
+                "public static Vector spreadDirection(", "public static void muteRainbowArmorEquipSounds(",
+                "public static void muteEquipSound("}) {
+            check(fxSrc.contains(needle), "ZombieFxService source shape: " + needle);
+        }
+        for (final String forbidden : new String[]{"new ZombieManager(", "new GameManager(", "new M4Runtime(",
+                "new ZombieAiService(", "new ZombieCarrierService(", "new ZombieCleanupService(",
+                "new ZombieFxService(", "new ZombieUfoService(", "new ZombieLifecycleService("}) {
+            check(!aiSrc.contains(forbidden) && !carrierSrc.contains(forbidden)
+                            && !cleanupSrc.contains(forbidden) && !fxSrc.contains(forbidden),
+                    "R4-03d services do not construct managers/services: " + forbidden);
+        }
+        int zombieRuntimeImports = 0;
+        final Path zombieDir = root.resolve("zombie");
+        try (Stream<Path> files = Files.list(zombieDir)) {
+            for (final Path file : files.filter(p -> p.toString().endsWith(".java")).toList()) {
+                zombieRuntimeImports += countOccurrences(readSource(file), "import io.github.zombiesaa.runtime");
+            }
+        } catch (final IOException ex) {
+            throw new AssertionError("FAIL: cannot list " + zombieDir + " (" + ex.getMessage() + ")");
+        }
+        eq(0, zombieRuntimeImports, "no zombie/* source imports runtime.* (still one-way only)");
+        int newAi = 0;
+        int newCarrier = 0;
+        int newCleanup = 0;
+        int newFx = 0;
+        int newManager = 0;
+        int newM4 = 0;
+        try (Stream<Path> files = Files.walk(root)) {
+            for (final Path file : files.filter(p -> p.toString().endsWith(".java")).toList()) {
+                final String s = readSource(file);
+                newAi += countOccurrences(s, "new ZombieAiService(");
+                newCarrier += countOccurrences(s, "new ZombieCarrierService(");
+                newCleanup += countOccurrences(s, "new ZombieCleanupService(");
+                newFx += countOccurrences(s, "new ZombieFxService(");
+                newManager += countOccurrences(s, "new GameManager(");
+                newM4 += countOccurrences(s, "new M4Runtime(");
+            }
+        } catch (final IOException ex) {
+            throw new AssertionError("FAIL: cannot walk " + root + " (" + ex.getMessage() + ")");
+        }
+        eq(1, newAi, "exactly one `new ZombieAiService(` in production (GameManager)");
+        eq(1, newCarrier, "exactly one `new ZombieCarrierService(` in production (GameManager)");
+        eq(1, newCleanup, "exactly one `new ZombieCleanupService(` in production (GameManager)");
+        eq(1, newFx, "exactly one `new ZombieFxService(` in production (GameManager)");
+        eq(1, newManager, "still exactly one `new GameManager(` call site in production");
+        eq(1, newM4, "still exactly one `new M4Runtime(` call site in production");
+
+        for (final Object[] npe : new Object[][]{
+                {"ZombieAiService", ai}, {"ZombieCarrierService", carrier},
+                {"ZombieCleanupService", cleanup}, {"ZombieFxService", fx}}) {
+            boolean threw = false;
+            try {
+                ((Constructor<?>) ((Class<?>) npe[1]).getDeclaredConstructors()[0]).newInstance((Object) null);
+            } catch (final ReflectiveOperationException ex) {
+                threw = ex.getCause() instanceof NullPointerException;
+            }
+            check(threw, npe[0] + " rejects a null host");
+        }
+    }
+
     public static void main(final String[] args) {
         testShapeAndInterfaces();
         testStateOwnership();
@@ -1173,6 +1479,7 @@ public final class ZombieServicesSelfTest {
         testConstructionGuards();
         testRangedAndCubeServices();
         testSpawnAndLifecycleServices();
+        testAiCarrierCleanupFxServices();
         System.out.println("ZOMBIE_SERVICES_SELFTEST_PASS=" + passed);
     }
 }

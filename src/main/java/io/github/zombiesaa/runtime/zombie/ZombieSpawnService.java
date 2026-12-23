@@ -731,7 +731,7 @@ public final class ZombieSpawnService implements ZombieManager.SpawnOperations {
             // "没移除掉equippable.equip_sound组件"). Mute the equip sound on the
             // spawn items as well, so even the first frames are silent.
             if (equipment != null && appearance != null && appearance.rainbowArmor()) {
-                ZombieManager.muteRainbowArmorEquipSounds(equipment);
+                ZombieFxService.muteRainbowArmorEquipSounds(equipment);
             }
             // 2026-12-22 user: "彻底移除怪物头上的名字 ... 使用tag".
             // CustomNameVisible=false is NOT enough: MobRenderer still draws a
@@ -751,7 +751,7 @@ public final class ZombieSpawnService implements ZombieManager.SpawnOperations {
             if (living instanceof org.bukkit.entity.Ghast ghast) {
                 ghast.customName(Component.text("Dinnerbone"));
                 ghast.setCustomNameVisible(false);
-                ZombieManager.hideFloatingNameTag(ghast);
+                ZombieFxService.hideFloatingNameTag(ghast);
                 // Stationary upside-down statue: no awareness and no mob
                 // target. No spawn pose is recorded or pinned any more — the
                 // Ghast turns to face the nearest living player every tick via

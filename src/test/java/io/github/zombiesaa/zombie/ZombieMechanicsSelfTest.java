@@ -125,6 +125,8 @@ public final class ZombieMechanicsSelfTest {
                 "src/main/java/io/github/zombiesaa/zombie/ZombieManager.java");
         final String spawn = readSource(
                 "src/main/java/io/github/zombiesaa/runtime/zombie/ZombieSpawnService.java");
+        final String ai = readSource(
+                "src/main/java/io/github/zombiesaa/runtime/zombie/ZombieAiService.java");
         final String gm = readSource(
                 "src/main/java/io/github/zombiesaa/game/GameManager.java");
         final String gl = readSource(
@@ -132,25 +134,25 @@ public final class ZombieMechanicsSelfTest {
         check(spawn.contains("if (living instanceof PigZombie pig && kind == ZombieKind.PIG_ZOMBIE) {")
                         && spawn.contains("pig.setAngry(true);"),
                 "pig zombie: spawned angry (setAngry(true))");
-        check(!zm.contains("setAnger(0)") && !spawn.contains("setAnger(0)"),
-                "pig zombie: no setAnger(0) anywhere in ZombieManager/ZombieSpawnService");
-        check(zm.contains("if (pig.getAnger() < 200) { pig.setAngry(true); }"),
+        check(!zm.contains("setAnger(0)") && !spawn.contains("setAnger(0)") && !ai.contains("setAnger(0)"),
+                "pig zombie: no setAnger(0) anywhere in ZombieManager/ZombieSpawnService/ZombieAiService");
+        check(ai.contains("if (pig.getAnger() < 200) { pig.setAngry(true); }"),
                 "pig zombie: maintenance tops up anger before expiry in every difficulty");
-        check(zm.contains("pigZombieSpeedCompensationKey")
-                        && zm.contains("addTransientModifier(new AttributeModifier(")
-                        && zm.contains("-ZombieRoundStats.PIG_ZOMBIE_VANILLA_ANGRY_SPEED_MODIFIER")
-                        && zm.contains("AttributeModifier.Operation.ADD_NUMBER"),
+        check(ai.contains("pigZombieSpeedCompensationKey")
+                        && ai.contains("addTransientModifier(new AttributeModifier(")
+                        && ai.contains("-ZombieRoundStats.PIG_ZOMBIE_VANILLA_ANGRY_SPEED_MODIFIER")
+                        && ai.contains("AttributeModifier.Operation.ADD_NUMBER"),
                 "pig zombie: vanilla angry +0.05 is cancelled by a -0.05 compensation modifier");
         check(!gm.contains("PigZombieAngerEvent") && !gl.contains("PigZombieAngerEvent")
                         && !gm.contains("handlePigZombieAnger"),
                 "pig zombie: PigZombieAngerEvent is no longer cancelled (retaliation works)");
         check(spawn.contains("host.pigZombieBaseSpeed().put(living.getUniqueId(), spawnSpeed);"),
                 "pig zombie: spawn stores the CSV base speed");
-        check(zm.contains("PIG_ZOMBIE_RIP_ENRAGE_BASE_SPEED_BONUS")
-                        && zm.contains("pigSpeed.setBaseValue(targetBase);"),
+        check(ai.contains("PIG_ZOMBIE_RIP_ENRAGE_BASE_SPEED_BONUS")
+                        && ai.contains("pigSpeed.setBaseValue(targetBase);"),
                 "pig zombie: RIP-only half-health +0.05 base speed bonus wired");
-        check(zm.contains("final boolean ripEnraged = DifficultyRules.pigZombieEnragesAtHalfHealth( session.getDifficulty())")
-                        && zm.contains("&& pig.getHealth() <= pig.getMaxHealth() * 0.5;"),
+        check(ai.contains("final boolean ripEnraged = DifficultyRules.pigZombieEnragesAtHalfHealth( host.session().getDifficulty())")
+                        && ai.contains("&& pig.getHealth() <= pig.getMaxHealth() * 0.5;"),
                 "pig zombie: half-health bonus is gated by RIP + <= 50% health");
     }
 
