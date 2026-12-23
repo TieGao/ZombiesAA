@@ -132,7 +132,9 @@ import io.github.zombiesaa.runtime.weapon.WeaponHost;
 import io.github.zombiesaa.runtime.weapon.WeaponSkillService;
 import io.github.zombiesaa.runtime.zombie.ZombieBossService;
 import io.github.zombiesaa.runtime.zombie.ZombieCubeService;
+import io.github.zombiesaa.runtime.zombie.ZombieLifecycleService;
 import io.github.zombiesaa.runtime.zombie.ZombieRangedService;
+import io.github.zombiesaa.runtime.zombie.ZombieSpawnService;
 import io.github.zombiesaa.runtime.zombie.ZombieUfoService;
 import io.github.zombiesaa.zombie.ZombieManager;
 import static io.github.zombiesaa.hud.HudManager.lockHunger;
@@ -212,6 +214,8 @@ public final class GameManager extends ZombieManager implements AdminDebugHost, 
         installZombieServices(new ZombieUfoService(this), new ZombieBossService(this));
         installRangedService(new ZombieRangedService(this));
         installCubeService(new ZombieCubeService(this));
+        installSpawnService(new ZombieSpawnService(this));
+        installLifecycleService(new ZombieLifecycleService(this));
         this.adminDebugService = new AdminDebugService(this);
         this.settingsMenu = new GameSettingsMenu(this, plugin);
         this.loadoutProtection = new LoadoutProtectionListener(this, weaponItems, skillItems, settingsMenu);
@@ -1091,7 +1095,7 @@ public final class GameManager extends ZombieManager implements AdminDebugHost, 
      * superclass as usual).
      */
     @Override
-    protected void cleanupSession(final String reason) {
+    public void cleanupSession(final String reason) {
         restoreWorldDifficulty();
         rejoinInventories.clear();
         difficultyLeaderId = null;
@@ -1109,7 +1113,7 @@ public final class GameManager extends ZombieManager implements AdminDebugHost, 
 
     /** Failed start rollback: nothing saved for /rejoin may outlive the attempt. */
     @Override
-    protected void abortSetup() {
+    public void abortSetup() {
         restoreWorldDifficulty();
         rejoinInventories.clear();
         difficultyLeaderId = null;

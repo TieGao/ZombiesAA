@@ -123,15 +123,17 @@ public final class ZombieMechanicsSelfTest {
     private static void testPigZombieAlwaysAngryWiring() {
         final String zm = readSource(
                 "src/main/java/io/github/zombiesaa/zombie/ZombieManager.java");
+        final String spawn = readSource(
+                "src/main/java/io/github/zombiesaa/runtime/zombie/ZombieSpawnService.java");
         final String gm = readSource(
                 "src/main/java/io/github/zombiesaa/game/GameManager.java");
         final String gl = readSource(
                 "src/main/java/io/github/zombiesaa/game/GameListener.java");
-        check(zm.contains("if (living instanceof PigZombie pig && kind == ZombieKind.PIG_ZOMBIE) {")
-                        && zm.contains("pig.setAngry(true);"),
+        check(spawn.contains("if (living instanceof PigZombie pig && kind == ZombieKind.PIG_ZOMBIE) {")
+                        && spawn.contains("pig.setAngry(true);"),
                 "pig zombie: spawned angry (setAngry(true))");
-        check(!zm.contains("setAnger(0)"),
-                "pig zombie: no setAnger(0) anywhere in ZombieManager");
+        check(!zm.contains("setAnger(0)") && !spawn.contains("setAnger(0)"),
+                "pig zombie: no setAnger(0) anywhere in ZombieManager/ZombieSpawnService");
         check(zm.contains("if (pig.getAnger() < 200) { pig.setAngry(true); }"),
                 "pig zombie: maintenance tops up anger before expiry in every difficulty");
         check(zm.contains("pigZombieSpeedCompensationKey")
@@ -142,7 +144,7 @@ public final class ZombieMechanicsSelfTest {
         check(!gm.contains("PigZombieAngerEvent") && !gl.contains("PigZombieAngerEvent")
                         && !gm.contains("handlePigZombieAnger"),
                 "pig zombie: PigZombieAngerEvent is no longer cancelled (retaliation works)");
-        check(zm.contains("pigZombieBaseSpeed.put(living.getUniqueId(), spawnSpeed);"),
+        check(spawn.contains("host.pigZombieBaseSpeed().put(living.getUniqueId(), spawnSpeed);"),
                 "pig zombie: spawn stores the CSV base speed");
         check(zm.contains("PIG_ZOMBIE_RIP_ENRAGE_BASE_SPEED_BONUS")
                         && zm.contains("pigSpeed.setBaseValue(targetBase);"),

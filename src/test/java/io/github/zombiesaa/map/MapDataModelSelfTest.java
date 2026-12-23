@@ -570,19 +570,24 @@ public final class MapDataModelSelfTest {
 
     private static void testSourceWiring() throws Exception {
         final String zombie = source(Path.of("zombie", "ZombieManager.java").toString());
-        eq(3, count(zombie, "activeMap.round(roundNumber, session.getDifficulty()).orElse(null)"),
-                "ZombieManager round(roundNumber) lookups pass session difficulty (spawnRound/spawnWave/jumpToRound)");
-        eq(1, count(zombie, "activeMap.round(next, session.getDifficulty()).orElse(null)"),
-                "ZombieManager startNextRound passes session difficulty");
-        eq(3, count(zombie, "activeMap.maxRound(session.getDifficulty())"),
-                "ZombieManager maxRound calls pass session difficulty");
-        check(!Pattern.compile("activeMap\\.round\\(\\s*(?:roundNumber|next)\\s*\\)").matcher(zombie).find(),
-                "ZombieManager has no legacy no-difficulty activeMap.round(...) calls left");
-        check(!zombie.contains("activeMap.maxRound()"), "ZombieManager has no legacy activeMap.maxRound() calls left");
-        final int spawnRoundStart = zombie.indexOf("protected void spawnRound(");
-        final int spawnRoundLookup = zombie.indexOf("activeMap.round(roundNumber, session.getDifficulty())");
-        final int bannerCall = zombie.indexOf("showRoundBanner(DifficultyRoundRules.displayRound(activeMap.id(),",
-                spawnRoundStart);
+        final String spawn = source(Path.of("runtime", "zombie", "ZombieSpawnService.java").toString());
+        final String life = source(Path.of("runtime", "zombie", "ZombieLifecycleService.java").toString());
+        final String zombieAll = zombie + " " + spawn + " " + life;
+        eq(3, count(zombieAll, "activeMap().round(roundNumber, host.session().getDifficulty()).orElse(null)"),
+                "Zombie spawn/lifecycle round(roundNumber) lookups pass session difficulty (spawnRound/spawnWave/jumpToRound)");
+        eq(1, count(zombieAll, "activeMap().round(next, host.session().getDifficulty()).orElse(null)"),
+                "ZombieLifecycleService startNextRound passes session difficulty");
+        eq(3, count(life, "activeMap().maxRound(host.session().getDifficulty())"),
+                "ZombieLifecycleService maxRound calls pass session difficulty");
+        check(!Pattern.compile("activeMap\\(\\)?\\.round\\(\\s*(?:roundNumber|next)\\s*\\)").matcher(zombieAll).find(),
+                "Zombie spawn/lifecycle have no legacy no-difficulty activeMap.round(...) calls left");
+        check(!zombieAll.contains("activeMap.maxRound()") && !zombieAll.contains("activeMap().maxRound()"),
+                "Zombie spawn/lifecycle have no legacy activeMap.maxRound() calls left");
+        final int spawnRoundStart = spawn.indexOf("public void spawnRound(");
+        final int spawnRoundLookup = spawn.indexOf(
+                "activeMap().round(roundNumber, host.session().getDifficulty())", spawnRoundStart);
+        final int bannerCall = spawn.indexOf(
+                "host.showRoundBanner(DifficultyRoundRules.displayRound(host.activeMap().id(),", spawnRoundStart);
         check(spawnRoundStart >= 0 && spawnRoundLookup > spawnRoundStart && bannerCall > spawnRoundLookup,
                 "spawnRound selects its table with session.getDifficulty() before rolling waves/banner");
 

@@ -120,26 +120,29 @@ public final class MapRulesWiringSelfTest {
 
     private static void testZombieManagerGates() {
         final String zm = readSource("src/main/java/io/github/zombiesaa/zombie/ZombieManager.java");
+        final String spawn = readSource("src/main/java/io/github/zombiesaa/runtime/zombie/ZombieSpawnService.java");
+        final String life = readSource("src/main/java/io/github/zombiesaa/runtime/zombie/ZombieLifecycleService.java");
         final String ufo = readSource("src/main/java/io/github/zombiesaa/runtime/zombie/ZombieUfoService.java");
         final String boss = readSource("src/main/java/io/github/zombiesaa/runtime/zombie/ZombieBossService.java");
 
         // ---- UFO: all call sites are gated by currentMapRules().ufoEnabled()
-        check(zm.contains("if (currentMapRules().ufoEnabled() && UfoDropRules.isDropRound(round.number())) {"),
+        check(spawn.contains("if (host.currentMapRules().ufoEnabled() && UfoDropRules.isDropRound(round.number())) {"),
                 "spawnRound: R10+ UFO visuals/opening are gated by rules.ufoEnabled()");
-        final int spawnRound = zm.indexOf("protected void spawnRound(final int roundNumber) {");
-        final int roundGuard = zm.indexOf("if (currentMapRules().ufoEnabled() && UfoDropRules.isDropRound(round.number())) {");
+        final int spawnRound = spawn.indexOf("public void spawnRound(final int roundNumber) {");
+        final int roundGuard = spawn.indexOf(
+                "if (host.currentMapRules().ufoEnabled() && UfoDropRules.isDropRound(round.number())) {", spawnRound);
         check(spawnRound >= 0 && roundGuard > spawnRound,
                 "spawnRound: the ufoEnabled guard sits inside spawnRound");
-        final int clearUfo = zm.indexOf("clearUfoRoundState();", spawnRound);
+        final int clearUfo = spawn.indexOf("host.clearUfoRoundState();", spawnRound);
         check(clearUfo > spawnRound && clearUfo < roundGuard,
                 "spawnRound: clearUfoRoundState() still runs unconditionally before the guarded setup");
 
-        check(zm.contains("final boolean ufoEnabled = currentMapRules().ufoEnabled(); spawningWaveIndex = waveIndex;"),
+        check(spawn.contains("final boolean ufoEnabled = host.currentMapRules().ufoEnabled(); spawningWaveIndex = waveIndex;"),
                 "spawnWave: reads rules.ufoEnabled() into a local before the kind loop");
-        check(zm.contains("if (ufoEnabled && UfoDropRules.shouldAirdrop(roundNumber, waveIndex, kind)) { "
-                        + "spawnUfoDropZombie(kind); } else { spawnZombie(kind, roundSpawnIndex++); }"),
+        check(spawn.contains("if (ufoEnabled && UfoDropRules.shouldAirdrop(roundNumber, waveIndex, kind)) { "
+                        + "host.spawnUfoDropZombie(kind); } else { spawnZombie(kind, roundSpawnIndex++); }"),
                 "spawnWave: shouldAirdrop only when ufoEnabled; otherwise ordinary spawnZombie");
-        check(zm.contains("final boolean ufoEnabled = currentMapRules().ufoEnabled(); spawningWaveIndex = waveIndex; "
+        check(spawn.contains("final boolean ufoEnabled = host.currentMapRules().ufoEnabled(); spawningWaveIndex = waveIndex; "
                         + "spawningWaveAtSeconds = wave.atSeconds(); try { for (final ZombieKind kind : ZombieKind.values()) {"),
                 "spawnWave: the local gate is computed before the wave's kind loop");
 
@@ -167,21 +170,21 @@ public final class MapRulesWiringSelfTest {
                 "private void adoptUfoOpeningDomeAsStatic()", "finishUfoOpeningAnimation");
         check(finishBody.contains("|| !host.currentMapRules().ufoEnabled() || !UfoDropRules.isDropRound(roundNumber)) {"),
                 "finishUfoOpeningAnimation: gated by ufoEnabled + isDropRound");
-        check(count(zm, "currentMapRules().ufoEnabled()") + count(ufo, "currentMapRules().ufoEnabled()") >= 5,
-                "ZombieManager/ZombieUfoService: at least five ufoEnabled() gate sites (spawnRound, spawnWave, spawnUfoDropZombie, start, finish)");
+        check(count(spawn, "currentMapRules().ufoEnabled()") + count(ufo, "currentMapRules().ufoEnabled()") >= 5,
+                "ZombieSpawnService/ZombieUfoService: at least five ufoEnabled() gate sites (spawnRound, spawnWave, spawnUfoDropZombie, start, finish)");
 
         // ---- Endgame: every AA-only branch is gated by rules.endgameEnabled()
-        check(zm.contains("if (kind == ZombieKind.WORLD_ENDER && currentMapRules().endgameEnabled()) { "
-                        + "final LivingEntity boss = spawnWaveZombieAt(kind, worldEnderSpawnLocation());"),
+        check(spawn.contains("if (kind == ZombieKind.WORLD_ENDER && host.currentMapRules().endgameEnabled()) { "
+                        + "final LivingEntity boss = spawnWaveZombieAt(kind, host.worldEnderSpawnLocation());"),
                 "spawnZombie: World Ender midfield special spawn only when endgameEnabled()");
-        check(zm.contains("final boolean paperOldOne = kind == ZombieKind.THE_OLD_ONE "
-                        + "&& currentMapRules().endgameEnabled() && EndgameRules.isPaperOldOneRound(round);"),
+        check(spawn.contains("final boolean paperOldOne = kind == ZombieKind.THE_OLD_ONE "
+                        + "&& host.currentMapRules().endgameEnabled() && EndgameRules.isPaperOldOneRound(round);"),
                 "spawnZombieAt: R102+ paper Old One stats only when endgameEnabled()");
-        check(count(zm, "if (kind == ZombieKind.WORLD_ENDER && currentMapRules().endgameEnabled()) {") >= 3,
+        check(count(spawn, "if (kind == ZombieKind.WORLD_ENDER && host.currentMapRules().endgameEnabled()) {") >= 3,
                 "World Ender special spawn + armour + stationary handling are all behind endgameEnabled()");
-        check(zm.contains("if (tracked.kind() == ZombieKind.WORLD_ENDER && currentMapRules().endgameEnabled()) { "
-                        + "onWorldEnderSlain(); } else if (tracked.kind() == ZombieKind.THE_OLD_ONE "
-                        + "&& currentMapRules().endgameEnabled() && EndgameRules.isAmmoRefillRound(session.getRound())) {"),
+        check(life.contains("if (tracked.kind() == ZombieKind.WORLD_ENDER && host.currentMapRules().endgameEnabled()) { "
+                        + "host.onWorldEnderSlain(); } else if (tracked.kind() == ZombieKind.THE_OLD_ONE "
+                        + "&& host.currentMapRules().endgameEnabled() && EndgameRules.isAmmoRefillRound(host.session().getRound())) {"),
                 "handleEntityDeath: World Ender death and R102 ammo refill only when endgameEnabled()");
         final String enderBody = fromTo(boss, "public void onWorldEnderSpawned(final LivingEntity boss) {",
                 "private void triggerWorldEnderWipe(final UUID bossId)", "onWorldEnderSpawned");
@@ -189,12 +192,17 @@ public final class MapRulesWiringSelfTest {
                 "onWorldEnderSpawned: defensive !endgameEnabled() guard never arms the wipe deadline");
         check(enderBody.indexOf("if (!host.currentMapRules().endgameEnabled())") < enderBody.indexOf("worldEnderDeadlineAt ="),
                 "onWorldEnderSpawned: the endgame guard precedes the deadline / task arming");
-        check(count(zm, "currentMapRules().endgameEnabled()") + count(boss, "currentMapRules().endgameEnabled()") >= 7,
-                "ZombieManager/ZombieBossService: endgameEnabled() gates every World Ender / R102 branch (>=7 sites)");
+        check(count(spawn, "currentMapRules().endgameEnabled()") + count(life, "currentMapRules().endgameEnabled()")
+                        + count(boss, "currentMapRules().endgameEnabled()") >= 7,
+                "ZombieSpawnService/ZombieLifecycleService/ZombieBossService: endgameEnabled() gates every World Ender / R102 branch (>=7 sites)");
 
         // ---- AA paths are the natural true-branch (no negation on the AA flags)
-        check(!zm.contains("!currentMapRules().ufoEnabled() &&") && !zm.contains("!currentMapRules().endgameEnabled() &&"),
-                "ZombieManager: no inverted flag gates that would disable AA's active branches");
+        final String allGates = zm + " " + spawn + " " + life + " " + ufo + " " + boss;
+        check(!allGates.contains("!currentMapRules().ufoEnabled() &&")
+                        && !allGates.contains("!host.currentMapRules().ufoEnabled() &&")
+                        && !allGates.contains("!currentMapRules().endgameEnabled() &&")
+                        && !allGates.contains("!host.currentMapRules().endgameEnabled() &&"),
+                "ZombieManager/spawn/lifecycle/UFO/Boss: no inverted flag gates that would disable AA's active branches");
     }
 
     // ============================================================ PowerUp

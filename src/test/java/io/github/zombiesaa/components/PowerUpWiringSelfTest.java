@@ -68,6 +68,10 @@ public final class PowerUpWiringSelfTest {
     public static void main(final String[] args) {
         final String zm = readSource(
                 "src/main/java/io/github/zombiesaa/zombie/ZombieManager.java");
+        final String spawn = readSource(
+                "src/main/java/io/github/zombiesaa/runtime/zombie/ZombieSpawnService.java");
+        final String life = readSource(
+                "src/main/java/io/github/zombiesaa/runtime/zombie/ZombieLifecycleService.java");
         final String m4 = readSource(
                 "src/main/java/io/github/zombiesaa/components/M4Runtime.java");
         final String pus = readSource(
@@ -75,45 +79,45 @@ public final class PowerUpWiringSelfTest {
         final String pdr = readSource(
                 "src/main/java/io/github/zombiesaa/components/PowerUpDisplayRules.java");
 
-        // ---------------- ZombieManager wiring ----------------
-        final int beginRound = zm.indexOf(
-                "if (!session.beginRound(round.number(), round.totalZombies())) { return; }");
-        final int roundStarted = zm.indexOf(
-                "m4Runtime.onRoundStartedPowerUps(round.number(), round.totalZombies());");
+        // ---------------- Zombie spawn/lifecycle wiring ----------------
+        final int beginRound = spawn.indexOf(
+                "if (!host.session().beginRound(round.number(), round.totalZombies())) { return; }");
+        final int roundStarted = spawn.indexOf(
+                "host.m4Runtime().onRoundStartedPowerUps(round.number(), round.totalZombies());");
         check(beginRound >= 0, "ZombieManager.spawnRound still calls session.beginRound(round.number(), round.totalZombies())");
         check(roundStarted > beginRound,
                 "spawnRound: onRoundStartedPowerUps(...) is called after beginRound succeeds");
-        check(zm.indexOf("showRoundBanner(DifficultyRoundRules.displayRound(", roundStarted) > roundStarted,
+        check(spawn.indexOf("host.showRoundBanner(DifficultyRoundRules.displayRound(", roundStarted) > roundStarted,
                 "spawnRound: the power-up table is prepared before the round banner / waves");
 
-        check(zm.contains("m4Runtime.onZombieSpawned(trackedId, round); return living;"),
+        check(spawn.contains("host.m4Runtime().onZombieSpawned(trackedId, round); return living;"),
                 "spawnZombieAt: every successful tracked spawn calls onZombieSpawned(trackedId, round) right before return living");
-        check(zm.indexOf("m4Runtime.onZombieSpawned(trackedId, round);")
-                        > zm.indexOf("zombies.put(trackedId, new TrackedZombie(living, kind));"),
+        check(spawn.indexOf("host.m4Runtime().onZombieSpawned(trackedId, round);")
+                        > spawn.indexOf("zombies.put(trackedId, new TrackedZombie(living, kind));"),
                 "spawnZombieAt: the spawn hook runs only after the tracked registration (not on early failures)");
 
-        check(zm.contains("m4Runtime.onZombieKilled(entityId, event.getEntity().getLocation().clone(), "
-                        + "powerUpDropChance, powerUpDropLifetimeSeconds);"),
+        check(life.contains("host.m4Runtime().onZombieKilled(entityId, event.getEntity().getLocation().clone(), "
+                        + "host.powerUpDropChance(), host.powerUpDropLifetimeSeconds());"),
                 "handleEntityDeath: calls onZombieKilled(entityId, deathLocation, chance, lifetime) with the dying UUID");
-        check(!zm.contains("m4Runtime.onZombieKilled(event.getEntity().getLocation().clone(),"),
+        check(!life.contains("host.m4Runtime().onZombieKilled(event.getEntity().getLocation().clone(),"),
                 "handleEntityDeath: the old location-only onZombieKilled(location, ...) call is gone");
 
-        final int onRoundCleared = zm.indexOf("protected void onRoundCleared() {");
-        final int roundClearedHook = zm.indexOf("m4Runtime.onRoundClearedPowerUps();");
-        final int startNextRound = zm.indexOf("protected void startNextRound() {");
+        final int onRoundCleared = life.indexOf("public void onRoundCleared() {");
+        final int roundClearedHook = life.indexOf("host.m4Runtime().onRoundClearedPowerUps();");
+        final int startNextRound = life.indexOf("public void startNextRound() {");
         check(onRoundCleared >= 0 && roundClearedHook > onRoundCleared && roundClearedHook < startNextRound,
                 "onRoundCleared: calls onRoundClearedPowerUps() after the round-clear guard (inside onRoundCleared)");
 
-        final int clearZombies = zm.indexOf("protected void clearZombies() {");
-        final int zombiesClearedHook = zm.indexOf("m4Runtime.onZombiesClearedPowerUps();");
-        final int downPlayerLegacy = zm.indexOf("protected void downPlayer(final Player player) {");
+        final int clearZombies = life.indexOf("public void clearZombies() {");
+        final int zombiesClearedHook = life.indexOf("host.m4Runtime().onZombiesClearedPowerUps();");
+        final int downPlayerLegacy = life.indexOf("public void downPlayer(final Player player) {");
         check(clearZombies >= 0 && zombiesClearedHook > clearZombies
                         && (downPlayerLegacy < 0 || zombiesClearedHook < downPlayerLegacy),
                 "clearZombies: calls onZombiesClearedPowerUps() inside clearZombies");
 
-        final int jumpToRound = zm.indexOf("protected boolean jumpToRound(final int roundNumber) {");
-        final int roundSkippedHook = zm.indexOf("m4Runtime.onRoundSkippedPowerUps();");
-        final int jumpClearSpawn = zm.indexOf("clearZombies(); spawnRound(target.number());", jumpToRound);
+        final int jumpToRound = life.indexOf("public boolean jumpToRound(final int roundNumber) {");
+        final int roundSkippedHook = life.indexOf("host.m4Runtime().onRoundSkippedPowerUps();");
+        final int jumpClearSpawn = life.indexOf("clearZombies(); host.spawnRound(target.number());", jumpToRound);
         check(jumpToRound >= 0 && roundSkippedHook > jumpToRound && jumpClearSpawn > roundSkippedHook,
                 "jumpToRound (skipround): calls onRoundSkippedPowerUps() before clearZombies() + spawnRound(target)");
 

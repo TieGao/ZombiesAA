@@ -134,25 +134,33 @@ public final class ZombieTagsSelfTest {
         // Source wiring audit: the runtime spawn / carrier / attributions must stay connected.
         final String zm = readSource(
                 "src/main/java/io/github/zombiesaa/zombie/ZombieManager.java");
+        final String spawn = readSource(
+                "src/main/java/io/github/zombiesaa/runtime/zombie/ZombieSpawnService.java");
+        final String life = readSource(
+                "src/main/java/io/github/zombiesaa/runtime/zombie/ZombieLifecycleService.java");
         final String hidden = readSource(
                 "src/main/java/io/github/zombiesaa/zombie/HiddenNameTagTeams.java");
         final String hud = readSource(
                 "src/main/java/io/github/zombiesaa/hud/PlayerHud.java");
-        check(zm.contains("living.customName(null); living.setCustomNameVisible(false);"),
+        check(spawn.contains("living.customName(null); living.setCustomNameVisible(false);"),
                 "spawn removes the custom name entirely (CustomNameVisible=false alone is not enough)");
-        check(!zm.contains("TextNames.zombie(kind, nearestParticipantLanguage(living.getLocation()))"),
+        check(!spawn.contains("TextNames.zombie(kind, nearestParticipantLanguage(living.getLocation()))")
+                        && !zm.contains("TextNames.zombie(kind, nearestParticipantLanguage(living.getLocation()))")
+                        && !life.contains("TextNames.zombie(kind, nearestParticipantLanguage(living.getLocation()))"),
                 "old localized red spawn name is gone");
-        check(zm.contains("for (final String tag : ZombieTags.monsterTags(kind)) { living.addScoreboardTag(tag); }"),
+        check(spawn.contains("for (final String tag : ZombieTags.monsterTags(kind)) { living.addScoreboardTag(tag); }"),
                 "every tracked spawn writes its scoreboard tags");
         check(zm.contains("carrier.customName(null); carrier.setCustomNameVisible(false);"),
                 "hidden Chagluglu carrier has no custom name either");
         check(zm.contains("for (final String tag : ZombieTags.carrierTags(kind)) { carrier.addScoreboardTag(tag); }"),
                 "hidden carrier gets its own attribution tags");
-        check(zm.contains("ghast.customName(Component.text(\"Dinnerbone\")); ghast.setCustomNameVisible(false); "
-                        + "hideFloatingNameTag(ghast);"),
+        check(spawn.contains("ghast.customName(Component.text(\"Dinnerbone\")); ghast.setCustomNameVisible(false); "
+                        + "ZombieManager.hideFloatingNameTag(ghast);"),
                 "only the Ghast keeps Dinnerbone for the vanilla upside-down renderer and hides it via team");
-        check(zm.indexOf("customName(Component") == zm.lastIndexOf("customName(Component"),
-                "Ghast Dinnerbone is the sole Component customName left in ZombieManager");
+        check(spawn.indexOf("customName(Component") == spawn.lastIndexOf("customName(Component")
+                        && spawn.indexOf("customName(Component") >= 0
+                        && !zm.contains("customName(Component") && !life.contains("customName(Component"),
+                "Ghast Dinnerbone is the sole Component customName left in ZombieManager/Spawn/Lifecycle");
         check(hidden.contains("team.setOption(Team.Option.NAME_TAG_VISIBILITY, Team.OptionStatus.NEVER);"),
                 "Ghast name-tag-hiding team uses NameTagVisibility.NEVER");
         check(hidden.contains("for (final Player player : Bukkit.getOnlinePlayers()) { applyTo(player.getScoreboard()); }"),
@@ -162,14 +170,14 @@ public final class ZombieTagsSelfTest {
                 "new per-player boards receive all live hidden Ghast entries");
         check(hud.contains("HiddenNameTagTeams.applyTo(this.board);"),
                 "PlayerHud installs the hidden-name team on every newly created private board");
-        check(zm.contains("final ZombieKind taggedDisplayKind = "
+        check(life.contains("final ZombieKind taggedDisplayKind = "
                         + "ZombieTags.displayKindFromTags(entity.getScoreboardTags());"),
                 "killerDisplayName resolves attribution from scoreboard tags first");
-        check(zm.contains("return ZombieTags.attributionKind(tracked.kind()).displayName();"),
+        check(life.contains("return ZombieTags.attributionKind(tracked.kind()).displayName();"),
                 "untagged tracked fallback uses the Earthworm -> Worm Zombie attribution mapping");
-        check(zm.contains("releaseFloatingNameTag(event.getEntity());"),
+        check(life.contains("releaseFloatingNameTag(event.getEntity());"),
                 "a dying mob's hidden-name-tag team entry is released");
-        check(zm.contains("releaseFloatingNameTag(tracked.entity());"),
+        check(life.contains("releaseFloatingNameTag(tracked.entity());"),
                 "clearZombies releases hidden-name-tag team entries");
 
         System.out.println("ZOMBIE_TAGS_SELFTEST_PASS=" + passed);
