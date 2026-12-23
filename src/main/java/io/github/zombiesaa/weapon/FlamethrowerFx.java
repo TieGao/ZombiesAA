@@ -25,7 +25,7 @@ public final class FlamethrowerFx implements WeaponFx {
     }
 
     @Override
-    public void muzzle(final WeaponEffects host, final World world, final Location flash) {
+    public void muzzle(final WeaponFxHost host, final World world, final Location flash) {
         world.spawnParticle(Particle.FLAME, flash, 10, 0.09, 0.09, 0.09, 0.02);
     }
 
@@ -35,12 +35,12 @@ public final class FlamethrowerFx implements WeaponFx {
     }
 
     @Override
-    public void impact(final WeaponEffects host, final World world, final Location hit, final boolean entity) {
+    public void impact(final WeaponFxHost host, final World world, final Location hit, final boolean entity) {
         world.spawnParticle(Particle.FLAME, hit, 5, 0.16, 0.20, 0.16, 0.02);
     }
 
     @Override
-    public void tracer(final WeaponEffects host, final Location from, final Location to, final double spacing) {
+    public void tracer(final WeaponFxHost host, final Location from, final Location to, final double spacing) {
         host.drawParticleLine(from, to, spacing * 0.60, Particle.FLAME);
     }
 

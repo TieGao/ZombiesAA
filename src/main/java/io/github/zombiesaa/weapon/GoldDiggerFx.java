@@ -32,7 +32,7 @@ public final class GoldDiggerFx implements WeaponFx {
     }
 
     @Override
-    public void muzzle(final WeaponEffects host, final World world, final Location flash) {
+    public void muzzle(final WeaponFxHost host, final World world, final Location flash) {
         host.spawnDustBurst(flash, GOLD_DIGGER_DUST, 0.85f, 4, 0.04);
     }
 
@@ -42,12 +42,12 @@ public final class GoldDiggerFx implements WeaponFx {
     }
 
     @Override
-    public void impact(final WeaponEffects host, final World world, final Location hit, final boolean entity) {
+    public void impact(final WeaponFxHost host, final World world, final Location hit, final boolean entity) {
         host.spawnDustBurst(hit, GOLD_DIGGER_DUST, 0.9f, entity ? 7 : 4, 0.15);
     }
 
     @Override
-    public void tracer(final WeaponEffects host, final Location from, final Location to, final double spacing) {
+    public void tracer(final WeaponFxHost host, final Location from, final Location to, final double spacing) {
         host.drawDustLine(from, to, Math.max(0.40, spacing), GOLD_DIGGER_DUST, 0.9f);
     }
 }

@@ -32,7 +32,7 @@ public final class ShotgunFx implements WeaponFx {
     }
 
     @Override
-    public void muzzle(final WeaponEffects host, final World world, final Location flash) {
+    public void muzzle(final WeaponFxHost host, final World world, final Location flash) {
         world.spawnParticle(Particle.SMOKE, flash, 10, 0.16, 0.16, 0.16, 0.02);
         world.spawnParticle(Particle.LARGE_SMOKE, flash, 5, 0.13, 0.13, 0.13, 0.012);
     }
@@ -43,13 +43,13 @@ public final class ShotgunFx implements WeaponFx {
     }
 
     @Override
-    public void impact(final WeaponEffects host, final World world, final Location hit, final boolean entity) {
+    public void impact(final WeaponFxHost host, final World world, final Location hit, final boolean entity) {
         world.spawnParticle(Particle.SMOKE, hit, entity ? 9 : 5, 0.22, 0.24, 0.22, 0.02);
         world.spawnParticle(Particle.LARGE_SMOKE, hit, entity ? 4 : 2, 0.18, 0.20, 0.18, 0.012);
     }
 
     @Override
-    public void tracer(final WeaponEffects host, final Location from, final Location to, final double spacing) {
+    public void tracer(final WeaponFxHost host, final Location from, final Location to, final double spacing) {
         host.drawParticleLine(from, to, Math.max(1.20, spacing * 1.05), Particle.SMOKE);
         host.drawParticleLine(from, to, Math.max(2.00, spacing * 1.80), Particle.LARGE_SMOKE);
     }

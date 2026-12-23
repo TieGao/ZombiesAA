@@ -34,7 +34,7 @@ public final class DoubleBarrelShotgunFx implements WeaponFx {
     }
 
     @Override
-    public void muzzle(final WeaponEffects host, final World world, final Location flash) {
+    public void muzzle(final WeaponFxHost host, final World world, final Location flash) {
         world.spawnParticle(Particle.FLAME, flash, 7, 0.10, 0.10, 0.10, 0.015);
         world.spawnParticle(Particle.LAVA, flash, 5, 0.11, 0.11, 0.11, 0.01);
         world.spawnParticle(Particle.SMOKE, flash, 10, 0.16, 0.16, 0.16, 0.02);
@@ -47,7 +47,7 @@ public final class DoubleBarrelShotgunFx implements WeaponFx {
     }
 
     @Override
-    public void impact(final WeaponEffects host, final World world, final Location hit, final boolean entity) {
+    public void impact(final WeaponFxHost host, final World world, final Location hit, final boolean entity) {
         world.spawnParticle(Particle.FLAME, hit, entity ? 5 : 3, 0.18, 0.20, 0.18, 0.015);
         world.spawnParticle(Particle.LAVA, hit, entity ? 4 : 2, 0.18, 0.20, 0.18, 0.01);
         world.spawnParticle(Particle.SMOKE, hit, entity ? 8 : 5, 0.22, 0.24, 0.22, 0.02);
@@ -55,7 +55,7 @@ public final class DoubleBarrelShotgunFx implements WeaponFx {
     }
 
     @Override
-    public void tracer(final WeaponEffects host, final Location from, final Location to, final double spacing) {
+    public void tracer(final WeaponFxHost host, final Location from, final Location to, final double spacing) {
         host.drawParticleLine(from, to, Math.max(1.00, spacing * 1.15), Particle.FLAME);
         host.drawParticleLine(from, to, Math.max(1.40, spacing * 1.60), Particle.LAVA);
         host.drawParticleLine(from, to, Math.max(1.30, spacing * 1.45), Particle.SMOKE);

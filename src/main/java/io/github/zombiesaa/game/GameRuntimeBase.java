@@ -114,7 +114,9 @@ import io.github.zombiesaa.game.GameRuntimeBase;
 import io.github.zombiesaa.hud.PlayerHud;
 import io.github.zombiesaa.runtime.hud.HudService;
 import io.github.zombiesaa.runtime.map.MapService;
-import io.github.zombiesaa.weapon.WeaponCombat;
+import io.github.zombiesaa.runtime.weapon.WeaponCombatService;
+import io.github.zombiesaa.runtime.weapon.WeaponFxService;
+import io.github.zombiesaa.runtime.weapon.WeaponSkillService;
 import io.github.zombiesaa.zombie.ZombieManager;
 
 /**
@@ -123,10 +125,9 @@ import io.github.zombiesaa.zombie.ZombieManager;
  * layers live in their own packages and extend each other in this order:
  *
  * <pre>
- *   GameRuntimeBase (game)  - state, constants, feedback, damage helpers, HUD/map forwarding
+ *   GameRuntimeBase (game)  - state, constants, feedback, damage helpers, HUD/map/weapon forwarding
  *     ZombieManager (zombie) - spawning, navigation, rounds, death, cleanup
- *       WeaponCombat (weapon) - firing, reload, skills, weapon item sync, effects
- *         GameManager (game) - lifecycle, status, public entry points
+ *       GameManager (game) - lifecycle, status, public entry points
  * </pre>
  *
  * <p>R4-05 removed the former {@code DebugCommands} base class from this
@@ -152,6 +153,17 @@ import io.github.zombiesaa.zombie.ZombieManager;
  * static helpers ({@code doorOpenedMessage}/{@code doorOpenedTitle}/
  * {@code componentDisplayIcon}).</p>
  *
+ * <p>R4-04 removed the former {@code WeaponEffects}/{@code WeaponSkills}/
+ * {@code WeaponCombat} superclass chain as well: weapon FX, skill and combat
+ * behaviour now lives in the three {@code runtime.weapon} services
+ * ({@code WeaponFxService}, {@code WeaponSkillService},
+ * {@code WeaponCombatService}), wired to the live runtime through the
+ * {@code WeaponHost} port implemented by {@code GameManager}. The one-line
+ * weapon forwarders below keep the event entry points / periodic tasks used by
+ * {@code GameListener} and {@code GameManager} unchanged; the old
+ * {@code weapon.WeaponEffects}/{@code WeaponSkills}/{@code WeaponCombat} classes
+ * are static-helper utilities only.</p>
+ *
  * <p>State is held here once so every feature layer sees the same session,
  * world, zombies, window runtimes and block-change journal. Pure authority for
  * economy/rounds remains in {@link GameSession}.</p>
@@ -159,10 +171,9 @@ import io.github.zombiesaa.zombie.ZombieManager;
  * <p>Since P3 (R3-01) this class also implements the read-only
  * {@link GameContext} port. Every port method below returns the existing live
  * field / a live unmodifiable view / the one existing service instance — no
- * state is copied, cached or migrated, and the legacy fields remain the only
- * authority until the P4 service migration. {@code zombies()} is not
- * redeclared here: {@code WeaponCombat} already implements the identical
- * public accessor (for {@code WeaponContext}); it is reused as-is.</p>
+ * state is copied, cached or migrated. Since R4-04 {@code zombies()} is
+ * implemented here again (returning the one live backing map) because the old
+ * {@code WeaponCombat} accessor left the chain.</p>
  */
 
 public abstract class GameRuntimeBase implements GameContext {
@@ -396,6 +407,26 @@ public abstract class GameRuntimeBase implements GameContext {
      */
     protected MapService mapService;
 
+    /**
+     * The single weapon FX service (R4-04): owns the per-family {@code familyFx}
+     * strategy registry; assigned by the {@code GameManager} constructor after
+     * the map service.
+     */
+    protected WeaponFxService weaponFxService;
+
+    /**
+     * The single weapon skill service (R4-04): stateless Heal/Lightning Rod
+     * casting, wired to {@link #weaponFxService}; assigned by GameManager.
+     */
+    protected WeaponSkillService weaponSkillService;
+
+    /**
+     * The single weapon combat service (R4-04): owns the former WeaponCombat
+     * instance fields ({@code behaviors}, throttle maps, rainbow tick counter);
+     * implements {@code WeaponContext} for the behavior classes.
+     */
+    protected WeaponCombatService weaponCombatService;
+
     protected final NamespacedKey zombieKey;
 
     /**
@@ -584,6 +615,17 @@ public abstract class GameRuntimeBase implements GameContext {
     @Override
     public World activeWorld() {
         return activeWorld;
+    }
+
+    /**
+     * Live view of currently tracked zombies, keyed by the zombie entity UUID.
+     * Read-only by contract (same legacy accessor that used to live on
+     * WeaponCombat); R4-04 moved it here after the weapon chain left the
+     * inheritance hierarchy. The map is not copied or wrapped.
+     */
+    @Override
+    public Map<UUID, TrackedZombie> zombies() {
+        return zombies;
     }
 
     /**
@@ -796,6 +838,55 @@ public abstract class GameRuntimeBase implements GameContext {
 
     protected void cleanupArenaDecor() {
         mapService.cleanupArenaDecor();
+    }
+
+    // ------------------------------------------------- Weapon forwarding layer (R4-04)
+    //
+    // WeaponEffects/WeaponSkills/WeaponCombat are no longer superclasses: their
+    // instance state/behaviour live in the three runtime.weapon services created
+    // by GameManager (fxService -> skillService -> combatService). These
+    // forwarders keep the existing event entry points (GameListener), periodic
+    // task references (GameManager) and super.* override hooks unchanged and
+    // hold no state of their own.
+
+    public void handleInteract(final PlayerInteractEvent event) {
+        weaponCombatService.handleInteract(event);
+    }
+
+    public void handleEntityDamageByEntity(final EntityDamageByEntityEvent event) {
+        weaponCombatService.handleEntityDamageByEntity(event);
+    }
+
+    public void handleItemHeld(final PlayerItemHeldEvent event) {
+        weaponCombatService.handleItemHeld(event);
+    }
+
+    public void handlePlayerItemConsume(final PlayerItemConsumeEvent event) {
+        weaponCombatService.handlePlayerItemConsume(event);
+    }
+
+    public void handlePlayerItemDamage(final PlayerItemDamageEvent event) {
+        weaponCombatService.handlePlayerItemDamage(event);
+    }
+
+    public void applyBurn(final LivingEntity target, final long now) {
+        weaponCombatService.applyBurn(target, now);
+    }
+
+    protected boolean isHitscanTarget(final Entity entity) {
+        return weaponFxService.isHitscanTarget(entity);
+    }
+
+    protected void tickWeaponItems() {
+        weaponCombatService.tickWeaponItems();
+    }
+
+    protected void handleReload(final Player player, final GamePlayer gp, final WeaponType type) {
+        weaponCombatService.handleReload(player, gp, type);
+    }
+
+    protected float reloadPitch(final WeaponType type) {
+        return weaponFxService.reloadPitch(type);
     }
 
     /** True while the current round still has waves waiting to be released. */

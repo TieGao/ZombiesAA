@@ -30,7 +30,7 @@ public final class ZapperFx implements WeaponFx {
     }
 
     @Override
-    public void muzzle(final WeaponEffects host, final World world, final Location flash) {
+    public void muzzle(final WeaponFxHost host, final World world, final Location flash) {
         world.spawnParticle(Particle.ENCHANTED_HIT, flash, 8, 0.08, 0.08, 0.08, 0.05);
     }
 
@@ -40,12 +40,12 @@ public final class ZapperFx implements WeaponFx {
     }
 
     @Override
-    public void impact(final WeaponEffects host, final World world, final Location hit, final boolean entity) {
+    public void impact(final WeaponFxHost host, final World world, final Location hit, final boolean entity) {
         world.spawnParticle(Particle.ENCHANTED_HIT, hit, entity ? 10 : 6, 0.16, 0.18, 0.16, 0.08);
     }
 
     @Override
-    public void tracer(final WeaponEffects host, final Location from, final Location to, final double spacing) {
+    public void tracer(final WeaponFxHost host, final Location from, final Location to, final double spacing) {
         host.drawParticleLine(from, to, spacing * 0.80, Particle.ENCHANTED_HIT);
     }
 }

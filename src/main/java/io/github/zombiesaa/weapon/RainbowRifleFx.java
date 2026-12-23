@@ -45,7 +45,7 @@ public final class RainbowRifleFx implements WeaponFx {
     }
 
     @Override
-    public void muzzle(final WeaponEffects host, final World world, final Location flash) {
+    public void muzzle(final WeaponFxHost host, final World world, final Location flash) {
         host.spawnRainbowDustBurst(flash, 6, 0.05);
     }
 
@@ -55,12 +55,12 @@ public final class RainbowRifleFx implements WeaponFx {
     }
 
     @Override
-    public void impact(final WeaponEffects host, final World world, final Location hit, final boolean entity) {
+    public void impact(final WeaponFxHost host, final World world, final Location hit, final boolean entity) {
         host.spawnRainbowDustBurst(hit, entity ? 8 : 5, 0.17);
     }
 
     @Override
-    public void tracer(final WeaponEffects host, final Location from, final Location to, final double spacing) {
+    public void tracer(final WeaponFxHost host, final Location from, final Location to, final double spacing) {
         host.drawRainbowDustLine(from, to, Math.max(0.35, spacing * 0.85));
     }
 }

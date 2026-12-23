@@ -188,24 +188,30 @@ public final class MapServiceSelfTest {
         final Class<?> hudManager = load("io.github.zombiesaa.hud.HudManager");
 
         check(Modifier.isFinal(gameManager.getModifiers()), "GameManager is final");
-        eq(weaponCombat, gameManager.getSuperclass(), "GameManager extends WeaponCombat directly");
+        eq(zombieManager, gameManager.getSuperclass(), "GameManager extends ZombieManager directly (R4-04 weapon chain skipped)");
+        check(!weaponCombat.isAssignableFrom(gameManager), "GameManager is not a WeaponCombat");
         eq(base, zombieManager.getSuperclass(), "ZombieManager extends GameRuntimeBase directly (MapRuntime skipped)");
         check(!mapRuntime.isAssignableFrom(zombieManager), "ZombieManager is not a MapRuntime");
         check(!mapRuntime.isAssignableFrom(gameManager), "GameManager is not a MapRuntime");
         check(!hudManager.isAssignableFrom(mapRuntime), "MapRuntime is not a HudManager");
 
-        // Full chain after R4-05 + R4-01 + R4-02: depth 5, no DebugCommands/HudManager/MapRuntime node.
+        // Full chain after R4-05 + R4-01 + R4-02 + R4-04: depth 2, no
+        // DebugCommands / HudManager / MapRuntime / Weapon* nodes.
         final List<String> chain = new ArrayList<>();
         for (Class<?> current = gameManager; current != null; current = current.getSuperclass()) {
             chain.add(current.getName());
         }
-        eq(Arrays.asList(GM, WC, WS, WE, ZM, GRB, "java.lang.Object"),
+        eq(Arrays.asList(GM, ZM, GRB, "java.lang.Object"),
                 chain,
-                "GameManager -> WeaponCombat -> WeaponSkills -> WeaponEffects -> ZombieManager -> GameRuntimeBase -> Object");
-        eq(5, chain.size() - 2, "GameManager inheritance depth is 5 (was 6 after R4-01, 8 at P3)");
+                "GameManager -> ZombieManager -> GameRuntimeBase -> Object");
+        eq(2, chain.size() - 2, "GameManager inheritance depth is 2 (was 5 after R4-02, 8 at P3)");
         check(!chain.contains("io.github.zombiesaa.map.MapRuntime"), "MapRuntime is not in the GameManager chain");
         check(!chain.contains("io.github.zombiesaa.hud.HudManager"), "HudManager is not in the GameManager chain");
         check(!chain.contains("io.github.zombiesaa.dev.DebugCommands"), "DebugCommands is not in the GameManager chain");
+        check(!chain.contains("io.github.zombiesaa.weapon.WeaponCombat")
+                        && !chain.contains("io.github.zombiesaa.weapon.WeaponSkills")
+                        && !chain.contains("io.github.zombiesaa.weapon.WeaponEffects"),
+                "WeaponCombat/WeaponSkills/WeaponEffects are not in the GameManager chain (R4-04)");
         eq(1, base.getSuperclass() == Object.class ? 1 : 0, "GameRuntimeBase remains the chain root above Object");
 
         // MapRuntime is now a static-only utility class: no base class, no state, no instance API.
@@ -661,8 +667,8 @@ public final class MapServiceSelfTest {
         check(superAt >= 0 && hudAt > superAt, "hudService is initialized after super(plugin, worldManager)");
         check(mapAt > hudAt, "mapService is initialized after hudService");
         check(debugAt > mapAt && settingsAt > debugAt, "mapService is live before the debug service and the rest of the constructor");
-        check(gmSource.contains("public final class GameManager extends WeaponCombat implements AdminDebugHost, HudHost, MapHost {"),
-                "GameManager declaration: extends WeaponCombat implements AdminDebugHost, HudHost, MapHost");
+        check(gmSource.contains("public final class GameManager extends ZombieManager implements AdminDebugHost, HudHost, MapHost, WeaponHost {"),
+                "GameManager declaration: extends ZombieManager implements AdminDebugHost, HudHost, MapHost, WeaponHost");
         check(zmSource.contains("public abstract class ZombieManager extends GameRuntimeBase {"),
                 "ZombieManager declaration: extends GameRuntimeBase");
         check(!zmSource.contains("extends MapRuntime"), "ZombieManager no longer extends MapRuntime");

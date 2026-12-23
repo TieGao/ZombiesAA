@@ -962,8 +962,10 @@ public final class RuntimeSkeletonSelfTest {
         check(baseSource.contains("activeSpawn == null ? null : activeSpawn.clone()"),
                 "activeSpawn() keeps the defensive-clone contract");
         check(baseSource.contains("public boolean cleaningUp()"), "cleaningUp() port method is implemented");
+        check(baseSource.contains("public Map<UUID, TrackedZombie> zombies() {"),
+                "zombies() is implemented directly in GameRuntimeBase after R4-04 moved the old WeaponCombat accessor");
         check(!baseSource.contains("Collections.unmodifiableMap(zombies)"),
-                "zombies() is not redeclared/wrapped in GameRuntimeBase (WeaponCombat accessor is reused)");
+                "zombies() returns the one live backing map (not copied or wrapped)");
     }
 
     public static void main(final String[] args) {

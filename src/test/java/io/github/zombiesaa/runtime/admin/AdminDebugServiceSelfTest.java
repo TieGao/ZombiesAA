@@ -150,12 +150,14 @@ public final class AdminDebugServiceSelfTest {
         final Class<?> gameManager = load("io.github.zombiesaa.game.GameManager");
         final Class<?> debugCommands = load("io.github.zombiesaa.dev.DebugCommands");
         final Class<?> weaponCombat = load("io.github.zombiesaa.weapon.WeaponCombat");
+        final Class<?> zombieManager = load("io.github.zombiesaa.zombie.ZombieManager");
         final Class<?> service = load("io.github.zombiesaa.runtime.admin.AdminDebugService");
         final Class<?> host = load("io.github.zombiesaa.runtime.admin.AdminDebugHost");
         final Class<?> context = load("io.github.zombiesaa.runtime.GameContext");
 
         check(Modifier.isFinal(gameManager.getModifiers()), "GameManager is final");
-        eq(weaponCombat, gameManager.getSuperclass(), "GameManager extends WeaponCombat directly");
+        eq(zombieManager, gameManager.getSuperclass(), "GameManager extends ZombieManager directly (R4-04 weapon chain skipped)");
+        check(!weaponCombat.isAssignableFrom(gameManager), "GameManager is not a WeaponCombat");
         check(!debugCommands.isAssignableFrom(gameManager), "GameManager is not a DebugCommands");
         check(!weaponCombat.isAssignableFrom(debugCommands), "DebugCommands no longer extends WeaponCombat");
         eq(Object.class, debugCommands.getSuperclass(), "DebugCommands extends Object (no runtime chain)");
@@ -163,30 +165,32 @@ public final class AdminDebugServiceSelfTest {
         check(Modifier.isFinal(service.getModifiers()), "AdminDebugService is final");
         eq(Object.class, service.getSuperclass(), "AdminDebugService extends Object (a service, not a base class)");
 
-        // The full chain (R4-05 + R4-01 + R4-02): DebugCommands, HudManager and
-        // MapRuntime no longer remain on it; GameManager depth 8 (P3) -> 5 now.
+        // The full chain (R4-05 + R4-01 + R4-02 + R4-04): DebugCommands, HudManager,
+        // MapRuntime and the Weapon* chain no longer remain on it; GameManager
+        // depth 8 (P3) -> 2 now (only ZombieManager -> GameRuntimeBase above it).
         final List<String> chain = new ArrayList<>();
         for (Class<?> current = gameManager; current != null; current = current.getSuperclass()) {
             chain.add(current.getName());
         }
         eq(Arrays.asList(
                         "io.github.zombiesaa.game.GameManager",
-                        "io.github.zombiesaa.weapon.WeaponCombat",
-                        "io.github.zombiesaa.weapon.WeaponSkills",
-                        "io.github.zombiesaa.weapon.WeaponEffects",
                         "io.github.zombiesaa.zombie.ZombieManager",
                         "io.github.zombiesaa.game.GameRuntimeBase",
                         "java.lang.Object"),
                 chain,
-                "GameManager -> WeaponCombat -> ... -> ZombieManager -> GameRuntimeBase -> Object "
-                        + "(DebugCommands, HudManager and MapRuntime nodes gone)");
-        eq(5, chain.size() - 2, "GameManager inheritance depth is 5 (was 8 at P3)");
+                "GameManager -> ZombieManager -> GameRuntimeBase -> Object "
+                        + "(DebugCommands, HudManager, MapRuntime and Weapon* nodes gone)");
+        eq(2, chain.size() - 2, "GameManager inheritance depth is 2 (was 8 at P3)");
         check(!chain.contains("io.github.zombiesaa.dev.DebugCommands"),
                 "DebugCommands is not in the GameManager inheritance chain");
         check(!chain.contains("io.github.zombiesaa.hud.HudManager"),
                 "HudManager is not in the GameManager inheritance chain (R4-01)");
         check(!chain.contains("io.github.zombiesaa.map.MapRuntime"),
                 "MapRuntime is not in the GameManager inheritance chain (R4-02)");
+        check(!chain.contains("io.github.zombiesaa.weapon.WeaponCombat")
+                        && !chain.contains("io.github.zombiesaa.weapon.WeaponSkills")
+                        && !chain.contains("io.github.zombiesaa.weapon.WeaponEffects"),
+                "WeaponCombat/WeaponSkills/WeaponEffects are not in the GameManager chain (R4-04)");
         // Host port reuses the P3 read-only context; it is not a state holder.
         check(host.isInterface(), "AdminDebugHost is an interface");
         check(context.isAssignableFrom(host), "AdminDebugHost extends GameContext (reuses the P3 read-only port)");
@@ -320,8 +324,8 @@ public final class AdminDebugServiceSelfTest {
         check(!managerSource.contains("new M4Runtime("), "GameManager still never constructs M4Runtime itself");
         check(!managerSource.contains("import io.github.zombiesaa.dev.DebugCommands;"),
                 "GameManager no longer imports DebugCommands");
-        check(managerSource.contains("public final class GameManager extends WeaponCombat implements AdminDebugHost, HudHost, MapHost {"),
-                "GameManager declaration: extends WeaponCombat implements AdminDebugHost, HudHost, MapHost");
+        check(managerSource.contains("public final class GameManager extends ZombieManager implements AdminDebugHost, HudHost, MapHost, WeaponHost {"),
+                "GameManager declaration: extends ZombieManager implements AdminDebugHost, HudHost, MapHost, WeaponHost");
         check(managerSource.contains("private final AdminDebugService adminDebugService;"),
                 "GameManager has one private final AdminDebugService field");
         final int superAt = managerSource.indexOf("        super(plugin, worldManager);");

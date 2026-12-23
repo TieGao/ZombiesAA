@@ -61,16 +61,16 @@ public interface WeaponFx {
     void hitSound(Player player, boolean critical);
 
     /** Muzzle flash particles at {@code flash}. */
-    void muzzle(WeaponEffects host, World world, Location flash);
+    void muzzle(WeaponFxHost host, World world, Location flash);
 
     /** Pitch used for reload start/end sounds (unified A-level capture value). */
     float reloadPitch();
 
     /** Impact particles at {@code hit} (entity or block). */
-    void impact(WeaponEffects host, World world, Location hit, boolean entity);
+    void impact(WeaponFxHost host, World world, Location hit, boolean entity);
 
     /** Bullet trail from {@code from} to {@code to} (spacing already clamped >= 0.25). */
-    void tracer(WeaponEffects host, Location from, Location to, double spacing);
+    void tracer(WeaponFxHost host, Location from, Location to, double spacing);
 
     /** Whether the generic DAMAGE_INDICATOR particle is added on entity hits. */
     default boolean damageIndicator() {

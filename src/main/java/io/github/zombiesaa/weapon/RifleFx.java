@@ -34,7 +34,7 @@ public final class RifleFx implements WeaponFx {
     }
 
     @Override
-    public void muzzle(final WeaponEffects host, final World world, final Location flash) {
+    public void muzzle(final WeaponFxHost host, final World world, final Location flash) {
         world.spawnParticle(Particle.FIREWORK, flash, 4, 0.04, 0.04, 0.04, 0.015);
     }
 
@@ -44,12 +44,12 @@ public final class RifleFx implements WeaponFx {
     }
 
     @Override
-    public void impact(final WeaponEffects host, final World world, final Location hit, final boolean entity) {
+    public void impact(final WeaponFxHost host, final World world, final Location hit, final boolean entity) {
         world.spawnParticle(Particle.FIREWORK, hit, entity ? 8 : 5, 0.15, 0.15, 0.15, 0.06);
     }
 
     @Override
-    public void tracer(final WeaponEffects host, final Location from, final Location to, final double spacing) {
+    public void tracer(final WeaponFxHost host, final Location from, final Location to, final double spacing) {
         host.drawParticleLine(from, to, spacing * 0.90, Particle.FIREWORK);
     }
 }

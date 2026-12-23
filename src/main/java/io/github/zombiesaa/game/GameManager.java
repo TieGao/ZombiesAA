@@ -126,7 +126,10 @@ import io.github.zombiesaa.runtime.hud.HudHost;
 import io.github.zombiesaa.runtime.hud.HudService;
 import io.github.zombiesaa.runtime.map.MapHost;
 import io.github.zombiesaa.runtime.map.MapService;
-import io.github.zombiesaa.weapon.WeaponCombat;
+import io.github.zombiesaa.runtime.weapon.WeaponCombatService;
+import io.github.zombiesaa.runtime.weapon.WeaponFxService;
+import io.github.zombiesaa.runtime.weapon.WeaponHost;
+import io.github.zombiesaa.runtime.weapon.WeaponSkillService;
 import io.github.zombiesaa.zombie.ZombieManager;
 import static io.github.zombiesaa.hud.HudManager.lockHunger;
 
@@ -139,7 +142,7 @@ import static io.github.zombiesaa.hud.HudManager.lockHunger;
  * (start/countdown/rounds/stop/cleanup), the public command API and the
  * Bukkit event entry points.</p>
  */
-public final class GameManager extends WeaponCombat implements AdminDebugHost, HudHost, MapHost {
+public final class GameManager extends ZombieManager implements AdminDebugHost, HudHost, MapHost, WeaponHost {
 
     /** R4-05: former DebugCommands behaviour, wired once to this live runtime. */
     private final AdminDebugService adminDebugService;
@@ -199,6 +202,9 @@ public final class GameManager extends WeaponCombat implements AdminDebugHost, H
         super(plugin, worldManager);
         this.hudService = new HudService(this);
         this.mapService = new MapService(this);
+        this.weaponFxService = new WeaponFxService(this);
+        this.weaponSkillService = new WeaponSkillService(this, weaponFxService);
+        this.weaponCombatService = new WeaponCombatService(this, weaponFxService, weaponSkillService);
         this.adminDebugService = new AdminDebugService(this);
         this.settingsMenu = new GameSettingsMenu(this, plugin);
         this.loadoutProtection = new LoadoutProtectionListener(this, weaponItems, skillItems, settingsMenu);
@@ -329,6 +335,101 @@ public final class GameManager extends WeaponCombat implements AdminDebugHost, H
     @Override
     public List<ArmorDisplay> armorDisplays() {
         return armorDisplays;
+    }
+
+    // --------------------------------------------------------- R4-04 Weapon host
+    //
+    // WeaponEffects/WeaponSkills/WeaponCombat are no longer superclasses: the
+    // weapon FX/skill/combat services are created above (after the map service).
+    // GameManager implements the narrow WeaponHost port; every method below is a
+    // one-line super delegate or live-collection read of the existing runtime
+    // helpers/fields. No state is copied; the field is never made public.
+
+    @Override
+    public void updateXpBar(final Player player, final GamePlayer gp, final long now) {
+        super.updateXpBar(player, gp, now);
+    }
+
+    @Override
+    public void handleDoorClick(final Player player, final GamePlayer gp, final DoorDefinition door) {
+        super.handleDoorClick(player, gp, door);
+    }
+
+    @Override
+    public Optional<DoorDefinition> doorForInteraction(final BlockPos pos) {
+        return super.doorForInteraction(pos);
+    }
+
+    @Override
+    public ComponentDefinition floatingShopLookingAt(final Player player, final double reach) {
+        return super.floatingShopLookingAt(player, reach);
+    }
+
+    @Override
+    public void applyKnockback(final Player attacker, final LivingEntity target, final double strength) {
+        super.applyKnockback(attacker, target, strength);
+    }
+
+    @Override
+    public boolean isZombieOrOwnedProjectile(final Entity damager) {
+        return super.isZombieOrOwnedProjectile(damager);
+    }
+
+    @Override
+    public void damageZombieFromSession(final LivingEntity target, final Player attacker, final double amount) {
+        super.damageZombieFromSession(target, attacker, amount);
+    }
+
+    @Override
+    public void damageZombieFromSession(final LivingEntity target, final Player attacker, final double amount,
+                                        final double armorBypassAmount) {
+        super.damageZombieFromSession(target, attacker, amount, armorBypassAmount);
+    }
+
+    @Override
+    public boolean isInstaKillActiveFor(final LivingEntity target, final long now) {
+        return super.isInstaKillActiveFor(target, now);
+    }
+
+    @Override
+    public double withInstaKill(final LivingEntity target, final double baseDamage, final long now) {
+        return super.withInstaKill(target, baseDamage, now);
+    }
+
+    @Override
+    public long awardWeaponHitGoldFor(final Player player, final LivingEntity target,
+                                      final long baseGold, final long now) {
+        return super.awardWeaponHitGoldFor(player, target, baseGold, now);
+    }
+
+    @Override
+    public void sendGoldChat(final Player player, final long gold, final boolean critical, final String sourceTag) {
+        super.sendGoldChat(player, gold, critical, sourceTag);
+    }
+
+    @Override
+    public void tickRainbowArmor() {
+        super.tickRainbowArmor();
+    }
+
+    @Override
+    public Map<UUID, Long> burnUntil() {
+        return burnUntil;
+    }
+
+    @Override
+    public Set<UUID> internalDamageVictims() {
+        return internalDamageVictims;
+    }
+
+    @Override
+    public Set<UUID> activeBursts() {
+        return activeBursts;
+    }
+
+    @Override
+    public Set<BukkitTask> burstTasks() {
+        return burstTasks;
     }
 
     // ------------------------------------------ R4-05 admin debug service / host
