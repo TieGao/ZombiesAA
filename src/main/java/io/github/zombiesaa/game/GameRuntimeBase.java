@@ -112,8 +112,8 @@ import java.util.UUID;
 import java.util.logging.Level;
 import io.github.zombiesaa.game.GameRuntimeBase;
 import io.github.zombiesaa.hud.PlayerHud;
-import io.github.zombiesaa.map.MapRuntime;
 import io.github.zombiesaa.runtime.hud.HudService;
+import io.github.zombiesaa.runtime.map.MapService;
 import io.github.zombiesaa.weapon.WeaponCombat;
 import io.github.zombiesaa.zombie.ZombieManager;
 
@@ -123,11 +123,10 @@ import io.github.zombiesaa.zombie.ZombieManager;
  * layers live in their own packages and extend each other in this order:
  *
  * <pre>
- *   GameRuntimeBase (game)  - state, constants, feedback, damage helpers, HUD forwarding
- *     MapRuntime (map)      - windows, doors, holograms, component displays, rollback
- *       ZombieManager (zombie) - spawning, navigation, rounds, death, cleanup
- *         WeaponCombat (weapon) - firing, reload, skills, weapon item sync, effects
- *           GameManager (game) - lifecycle, status, public entry points
+ *   GameRuntimeBase (game)  - state, constants, feedback, damage helpers, HUD/map forwarding
+ *     ZombieManager (zombie) - spawning, navigation, rounds, death, cleanup
+ *       WeaponCombat (weapon) - firing, reload, skills, weapon item sync, effects
+ *         GameManager (game) - lifecycle, status, public entry points
  * </pre>
  *
  * <p>R4-05 removed the former {@code DebugCommands} base class from this
@@ -142,6 +141,16 @@ import io.github.zombiesaa.zombie.ZombieManager;
  * forwarders below keep the historical {@code updateHud()/syncPerkEffects()/…}
  * call sites in the chain unchanged; {@code hud.HudManager} is a static-helper
  * utility only.</p>
+ *
+ * <p>R4-02 also removed the former {@code MapRuntime} superclass from this
+ * chain: the map windows/doors/holograms/component displays/block journal/
+ * interaction hints now live in the single {@code runtime.map.MapService}
+ * reached through the {@code MapHost} port implemented by {@code GameManager}.
+ * The one-line protected/public map forwarders below keep the existing call
+ * sites in {@code ZombieManager}/{@code WeaponCombat}/{@code GameManager}/
+ * {@code M4Runtime} unchanged; {@code map.MapRuntime} keeps only its pure
+ * static helpers ({@code doorOpenedMessage}/{@code doorOpenedTitle}/
+ * {@code componentDisplayIcon}).</p>
  *
  * <p>State is held here once so every feature layer sees the same session,
  * world, zombies, window runtimes and block-change journal. Pure authority for
@@ -376,6 +385,16 @@ public abstract class GameRuntimeBase implements GameContext {
      * talks to it through the one-line forwarders below.
      */
     protected HudService hudService;
+
+    /**
+     * The single map service (R4-02). It owns the 10 former MapRuntime fields
+     * (label/hologram registries, interaction hints, window repair state) while
+     * the shared map containers (windowRuntimes/blockChanges/recordedChanges/
+     * componentDisplays/componentLabels/armorDisplays/doorHolograms) stay in
+     * this class and are reached live through {@code MapHost}. Assigned once by
+     * the {@code GameManager} constructor right after {@code hudService}.
+     */
+    protected MapService mapService;
 
     protected final NamespacedKey zombieKey;
 
@@ -664,16 +683,119 @@ public abstract class GameRuntimeBase implements GameContext {
         hudService.cancelPowerUpBarTask();
     }
 
-    /**
-     * Map-layer override point: whether the map layer currently shows a
-     * persistent interaction prompt (right-click / sneak hint) in this
-     * player's actionbar. It is deliberately a plain default-{@code false}
-     * hook (not a HudService forwarder): {@code MapRuntime} overrides it and
-     * {@code HudService} asks through {@code HudHost.hudInteractionHint(...)},
-     * which resolves back to this override without recursing.
-     */
-    protected boolean hasInteractionHint(final UUID playerId) {
-        return false;
+    // ------------------------------------------------- Map forwarding layer (R4-02)
+    //
+    // MapRuntime is no longer a superclass: its instance state and behaviour
+    // live in the single runtime.map.MapService assigned by GameManager right
+    // after hudService. These forwarders keep the existing call sites in
+    // ZombieManager / WeaponCombat / GameManager / M4Runtime unchanged and hold
+    // no state of their own. The public three are called from M4Runtime via the
+    // GameManager instance; the rest were protected in MapRuntime and stay
+    // protected here. hasInteractionHint is NOT a forwarder: HudService asks
+    // GameManager.hudInteractionHint(), which calls mapService.hasInteractionHint.
+
+    protected WindowRuntime nearestWindowTo(final Location loc, final double radius) {
+        return mapService.nearestWindowTo(loc, radius);
+    }
+
+    protected boolean isInteriorSide(final WindowRuntime runtime, final Location loc) {
+        return mapService.isInteriorSide(runtime, loc);
+    }
+
+    protected Location interiorWindowSpot(final WindowRuntime runtime) {
+        return mapService.interiorWindowSpot(runtime);
+    }
+
+    protected boolean breakWindowBoardAt(final WindowRuntime runtime, final int index) {
+        return mapService.breakWindowBoardAt(runtime, index);
+    }
+
+    protected void initWindowRuntimes() {
+        mapService.initWindowRuntimes();
+    }
+
+    protected void handleDoorClick(final Player player, final GamePlayer gp, final DoorDefinition door) {
+        mapService.handleDoorClick(player, gp, door);
+    }
+
+    protected void restoreBlocks() {
+        mapService.restoreBlocks();
+    }
+
+    protected void setSessionBlock(final Block block, final BlockData data) {
+        mapService.setSessionBlock(block, data);
+    }
+
+    protected void restoreSessionBlocks(final Set<BlockPos> positions) {
+        mapService.restoreSessionBlocks(positions);
+    }
+
+    protected String spawnAreaOf(final SpawnPointDefinition point) {
+        return mapService.spawnAreaOf(point);
+    }
+
+    protected boolean isSpawnAreaActive(final String area) {
+        return mapService.isSpawnAreaActive(area);
+    }
+
+    protected void tickSneakRepairs() {
+        mapService.tickSneakRepairs();
+    }
+
+    protected Optional<DoorDefinition> doorForInteraction(final BlockPos pos) {
+        return mapService.doorForInteraction(pos);
+    }
+
+    protected void spawnDoorHolograms() {
+        mapService.spawnDoorHolograms();
+    }
+
+    protected void clearDoorHolograms() {
+        mapService.clearDoorHolograms();
+    }
+
+    protected void spawnComponentDisplays() {
+        mapService.spawnComponentDisplays();
+    }
+
+    protected void clearComponentDisplays() {
+        mapService.clearComponentDisplays();
+    }
+
+    public boolean isComponentDisplayEntity(final UUID entityId) {
+        return mapService.isComponentDisplayEntity(entityId);
+    }
+
+    public ComponentDefinition armorShopForEntity(final UUID entityId) {
+        return mapService.armorShopForEntity(entityId);
+    }
+
+    public ComponentDefinition floatingShopForEntity(final UUID entityId) {
+        return mapService.floatingShopForEntity(entityId);
+    }
+
+    protected void updateArmorDisplays() {
+        mapService.updateArmorDisplays();
+    }
+
+    protected void updateComponentLabelVisibility() {
+        mapService.updateComponentLabelVisibility();
+    }
+
+    protected void tickInteractionHints() {
+        mapService.tickInteractionHints();
+    }
+
+    protected ComponentDefinition floatingShopLookingAt(final Player player, final double reach) {
+        return mapService.floatingShopLookingAt(player, reach);
+    }
+
+    protected void restoreDoorBlocks() {
+        mapService.restoreDoorBlocks();
+    }
+
+    protected void cleanupArenaDecor() {
+        mapService.cleanupArenaDecor();
     }
 
     /** True while the current round still has waves waiting to be released. */

@@ -122,9 +122,10 @@ import java.util.logging.Level;
 import io.github.zombiesaa.game.GameRuntimeBase;
 import io.github.zombiesaa.hud.HotbarPlaceholders;
 import io.github.zombiesaa.hud.PlayerHud;
-import io.github.zombiesaa.map.MapRuntime;
 import io.github.zombiesaa.runtime.hud.HudHost;
 import io.github.zombiesaa.runtime.hud.HudService;
+import io.github.zombiesaa.runtime.map.MapHost;
+import io.github.zombiesaa.runtime.map.MapService;
 import io.github.zombiesaa.weapon.WeaponCombat;
 import io.github.zombiesaa.zombie.ZombieManager;
 import static io.github.zombiesaa.hud.HudManager.lockHunger;
@@ -138,7 +139,7 @@ import static io.github.zombiesaa.hud.HudManager.lockHunger;
  * (start/countdown/rounds/stop/cleanup), the public command API and the
  * Bukkit event entry points.</p>
  */
-public final class GameManager extends WeaponCombat implements AdminDebugHost, HudHost {
+public final class GameManager extends WeaponCombat implements AdminDebugHost, HudHost, MapHost {
 
     /** R4-05: former DebugCommands behaviour, wired once to this live runtime. */
     private final AdminDebugService adminDebugService;
@@ -197,6 +198,7 @@ public final class GameManager extends WeaponCombat implements AdminDebugHost, H
     public GameManager(final ZombiesAAPlugin plugin, final WorldManager worldManager) {
         super(plugin, worldManager);
         this.hudService = new HudService(this);
+        this.mapService = new MapService(this);
         this.adminDebugService = new AdminDebugService(this);
         this.settingsMenu = new GameSettingsMenu(this, plugin);
         this.loadoutProtection = new LoadoutProtectionListener(this, weaponItems, skillItems, settingsMenu);
@@ -253,10 +255,80 @@ public final class GameManager extends WeaponCombat implements AdminDebugHost, H
 
     @Override
     public boolean hudInteractionHint(final UUID playerId) {
-        // Virtual dispatch resolves to MapRuntime.hasInteractionHint(UUID);
-        // the GameRuntimeBase default is false. This is NOT a HudService
-        // forwarder, so HudService -> host -> here -> MapRuntime cannot recurse.
-        return hasInteractionHint(playerId);
+        // R4-02: the map-layer hint lives in MapService (formerly the MapRuntime
+        // override). HudService -> HudHost.hudInteractionHint -> here ->
+        // MapService.hasInteractionHint; no base hook, no recursion.
+        return mapService.hasInteractionHint(playerId);
+    }
+
+    // ---------------------------------------------------------- R4-02 Map host
+    //
+    // MapRuntime is no longer a superclass: the map-layer instance state and
+    // behaviour live in the single runtime.map.MapService assigned above
+    // (after hudService). GameManager implements its MapHost port; every method
+    // below returns the existing live container / delegates to the existing
+    // super helper. No state is copied. The live containers (blockChanges,
+    // windowRuntimes, ...) stay the single authority in GameRuntimeBase.
+
+    @Override
+    public void feedback(final Player player, final LocalizedText.LocalizedLine line) {
+        super.feedback(player, line);
+    }
+
+    @Override
+    public void sendGoldChat(final Player player, final long gold, final boolean critical) {
+        super.sendGoldChat(player, gold, critical);
+    }
+
+    @Override
+    public void playWorldSound(final Location location, final Sound sound,
+                               final float volume, final float pitch) {
+        super.playWorldSound(location, sound, volume, pitch);
+    }
+
+    @Override
+    public double windowBreakRadius() {
+        return windowBreakRadius;
+    }
+
+    @Override
+    public List<BlockChange> blockChanges() {
+        return blockChanges;
+    }
+
+    @Override
+    public Set<BlockPos> recordedChanges() {
+        return recordedChanges;
+    }
+
+    /**
+     * Live mutable window map for the map layer. Distinct from
+     * {@link #windowRuntimes()} (the read-only admin-debug view returning
+     * {@code Collections.unmodifiableMap(windowRuntimes)}).
+     */
+    @Override
+    public Map<String, WindowRuntime> liveWindowRuntimes() {
+        return windowRuntimes;
+    }
+
+    @Override
+    public Map<String, UUID> doorHolograms() {
+        return doorHolograms;
+    }
+
+    @Override
+    public List<UUID> componentDisplays() {
+        return componentDisplays;
+    }
+
+    @Override
+    public List<ComponentLabel> componentLabels() {
+        return componentLabels;
+    }
+
+    @Override
+    public List<ArmorDisplay> armorDisplays() {
+        return armorDisplays;
     }
 
     // ------------------------------------------ R4-05 admin debug service / host

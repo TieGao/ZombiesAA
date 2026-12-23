@@ -526,7 +526,8 @@ public final class HudService {
      * Whether the map layer currently shows a persistent interaction prompt
      * (right-click / sneak hint) in this player's actionbar. Asks the live
      * runtime through {@link HudHost#hudInteractionHint(UUID)} (implemented by
-     * {@code GameManager}, which resolves to the {@code MapRuntime} override).
+     * {@code GameManager}, which delegates to {@code MapService.hasInteractionHint}
+     * since R4-02).
      */
     private boolean hasInteractionHint(final UUID playerId) {
         return host.hudInteractionHint(playerId);

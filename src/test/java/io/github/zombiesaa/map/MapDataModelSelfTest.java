@@ -615,11 +615,14 @@ public final class MapDataModelSelfTest {
         check(!game.contains("activeMap.maxRound()") && !game.contains("activeMap.round(targetSource).isEmpty()"),
                 "GameManager has no no-difficulty round lookup left");
 
-        final String runtime = source(Path.of("map", "MapRuntime.java").toString());
-        check(runtime.contains("activeMap.isStartArea(area)"),
-                "MapRuntime.isSpawnAreaActive delegates to activeMap.isStartArea");
-        check(runtime.contains("activeMap == null") && runtime.contains("area.equalsIgnoreCase(\"park_entrance\")"),
-                "MapRuntime keeps the no-active-map park_entrance legacy fallback");
+        // R4-02: the map-layer instance logic moved from map/MapRuntime to
+        // runtime/map/MapService; activeMap is read through the live MapHost
+        // port (host.activeMap()). The acceptance intent is unchanged.
+        final String runtime = source(Path.of("runtime", "map", "MapService.java").toString());
+        check(runtime.contains("host.activeMap().isStartArea(area)"),
+                "MapService.isSpawnAreaActive delegates to activeMap.isStartArea");
+        check(runtime.contains("host.activeMap() == null") && runtime.contains("area.equalsIgnoreCase(\"park_entrance\")"),
+                "MapService keeps the no-active-map park_entrance legacy fallback");
 
         // R4-01: the updateHud sidebar logic moved from hud/HudManager to
         // runtime/hud/HudService; the activeMap reads are unchanged in content.

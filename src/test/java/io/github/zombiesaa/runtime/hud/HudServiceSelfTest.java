@@ -35,7 +35,8 @@ import java.util.stream.Stream;
 /**
  * Pure-JDK tests for R4-01: HUD instance state/behaviour moved from
  * {@code hud.HudManager} into {@link HudService} ({@code runtime.hud}) and
- * {@code MapRuntime} now extends {@code GameRuntimeBase} directly.
+ * {@code MapRuntime} became a static-helper utility (R4-02 moved its instance
+ * logic to {@code runtime.map.MapService}); the chain is 5 deep now.
  *
  * <p>No server is started. Reflection only loads classes; behavioural checks
  * are on the pure static helpers kept in {@code HudManager}. Source assertions
@@ -149,23 +150,25 @@ public final class HudServiceSelfTest {
 
         check(Modifier.isFinal(gameManager.getModifiers()), "GameManager is final");
         eq(weaponCombat, gameManager.getSuperclass(), "GameManager extends WeaponCombat directly");
-        eq(base, mapRuntime.getSuperclass(), "MapRuntime extends GameRuntimeBase directly (HudManager skipped)");
+        eq(Object.class, mapRuntime.getSuperclass(), "MapRuntime extends Object (R4-02: static utility outside the chain)");
+        check(Modifier.isFinal(mapRuntime.getModifiers()), "MapRuntime utility is final");
         check(!hudManager.isAssignableFrom(mapRuntime), "MapRuntime is not a HudManager");
         check(!hudManager.isAssignableFrom(gameManager), "GameManager is not a HudManager");
 
-        // Full chain after R4-05 + R4-01: depth 6, no DebugCommands and no HudManager node.
+        // Full chain after R4-05 + R4-01 + R4-02: depth 5, no DebugCommands,
+        // HudManager or MapRuntime node.
         final List<String> chain = new ArrayList<>();
         for (Class<?> current = gameManager; current != null; current = current.getSuperclass()) {
             chain.add(current.getName());
         }
         eq(Arrays.asList(
-                        GM, WC, WS, WE, ZM, MR, GRB, "java.lang.Object"),
+                        GM, WC, WS, WE, ZM, GRB, "java.lang.Object"),
                 chain,
-                "GameManager -> WeaponCombat -> WeaponSkills -> WeaponEffects -> ZombieManager -> MapRuntime -> GameRuntimeBase -> Object");
-        eq(6, chain.size() - 2, "GameManager inheritance depth is 6 (was 7 after R4-05, 8 at P3)");
+                "GameManager -> WeaponCombat -> WeaponSkills -> WeaponEffects -> ZombieManager -> GameRuntimeBase -> Object");
+        eq(5, chain.size() - 2, "GameManager inheritance depth is 5 (was 6 after R4-01, 8 at P3)");
         check(!chain.contains("io.github.zombiesaa.hud.HudManager"), "HudManager is not in the GameManager chain");
         check(!chain.contains("io.github.zombiesaa.dev.DebugCommands"), "DebugCommands is not in the GameManager chain");
-        eq(1, mapRuntime.getSuperclass() == base ? 1 : 0, "MapRuntime depth is 1 -> no longer an inheritance-depth violation");
+        check(!chain.contains("io.github.zombiesaa.map.MapRuntime"), "MapRuntime is not in the GameManager chain (R4-02)");
 
         // HudManager is a static-only utility class: no base class, no state, no instance API.
         check(Modifier.isFinal(hudManager.getModifiers()), "HudManager is final");
@@ -332,6 +335,7 @@ public final class HudServiceSelfTest {
         final String baseSource = readSource(root.resolve("game").resolve("GameRuntimeBase.java"));
         final String serviceSource = readSource(root.resolve("runtime").resolve("hud").resolve("HudService.java"));
         final String hostSource = readSource(root.resolve("runtime").resolve("hud").resolve("HudHost.java"));
+        final String mapServiceSource = readSource(root.resolve("runtime").resolve("map").resolve("MapService.java"));
         final String gmSource = readSource(root.resolve("game").resolve("GameManager.java"));
         final String mrSource = readSource(root.resolve("map").resolve("MapRuntime.java"));
         final String zmSource = readSource(root.resolve("zombie").resolve("ZombieManager.java"));
@@ -358,8 +362,7 @@ public final class HudServiceSelfTest {
                 {"syncPerkEffects", "org.bukkit.entity.Player", "io.github.zombiesaa.game.GamePlayer"},
                 {"renderHotbarPlaceholders", "org.bukkit.entity.Player", "io.github.zombiesaa.game.GamePlayer"},
                 {"tickPowerUpBars"}, {"clearPowerUpBars"}, {"clearPowerUpBars", "java.util.UUID"},
-                {"clearIntroBars"}, {"startPowerUpBarTask"}, {"cancelPowerUpBarTask"},
-                {"hasInteractionHint", "java.util.UUID"}
+                {"clearIntroBars"}, {"startPowerUpBarTask"}, {"cancelPowerUpBarTask"}
         };
         for (final String[] entry : forwarders) {
             final Class<?>[] params = new Class<?>[entry.length - 1];
@@ -368,28 +371,35 @@ public final class HudServiceSelfTest {
             }
             final Method method = declared(base, entry[0], params);
             check(Modifier.isProtected(method.getModifiers()), "GameRuntimeBase." + entry[0] + " is protected");
-            if (entry[0].equals("hasInteractionHint")) {
-                check(!method.getReturnType().equals(void.class) && method.getReturnType() == boolean.class,
-                        "GameRuntimeBase.hasInteractionHint returns boolean");
-            } else {
-                eq(void.class, method.getReturnType(), "GameRuntimeBase." + entry[0] + " returns void");
-            }
-            if (!entry[0].equals("hasInteractionHint")) {
-                check(baseSource.contains("hudService." + entry[0] + "("),
-                        "GameRuntimeBase." + entry[0] + " forwards to hudService." + entry[0]);
-            }
+            eq(void.class, method.getReturnType(), "GameRuntimeBase." + entry[0] + " returns void");
+            check(baseSource.contains("hudService." + entry[0] + "("),
+                    "GameRuntimeBase." + entry[0] + " forwards to hudService." + entry[0]);
         }
-        // hasInteractionHint stays the map-layer override hook: default false, NOT a HudService forwarder (no recursion).
-        check(baseSource.contains("protected boolean hasInteractionHint(final UUID playerId) {\n        return false;\n    }"),
-                "GameRuntimeBase.hasInteractionHint remains the default-false map override hook");
+        // R4-02: MapRuntime left the chain; the base hasInteractionHint hook is
+        // gone. The map-layer hint and the HudHost bridge both go through MapService.
+        boolean baseHasHint = false;
+        try {
+            base.getDeclaredMethod("hasInteractionHint", UUID.class);
+            baseHasHint = true;
+        } catch (final NoSuchMethodException ignored) {
+            // expected: R4-02 moved the hint into MapService
+        }
+        check(!baseHasHint, "GameRuntimeBase no longer declares hasInteractionHint (R4-02 moved it to MapService)");
         check(!baseSource.contains("hudService.hasInteractionHint("),
                 "GameRuntimeBase.hasInteractionHint does not forward into HudService (prevents recursion)");
-        check(mrSource.contains("protected boolean hasInteractionHint(final UUID playerId) {")
-                        && mrSource.contains("interactionHintTargets.containsKey(playerId)"),
-                "MapRuntime still overrides hasInteractionHint against its own prompt targets");
-        check(mrSource.contains("public abstract class MapRuntime extends GameRuntimeBase {"),
-                "MapRuntime declaration: extends GameRuntimeBase");
-        check(!mrSource.contains("extends HudManager"), "MapRuntime no longer extends HudManager");
+        check(mapServiceSource.contains("public boolean hasInteractionHint(final UUID playerId) {")
+                        && mapServiceSource.contains("interactionHintTargets.containsKey(playerId)"),
+                "MapService implements the interaction hint against its own prompt targets");
+        check(gmSource.contains("return mapService.hasInteractionHint(playerId);"),
+                "GameManager.hudInteractionHint calls MapService.hasInteractionHint (no base hook, no recursion)");
+        check(mrSource.contains("public final class MapRuntime {"),
+                "MapRuntime declaration: static utility class (R4-02)");
+        check(!mrSource.contains("extends ") && !mrSource.contains("implements "),
+                "MapRuntime utility has no extends/implements clause");
+        check(mrSource.contains("public static Title doorOpenedTitle(")
+                        && mrSource.contains("public static Component doorOpenedMessage(")
+                        && mrSource.contains("public static Material componentDisplayIcon("),
+                "MapRuntime static helper API is preserved (RuntimeSelfTest)");
 
         // No external field access to powerUpBarTask remains; only the two new forwarder calls.
         boolean baseHasTaskField = false;
@@ -424,8 +434,8 @@ public final class HudServiceSelfTest {
         check(superAt >= 0 && hudAt > superAt, "hudService is initialized after super(plugin, worldManager)");
         check(debugAt > hudAt && settingsAt > debugAt,
                 "hudService is the first assignment after super(), before the debug service and the rest of the constructor");
-        check(gmSource.contains("public final class GameManager extends WeaponCombat implements AdminDebugHost, HudHost {"),
-                "GameManager declaration: extends WeaponCombat implements AdminDebugHost, HudHost");
+        check(gmSource.contains("public final class GameManager extends WeaponCombat implements AdminDebugHost, HudHost, MapHost {"),
+                "GameManager declaration: extends WeaponCombat implements AdminDebugHost, HudHost, MapHost");
         check(!gmSource.contains("import io.github.zombiesaa.hud.HudManager;"),
                 "GameManager no longer imports HudManager (lockHunger comes via a static import)");
         check(gmSource.contains("import static io.github.zombiesaa.hud.HudManager.lockHunger;"),
@@ -449,7 +459,7 @@ public final class HudServiceSelfTest {
                 "return countdownLeft;", "return roundTransitionPending;", "return wavesSpawned;", "return wavesTotal;",
                 "return huds.get(playerId);", "huds.put(playerId, hud);",
                 "return actionBarUntil.get(playerId);", "actionBarUntil.remove(playerId);",
-                "return hasInteractionHint(playerId);"}) {
+                "return mapService.hasInteractionHint(playerId);"}) {
             check(gmSource.contains(call), "GameManager HudHost delegate: " + call);
         }
 

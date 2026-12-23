@@ -131,7 +131,6 @@ import java.util.logging.Level;
 import io.github.zombiesaa.game.GameRuntimeBase;
 import io.github.zombiesaa.hud.HudManager;
 import io.github.zombiesaa.hud.PlayerHud;
-import io.github.zombiesaa.map.MapRuntime;
 import io.github.zombiesaa.weapon.WeaponCombat;
 import io.github.zombiesaa.zombie.ZombieManager;
 
@@ -140,7 +139,7 @@ import io.github.zombiesaa.zombie.ZombieManager;
  * and board breaking, death handling, downing and session cleanup.
  */
 
-public abstract class ZombieManager extends MapRuntime {
+public abstract class ZombieManager extends GameRuntimeBase {
 
     protected ZombieManager(final ZombiesAAPlugin plugin, final WorldManager worldManager) {
         super(plugin, worldManager);
