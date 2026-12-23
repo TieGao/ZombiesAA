@@ -139,12 +139,16 @@ import io.github.zombiesaa.zombie.ZombieManager;
  * and board breaking, death handling, downing and session cleanup.
  */
 
-public abstract class ZombieManager extends GameRuntimeBase {
+    public abstract class ZombieManager extends GameRuntimeBase {
 
     /** R4-03 safe subslice: focused UFO operations (state lives in ZombieUfoService). Set once by GameManager. */
     private UfoOperations ufoOperations;
     /** R4-03 safe subslice: focused World Ender operations (state lives in ZombieBossService). Set once by GameManager. */
     private BossOperations bossOperations;
+    /** R4-03b: ranged / special-mob operations (state lives in ZombieRangedService). Set once by GameManager. */
+    private RangedOperations rangedOperations;
+    /** R4-03b: cube/slime operations (state lives in ZombieCubeService). Set once by GameManager. */
+    private CubeOperations cubeOperations;
 
     protected ZombieManager(final ZombiesAAPlugin plugin, final WorldManager worldManager) {
         super(plugin, worldManager);
@@ -153,11 +157,8 @@ public abstract class ZombieManager extends GameRuntimeBase {
         // 2026-12-20 task-25: PDC marker on every hidden Chagluglu carrier zombie (value = squid UUID).
         this.chaglugluCarrierKey = new NamespacedKey(plugin, "aa_chagluglu_carrier");
         // 2026-12-20 task-35: PDC owner tags for our new mob projectiles and ground hazards.
-        this.mobArrowKey = new NamespacedKey(plugin, "aa_eye_hunter_arrow");
         this.blazeFireballKey = new NamespacedKey(plugin, "aa_blaze_fireball");
-        this.clownBallKey = new NamespacedKey(plugin, "aa_clown_ball");
         // 2026-12-21 task-39: ownership PDC beside the literal scoreboard tag "ufo_drop".
-        this.eyeHunterSpeedLockKey = new NamespacedKey(plugin, "aa_eye_hunter_speed_lock");
         // 2026-12-23: cancels vanilla's +0.05 angry modifier (minecraft:attacking)
         // on Pig Zombies so non-RIP / above-half RIP keep the CSV base speed.
         this.pigZombieSpeedCompensationKey = new NamespacedKey(plugin, "aa_pig_zombie_angry_speed_compensation");
@@ -191,21 +192,18 @@ public abstract class ZombieManager extends GameRuntimeBase {
      * stage (size 1→2→4→9, see {@link CubeSplitRules}). Removed when the zombie
      * dies or is cleared.
      */
-    protected final Map<UUID, Long> cubeNextGrowAt = new HashMap<>();
 
     /**
      * Growing small blobs -> number of consecutive growth attempts that were
      * blocked by a lack of space (see {@link CubeSpawnSafety#MAX_GROW_RETRIES}).
      * Keeps a blob wedged in a corner from trying to grow forever.
      */
-    protected final Map<UUID, Integer> cubeGrowAttempts = new HashMap<>();
 
     /**
      * Split children of a Mega Blob / Mega Magma that are still on the 7-stage
      * chain (sizes 15/11/7/3/1/0). They are ordinary BLOB/MAGMA_BLOB kinds but
      * must keep splitting instead of taking the small-blob growth path.
      */
-    protected final Set<UUID> megaChainCubes = new HashSet<>();
 
     /**
      * Fixed small Magma Cubes summoned by Molten Zombie deaths (task-37):
@@ -213,7 +211,6 @@ public abstract class ZombieManager extends GameRuntimeBase {
      * (0.42), never growing and never splitting. Flagged so growCube skips
      * them and tickSlimeWalking/melee uses the fixed Magma Cube stats.
      */
-    protected final Set<UUID> fixedMagmaCubes = new HashSet<>();
 
     /**
      * 2026-12-20 15:2x user feedback: "巨型史莱姆没有刷在场地中心 刷错了 应当刷在这里
@@ -221,9 +218,6 @@ public abstract class ZombieManager extends GameRuntimeBase {
      * spawn at this fixed arena-centre block (0,72,12): feet = block centre
      * (0.5, 72.0, 12.5). No random street point, no ±1 jitter.
      */
-    private static final double MEGA_CUBE_SPAWN_X = 0.5;
-    private static final double MEGA_CUBE_SPAWN_Y = 72.0;
-    private static final double MEGA_CUBE_SPAWN_Z = 12.5;
 
     // -------------------------------------- R61+ special mobs (G-02, 2026-12-20)
     /**
@@ -233,69 +227,34 @@ public abstract class ZombieManager extends GameRuntimeBase {
      * {@link SpecialMobRules}. Pruned when the zombie dies/is removed and
      * cleared in {@link #clearZombies()}.
      */
-    protected final Map<UUID, Long> specialMobNextAt = new HashMap<>();
 
     // -------------------------------------- task-35 ranged / caster mob state
     /** Eye Hunter UUID -> consecutive ticks it has continuously seen its target (max 20). */
-    private final Map<UUID, Integer> eyeHunterSeeTicks = new HashMap<>();
     /** Eye Hunter UUID -> epoch ms when its next arrow is allowed. */
-    private final Map<UUID, Long> eyeHunterNextShotAt = new HashMap<>();
     /** Clown thrown TNT item UUID -> hologram TextDisplay UUID that follows the item. */
-    private final Map<UUID, UUID> clownBallHolograms = new HashMap<>();
     /** Live Clown thrown TNT item UUID -> epoch ms when the custom blast is due. */
-    private final Map<UUID, Long> clownBallExplodeAt = new HashMap<>();
     /** Clown UUID -> epoch ms of the current throw wind-up end (0 = not winding up). */
-    private final Map<UUID, Long> clownWindupEnds = new HashMap<>();
     /** Clown UUID -> epoch ms of its next allowed throw (real 3.5 s CD). */
-    private final Map<UUID, Long> clownNextThrowAt = new HashMap<>();
     /** Short-lived Blaze ground-fire patches (real Fire block + player-only burn pulses). */
-    private final List<BlazeGroundFire> blazeGroundFires = new ArrayList<>();
     /** Blaze UUID -> 3-shot volley state (0.3 s apart, 5.0 s volley CD). */
-    private final Map<UUID, BlazeVolleyState> blazeVolleys = new HashMap<>();
     /** Player UUID -> epoch ms until which an otherwise unattributed fire-tick down is credited to Blaze. */
     private final Map<UUID, Long> blazeBurnAttributedUntil = new HashMap<>();
     /** Per-zombie spawn wave context (Iron Golem HP/speed/Strength rows are wave-sensitive; see StrengthRules). */
     private final Map<UUID, WaveContext> spawnWaveContext = new HashMap<>();
 
-    /** One Blaze ground-fire hazard created by a fireball impact. */
-    private static final class BlazeGroundFire {
-        private final Location center;
-        private final UUID ownerId;
-        private final long expiresAt;
-        /** Fire block placed by this hazard (restored when it expires). */
-        private final BlockPos fireBlock;
-        private long nextPulseAt;
 
-        private BlazeGroundFire(final Location center, final UUID ownerId, final long expiresAt,
-                                final BlockPos fireBlock, final long nextPulseAt) {
-            this.center = center.clone();
-            this.ownerId = ownerId;
-            this.expiresAt = expiresAt;
-            this.fireBlock = fireBlock;
-            this.nextPulseAt = nextPulseAt;
-        }
-    }
 
-    /** Three-shot Blaze volley state (one in-flight volley per Blaze). */
-    private static final class BlazeVolleyState {
-        private int shotsLeft;
-        private long nextShotAt;
-        private long nextVolleyAt;
-        private UUID targetId;
-    }
+
 
     /** Wave context captured at spawn for wave-sensitive Iron Golem rows (HP / speed / melee Strength). */
     private record WaveContext(int waveIndex, int waveAtSeconds) {
     }
 
     /** PDC owner key (String UUID) on Eye Hunter arrows. */
-    private final NamespacedKey mobArrowKey;
     /** Transient MOVEMENT_SPEED -100% ADD_MULTIPLIED_TOTAL key for Eye Hunter hold-still. */
-    private final NamespacedKey eyeHunterSpeedLockKey;
     /** PDC owner key (String UUID) on Blaze fireballs. */
     private final NamespacedKey blazeFireballKey;
     /** PDC owner key (String UUID) on Clown juggling balls. */
-    private final NamespacedKey clownBallKey;
 
     /**
      * Short-lived killer-name overrides for dead-entity burst damage: when a
@@ -332,20 +291,15 @@ public abstract class ZombieManager extends GameRuntimeBase {
      * its next allowed volley. Shared by both ranged families on purpose so
      * the existing per-zombie cleanup points clear it for every shooter.
      */
-    protected final Map<UUID, Long> rainbowVolleyNextAt = new HashMap<>();
 
     /** Ranged shooters (Rainbow / Space Blaster family) whose current volley is still being delivered (one in flight max). */
-    protected final Set<UUID> rainbowVolleyInFlight = new HashSet<>();
 
     /** Per-zombie volley token; a delayed shot only fires while its token is still current. */
-    protected final Map<UUID, Integer> rainbowVolleyTokens = new HashMap<>();
 
     /** Delayed shots of in-flight volleys (Rainbow + Space Blaster family), cancelled on death / round end / cleanup. */
-    protected final Set<BukkitTask> rainbowVolleyTasks = new HashSet<>();
 
     // -------------------------------------------------- Slime / cube walking
     /** Slime-kind zombie UUID -> epoch ms of its next manual melee hit. */
-    private final Map<UUID, Long> slimeNextAttackAt = new HashMap<>();
 
     // ------------------------------- 2026-12-21 22:2x split lineage budget
     // User: "岩浆怪 史莱姆分裂仍未修复 ... 还在有丝分裂". The 7-stage chain
@@ -357,9 +311,7 @@ public abstract class ZombieManager extends GameRuntimeBase {
     // CubeSplitRules.MAX_CHAIN_DESCENDANTS is reached, later deaths simply do
     // not split (normal death, no remaining-zombie change -> the round clears).
     /** Chain cube UUID -> UUID of the Mega king whose lineage it belongs to. */
-    private final Map<UUID, UUID> chainLineageRoot = new HashMap<>();
     /** Mega king UUID -> descendants spawned so far (the king itself is not counted). */
-    private final Map<UUID, Integer> chainLineageSpawned = new HashMap<>();
 
     // ---------------------------------------- Giant / Iron Golem street chasers
     // 2026-12-20 15:5x user feedback "检查巨人 铁傀儡是否做好了索敌": the four
@@ -444,8 +396,6 @@ public abstract class ZombieManager extends GameRuntimeBase {
     /** One-shot 5.0 s R101 wipe task; cancelled on boss death / round change / clear / cleanup. */
 
     /** Reach (blocks) at which the manual slime melee lands. */
-    private static final double SLIME_ATTACK_RANGE = 2.2;
-    private static final long SLIME_ATTACK_COOLDOWN_MILLIS = 1_000L;
 
     // --------------------------- Giant / Iron Golem street chasers (2026-12-20 15:5x)
     /** Centre distance (blocks) within which a Giant / Iron Golem acquires the nearest living participant. */
@@ -479,7 +429,6 @@ public abstract class ZombieManager extends GameRuntimeBase {
 
     // ---------------------- task-21 Charged Creeper proximity fuse
     /** Vanilla-like creeper trigger distance: a player this close lights the fuse. */
-    private static final double CHARGED_CREEPER_TRIGGER_DISTANCE = 3.0;
     /**
      * 2026-12-21 20:4x user: "苦力怕不会是瞬爆 而是要执行动画且动画不可像原版被打断".
      * The fuse now runs the vanilla swelling animation for the vanilla creeper
@@ -496,10 +445,9 @@ public abstract class ZombieManager extends GameRuntimeBase {
      * generous so a knockback/random drift cannot make it "lose" the window and
      * fall into the ordinary player-chase branch before it has walked inside.
      */
-    private static final double BLAZE_WINDOW_EXIT_SEARCH_RADIUS = 64.0;
+    public static final double BLAZE_WINDOW_EXIT_SEARCH_RADIUS = 64.0;
 
     /** Monotonic token source for {@link #rainbowVolleyTokens} (also guards round changes). */
-    protected int rainbowVolleySequence;
 
     /**
      * Pending warning-sound tasks for the current round. Task-28: two distinct
@@ -1141,7 +1089,7 @@ public abstract class ZombieManager extends GameRuntimeBase {
      * use this method; they use {@link #pickFixedGiantSpawnLocation()}.
      * Returns null when no valid column exists.
      */
-    private Location pickStreetSpawnLocation() {
+    public Location pickStreetSpawnLocation() {
         final List<io.github.zombiesaa.map.SpawnPos> pts = activeMap.giantSpawnPoints();
         if (pts == null || pts.isEmpty()) {
             return null;
@@ -1172,7 +1120,7 @@ public abstract class ZombieManager extends GameRuntimeBase {
     // ---------------------------------------------------------- cube safety
 
     /** The four cube-mob kinds (all use the Slime/MagmaCube block-footprint checks). */
-    private static boolean isCubeKind(final ZombieKind kind) {
+    public static boolean isCubeKind(final ZombieKind kind) {
         return CubeGroundRules.isCubeKind(kind);
     }
 
@@ -1181,287 +1129,23 @@ public abstract class ZombieManager extends GameRuntimeBase {
         return kind == ZombieKind.MEGA_BLOB || kind == ZombieKind.MEGA_MAGMA;
     }
 
-    /** Size the cube is actually spawned at: small growing blobs start at 1, else the appearance size. */
-    private static int cubeSpawnSize(final ZombieKind kind) {
-        if (CubeSplitRules.grows(kind)) {
-            return CubeSplitRules.INITIAL_GROWTH_SIZE;
-        }
-        final ZombieAppearance skin = ZombieAppearance.of(kind);
-        return skin == null ? 0 : skin.slimeSize();
-    }
 
-    /**
-     * 2026-12-20 15:2x user feedback: "巨型史莱姆没有刷在场地中心 刷错了 应当刷在这里
-     * /setblock 0 72 12". The two gigantic cube kings (Mega Blob / Mega Magma, R25/
-     * R56 etc.) spawn at the fixed arena-centre block (0,72,12) → feet
-     * {@code (0.5, 72.0, 12.5)}. There is NO random street point and NO ±1 jitter.
-     *
-     * <p>The 13×13×13 footprint is still validated by
-     * {@link #findCubeSpace(Location, int, boolean)} ({@code requireInterior=false}):
-     * if the centre column is obstructed the search may nudge the spawn up to
-     * {@link CubeSpawnSafety#MAX_RELOCATE_UP_BLOCKS} blocks upward (logged). If no
-     * column at the centre fits at all, the original random street logic
-     * ({@link #pickCubeSpawnLocation}) is used as a fallback and a WARNING is
-     * logged.</p>
-     */
-    private Location pickMegaCubeSpawnLocation(final ZombieKind kind, final Location streetPreferred,
-                                               final List<SpawnPointDefinition> points, final int index) {
-        final Location center = new Location(activeWorld, MEGA_CUBE_SPAWN_X, MEGA_CUBE_SPAWN_Y,
-                MEGA_CUBE_SPAWN_Z);
-        final int size = cubeSpawnSize(kind);
-        if (size <= 0) {
-            return center;
-        }
-        final Location safe = findCubeSpace(center, size, false);
-        if (safe != null) {
-            if (safe.getBlockY() != (int) Math.floor(MEGA_CUBE_SPAWN_Y)) {
-                plugin.getLogger().info("[cube] arena centre (0,72,12) is obstructed for " + kind.id()
-                        + " (size " + size + "): " + describeCubeObstruction(center, size)
-                        + "; nudged up to y=" + safe.getBlockY());
-            } else {
-                plugin.getLogger().fine("[cube] " + kind.id() + " spawns at the arena centre (0,72,12)");
-            }
-            return safe;
-        }
-        final int edge = CubeSpawnSafety.edgeBlocks(size);
-        plugin.getLogger().warning("[cube] arena centre (0,72,12) has no room for " + kind.id()
-                + " (size " + size + ", footprint " + edge + "x" + CubeSpawnSafety.heightBlocks(size)
-                + "x" + edge + "); reason: " + describeCubeObstruction(center, size)
-                + "; falling back to the random street spawn");
-        final Location fallback = pickCubeSpawnLocation(kind, streetPreferred, points, index);
-        plugin.getLogger().info("[cube] " + kind.id() + " fallback spawn column: ("
-                + fallback.getBlockX() + "," + fallback.getBlockY() + "," + fallback.getBlockZ() + ")");
-        return fallback;
-    }
 
-    /**
-     * 2026-12-20 16:0x diagnostics (read-only): explains why
-     * {@link #findCubeSpace(Location, int, boolean)} rejected the arena centre,
-     * one entry per upward-relocation candidate (up=0..MAX_RELOCATE_UP_BLOCKS):
-     * either the missing solid floor under the centre column or the first few
-     * non-passable blocks inside the edge×height×edge footprint. Only called
-     * when the centre is obstructed or rejected, so the scan costs nothing on a
-     * normal spawn. Never modifies the world.
-     */
-    private String describeCubeObstruction(final Location origin, final int size) {
-        if (origin == null || activeWorld == null) {
-            return "no world";
-        }
-        final int edge = CubeSpawnSafety.edgeBlocks(size);
-        final int half = CubeSpawnSafety.halfWidthBlocks(size);
-        final int height = CubeSpawnSafety.heightBlocks(size);
-        final int baseX = (int) Math.floor(origin.getX());
-        final int baseY = (int) Math.floor(origin.getY());
-        final int baseZ = (int) Math.floor(origin.getZ());
-        final int lo = -half;
-        final int hi = edge - 1 - half;
-        final StringBuilder out = new StringBuilder();
-        for (int up = 0; up <= CubeSpawnSafety.MAX_RELOCATE_UP_BLOCKS; up++) {
-            final int feetY = baseY + up;
-            if (out.length() > 0) {
-                out.append("; ");
-            }
-            out.append("up=").append(up).append(' ');
-            final Block below = activeWorld.getBlockAt(baseX, feetY - 1, baseZ);
-            if (below.getType().isAir() || !below.getType().isSolid()) {
-                out.append("no solid floor at (").append(baseX).append(',').append(feetY - 1).append(',')
-                        .append(baseZ).append(")=").append(below.getType().name());
-                continue;
-            }
-            int blocked = 0;
-            final StringBuilder examples = new StringBuilder();
-            for (int dy = 0; dy < height; dy++) {
-                for (int dz = lo; dz <= hi; dz++) {
-                    for (int dx = lo; dx <= hi; dx++) {
-                        final Block block = activeWorld.getBlockAt(baseX + dx, feetY + dy, baseZ + dz);
-                        if (!cubeFootprintPassable(block)) {
-                            blocked++;
-                            if (blocked <= 3) {
-                                if (examples.length() > 0) {
-                                    examples.append(", ");
-                                }
-                                examples.append('(').append(baseX + dx).append(',').append(feetY + dy)
-                                        .append(',').append(baseZ + dz).append(")=")
-                                        .append(block.getType().name());
-                            }
-                        }
-                    }
-                }
-            }
-            if (blocked == 0) {
-                out.append("footprint passable");
-            } else {
-                out.append(blocked).append(" blocked cell(s): ").append(examples);
-            }
-        }
-        return out.toString();
-    }
 
-    /**
-     * Finds a street spawn column that fits a cube of {@code kind}'s spawn size.
-     *
-     * <p>2026-12-20 11:1x user feedback: "golem，slime 这些的只会刷街道" — cube
-     * mobs are street spawns and never come out of a window. The preferred
-     * location is already one of the three street points; the other street
-     * points are tried next. Nothing is ever lifted upward (that is how slimes
-     * ended up on the roof), and inside window points are never used.</p>
-     */
-    private Location pickCubeSpawnLocation(final ZombieKind kind, final Location preferred,
-                                           final List<SpawnPointDefinition> points, final int index) {
-        final int size = cubeSpawnSize(kind);
-        if (size <= 0) {
-            return preferred;
-        }
-        // Street spawn: open air, so no interior/ceiling requirement.
-        Location safe = findCubeSpace(preferred, size, false);
-        if (safe != null) {
-            return safe;
-        }
-        // Try every other configured street point (a 12-block king needs one of
-        // the open plaza points; small blobs usually fit the first one already).
-        for (int attempt = 0; attempt < 8 && !activeMap.giantSpawnPoints().isEmpty(); attempt++) {
-            final Location street = pickStreetSpawnLocation();
-            if (street == null) {
-                continue;
-            }
-            safe = findCubeSpace(street, size, false);
-            if (safe != null) {
-                return safe;
-            }
-        }
-        // Nothing validated: stay at the preferred street point's own floor (never
-        // lift) and let the growth/suffocation guards deal with a cramped column.
-        plugin.getLogger().fine("[cube] no street column for " + kind.id()
-                + " near " + preferred + "; spawning at the street point floor");
-        return new Location(activeWorld, preferred.getX(), preferred.getY(), preferred.getZ(),
-                preferred.getYaw(), preferred.getPitch());
-    }
 
-    /**
-     * Returns a safe {@link Location} (feet position) for a cube of {@code size},
-     * starting at {@code origin} and searching up to
-     * {@link CubeSpawnSafety#MAX_RELOCATE_UP_BLOCKS} blocks upward for a column
-     * whose {@code edge × height × edge} cube footprint is passable and whose
-     * feet block has a solid floor. Returns null when no column fits.
-     */
-    private Location findCubeSpace(final Location origin, final int size) {
-        return findCubeSpace(origin, size, false);
-    }
 
-    /**
-     * Space search with the 2026-12-20 11:0x roof fix:
-     *
-     * <ul>
-     *   <li>{@code requireInterior == true} (every window / park-entrance
-     *       spawn): only the interior band ({@link CubeSpawnSafety#withinInteriorBand}:
-     *       at most 2 blocks up from the spawn point's floor) is considered, and
-     *       the column must have a solid ceiling within
-     *       {@link CubeSpawnSafety#CEILING_SCAN_BLOCKS} blocks above the
-     *       footprint's top. That prevents a blocked window from climbing
-     *       through the roof.</li>
-     *   <li>{@code requireInterior == false} (only the 12-block Mega kings on
-     *       the open street points): no ceiling requirement, but the upward
-     *       relocation is still capped at {@code MAX_RELOCATE_UP_BLOCKS}.</li>
-     * </ul>
-     */
-    private Location findCubeSpace(final Location origin, final int size, final boolean requireInterior) {
-        if (origin == null || activeWorld == null) {
-            return null;
-        }
-        final int edge = CubeSpawnSafety.edgeBlocks(size);
-        final int half = CubeSpawnSafety.halfWidthBlocks(size);
-        final int height = CubeSpawnSafety.heightBlocks(size);
-        final int baseX = (int) Math.floor(origin.getX());
-        final int baseY = (int) Math.floor(origin.getY());
-        final int baseZ = (int) Math.floor(origin.getZ());
-        for (int up = 0; up <= CubeSpawnSafety.MAX_RELOCATE_UP_BLOCKS; up++) {
-            final int feetY = baseY + up;
-            if (requireInterior && !CubeSpawnSafety.withinInteriorBand(baseY, feetY)) {
-                break;
-            }
-            if (cubeColumnClear(baseX, feetY, baseZ, edge, half, height)
-                    && (!requireInterior || hasCeilingAbove(baseX, feetY + height, baseZ))) {
-                return new Location(activeWorld, baseX + 0.5, feetY, baseZ + 0.5,
-                        origin.getYaw(), origin.getPitch());
-            }
-        }
-        return null;
-    }
 
-    /**
-     * Whether there is a solid ceiling within
-     * {@link CubeSpawnSafety#CEILING_SCAN_BLOCKS} blocks above {@code topY}:
-     * an interior spawn must be under a roof, not under the open sky (the roof
-     * itself and any outdoor column are open-sky from a spawn footprint).
-     */
-    private boolean hasCeilingAbove(final int centerX, final int topY, final int centerZ) {
-        if (activeWorld == null) {
-            return false;
-        }
-        final boolean[] solid = new boolean[CubeSpawnSafety.CEILING_SCAN_BLOCKS];
-        for (int i = 0; i < solid.length; i++) {
-            final Block block = activeWorld.getBlockAt(centerX, topY + i, centerZ);
-            solid[i] = !block.getType().isAir() && block.getType().isSolid();
-        }
-        return CubeSpawnSafety.hasCeiling(solid);
-    }
 
-    /** True when the {@code edge × height × edge} footprint is free and the block below is solid. */
-    private boolean cubeColumnClear(final int centerX, final int feetY, final int centerZ,
-                                    final int edge, final int half, final int height) {
-        if (activeWorld == null) {
-            return false;
-        }
-        final Block below = activeWorld.getBlockAt(centerX, feetY - 1, centerZ);
-        if (below.getType().isAir() || !below.getType().isSolid()) {
-            return false;
-        }
-        final int lo = -half;
-        final int hi = edge - 1 - half;
-        final boolean[] passable = new boolean[CubeSpawnSafety.cellCount(edge, height)];
-        for (int dy = 0; dy < height; dy++) {
-            for (int dz = lo; dz <= hi; dz++) {
-                for (int dx = lo; dx <= hi; dx++) {
-                    final Block block = activeWorld.getBlockAt(centerX + dx, feetY + dy, centerZ + dz);
-                    passable[CubeSpawnSafety.index(dx - lo, dz - lo, dy, edge)] = cubeFootprintPassable(block);
-                }
-            }
-        }
-        return CubeSpawnSafety.hasRoom(passable, edge, height);
-    }
 
-    /**
-     * 2026-12-20 16:0x: a cube footprint cell counts as free when the block has
-     * no collision at all ({@link Block#isPassable()}: air, grass, flowers, ...)
-     * or is only a flat decoration lying on the floor — a non-suffocating block
-     * whose collision boxes are all at most
-     * {@link CubeSpawnSafety#FLAT_DECORATION_MAX_HEIGHT} blocks tall (carpets,
-     * pressure plates, buttons, thin snow). The AA plaza's original map has
-     * light_gray_carpet ring decorations inside the Mega kings' 13×13×13
-     * centre footprint; the strict passable-only check rejected the whole
-     * centre (a carpet has a 1/16-block collision box, so {@code isPassable()}
-     * is false) and sent the kings back to the random street spawn. Real
-     * obstacles — walls, slabs, stairs, fences and every suffocating block —
-     * still block the footprint exactly as before.
-     */
-    private static boolean cubeFootprintPassable(final Block block) {
-        if (block.isPassable()) {
-            return true;
-        }
-        if (block.isSuffocating()) {
-            return false;
-        }
-        final org.bukkit.util.VoxelShape shape = block.getCollisionShape();
-        if (shape == null) {
-            return true;
-        }
-        for (final org.bukkit.util.BoundingBox box : shape.getBoundingBoxes()) {
-            if (!CubeSpawnSafety.isFlatDecoration(box.getHeight())) {
-                return false;
-            }
-        }
-        return true;
-    }
+
+
+
+
+
+
+
+
+
 
 
 
@@ -1518,7 +1202,7 @@ public abstract class ZombieManager extends GameRuntimeBase {
      * @param attackOverride    &gt;0 overrides {@code kind.attackDamage()} (split children: scaled by size)
      * @return the tracked living entity, or null when spawning failed (already cleaned up)
      */
-    protected LivingEntity spawnZombieAt(final ZombieKind kind, final Location location,
+    public LivingEntity spawnZombieAt(final ZombieKind kind, final Location location,
                                          final int slimeSizeOverride, final double healthOverride,
                                          final double attackOverride) {
         return spawnZombieAt(kind, location, slimeSizeOverride, healthOverride, attackOverride, false);
@@ -1980,13 +1664,7 @@ public abstract class ZombieManager extends GameRuntimeBase {
             // Rainbow Zombie / Space Blaster family: first volley only after one
             // full interval, so a freshly spawned zombie does not instantly open
             // fire ("隔一段时间"). Both families share the deadline map.
-            if (kind == ZombieKind.RAINBOW_ZOMBIE) {
-                rainbowVolleyNextAt.put(trackedId,
-                        System.currentTimeMillis() + RangedVolleyRules.VOLLEY_INTERVAL_MILLIS);
-            } else if (SpaceBlasterRules.isSpaceBlaster(kind)) {
-                rainbowVolleyNextAt.put(trackedId,
-                        System.currentTimeMillis() + SpaceBlasterRules.VOLLEY_INTERVAL_MILLIS);
-            }
+            rangedOperations.scheduleFirstVolley(trackedId, kind);
             // Task-37 ordinary growing blobs only: spawn at Size 0 and schedule
             // the first step toward that kind's cap (Slime 8 / Magma 9). Mega
             // chain children and fixed Magma Cubes never enter this branch.
@@ -1995,7 +1673,7 @@ public abstract class ZombieManager extends GameRuntimeBase {
             if (growingBlob && CubeSplitRules.grows(kind)
                     && CubeMobCompat.isCube(living)
                     && CubeSplitRules.nextGrowthSize(kind, initialCubeSize) >= 0) {
-                cubeNextGrowAt.put(trackedId, System.currentTimeMillis()
+                cubeOperations.cubeNextGrowAt().put(trackedId, System.currentTimeMillis()
                         + CubeSplitRules.growthDelayMillis(kind, initialCubeSize));
             }
             // 2026-12-20 task-25: Chagluglu is a squid, which cannot pathfind on
@@ -2156,7 +1834,7 @@ public abstract class ZombieManager extends GameRuntimeBase {
      * and forgets the pair. Called whenever a tracked Chagluglu squid dies or
      * is removed; a no-op for every other kind and when already cleaned up.
      */
-    private void removeChaglugluCarrier(final UUID squidId) {
+    public void removeChaglugluCarrier(final UUID squidId) {
         if (squidId == null) {
             return;
         }
@@ -2517,11 +2195,11 @@ public abstract class ZombieManager extends GameRuntimeBase {
                 giantNextAttackAt.remove(id);
                 pigZombieBaseSpeed.remove(id);
                 spawnWaveContext.remove(id);
-                cubeNextGrowAt.remove(id);
-                cubeGrowAttempts.remove(id);
-                megaChainCubes.remove(id);
-                fixedMagmaCubes.remove(id);
-                chainLineageRoot.remove(id);
+                cubeOperations.cubeNextGrowAt().remove(id);
+                cubeOperations.cubeGrowAttempts().remove(id);
+                cubeOperations.megaChainCubes().remove(id);
+                cubeOperations.fixedMagmaCubes().remove(id);
+                cubeOperations.chainLineageRoot().remove(id);
                 clearRainbowVolleyState(id);
                 clearMobRangedState(id, entry.getValue().kind());
                 if (session.getPhase() == GamePhase.RUNNING && session.discardRemainingZombie()) {
@@ -2651,7 +2329,7 @@ public abstract class ZombieManager extends GameRuntimeBase {
             // M5: small blobs grow slowly (size 1→2→4→9, full Size 9 captured
             // 2026-12-20). Handled before the window-break cooldown so a blob
             // waiting on a board still grows.
-            final Long cubeGrowAt = cubeNextGrowAt.get(id);
+            final Long cubeGrowAt = cubeOperations.cubeNextGrowAt().get(id);
             if (cubeGrowAt != null && now >= cubeGrowAt) {
                 growCube(entry.getValue(), entity, now);
             }
@@ -3226,20 +2904,7 @@ public abstract class ZombieManager extends GameRuntimeBase {
                 || hit.getHitPosition().distanceSquared(origin.toVector()) >= distance * distance - 1.0E-4;
     }
 
-    /**
-     * True while {@code where} is on the exterior side of any known window
-     * within the generous 64-block exit search radius. A Blaze is held in its
-     * board-breaking/walk-out phase until it has genuinely crossed into the
-     * building; once inside (or in a debug arena with no window nearby) its
-     * normal target, chase and fire behaviour runs.
-     */
-    private boolean isOutsideWindow(final Location where) {
-        if (where == null) {
-            return false;
-        }
-        final WindowRuntime window = nearestWindowTo(where, BLAZE_WINDOW_EXIT_SEARCH_RADIUS);
-        return window != null && !isInteriorSide(window, where);
-    }
+
 
     /**
      * 2026-12-20 15:5x: keeps the heavy chasers' target on a player. A tracked
@@ -3443,13 +3108,13 @@ public abstract class ZombieManager extends GameRuntimeBase {
         giantNextAttackAt.clear();
         pigZombieBaseSpeed.clear();
         spawnWaveContext.clear();
-        cubeNextGrowAt.clear();
-        cubeGrowAttempts.clear();
-        megaChainCubes.clear();
-        fixedMagmaCubes.clear();
-        chainLineageRoot.clear();
-        chainLineageSpawned.clear();
-        specialMobNextAt.clear();
+        cubeOperations.cubeNextGrowAt().clear();
+        cubeOperations.cubeGrowAttempts().clear();
+        cubeOperations.megaChainCubes().clear();
+        cubeOperations.fixedMagmaCubes().clear();
+        cubeOperations.chainLineageRoot().clear();
+        cubeOperations.chainLineageSpawned().clear();
+        rangedOperations.clearSpecialMobNextAt();
         deathKillerNames.clear();
         // Task-52: removed zombies can no longer drop their scheduled power-up;
         // forget every pending designation / bound carrier of the round.
@@ -3637,12 +3302,12 @@ public abstract class ZombieManager extends GameRuntimeBase {
         giantNextAttackAt.remove(entityId);
         pigZombieBaseSpeed.remove(entityId);
         spawnWaveContext.remove(entityId);
-        cubeNextGrowAt.remove(entityId);
-        cubeGrowAttempts.remove(entityId);
+        cubeOperations.cubeNextGrowAt().remove(entityId);
+        cubeOperations.cubeGrowAttempts().remove(entityId);
         // Keep chainLineageRoot until splitCubeOnDeath: removing it here made
         // every chain child its own lineage root and reset the 126-child budget
         // (the giant-cube infinite multiplication report).
-        fixedMagmaCubes.remove(entityId);
+        cubeOperations.fixedMagmaCubes().remove(entityId);
         clearRainbowVolleyState(entityId);
         clearMobRangedState(entityId, tracked.kind());
         clearUfoDropState(event.getEntity());
@@ -3759,639 +3424,22 @@ public abstract class ZombieManager extends GameRuntimeBase {
         return item;
     }
 
-    // -------------------------------------------------- hit-scan volley helpers
 
-    /**
-     * Parameters of one hit-scan volley family. Rainbow Zombie reads its
-     * numbers from {@link RangedVolleyRules}, the Space Blaster family from
-     * {@link SpaceBlasterRules}; the scheduler/ray-trace code below is shared.
-     */
-    private record VolleySpec(long intervalMillis, int volleySize, int shotIntervalTicks,
-                              double shotDamage, double spreadDegrees, double maxDistance) {
-        int shotDelayTicks(final int shotIndex) {
-            return Math.max(0, shotIndex) * shotIntervalTicks;
-        }
-    }
 
-    /** Rainbow Zombie volley parameters (unchanged: 5.0 s, 3 bolts, 4 ticks, 3.0 dmg, 2°, 12 blocks). */
-    private static final VolleySpec RAINBOW_VOLLEY_SPEC = new VolleySpec(
-            RangedVolleyRules.VOLLEY_INTERVAL_MILLIS, RangedVolleyRules.VOLLEY_SIZE,
-            RangedVolleyRules.SHOT_INTERVAL_TICKS, RangedVolleyRules.SHOT_DAMAGE,
-            RangedVolleyRules.SPREAD_DEGREES, RangedVolleyRules.MAX_TARGET_DISTANCE);
 
-    /**
-     * Volley parameters for {@code kind}, or null when the kind does not use
-     * the hit-scan volley engine (Rainbow Zombie, Space Blaster, Mini Space
-     * Blaster only).
-     */
-    private static VolleySpec volleySpec(final ZombieKind kind) {
-        if (kind == ZombieKind.RAINBOW_ZOMBIE) {
-            return RAINBOW_VOLLEY_SPEC;
-        }
-        if (SpaceBlasterRules.isSpaceBlaster(kind)) {
-            return new VolleySpec(SpaceBlasterRules.VOLLEY_INTERVAL_MILLIS, SpaceBlasterRules.VOLLEY_SIZE,
-                    SpaceBlasterRules.SHOT_INTERVAL_TICKS, SpaceBlasterRules.shotDamage(kind),
-                    SpaceBlasterRules.SPREAD_DEGREES, SpaceBlasterRules.MAX_TARGET_DISTANCE);
-        }
-        return null;
-    }
 
-    /**
-     * One pass of the hit-scan volley state machine for Rainbow Zombie, Space
-     * Blaster and Mini Space Blaster: when the zombie's cooldown has elapsed,
-     * one volley is started at the nearest living participant within its
-     * effective range with a clear line of sight. No-op for every other kind,
-     * and never re-enters while a volley is still in flight. The actual shot
-     * is delivered from a scheduled task (see {@link #startRainbowVolley}), so
-     * a hit can never run while {@code maintainZombies} is iterating the
-     * tracked zombies.
-     */
-    protected void maintainRangedVolley(final TrackedZombie tracked, final LivingEntity entity,
-                                        final long now) {
-        if (tracked == null || entity == null) {
-            return;
-        }
-        final VolleySpec spec = volleySpec(tracked.kind());
-        if (spec == null) {
-            return;
-        }
-        if (session == null || session.getPhase() != GamePhase.RUNNING) {
-            return;
-        }
-        final UUID id = entity.getUniqueId();
-        if (rainbowVolleyInFlight.contains(id)) {
-            return; // one volley in flight per zombie (token guard against duplicates)
-        }
-        if (!RangedVolleyRules.ready(rainbowVolleyNextAt.getOrDefault(id, 0L), now)) {
-            return;
-        }
-        // Move the deadline forward even if there is no target this tick, so a
-        // zombie without line of sight waits a full interval instead of
-        // re-checking (and potentially firing late) every 10 ticks.
-        rainbowVolleyNextAt.put(id, now + spec.intervalMillis());
-        final Player target = nearestVolleyTarget(entity, spec.maxDistance());
-        if (target == null) {
-            return;
-        }
-        startRainbowVolley(entity, target, id, spec, tracked.kind());
-    }
 
-    /**
-     * Nearest living participant within {@code maxDistance} blocks of
-     * {@code shooter} that it has a clear line of sight to, or null.
-     */
-    private Player nearestVolleyTarget(final LivingEntity shooter, final double maxDistance) {
-        if (session == null || shooter == null) {
-            return null;
-        }
-        final Location from = shooter.getLocation();
-        final double maxDistanceSq = maxDistance * maxDistance;
-        Player best = null;
-        double bestDistanceSq = Double.MAX_VALUE;
-        for (final GamePlayer gp : session.getPlayers()) {
-            if (gp.isDowned()) {
-                continue;
-            }
-            final Player player = Bukkit.getPlayer(gp.getUuid());
-            if (player == null || !player.isOnline() || player.isDead()
-                    || (player.getGameMode() == GameMode.SPECTATOR || player.getGameMode() == GameMode.CREATIVE)) {
-                continue;
-            }
-            if (player.getWorld() != from.getWorld()) {
-                continue;
-            }
-            final double distanceSq = player.getLocation().distanceSquared(from);
-            if (!(distanceSq <= maxDistanceSq) || distanceSq >= bestDistanceSq) {
-                continue;
-            }
-            if (!shooter.hasLineOfSight(player)) {
-                continue;
-            }
-            bestDistanceSq = distanceSq;
-            best = player;
-        }
-        return best;
-    }
 
-    /**
-     * Starts one volley against {@code target}: {@code spec.volleySize()} bolts,
-     * each scheduled {@code spec.shotIntervalTicks()} ticks after the previous
-     * one (Rainbow Zombie: 3 rainbow bolts, 4 ticks apart; Space Blaster /
-     * Mini Space Blaster: 1 bullet, 0 tick delay). A per-zombie token
-     * invalidates every pending shot when the zombie dies / the round changes
-     * / the session is cleaned up, and the tracked-entity check in the task
-     * makes sure a dead or removed Space Blaster never fires posthumously.
-     */
-    private void startRainbowVolley(final LivingEntity shooter, final Player target, final UUID id,
-                                    final VolleySpec spec, final ZombieKind kind) {
-        rainbowVolleyInFlight.add(id);
-        final int token = ++rainbowVolleySequence;
-        rainbowVolleyTokens.put(id, token);
-        final int generation = waveGeneration;
-        // [remake] light visual/audio cue for the Rainbow volley start. The
-        // Space Blaster family has no wind-up: its muzzle spark and blaster
-        // sound play with the single shot in fireSpaceBlasterBolt().
-        if (kind == ZombieKind.RAINBOW_ZOMBIE) {
-            final Location eye = shooter.getEyeLocation();
-            shooter.getWorld().spawnParticle(Particle.DUST, eye, 10, 0.25, 0.25, 0.25,
-                    new Particle.DustOptions(
-                            Color.fromRGB(RainbowArmorPalette.colorAt(rainbowArmorFrame)), 1.0f));
-            playWorldSound(eye, Sound.ENTITY_FIREWORK_ROCKET_LAUNCH, 0.45f, 1.6f);
-        }
-        for (int i = 0; i < spec.volleySize(); i++) {
-            final int shotIndex = i;
-            final BukkitTask[] holder = new BukkitTask[1];
-            holder[0] = Bukkit.getScheduler().runTaskLater(plugin, () -> {
-                rainbowVolleyTasks.remove(holder[0]);
-                if (generation != waveGeneration) {
-                    finishRainbowVolley(id, token);
-                    return;
-                }
-                final TrackedZombie tracked = zombies.get(id);
-                if (tracked == null || !tracked.entity().isValid() || tracked.entity().isDead()) {
-                    finishRainbowVolley(id, token);
-                    return;
-                }
-                final Integer current = rainbowVolleyTokens.get(id);
-                if (current == null || current.intValue() != token) {
-                    return;
-                }
-                if (!target.isOnline() || target.isDead()
-                        || target.getGameMode() == GameMode.SPECTATOR || target.getGameMode() == GameMode.CREATIVE
-                        || tracked.entity().getWorld() != target.getWorld()) {
-                    finishRainbowVolley(id, token);
-                    return;
-                }
-                if (kind == ZombieKind.RAINBOW_ZOMBIE) {
-                    fireRainbowBolt(tracked.entity(), target, shotIndex);
-                } else {
-                    fireSpaceBlasterBolt(tracked.entity(), target, spec);
-                }
-                if (shotIndex >= spec.volleySize() - 1) {
-                    finishRainbowVolley(id, token);
-                }
-            }, spec.shotDelayTicks(i));
-            rainbowVolleyTasks.add(holder[0]);
-        }
-    }
 
-    /** Result of one hit-scan ray: where the bolt ended and which participant (if any) it hit. */
-    private record BoltTrace(Location impact, Player hitPlayer, boolean hitBlock) {
-    }
 
-    /**
-     * Traces one hit-scan bolt from {@code shooter}'s eyes toward {@code target}'s
-     * eyes with {@code spreadDegrees} of random spread. The ray stops at the
-     * first solid block; the first live session participant within 0.45 blocks
-     * of the remaining line is the one hit (so a player standing in the bullet
-     * path takes the hit, as the Space Blaster source describes). Returns null
-     * only when the aim vector is degenerate. Shared by the Rainbow Zombie
-     * bolt and the Space Blaster / Mini Space Blaster bullet.
-     */
-    private BoltTrace traceHitScanBolt(final LivingEntity shooter, final Player target,
-                                       final double spreadDegrees, final double maxDistance) {
-        final World world = shooter.getWorld();
-        final Location eye = shooter.getEyeLocation();
-        final Vector aim = target.getEyeLocation().toVector().subtract(eye.toVector());
-        if (aim.lengthSquared() < 1.0E-6) {
-            return null;
-        }
-        final Vector direction = spreadDirection(aim.normalize(), spreadDegrees);
-        final RayTraceResult blockHit = world.rayTraceBlocks(eye, direction, maxDistance,
-                FluidCollisionMode.NEVER, true);
-        final double reach = blockHit == null ? maxDistance
-                : Math.max(0.0, blockHit.getHitPosition().distance(eye.toVector()));
-        final RayTraceResult playerHit = world.rayTraceEntities(eye, direction, reach, 0.45,
-                entity -> entity instanceof Player candidate && isVolleyTarget(candidate));
-        if (playerHit != null && playerHit.getHitEntity() instanceof Player hit
-                && isVolleyTarget(hit)) {
-            return new BoltTrace(playerHit.getHitPosition().toLocation(world), hit, false);
-        }
-        if (blockHit != null) {
-            return new BoltTrace(blockHit.getHitPosition().toLocation(world), null, true);
-        }
-        return new BoltTrace(eye.clone().add(direction.clone().multiply(maxDistance)), null, false);
-    }
 
-    /**
-     * Fires one rainbow bolt. 2026-12-19 feedback ("彩虹僵尸应射出类似玩家的
-     * 特效 而不是箭矢"): the volley is now a player-rifle-style hit-scan with a
-     * rainbow dust streak instead of a visible {@code Arrow} entity.
-     *
-     * <p>The bolt ray travels from the zombie's eyes toward the target, stops
-     * at the first solid block, and hits the first session participant on the
-     * line. Damage goes through {@link Player#damage(double, org.bukkit.entity.Entity)}
-     * with the zombie as damager, so the normal player-damage pipeline (armor,
-     * downing, damage feedback) is unchanged.</p>
-     */
-    private void fireRainbowBolt(final LivingEntity shooter, final Player target, final int shotIndex) {
-        final BoltTrace bolt = traceHitScanBolt(shooter, target,
-                RangedVolleyRules.SPREAD_DEGREES, RangedVolleyRules.MAX_TARGET_DISTANCE);
-        if (bolt == null) {
-            return;
-        }
-        final Location eye = shooter.getEyeLocation();
-        if (bolt.hitPlayer() != null) {
-            bolt.hitPlayer().damage(RangedVolleyRules.SHOT_DAMAGE, shooter);
-            spawnRainbowBoltBurst(bolt.impact());
-        } else if (bolt.hitBlock()) {
-            spawnRainbowBoltBurst(bolt.impact());
-        }
-        drawRainbowBolt(eye, bolt.impact(), shotIndex);
-        playWorldSound(eye, Sound.ENTITY_FIREWORK_ROCKET_BLAST, 0.35f, 1.9f);
-    }
 
-    /**
-     * Fires one Space Blaster / Mini Space Blaster bullet (2026-12-20 16:0x
-     * feedback: same bullet style as the Rainbow Zombie but higher single-hit
-     * damage). Hit-scan with no projectile entity, {@link SpaceBlasterRules#SPREAD_DEGREES}
-     * (0°, source: 100% hit rate inside range) and the kind's damage from
-     * {@link SpaceBlasterRules#shotDamage(ZombieKind)}. The ray stops at the
-     * first solid block and hits the first live session participant on the
-     * line (another participant in the bullet path takes the hit); damage goes
-     * through {@link Player#damage(double, org.bukkit.entity.Entity)} with the
-     * zombie as damager, so armor, downing and the "Space Blaster" / "Mini
-     * Space Blaster" knock-down attribution use the normal pipeline. Visuals:
-     * cyan-to-white dust streak + END_ROD core, muzzle spark, cyan/white
-     * impact burst. Sound: {@link Sound#ENTITY_BLAZE_SHOOT} at a high pitch so
-     * it reads as a blaster, distinct from Rainbow's firework blast.
-     */
-    private void fireSpaceBlasterBolt(final LivingEntity shooter, final Player target,
-                                      final VolleySpec spec) {
-        final BoltTrace bolt = traceHitScanBolt(shooter, target, spec.spreadDegrees(), spec.maxDistance());
-        if (bolt == null) {
-            return;
-        }
-        final World world = shooter.getWorld();
-        final Location eye = shooter.getEyeLocation();
-        // [remake] muzzle spark at the Space Core's eye.
-        world.spawnParticle(Particle.END_ROD, eye, 3, 0.05, 0.05, 0.05, 0.01);
-        if (bolt.hitPlayer() != null) {
-            bolt.hitPlayer().damage(spec.shotDamage(), shooter);
-            spawnSpaceBlasterBurst(bolt.impact());
-        } else if (bolt.hitBlock()) {
-            spawnSpaceBlasterBurst(bolt.impact());
-        }
-        drawSpaceBlasterBolt(eye, bolt.impact());
-        playWorldSound(eye, Sound.ENTITY_BLAZE_SHOOT, 0.6f, 1.55f);
-    }
 
-    /** Whether {@code player} is a live, not-downed participant this volley may hit. */
-    private boolean isVolleyTarget(final Player player) {
-        if (session == null || player == null || player.isDead() || !player.isOnline()
-                || (player.getGameMode() == GameMode.SPECTATOR || player.getGameMode() == GameMode.CREATIVE)) {
-            return false;
-        }
-        final GamePlayer gp = session.getPlayer(player.getUniqueId());
-        return gp != null && !gp.isDowned();
-    }
 
-    /** Rainbow rifle-style streak: DUST_COLOR_TRANSITION advancing along the bolt. */
-    private void drawRainbowBolt(final Location from, final Location to, final int shotIndex) {
-        if (from == null || to == null || from.getWorld() == null || to.getWorld() != from.getWorld()) {
-            return;
-        }
-        final World world = from.getWorld();
-        final Vector delta = to.toVector().subtract(from.toVector());
-        final double length = delta.length();
-        if (length < 0.05) {
-            return;
-        }
-        final double spacing = 0.35;
-        final Vector step = delta.clone().normalize().multiply(spacing);
-        final int count = (int) Math.floor(length / spacing);
-        final Location point = from.clone();
-        for (int i = 0; i <= count; i++) {
-            point.add(step);
-            final int frame = rainbowArmorFrame + shotIndex * 20 + i * 6;
-            world.spawnParticle(Particle.DUST_COLOR_TRANSITION, point, 1, 0.0, 0.0, 0.0, 0.0,
-                    new Particle.DustTransition(
-                            Color.fromRGB(RainbowArmorPalette.colorAt(frame)),
-                            Color.fromRGB(RainbowArmorPalette.colorAt(frame + 8)), 0.9f));
-        }
-    }
 
-    /** Small rainbow impact burst (no arrow entity, so the hit needs its own cue). */
-    private void spawnRainbowBoltBurst(final Location at) {
-        if (at == null || at.getWorld() == null) {
-            return;
-        }
-        for (int i = 0; i < 8; i++) {
-            final int frame = rainbowArmorFrame + i * 12;
-            at.getWorld().spawnParticle(Particle.DUST_COLOR_TRANSITION, at, 1, 0.25, 0.25, 0.25, 0.0,
-                    new Particle.DustTransition(
-                            Color.fromRGB(RainbowArmorPalette.colorAt(frame)),
-                            Color.fromRGB(RainbowArmorPalette.colorAt(frame + 10)), 1.0f));
-        }
-    }
-
-    /** Space-blaster plasma streak: cyan-to-white DUST_COLOR_TRANSITION with an END_ROD core. */
-    private void drawSpaceBlasterBolt(final Location from, final Location to) {
-        if (from == null || to == null || from.getWorld() == null || to.getWorld() != from.getWorld()) {
-            return;
-        }
-        final World world = from.getWorld();
-        final Vector delta = to.toVector().subtract(from.toVector());
-        final double length = delta.length();
-        if (length < 0.05) {
-            return;
-        }
-        final double spacing = 0.25;
-        final Vector step = delta.clone().normalize().multiply(spacing);
-        final int count = (int) Math.floor(length / spacing);
-        final Location point = from.clone();
-        for (int i = 0; i <= count; i++) {
-            point.add(step);
-            world.spawnParticle(Particle.DUST_COLOR_TRANSITION, point, 1, 0.0, 0.0, 0.0, 0.0,
-                    new Particle.DustTransition(Color.fromRGB(0x66E0FF), Color.fromRGB(0xFFFFFF), 1.1f));
-            if (i % 3 == 0) {
-                world.spawnParticle(Particle.END_ROD, point, 1, 0.0, 0.0, 0.0, 0.0);
-            }
-        }
-    }
-
-    /** Cyan/white impact burst for a Space Blaster bullet (hit-scan, so the hit needs its own cue). */
-    private void spawnSpaceBlasterBurst(final Location at) {
-        if (at == null || at.getWorld() == null) {
-            return;
-        }
-        final World world = at.getWorld();
-        world.spawnParticle(Particle.DUST_COLOR_TRANSITION, at, 10, 0.22, 0.22, 0.22, 0.0,
-                new Particle.DustTransition(Color.fromRGB(0x66E0FF), Color.fromRGB(0xFFFFFF), 1.0f));
-        world.spawnParticle(Particle.END_ROD, at, 5, 0.18, 0.18, 0.18, 0.02);
-        world.spawnParticle(Particle.CRIT, at, 4, 0.2, 0.2, 0.2, 0.05);
-    }
-
-    /**
-     * Manual melee driver for every cube-mob zombie (Slime + MagmaCube kinds).
-     *
-     * <p><b>2026-12-22 user ("完全重写史莱姆和岩浆怪走路系统 应当类似僵尸 在xy移动
-     * 不可跳跃 可上一格台阶"):</b> walking is no longer implemented here. Every
-     * cube spawns with the ordinary ground {@code MoveControl} +
-     * {@code PathNavigation} (see {@link CubeGroundMovement}) and is driven by
-     * the same 500 ms {@code getPathfinder().moveTo(...)} lane as the other
-     * zombies in {@link #maintainZombies}; no hop velocity and no positive Y
-     * impulse is ever applied. This 1-tick pass keeps only the original cube
-     * melee: nearest reachable participant, per-kind reach (hitbox-widened for
-     * grown blobs, see {@link #cubeAttackRange(int)}), one hit per second,
-     * line-of-sight and the damage / flat-knockback tables.</p>
-     *
-     * <p>Mega Blob is stationary (task-51) but keeps its in-range manual melee;
-     * it is the only cube whose body yaw is written here (facing its target),
-     * because it never receives a PathNavigation path.</p>
-     */
-    protected void tickSlimeWalking() {
-        if (session == null || cleaningUp || session.getPhase() != GamePhase.RUNNING
-                || zombies.isEmpty()) {
-            return;
-        }
-        final long now = System.currentTimeMillis();
-        for (final TrackedZombie tracked : zombies.values()) {
-            final LivingEntity entity = tracked.entity();
-            if (!CubeMobCompat.isCube(entity) || entity.isDead() || !entity.isValid()) {
-                continue;
-            }
-            final LivingEntity cube = entity;
-            final ZombieKind kind = tracked.kind();
-            if (!isCubeKind(kind)) {
-                continue;
-            }
-            final boolean stationary = ZombieRoundStats.isStationaryKind(kind);
-            final boolean chainCube = megaChainCubes.contains(cube.getUniqueId());
-            final boolean fixedMagmaCube = fixedMagmaCubes.contains(cube.getUniqueId());
-            final Player target = nearestSlimeTarget(cube);
-            if (target == null) {
-                continue;
-            }
-            final Location from = cube.getLocation();
-            final Vector delta = target.getLocation().toVector().subtract(from.toVector());
-            if (stationary) {
-                // Mega Blob never gets a path; keep it facing its target.
-                cube.setRotation((float) Math.toDegrees(Math.atan2(-delta.getX(), delta.getZ())), 0.0f);
-            }
-            // Task-37: grown Slime Blobs also use the hitbox-widened reach so a
-            // Size 8 body (half-width 2.295) can still land its manual melee;
-            // Mega Blob / chain Slime children keep the old reach/SIZE rules.
-            final boolean magma = cube instanceof org.bukkit.entity.MagmaCube;
-            final boolean growingSlime = !magma && !stationary && !chainCube
-                    && kind == ZombieKind.BLOB;
-            final int cubeSize = CubeSplitRules.nbtSize(CubeMobCompat.getApiSize(cube));
-            final double attackRange = magma ? cubeAttackRange(cubeSize)
-                    : growingSlime ? cubeAttackRange(cubeSize) : SLIME_ATTACK_RANGE;
-            if (delta.lengthSquared() > attackRange * attackRange) {
-                continue;
-            }
-            final GamePlayer gp = session.getPlayer(target.getUniqueId());
-            if (gp == null || gp.isDowned() || target.isDead() || !target.isOnline()
-                    || target.getGameMode() == GameMode.SPECTATOR || target.getGameMode() == GameMode.CREATIVE
-                    || !cube.hasLineOfSight(target)) {
-                continue;
-            }
-            final long next = slimeNextAttackAt.getOrDefault(cube.getUniqueId(), 0L);
-            if (now < next) {
-                continue;
-            }
-            slimeNextAttackAt.put(cube.getUniqueId(), now + SLIME_ATTACK_COOLDOWN_MILLIS);
-            // xAlign gives blob/magma_blob Attack Power 0.0, so manual melee
-            // uses the independent cube values. Task-37 grows damage and flat
-            // hit knockback per stage for ordinary blobs; fixed Magma Cubes
-            // use their fixed 2/3 damage + 0.45 knockback; Mega chain children,
-            // Mega Magma and stationary Mega Blob keep their previous values.
-            final double damage;
-            final double knockback;
-            if (fixedMagmaCube) {
-                damage = CubeSplitRules.MAGMA_CUBE_MELEE_DAMAGE;
-                knockback = CubeSplitRules.MAGMA_CUBE_KNOCKBACK;
-            } else if (chainCube || kind == ZombieKind.MEGA_MAGMA || stationary) {
-                damage = CubeSplitRules.meleeAttackDamage(kind);
-                knockback = 0.0;
-            } else {
-                damage = CubeSplitRules.growthAttackDamage(kind, cubeSize);
-                knockback = CubeSplitRules.growthKnockback(kind, cubeSize);
-            }
-            target.damage(damage, cube);
-            if (knockback > 0.0 && session.getPhase() == GamePhase.RUNNING
-                    && target.isOnline() && !target.isDead()
-                    && target.getGameMode() != GameMode.SPECTATOR && target.getGameMode() != GameMode.CREATIVE
-                    && target.getWorld() == cube.getWorld()) {
-                applyCubeKnockback(cube, target, knockback);
-            }
-        }
-        slimeNextAttackAt.keySet().removeIf(id -> !zombies.containsKey(id));
-        // Team rule PUSH_OTHER_TEAMS (MC-87984: only same-team collisions)
-        // removed the cubes' native collision with players. Apply the bounded
-        // outward impulse after the manual melee/knockback above so a newly
-        // applied hit knockback is preserved rather than overwritten.
-        pushPlayersAwayFromCubes();
-    }
-
-    /**
-     * Restores the player-facing part of slime/Magma Cube collision that the
-     * team rule intentionally removes. Cube-vs-cube collision is native and
-     * Cube-vs-Giant is intentionally absent; neither is handled here. Every
-     * tick, each living participant overlapping any tracked cube receives a
-     * capped horizontal velocity nudge away from it (see
-     * {@link SlimePlayerPushRules}). Y velocity is never changed, no teleport
-     * or block bypass is used, and existing horizontal velocity (including
-     * hit knockback and player input) is kept except for raising its outward
-     * component to the small requested speed.
-     */
-    private void pushPlayersAwayFromCubes() {
-        if (session == null || cleaningUp || session.getPhase() != GamePhase.RUNNING
-                || zombies.isEmpty()) {
-            return;
-        }
-        final List<LivingEntity> cubes = new ArrayList<>();
-        for (final TrackedZombie tracked : zombies.values()) {
-            final LivingEntity entity = tracked.entity();
-            if (CubeMobCompat.isCube(entity)
-                    && CubeGroundRules.isCubeKind(tracked.kind())
-                    && entity.isValid() && !entity.isDead()) {
-                cubes.add(entity);
-            }
-        }
-        if (cubes.isEmpty()) {
-            return;
-        }
-        for (final GamePlayer gp : session.getPlayers()) {
-            if (gp == null || gp.isDowned()) {
-                continue;
-            }
-            final Player player = Bukkit.getPlayer(gp.getUuid());
-            if (player == null || !player.isOnline() || player.isDead()
-                    || !player.isValid()) {
-                continue;
-            }
-            final GameMode mode = player.getGameMode();
-            if (mode == GameMode.SPECTATOR || mode == GameMode.CREATIVE) {
-                continue;
-            }
-            final Vector current = player.getVelocity();
-            double vx = current.getX();
-            double vz = current.getZ();
-            boolean changed = false;
-            final BoundingBox playerBox = player.getBoundingBox();
-            for (final LivingEntity cube : cubes) {
-                if (!cube.isValid() || cube.isDead() || cube.getWorld() != player.getWorld()) {
-                    continue;
-                }
-                final SlimePlayerPushRules.Push push = SlimePlayerPushRules.outwardPush(
-                        toPushBox(cube.getBoundingBox()), toPushBox(playerBox));
-                if (!push.active()) {
-                    continue;
-                }
-                final double[] next = SlimePlayerPushRules.applyPush(vx, vz, push);
-                if (next[0] != vx || next[1] != vz) {
-                    vx = next[0];
-                    vz = next[1];
-                    changed = true;
-                }
-            }
-            if (changed) {
-                player.setVelocity(new Vector(vx, current.getY(), vz));
-            }
-        }
-    }
-
-    private static SlimePlayerPushRules.Box toPushBox(final BoundingBox box) {
-        return new SlimePlayerPushRules.Box(box.getMinX(), box.getMinY(), box.getMinZ(),
-                box.getMaxX(), box.getMaxY(), box.getMaxZ());
-    }
-
-    /**
-     * [remake] Task-37 outgoing flat hit knockback for ordinary growing blobs
-     * and fixed Magma Cubes: pushes the struck player horizontally away from
-     * the cube by the stage's impulse with zero vertical component (flat, no
-     * launch). Strength comes from {@link CubeSplitRules#growthKnockback}
-     * (Slime 0.10→0.55, Magma 0.15→0.70) or the fixed Magma Cube 0.45.
-     */
-    private static void applyCubeKnockback(final LivingEntity cube, final Player target,
-                                           final double strength) {
-        if (cube == null || target == null || strength <= 0.0) {
-            return;
-        }
-        final Vector away = target.getLocation().toVector().subtract(cube.getLocation().toVector());
-        away.setY(0.0);
-        if (away.lengthSquared() < 1.0E-6) {
-            return;
-        }
-        away.normalize().multiply(strength);
-        target.setVelocity(new Vector(away.getX(), 0.0, away.getZ()));
-    }
-
-    /**
-     * [remake] Manual melee reach for a grown cube of {@code size}.
-     *
-     * <p>{@link #SLIME_ATTACK_RANGE} is a centre-to-centre distance tuned on a
-     * Size-1 cube (hitbox half-width 0.51). A grown Magma Blob (Size 9, half
-     * width 2.55), a grown Slime Blob (Size 8, half width 2.295) or the
-     * 12-block Mega Magma (Size 23, half width 6.12) pushes the player so far
-     * from its centre that a plain 2.2 check could never pass and the manual
-     * melee would never land. The reach is therefore widened by the extra
-     * hitbox half-width, keeping the same ~1.4-block surface gap as the Size-1
-     * baseline. Fixed Magma Cubes use the same formula at Size 2; Mega Blob,
-     * chain Slime children and other non-growing Slime uses keep the plain
-     * {@link #SLIME_ATTACK_RANGE}.</p>
-     */
-    private static double cubeAttackRange(final int size) {
-        final double halfWidth = 0.5 * CubeSpawnSafety.HITBOX_PER_SIZE * (Math.max(0, size) + 1);
-        final double baselineHalfWidth = CubeSpawnSafety.HITBOX_PER_SIZE; // Size 1: 0.51 * (1 + 1) / 2
-        return SLIME_ATTACK_RANGE + Math.max(0.0, halfWidth - baselineHalfWidth);
-    }
-
-    /**
-     * Nearest live, not-downed participant the walking slime should approach.
-     *
-     * <p><b>2026-12-21 20:0x user ("史莱姆寻路有问题 修正它"):</b> the glide has no
-     * pathfinder (vanilla AI is off) — it only slides in a straight line toward
-     * this target. Picking the nearest player by raw 3D distance could lock a
-     * slime onto a player on another floor or behind a wall, so it pushed into
-     * the wall forever. Now a target the glide can actually reach is preferred:
-     * roughly the same level (within one 1-block terrace, ±1.5 y) and in direct
-     * line of sight. If no participant satisfies that, the old nearest-player
-     * fallback is kept (so a slime never idles when the only player is on a
-     * ledge / behind a window — the shared window-breaking still applies).</p>
-     */
-    private Player nearestSlimeTarget(final LivingEntity slime) {
-        if (session == null || slime == null) {
-            return null;
-        }
-        Player best = null;
-        double bestDistanceSq = Double.MAX_VALUE;
-        Player fallback = null;
-        double fallbackDistanceSq = Double.MAX_VALUE;
-        for (final GamePlayer gp : session.getPlayers()) {
-            if (gp.isDowned()) {
-                continue;
-            }
-            final Player player = Bukkit.getPlayer(gp.getUuid());
-            if (player == null || !player.isOnline() || player.isDead()
-                    || (player.getGameMode() == GameMode.SPECTATOR || player.getGameMode() == GameMode.CREATIVE)
-                    || player.getWorld() != slime.getWorld()) {
-                continue;
-            }
-            final double distanceSq = player.getLocation().distanceSquared(slime.getLocation());
-            if (distanceSq < fallbackDistanceSq) {
-                fallbackDistanceSq = distanceSq;
-                fallback = player;
-            }
-            final double deltaY = player.getLocation().getY() - slime.getLocation().getY();
-            if (Math.abs(deltaY) > 1.5) {
-                continue; // another floor / unreachable ledge for a straight-line glide
-            }
-            if (!slime.hasLineOfSight(player)) {
-                continue; // wall / closed window in between: don't push at the wall
-            }
-            if (distanceSq < bestDistanceSq) {
-                bestDistanceSq = distanceSq;
-                best = player;
-            }
-        }
-        return best != null ? best : fallback;
-    }
 
     /** Rotates {@code direction} by a random offset inside a cone of {@code angleDegrees}. */
-    private static Vector spreadDirection(final Vector direction, final double angleDegrees) {
+    public static Vector spreadDirection(final Vector direction, final double angleDegrees) {
         if (angleDegrees <= 0.0) {
             return direction;
         }
@@ -4407,305 +3455,42 @@ public abstract class ZombieManager extends GameRuntimeBase {
                 .add(up.multiply(radius * Math.sin(phi))).normalize();
     }
 
-    /** Clears the in-flight token of a volley (Rainbow or Space Blaster family) when its last shot (or an abort) is reached. */
-    private void finishRainbowVolley(final UUID id, final int token) {
-        final Integer current = rainbowVolleyTokens.get(id);
-        if (current != null && current.intValue() == token) {
-            rainbowVolleyTokens.remove(id);
-            rainbowVolleyInFlight.remove(id);
-        }
-    }
 
-    /**
-     * Drops all volley bookkeeping for a zombie that died / was removed.
-     * Covers Rainbow Zombie and the Space Blaster family alike: both store
-     * their next-shot deadline in the shared {@link #rainbowVolleyNextAt} map.
-     */
-    private void clearRainbowVolleyState(final UUID id) {
-        rainbowVolleyNextAt.remove(id);
-        rainbowVolleyInFlight.remove(id);
-        rainbowVolleyTokens.remove(id);
-    }
 
-    /**
-     * Drops every task-35 ranged/caster state for one zombie that died or was
-     * removed, and removes any still-in-flight projectile it owns. Called in
-     * addition to {@link #clearRainbowVolleyState(UUID)} from the death /
-     * invalid-entity paths so a dead Eye Hunter / Blaze / Clown cannot leave a
-     * live arrow, fireball or juggling ball behind.
-     */
-    private void clearMobRangedState(final UUID id, final ZombieKind kind) {
-        specialMobNextAt.remove(id);
-        spawnWaveContext.remove(id);
-        clownWindupEnds.remove(id);
-        clownNextThrowAt.remove(id);
-        blazeVolleys.remove(id);
-        if (kind == ZombieKind.EYE_HUNTER) {
-            eyeHunterSeeTicks.remove(id);
-            eyeHunterNextShotAt.remove(id);
-            removeTaggedProjectiles(mobArrowKey, id);
-        } else if (kind == ZombieKind.BLAZE) {
-            removeTaggedProjectiles(blazeFireballKey, id);
-            for (final BlazeGroundFire fire : new ArrayList<>(blazeGroundFires)) {
-                if (id.equals(fire.ownerId)) {
-                    restoreBlazeFireBlock(fire);
-                }
-            }
-            blazeGroundFires.removeIf(fire -> id.equals(fire.ownerId));
-            blazeBurnAttributedUntil.clear();
-        } else if (kind == ZombieKind.CLOWN) {
-            removeClownBallsOwnedBy(id);
-        }
-    }
 
-    /** True for a tagged task-35 mob projectile (Eye Hunter arrow / Blaze fireball). */
-    public boolean isManagedMobProjectile(final Projectile projectile) {
-        if (projectile == null) {
-            return false;
-        }
-        final var pdc = projectile.getPersistentDataContainer();
-        return pdc.has(mobArrowKey, PersistentDataType.STRING)
-                || pdc.has(blazeFireballKey, PersistentDataType.STRING);
-    }
 
-    /**
-     * Task-21: true for a warp-native Blaze {@code SmallFireball} fired by a
-     * tracked Blaze that is NOT one of our tagged fireballs. The vanilla Blaze
-     * AI keeps its movement/hover (user: behaves like a vanilla Blaze) but its
-     * own fireball attack must be cancelled so only the authoritative 3-shot
-     * volley damages players.
-     */
-    public boolean shouldCancelVanillaBlazeProjectile(final Projectile projectile) {
-        if (!(projectile instanceof org.bukkit.entity.SmallFireball smallFireball)) {
-            return false;
-        }
-        if (smallFireball.getPersistentDataContainer()
-                .has(blazeFireballKey, PersistentDataType.STRING)) {
-            return false;
-        }
-        final ProjectileSource source = smallFireball.getShooter();
-        if (!(source instanceof LivingEntity living)) {
-            return false;
-        }
-        final TrackedZombie tracked = zombies.get(living.getUniqueId());
-        return tracked != null && tracked.kind() == ZombieKind.BLAZE;
-    }
 
-    /** True when {@code entity} is a tracked Eye Hunter whose vanilla bow shots are replaced by our arrow scheduler. */
-    public boolean isCustomBowMob(final Entity entity) {
-        if (entity == null) {
-            return false;
-        }
-        final TrackedZombie tracked = zombies.get(entity.getUniqueId());
-        return tracked != null && tracked.kind() == ZombieKind.EYE_HUNTER;
-    }
 
-    /** GameListener bridge: ProjectileHitEvent for our tagged Blaze fireballs (Clown throws a TNT item, not a projectile). */
-    public void handleMobProjectileHit(final Projectile projectile) {
-        if (projectile == null) {
-            return;
-        }
-        if (projectile.getPersistentDataContainer()
-                .has(blazeFireballKey, PersistentDataType.STRING)) {
-            // Task-21: a Blaze fireball landing starts the 4 s ground fire at
-            // the first solid floor (deduplicated with the damage bridge).
-            igniteBlazeGround(projectile.getLocation().clone(), blazeOwnerIdOf(projectile));
-        }
-    }
 
-    /**
-     * GameListener bridge for EntityDamageByEntityEvent where the damager is a
-     * projectile: Blaze fireballs only damage through the controlled
-     * ExplosionPrime takeover, and Eye Hunter arrows may hurt only live,
-     * non-downed participants (flat armor still applies normally). Clown no
-     * longer uses a projectile (it throws a TNT item entity with a custom blast).
-     */
-    public void handleMobProjectileAttack(final EntityDamageByEntityEvent event,
-                                          final Projectile projectile) {
-        if (event == null || projectile == null) {
-            return;
-        }
-        final var pdc = projectile.getPersistentDataContainer();
-        if (pdc.has(mobArrowKey, PersistentDataType.STRING)) {
-            if (!isEligiblePlayerTarget(event.getEntity())) {
-                event.setCancelled(true);
-            }
-            return;
-        }
-        if (pdc.has(blazeFireballKey, PersistentDataType.STRING)) {
-            // Task-21: authoritative Blaze fireball direct hit = 18.0 HP.
-            // Overwrite the event damage in place (killer attribution stays the
-            // fireball's causing entity = the tracked Blaze) and start the 4 s
-            // ground fire at the impact point.
-            event.setDamage(FireballRules.blazeFireballDamage());
-            igniteBlazeGround(projectile.getLocation().clone(), blazeOwnerIdOf(projectile));
-        }
-    }
 
-    /** Owner UUID stored on a tagged Blaze fireball, or null. */
-    private UUID blazeOwnerIdOf(final Projectile projectile) {
-        if (projectile == null) {
-            return null;
-        }
-        final String raw = projectile.getPersistentDataContainer()
-                .get(blazeFireballKey, PersistentDataType.STRING);
-        if (raw == null) {
-            return null;
-        }
-        try {
-            return UUID.fromString(raw);
-        } catch (final IllegalArgumentException ignored) {
-            return null;
-        }
-    }
 
-    /** Live tracked Blaze that fired {@code projectile}, or null when it died. */
-    private LivingEntity blazeShooterOf(final Projectile projectile) {
-        final LivingEntity owner = liveTrackedOwner(blazeOwnerIdOf(projectile), ZombieKind.BLAZE);
-        if (owner != null) {
-            return owner;
-        }
-        final ProjectileSource source = projectile == null ? null : projectile.getShooter();
-        if (source instanceof LivingEntity living && living.isValid() && !living.isDead()) {
-            final TrackedZombie tracked = zombies.get(living.getUniqueId());
-            if (tracked != null && tracked.kind() == ZombieKind.BLAZE) {
-                return living;
-            }
-        }
-        return null;
-    }
 
-    /** True when {@code player} stands inside one of the Blaze ground-fire patches. */
-    public boolean isInBlazeGroundFire(final Player player) {
-        return isInsideBlazeGroundFire(player);
-    }
 
-    /** True when {@code entity} stands inside one of the Blaze ground-fire patches. */
-    public boolean isInsideBlazeGroundFire(final Entity entity) {
-        if (entity == null || blazeGroundFires.isEmpty()) {
-            return false;
-        }
-        for (final BlazeGroundFire fire : blazeGroundFires) {
-            if (fire.center.getWorld() != entity.getWorld()) {
-                continue;
-            }
-            if (FireballRules.isInBlazeGroundFire(entity.getLocation().distance(fire.center))) {
-                return true;
-            }
-        }
-        return false;
-    }
 
-    /** Live, online, non-downed session participant in the current world. */
-    private boolean isEligiblePlayerTarget(final Entity entity) {
-        if (!(entity instanceof Player player) || session == null || cleaningUp
-                || session.getPhase() != GamePhase.RUNNING || !player.isOnline()
-                || player.isDead() || (player.getGameMode() == GameMode.SPECTATOR || player.getGameMode() == GameMode.CREATIVE)) {
-            return false;
-        }
-        final GamePlayer gp = session.getPlayer(player.getUniqueId());
-        return gp != null && !gp.isDowned() && player.getWorld() == activeWorld;
-    }
 
-    /**
-     * Cancels every task-35 ranged/caster attack artifact: pending hit-scan
-     * volleys, tracked arrows / juggling balls / Blaze fireballs (and legacy
-     * Ghast fireballs), Clown balls' deadlines, Blaze ground-fire patches and
-     * all special-mob timers. Called at round clear and from
-     * {@link #clearZombies()} on jump / game over / cleanup.
-     */
-    protected void cancelMobRangedAttacks() {
-        cancelRainbowVolleys();
-        eyeHunterSeeTicks.clear();
-        eyeHunterNextShotAt.clear();
-        for (final BlazeGroundFire fire : new ArrayList<>(blazeGroundFires)) {
-            restoreBlazeFireBlock(fire);
-        }
-        for (final UUID itemId : new ArrayList<>(clownBallExplodeAt.keySet())) {
-            removeClownBallHologram(itemId);
-            final Entity item = Bukkit.getEntity(itemId);
-            if (item != null && item.isValid()) {
-                item.remove();
-            }
-        }
-        clownBallExplodeAt.clear();
-        clownBallHolograms.clear();
-        clownWindupEnds.clear();
-        clownNextThrowAt.clear();
-        blazeVolleys.clear();
-        blazeGroundFires.clear();
-        blazeBurnAttributedUntil.clear();
-        specialMobNextAt.clear();
-        if (activeWorld == null) {
-            return;
-        }
-        for (final Entity entity : new ArrayList<>(activeWorld.getEntities())) {
-            if (entity instanceof final Fireball fireball && isGhastFireball(fireball)) {
-                fireball.remove();
-            } else if (entity instanceof Projectile projectile && isManagedMobProjectile(projectile)) {
-                projectile.remove();
-            }
-        }
-    }
 
-    /** Removes tagged projectile entities belonging to {@code ownerId} (or all when null). */
-    private void removeTaggedProjectiles(final NamespacedKey key, final UUID ownerId) {
-        if (activeWorld == null || key == null) {
-            return;
-        }
-        final String ownerText = ownerId == null ? null : ownerId.toString();
-        for (final Entity entity : new ArrayList<>(activeWorld.getEntities())) {
-            if (!(entity instanceof Projectile projectile)) {
-                continue;
-            }
-            final var pdc = projectile.getPersistentDataContainer();
-            if (!pdc.has(key, PersistentDataType.STRING)) {
-                continue;
-            }
-            if (ownerText != null && !ownerText.equals(pdc.get(key, PersistentDataType.STRING))) {
-                continue;
-            }
-            projectile.remove();
-        }
-    }
 
-    /** Removes live Clown thrown TNT items owned by {@code ownerId} (or all when null) and their holograms. */
-    private void removeClownBallsOwnedBy(final UUID ownerId) {
-        final String ownerText = ownerId == null ? null : ownerId.toString();
-        final Iterator<UUID> iterator = clownBallExplodeAt.keySet().iterator();
-        while (iterator.hasNext()) {
-            final UUID itemId = iterator.next();
-            final Entity entity = Bukkit.getEntity(itemId);
-            if (entity == null) {
-                removeClownBallHologram(itemId);
-                iterator.remove();
-                continue;
-            }
-            final String rawOwner = entity.getPersistentDataContainer()
-                    .get(clownBallKey, PersistentDataType.STRING);
-            if (ownerText == null || ownerText.equals(rawOwner)) {
-                removeClownBallHologram(itemId);
-                if (entity.isValid()) {
-                    entity.remove();
-                }
-                iterator.remove();
-            }
-        }
-    }
 
-    /** Cancels every pending volley shot and forgets all volley state for Rainbow + Space Blaster family (round end / cleanup / stop). */
-    protected void cancelRainbowVolleys() {
-        for (final BukkitTask task : rainbowVolleyTasks) {
-            cancelTask(task);
-        }
-        rainbowVolleyTasks.clear();
-        rainbowVolleyInFlight.clear();
-        rainbowVolleyTokens.clear();
-        rainbowVolleyNextAt.clear();
-    }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
     /** Mutes the equip sound of the four armour slots of a rainbow-armoured zombie. */
-    private static void muteRainbowArmorEquipSounds(final EntityEquipment equipment) {
+    public static void muteRainbowArmorEquipSounds(final EntityEquipment equipment) {
         muteEquipSound(equipment, EquipmentSlot.HEAD);
         muteEquipSound(equipment, EquipmentSlot.CHEST);
         muteEquipSound(equipment, EquipmentSlot.LEGS);
@@ -4713,7 +3498,7 @@ public abstract class ZombieManager extends GameRuntimeBase {
     }
 
     /** Replaces one equipment slot's item with the same item minus its equip sound. */
-    private static void muteEquipSound(final EntityEquipment equipment, final EquipmentSlot slot) {
+    public static void muteEquipSound(final EntityEquipment equipment, final EquipmentSlot slot) {
         final ItemStack item = equipment.getItem(slot);
         if (item == null || item.getType().isAir()) {
             return;
@@ -4733,7 +3518,7 @@ public abstract class ZombieManager extends GameRuntimeBase {
      * inlined zombiesaa:silent sound on 26.4+). The item stays a normal, valid
      * armour piece (slot / model / allowed entities untouched).
      */
-    private static void muteEquipSound(final ItemMeta meta) {
+    public static void muteEquipSound(final ItemMeta meta) {
         if (meta == null || !meta.hasEquippable()) {
             return;
         }
@@ -4742,218 +3527,9 @@ public abstract class ZombieManager extends GameRuntimeBase {
         meta.setEquippable(equippable);
     }
 
-    /**
-     * Mega Blob / Mega Magma 7-stage death split (user live data 2026-12-19
-     * 18:2x, {@code docs/AA_MegaBlob分裂7阶段.md}): NBT Size
-     * 23 → 15 → 11 → 7 → 3 → 1 → 0, HP 900 / 324 / 144 / 64 / 16 / 4 / 1,
-     * 2–4 children per death, Size 0 is terminal (no further split).
-     *
-     * <p>Children are spawned as the family kind ({@code BLOB} for Mega Blob,
-     * {@code MAGMA_BLOB} for Mega Magma) and flagged in {@link #megaChainCubes}
-     * so they continue the chain instead of taking the small-blob growth path.
-     * Every child is PDC-tagged by {@link #spawnZombieAt}, tracked, added to
-     * {@code remainingZombies} in the same tick (so the round cannot clear
-     * early) and removed by {@link #clearZombies()} on cleanup. Mega Magma
-     * stages also get the documented {@code (Size+1)×3} armour.</p>
-     *
-     * <p>Small {@code blob}/{@code magma_blob} and this chain are decoupled: a
-     * king's children are flagged and never grow; an ordinary blob grows from
-     * Size 0 to its cap (Slime 8 / Magma 9, task-37) and never splits. Paper's
-     * own delayed split ({@code SlimeSplitEvent}) is still cancelled for every
-     * tagged cube.</p>
-    *
-    * <p>2026-12-20 15:14 cascade fix: a split child is only spawned at a column
-    * validated by {@link #findCubeSpace(Location, int)} — first the preferred
-    * ring spot around the dead cube, then {@link #SPLIT_CHILD_SEARCH_RADII}
-    * around {@code base} (8 directions). No validated column means the child is
-    * skipped completely (no spawn, no {@code remainingZombies} increment, no
-    * {@link #megaChainCubes} flag). Kings and chain children that die from an
-    * environmental cause (suffocation, cramming, fall, void, fire, ...) never
-    * split again; only combat kills continue the 7-stage chain. The children's
-    * spawn velocity is horizontal only (Y = 0).</p>
-     */
-    protected void splitCubeOnDeath(final ZombieKind kind, final LivingEntity dead) {
-        if (dead == null) {
-            return;
-        }
-        final UUID deadId = dead.getUniqueId();
-        final boolean chainChild = megaChainCubes.remove(deadId);
-        // Lineage bookkeeping (2026-12-21 22:2x): for a chain child this is the
-        // Mega king's UUID; for the king itself it is null and the king becomes
-        // the lineage root. Removed here because this cube is dead either way.
-        final UUID previousLineageRoot = chainLineageRoot.remove(deadId);
-        if (session == null || session.getPhase() != GamePhase.RUNNING) {
-            return;
-        }
-        if (!chainChild && !CubeSplitRules.splitsOnDeath(kind)) {
-            return; // only the kings + their flagged chain children split
-        }
-        // 2026-12-20 15:14 incident (17,913 suffocation + 1,506 cramming deaths):
-        // a king or chain child that died from the environment must not split
-        // again, or every suffocating child spawns 2–4 more children inside the
-        // same wall. The chain flag was already removed above. Combat kills
-        // (player weapons, Iron Golem melee, projectiles, ...) keep the chain.
-        final EntityDamageEvent.DamageCause deathCause = splitDeathCause(dead);
-        if (isEnvironmentalDeathCause(deathCause)) {
-            plugin.getLogger().fine("[cube] " + kind.id() + " at " + dead.getLocation()
-                    + " died from " + deathCause + " (environmental); split skipped");
-            return;
-        }
-        if (!CubeMobCompat.isCube(dead)) {
-            return; // covers both Slime and MagmaCube on every supported version
-        }
-        // The cube getSize() is internal (1..127), i.e. NBT Size + 1 (on
-        // 26.1.x Slime#getSize, on 26.2+ AbstractCubeMob#getSize; the compat
-        // bridge hides that). Every CubeSplitRules table uses the NBT Size. In
-        // particular an NBT Size-0 cube reads back as 1: without this conversion
-        // nextSplitSize(1) returned 0 and re-created API-size-1 children forever.
-        final int parentSize = CubeSplitRules.nbtSize(CubeMobCompat.getApiSize(dead));
-        if (parentSize <= CubeSplitRules.TERMINAL_SIZE) {
-            return;
-        }
-        final int childSize = CubeSplitRules.nextSplitSize(parentSize);
-        if (childSize < 0) {
-            return; // terminal stage (Size 0), or a size that is not on the chain
-        }
-        // 2026-12-21 22:2x user: "岩浆怪 史莱姆分裂仍未修复 ... 还在有丝分裂".
-        // First the hard lineage budget: every cube ever born from this king
-        // (all generations) is counted; once MAX_CHAIN_DESCENDANTS is reached
-        // the dying cube simply dies — no child, no remainingZombies change, so
-        // the round still clears. This is what actually ends the multiplication
-        // (the live-only cap below could never bound the total kills).
-        final UUID lineageRoot = previousLineageRoot != null ? previousLineageRoot : deadId;
-        final int alreadyBorn = chainLineageSpawned.getOrDefault(lineageRoot, 0);
-        final int remainingBudget = CubeSplitRules.MAX_CHAIN_DESCENDANTS - alreadyBorn;
-        if (remainingBudget <= 0) {
-            plugin.getLogger().fine("[cube] " + kind.id() + " at " + dead.getLocation()
-                    + " split skipped: lineage budget "
-                    + CubeSplitRules.MAX_CHAIN_DESCENDANTS + " exhausted");
-            return;
-        }
-        // Live-population cap [remake]: once this many chain cubes (king +
-        // flagged children) are alive, the remaining splits of this death are
-        // skipped and the dying cube just dies normally.
-        if (liveChainCubes() >= CubeSplitRules.MAX_LIVE_CHAIN_CUBES) {
-            plugin.getLogger().fine("[cube] " + kind.id() + " at " + dead.getLocation()
-                    + " split skipped: live chain cube cap "
-                    + CubeSplitRules.MAX_LIVE_CHAIN_CUBES + " reached");
-            return;
-        }
-        final boolean magmaFamily = kind == ZombieKind.MEGA_MAGMA || kind == ZombieKind.MAGMA_BLOB;
-        final ZombieKind childKind = magmaFamily ? ZombieKind.MAGMA_BLOB : ZombieKind.BLOB;
-        final ThreadLocalRandom random = ThreadLocalRandom.current();
-        // 2026-12-21 22:2x: fixed 2 children per death (was the vanilla 2–4
-        // roll), trimmed by the remaining lineage budget.
-        final int count = Math.min(CubeSplitRules.CHILDREN_PER_SPLIT, remainingBudget);
-        final Location base = dead.getLocation().clone();
-        final double childHealth = CubeSplitRules.splitHealth(childSize);
-        final AttributeInstance parentAttackAttr = dead.getAttribute(Attribute.ATTACK_DAMAGE);
-        final double parentAttack = parentAttackAttr != null ? parentAttackAttr.getValue() : kind.attackDamage();
-        // attackOverride must be > 0 to be applied, so a terminal size-0 child
-        // gets a negligible 0.01 instead of falling back to the full kind value.
-        final double childAttack = Math.max(0.01,
-                CubeSplitRules.scaledAttackDamage(parentAttack, parentSize, childSize));
-        int spawned = 0;
-        int skipped = 0;
-        final Set<String> usedSplitColumns = new HashSet<>();
-        for (int i = 0; i < count; i++) {
-            final double angle = Math.PI * 2.0 * i / count + random.nextDouble() * 0.6;
-            final double radius = 0.3 + random.nextDouble() * 0.6;
-            final Location childLocation = base.clone().add(Math.cos(angle) * radius, 0.0, Math.sin(angle) * radius);
-            // 2026-12-20 15:14 incident: NEVER spawn at an unvalidated location.
-            // The preferred ring spot is used when findCubeSpace accepts it;
-            // otherwise the search fans out around `base`. No column at all ->
-            // skip the child completely: no spawn, no remaining-zombie count and
-            // no chain flag, so it can never suffocate and split again.
-            final Location safeChild = findSplitChildSpace(base, childLocation, childSize, usedSplitColumns);
-            if (safeChild == null) {
-                skipped++;
-                continue;
-            }
-            final LivingEntity child = spawnZombieAt(childKind, safeChild, childSize, childHealth, childAttack);
-            if (child == null) {
-                continue;
-            }
-            if (liveChainCubes() > CubeSplitRules.MAX_LIVE_CHAIN_CUBES) {
-                // Another split in the same tick filled the cap: drop this one.
-                zombies.remove(child.getUniqueId());
-                if (child.isValid()) {
-                    child.remove();
-                }
-                continue;
-            }
-            // Flag the chain child and make sure it never takes the growth path.
-            megaChainCubes.add(child.getUniqueId());
-            chainLineageRoot.put(child.getUniqueId(), lineageRoot);
-            cubeNextGrowAt.remove(child.getUniqueId());
-            cubeGrowAttempts.remove(child.getUniqueId());
-            if (magmaFamily) {
-                // G-07: same as the king -- vanilla ARMOR stays 0; the custom
-                // (Size+1)×3 armour reduction is applied by
-                // GameManager.applySessionArmorRules.
-                final AttributeInstance armor = child.getAttribute(Attribute.ARMOR);
-                if (armor != null) {
-                    armor.setBaseValue(0.0);
-                }
-            }
-            // Count the child FIRST: spawnZombieAt already put it in `zombies`,
-            // so an uncounted tracked child would be a leak. If the counter
-            // refuses, undo the spawn.
-            if (!session.addRemainingZombies(1)) {
-                zombies.remove(child.getUniqueId());
-                removeChaglugluCarrier(child.getUniqueId());
-                megaChainCubes.remove(child.getUniqueId());
-                chainLineageRoot.remove(child.getUniqueId());
-                if (child.isValid()) {
-                    child.remove();
-                }
-                continue;
-            }
-            // The child is accepted and counted in remainingZombies -> it uses
-            // one unit of the lineage budget.
-            chainLineageSpawned.merge(lineageRoot, 1, Integer::sum);
-            // Vanilla-like pop, horizontal only: the old +0.22 upward kick pushed
-            // children into ceilings/walls (suffocation). Keep the small outward
-            // nudge along the ground.
-            child.setVelocity(new Vector(Math.cos(angle) * 0.18, 0.0, Math.sin(angle) * 0.18));
-            spawned++;
-        }
-        if (skipped > 0) {
-            plugin.getLogger().fine("[cube] split of " + kind.id() + " at " + base + " (child size "
-                    + childSize + "): spawned " + spawned + ", skipped " + skipped + " of " + count
-                    + " child(ren) — no validated column");
-        }
-        if (spawned > 0) {
-            playWorldSound(base, magmaFamily
-                            ? Sound.ENTITY_MAGMA_CUBE_SQUISH_SMALL : Sound.ENTITY_SLIME_SQUISH_SMALL,
-                    0.55f, 0.9f + random.nextFloat() * 0.25f);
-        }
-        if (spawned > 0 || skipped > 0) {
-            plugin.getLogger().fine("[cube] split " + kind.id() + " size " + parentSize + " -> "
-                    + childSize + ": spawned=" + spawned + " skipped=" + skipped
-                    + " live=" + liveChainCubes() + " lineageBorn="
-                    + chainLineageSpawned.getOrDefault(lineageRoot, 0));
-        }
-    }
 
-    /**
-     * Number of live Mega-chain cubes (the two kings plus every flagged chain
-     * child) currently tracked. Used by the 2026-12-21 server-safety cap in
-     * {@link #splitCubeOnDeath}.
-     */
-    private int liveChainCubes() {
-        int count = 0;
-        for (final TrackedZombie tracked : zombies.values()) {
-            final ZombieKind kind = tracked.kind();
-            if (kind == ZombieKind.MEGA_BLOB || kind == ZombieKind.MEGA_MAGMA) {
-                count++;
-            } else if (megaChainCubes.contains(tracked.entity() == null
-                    ? null : tracked.entity().getUniqueId())) {
-                count++;
-            }
-        }
-        return count;
-    }
+
+
 
     /**
      * Candidate radii (blocks from the dying cube's feet) tried in the eight
@@ -4962,222 +3538,20 @@ public abstract class ZombieManager extends GameRuntimeBase {
      * king's validated 13×13 footprint for the size-15 children, and further out
      * for the smaller stages.
      */
-    private static final double[] SPLIT_CHILD_SEARCH_RADII = {0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0};
 
-    /**
-     * Validated spawn column for one split child (2026-12-20 15:14 cascade fix):
-     * the preferred ring spot around the dead cube when
-     * {@link #findCubeSpace(Location, int)} accepts it, otherwise eight compass
-     * directions at {@link #SPLIT_CHILD_SEARCH_RADII}. Columns already handed to
-     * an earlier child of the same split are skipped so the 2–4 children do not
-     * all pile onto one fallback column. Returns {@code null} when nothing fits
-     * — the caller then skips the child instead of spawning it in a wall.
-     */
-    private Location findSplitChildSpace(final Location base, final Location preferred,
-                                         final int childSize, final Set<String> usedColumns) {
-        final Location first = findCubeSpace(preferred, childSize);
-        if (first != null && usedColumns.add(splitColumnKey(first))) {
-            return first;
-        }
-        for (final double radius : SPLIT_CHILD_SEARCH_RADII) {
-            for (int dir = 0; dir < 8; dir++) {
-                final double heading = Math.PI * 2.0 * dir / 8.0;
-                final Location candidate = base.clone().add(
-                        Math.cos(heading) * radius, 0.0, Math.sin(heading) * radius);
-                final Location safe = findCubeSpace(candidate, childSize);
-                if (safe != null && usedColumns.add(splitColumnKey(safe))) {
-                    return safe;
-                }
-            }
-        }
-        return null;
-    }
 
-    /** Block-column key (block X/Y/Z) used to keep one split's children apart. */
-    private static String splitColumnKey(final Location location) {
-        return (int) Math.floor(location.getX()) + ":" + (int) Math.floor(location.getY())
-                + ":" + (int) Math.floor(location.getZ());
-    }
 
-    /** The last damage cause that killed {@code dead}, or null when unknown. */
-    private static EntityDamageEvent.DamageCause splitDeathCause(final LivingEntity dead) {
-        final EntityDamageEvent last = dead.getLastDamageCause();
-        return last == null ? null : last.getCause();
-    }
 
-    /**
-     * Causes that count as an environmental (non-combat) death: a Mega Blob /
-     * Mega Magma king or chain child dying this way must never split (the
-     * 2026-12-20 15:14 cascade was driven by SUFFOCATION and CRAMMING deaths).
-     * Combat kills (ENTITY_ATTACK, PROJECTILE, ...) and unknown causes keep the
-     * normal 7-stage split.
-     */
-    private static boolean isEnvironmentalDeathCause(final EntityDamageEvent.DamageCause cause) {
-        if (cause == null) {
-            return false;
-        }
-        switch (cause) {
-            case SUFFOCATION:
-            case DROWNING:
-            case FALL:
-            case VOID:
-            case CRAMMING:
-            case STARVATION:
-            case FIRE_TICK:
-            case FIRE:
-            case LAVA:
-            case HOT_FLOOR:
-            case CAMPFIRE:
-            case MELTING:
-            case FREEZE:
-            case DRYOUT:
-            case CONTACT:
-            case FLY_INTO_WALL:
-            case FALLING_BLOCK:
-            case WORLD_BORDER:
-            case SUICIDE:
-            case KILL:
-                return true;
-            default:
-                return false;
-        }
-    }
 
-    /**
-     * Task-37 ordinary small-blob growth: a Slime Blob grows NBT Size
-     * 0→1→…→8 (150 HP full) and a Magma Blob 0→1→…→9 (250 HP full, defense
-     * 3→30), one size per stage within ~25 s via
-     * {@link CubeSplitRules#growthDelayMillis(ZombieKind, int)}. Each stage
-     * updates size/hitbox, MAX_HEALTH + current health, ATTACK_DAMAGE,
-     * MOVEMENT_SPEED and ARMOR (defense) together; melee knockback is derived
-     * from the current size in tickSlimeWalking. Mega chain children and the
-     * fixed Molten-summoned Magma Cube are flagged and never grow here. Called
-     * from maintainZombies when the scheduled time has come.
-     */
-    protected void growCube(final TrackedZombie tracked, final LivingEntity entity, final long now) {
-        final UUID id = entity.getUniqueId();
-        if (!CubeMobCompat.isCube(entity)) {
-            cubeNextGrowAt.remove(id);
-            return;
-        }
-        final ZombieKind kind = tracked.kind();
-        if (!CubeSplitRules.grows(kind) || megaChainCubes.contains(id) || fixedMagmaCubes.contains(id)) {
-            // Chain children and fixed Magma Cubes never follow growth curves.
-            cubeNextGrowAt.remove(id);
-            cubeGrowAttempts.remove(id);
-            return;
-        }
-        final int currentSize = CubeSplitRules.nbtSize(CubeMobCompat.getApiSize(entity));
-        final int next = CubeSplitRules.nextGrowthSize(kind, currentSize);
-        if (next < 0) {
-            cubeNextGrowAt.remove(id);
-            cubeGrowAttempts.remove(id);
-            return;
-        }
-        // 2026-12-22 user rule: the official server has no custom suffocation
-        // check, so growth is never delayed/blocked by a footprint scan. The
-        // cube simply grows at its current position; the old findCubeSpace +
-        // retry-budget path made blobs stop before their maximum size.
-        final double healthBefore = entity.getHealth();
-        final AttributeInstance oldMaxHealth = entity.getAttribute(Attribute.MAX_HEALTH);
-        final double oldMaxHealthValue = oldMaxHealth != null
-                ? oldMaxHealth.getBaseValue() : healthBefore;
-        cubeGrowAttempts.remove(id);
-        // setSize resets vanilla size-derived stats; apply our overrides after it.
-        CubeMobCompat.setApiSize(entity, CubeSplitRules.apiSize(next));
-        final double maxHp = CubeSplitRules.growthHealth(kind, next);
-        final AttributeInstance maxHealth = entity.getAttribute(Attribute.MAX_HEALTH);
-        if (maxHealth != null) {
-            maxHealth.setBaseValue(maxHp);
-        }
-        // 2026-12-22: do NOT refill the cube. Keep missing HP and only add the
-        // HP gained by this growth step (e.g. 50/100 -> 90/140 for +40 max).
-        entity.setHealth(CubeSplitRules.healthAfterGrowth(
-                healthBefore, oldMaxHealthValue, maxHp));
-        final AttributeInstance attack = entity.getAttribute(Attribute.ATTACK_DAMAGE);
-        if (attack != null) {
-            attack.setBaseValue(CubeSplitRules.growthAttackDamage(kind, next));
-        }
-        final AttributeInstance movementSpeed = entity.getAttribute(Attribute.MOVEMENT_SPEED);
-        if (movementSpeed != null) {
-            movementSpeed.setBaseValue(CubeSplitRules.growthSpeed(kind, next));
-        }
-        // Task-37 defense: Slime 0 at every stage; Magma 3 + 3×Size -> 30 at
-        // Size 9. Ordinary ARMOR path (GameManager.applySessionArmorRules)
-        // reads this attribute and applies flat-1.8 reduction (max 80%).
-        final AttributeInstance armor = entity.getAttribute(Attribute.ARMOR);
-        if (armor != null) {
-            armor.setBaseValue(CubeSplitRules.growthDefensePoints(kind, next));
-        }
-        if (CubeSplitRules.nextGrowthSize(kind, next) >= 0) {
-            cubeNextGrowAt.put(id, now + CubeSplitRules.growthDelayMillis(kind, next));
-        } else {
-            cubeNextGrowAt.remove(id);
-            cubeGrowAttempts.remove(id);
-        }
-        playWorldSound(entity.getLocation(), kind == ZombieKind.MAGMA_BLOB
-                        ? Sound.ENTITY_MAGMA_CUBE_SQUISH : Sound.ENTITY_SLIME_SQUISH,
-                0.4f, 0.75f + next * 0.12f);
-    }
 
-    /**
-     * M5 (16:0x): Worm Zombie death → one Earthworm, the small baby-zombie
-     * variant with the Sandworm head (appearance id {@code earthworm}).
-     * Spawned synchronously at the death location (also when it dies inside a
-     * window), tracked with the session PDC and counted in remainingZombies
-     * like a split child, so the round cannot clear before it is killed.
-     * Earthworms are ordinary tracked zombies and do not spawn anything
-     * themselves.
-     */
-    protected void spawnWormVariant(final ZombieKind kind, final LivingEntity dead) {
-        if (session == null || session.getPhase() != GamePhase.RUNNING || dead == null) {
-            return;
-        }
-        if (kind != ZombieKind.WORM_ZOMBIE) {
-            return;
-        }
-        final Location base = dead.getLocation().clone();
-        final LivingEntity worm = spawnZombieAt(ZombieKind.EARTHWORM, base, -1, -1.0, -1.0);
-        if (worm == null) {
-            return;
-        }
-        if (!session.addRemainingZombies(1)) {
-            zombies.remove(worm.getUniqueId());
-            removeChaglugluCarrier(worm.getUniqueId());
-            if (worm.isValid()) {
-                worm.remove();
-            }
-            return;
-        }
-        final ThreadLocalRandom random = ThreadLocalRandom.current();
-        worm.setVelocity(new Vector((random.nextDouble() - 0.5) * 0.15, 0.12,
-                (random.nextDouble() - 0.5) * 0.15));
-    }
 
-    /**
-     * Paper's own late split ({@code SlimeSplitEvent}, fired ~20 ticks after
-     * death from {@code tickDeath} → {@code remove}) must NOT run for our
-     * tagged cube mobs: {@link #splitCubeOnDeath(ZombieKind, LivingEntity)}
-     * has already spawned this round's tracked children synchronously.
-     * Letting vanilla run too would split the same death twice and its
-     * children would carry no PDC (untracked by our weapons and cleanup).
-     * Checked on the PDC rather than on the {@code zombies} map (the parent is
-     * already untracked at split time); this also covers a death that is
-     * completed after the session was cleaned up. Non-tagged slimes (if any)
-     * are untouched.
-     */
-    public void handleSlimeSplit(final SlimeSplitEvent event) {
-        // Route through EntityEvent#getEntity(): SlimeSplitEvent's own
-        // covariant getter returns Slime on 26.1.x but AbstractCubeMob on
-        // 26.2+, so its descriptor must not be referenced statically.
-        final Entity entity = CubeMobCompat.slimeSplitEntity(event);
-        if (entity == null) {
-            return;
-        }
-        if (entity.getPersistentDataContainer().has(zombieKey, PersistentDataType.STRING)) {
-            event.setCancelled(true);
-        }
-    }
+
+
+
+
+
+
+
 
     // --------------------------------------- 2026-12-20 G-04 / G-05 explosions
     // Charged Creeper detonation + Ghast triple fireballs. The vanilla
@@ -5357,7 +3731,7 @@ public abstract class ZombieManager extends GameRuntimeBase {
      * {@link #handleExplosionPrime} cancels and turns into our player-only
      * {@link #detonateChargedCreeper} blast (no blocks, no fire, no chain).</p>
      */
-    private void igniteChargedCreeper(final LivingEntity creeper) {
+    public void igniteChargedCreeper(final LivingEntity creeper) {
         if (creeper == null || session == null || cleaningUp
                 || session.getPhase() != GamePhase.RUNNING
                 || !creeper.isValid() || creeper.isDead()) {
@@ -5412,13 +3786,13 @@ public abstract class ZombieManager extends GameRuntimeBase {
     }
 
     /** True for a fireball spawned by {@link #tickGhastVolleys()} (PDC tag survives its shooter's death). */
-    protected boolean isGhastFireball(final Projectile projectile) {
+    public boolean isGhastFireball(final Projectile projectile) {
         return projectile != null
                 && projectile.getPersistentDataContainer().has(ghastFireballKey, PersistentDataType.BYTE);
     }
 
     /** True for a task-35 Blaze fireball tagged by {@link #fireBlazeFireball}. */
-    protected boolean isBlazeFireball(final Projectile projectile) {
+    public boolean isBlazeFireball(final Projectile projectile) {
         return projectile != null
                 && projectile.getPersistentDataContainer().has(blazeFireballKey, PersistentDataType.STRING);
     }
@@ -5692,62 +4066,9 @@ public abstract class ZombieManager extends GameRuntimeBase {
                 + " player(s) hit; no chain reaction, vanilla blocks/fire suppressed");
     }
 
-    /**
-     * Applies a plugin-controlled blast to every living participant around
-     * {@code center} with the [remake] fall-off {@code damageAt} (0 outside
-     * the radius). {@link Player#setNoDamageTicks(int)} is reset to 0 right
-     * before each hit so all three fireballs of a volley (4 ticks apart) —
-     * and a fireball's vanilla direct hit followed by its explosion — actually
-     * land for the remade numbers instead of being swallowed by the vanilla
-     * hurt-immunity window. The damage call fires the normal damage events,
-     * so GameManager.handleEntityDamage still turns lethal damage into the
-     * existing downPlayer path. {@code damager} is the session zombie that
-     * gets blamed for a knock-down (null -> generic damage, "Unknown").
-     */
-    private int damagePlayersAround(final Location center, final java.util.function.DoubleUnaryOperator damageAt,
-                                    final Entity damager) {
-        return damagePlayersAround(center, damageAt, damager, true);
-    }
 
-    /**
-     * Shared player-only blast helper. When {@code resetHurtCooldown} is
-     * false the normal vanilla hurt-immunity window is respected (used by
-     * Clown, which must not bypass i-frames); no hit is forced through and
-     * vanilla's higher-hit-replaces-lower logic leaves only the highest blast
-     * of the window as the effective damage.
-     */
-    private int damagePlayersAround(final Location center, final java.util.function.DoubleUnaryOperator damageAt,
-                                    final Entity damager, final boolean resetHurtCooldown) {
-        final World world = center.getWorld();
-        if (world == null || session == null) {
-            return 0;
-        }
-        int hit = 0;
-        for (final GamePlayer gp : session.getPlayers()) {
-            if (gp.isDowned() || session.getPhase() != GamePhase.RUNNING) {
-                continue;
-            }
-            final Player player = Bukkit.getPlayer(gp.getUuid());
-            if (player == null || !player.isOnline() || player.isDead() || player.getWorld() != world) {
-                continue;
-            }
-            final double distance = player.getLocation().distance(center);
-            final double damage = damageAt.applyAsDouble(distance);
-            if (damage <= 0.0) {
-                continue;
-            }
-            if (resetHurtCooldown) {
-                player.setNoDamageTicks(0);
-            }
-            if (damager != null) {
-                player.damage(damage, damager);
-            } else {
-                player.damage(damage);
-            }
-            hit++;
-        }
-        return hit;
-    }
+
+
 
     /**
      * Settles a tracked zombie that removed itself (Charged Creeper
@@ -5764,11 +4085,11 @@ public abstract class ZombieManager extends GameRuntimeBase {
         nextWindowBreak.remove(zombieId);
         burnUntil.remove(zombieId);
         zombieNavNext.remove(zombieId);
-        cubeNextGrowAt.remove(zombieId);
-        cubeGrowAttempts.remove(zombieId);
-        megaChainCubes.remove(zombieId);
-        fixedMagmaCubes.remove(zombieId);
-        chainLineageRoot.remove(zombieId);
+        cubeOperations.cubeNextGrowAt().remove(zombieId);
+        cubeOperations.cubeGrowAttempts().remove(zombieId);
+        cubeOperations.megaChainCubes().remove(zombieId);
+        cubeOperations.fixedMagmaCubes().remove(zombieId);
+        cubeOperations.chainLineageRoot().remove(zombieId);
         removeChaglugluCarrier(zombieId);
         clearRainbowVolleyState(zombieId);
         clearMobRangedState(zombieId, tracked.kind());
@@ -5840,1067 +4161,61 @@ public abstract class ZombieManager extends GameRuntimeBase {
                 + "): " + hit + " player(s) hit; no blocks/fire/zombie damage");
     }
 
-    /**
-     * Molten Zombie death split (G-02; task-37 authority): spawn 3 small fixed
-     * Magma Cubes. There is no separate {@code magma_cube} kind, so they use
-     * {@link ZombieKind#MAGMA_BLOB} at fixed NBT Size 2 [remake] and are
-     * flagged in {@link #fixedMagmaCubes}: 60 HP, defense 6, fast movement
-     * (0.42), manual melee 2/3 and flat hit knockback 0.45 [remake], never
-     * growing and never splitting. They are NOT ordinary growth blobs and NOT
-     * Mega chain children. Scattered 0.4-0.8 blocks around the death spot;
-     * each successful child is tracked with the session PDC and added to
-     * remaining zombies FIRST (rolled back if the counter refuses), so a Molten
-     * dying as the last zombie keeps the round alive until all 3 are killed.
-     */
-    private void spawnMoltenSplit(final ZombieKind kind, final LivingEntity dead) {
-        if (kind != ZombieKind.MOLTEN_ZOMBIE || dead == null || session == null
-                || session.getPhase() != GamePhase.RUNNING) {
-            return;
-        }
-        final Location base = dead.getLocation().clone();
-        if (base.getWorld() == null) {
-            return;
-        }
-        final int size = SpecialMobRules.MOLTEN_SPLIT_SIZE;
-        final double childHealth = CubeSplitRules.MAGMA_CUBE_HEALTH;
-        final double childAttack = CubeSplitRules.MAGMA_CUBE_MELEE_DAMAGE;
-        final ThreadLocalRandom random = ThreadLocalRandom.current();
-        int spawned = 0;
-        for (int i = 0; i < SpecialMobRules.MOLTEN_SPLIT_COUNT; i++) {
-            final double angle = SpecialMobRules.moltenSplitAngleRadians(i) + random.nextDouble() * 0.6;
-            final double radius = SpecialMobRules.moltenSplitOffset(random.nextDouble());
-            final Location raw = base.clone().add(Math.cos(angle) * radius, 0.0, Math.sin(angle) * radius);
-            // Best-effort: relocate to a column that fits the child's Size 2 body
-            // instead of spawning it inside a wall/window frame.
-            final Location safe = findCubeSpace(raw, size);
-            final LivingEntity child = spawnZombieAt(ZombieKind.MAGMA_BLOB,
-                    safe != null ? safe : raw, size, childHealth, childAttack);
-            if (child == null) {
-                continue;
-            }
-            // Count the child FIRST; undo everything if the counter refuses.
-            if (!session.addRemainingZombies(1)) {
-                zombies.remove(child.getUniqueId());
-                removeChaglugluCarrier(child.getUniqueId());
-                cubeNextGrowAt.remove(child.getUniqueId());
-                cubeGrowAttempts.remove(child.getUniqueId());
-                clearRainbowVolleyState(child.getUniqueId());
-                if (child.isValid()) {
-                    child.remove();
-                }
-                continue;
-            }
-            final UUID childId = child.getUniqueId();
-            fixedMagmaCubes.add(childId);
-            cubeNextGrowAt.remove(childId);
-            cubeGrowAttempts.remove(childId);
-            // Fixed Magma Cube stats (task-37): 60 HP / defense 6 / fast 0.42.
-            final AttributeInstance childSpeed = child.getAttribute(Attribute.MOVEMENT_SPEED);
-            if (childSpeed != null) {
-                childSpeed.setBaseValue(CubeSplitRules.MAGMA_CUBE_SPEED);
-            }
-            final AttributeInstance childArmor = child.getAttribute(Attribute.ARMOR);
-            if (childArmor != null) {
-                childArmor.setBaseValue(CubeSplitRules.MAGMA_CUBE_DEFENSE);
-            }
-            child.setVelocity(new Vector(Math.cos(angle) * 0.16, 0.20, Math.sin(angle) * 0.16));
-            spawned++;
-        }
-        if (spawned > 0) {
-            playWorldSound(base, Sound.ENTITY_MAGMA_CUBE_SQUISH,
-                    0.55f, 0.9f + random.nextFloat() * 0.25f);
-            plugin.getLogger().fine("[molten] Molten Zombie split into " + spawned + "/"
-                    + SpecialMobRules.MOLTEN_SPLIT_COUNT + " fixed Magma Cube (MAGMA_BLOB kind) at Size "
-                    + size + " (60 HP, defense 6)");
-        }
-    }
 
-    /**
-     * 1-tick scheduler for the two periodic special-mob effects (G-02), called
-     * from the end of {@link #tickGhastVolleys()} so it shares the existing
-     * per-session 1-tick task and is cancelled by the existing cleanup paths.
-     * A newly seen Fire Lord / Guardian gets one full interval of grace before
-     * its first pulse (no instant hit on spawn).
-     */
-    protected void tickSpecialMobs(final long now) {
-        if (session == null || cleaningUp || activeWorld == null
-                || session.getPhase() != GamePhase.RUNNING) {
-            return;
-        }
-        final Iterator<Map.Entry<UUID, Long>> stateIterator = specialMobNextAt.entrySet().iterator();
-        while (stateIterator.hasNext()) {
-            final Map.Entry<UUID, Long> entry = stateIterator.next();
-            final TrackedZombie tracked = zombies.get(entry.getKey());
-            final LivingEntity entity = tracked == null ? null : tracked.entity();
-            final boolean special = tracked != null && isPeriodicSpecialKind(tracked.kind());
-            if (!special || entity == null || !entity.isValid() || entity.isDead()) {
-                stateIterator.remove();
-            }
-        }
-        // Task-35: Eye Hunter custom 1.8-style bow AI runs every tick.
-        tickEyeHunters(now);
-        if (session == null || session.getPhase() != GamePhase.RUNNING) {
-            return;
-        }
-        // Task-21: the three authoritative caster/ranged mobs now run every
-        // tick through their own small state machines.
-        tickChaglugluInk(now);
-        tickBlazeVolleys(now);
-        tickClownThrows(now);
-        tickChargedCreepers(now);
-        if (session == null || session.getPhase() != GamePhase.RUNNING) {
-            return;
-        }
-        // Snapshot the entries: a damage pulse can down the last player and
-        // synchronously clear zombies / timers (game over). Iterating the live
-        // map/list there would throw ConcurrentModificationException.
-        for (final Map.Entry<UUID, TrackedZombie> entry : new ArrayList<>(zombies.entrySet())) {
-            final TrackedZombie tracked = entry.getValue();
-            final ZombieKind kind = tracked.kind();
-            if (!isPeriodicSpecialKind(kind)) {
-                continue;
-            }
-            final LivingEntity entity = tracked.entity();
-            if (entity == null || !entity.isValid() || entity.isDead()) {
-                continue;
-            }
-            final long interval = periodicSpecialIntervalMillis(kind);
-            final long nextAt = specialMobNextAt.computeIfAbsent(entry.getKey(), id -> now + interval);
-            if (now < nextAt) {
-                continue;
-            }
-            final long nextDeadline;
-            if (kind == ZombieKind.FIRE_LORD) {
-                fireLordAuraPulse(entity);
-                nextDeadline = now + SpecialMobRules.FIRE_LORD_AURA_INTERVAL_MILLIS;
-            } else if (kind == ZombieKind.GUARDIAN_ZOMBIE) {
-                final boolean fired = guardianLaserPulse(entity);
-                nextDeadline = now + (fired
-                        ? SpecialMobRules.GUARDIAN_LASER_INTERVAL_MILLIS
-                        : SpecialMobRules.GUARDIAN_LASER_RETRY_MILLIS);
-            } else {
-                continue;
-            }
-            if (session == null || session.getPhase() != GamePhase.RUNNING) {
-                return;
-            }
-            specialMobNextAt.put(entry.getKey(), nextDeadline);
-        }
-        tickBlazeGroundFires(now);
-        if (session == null || session.getPhase() != GamePhase.RUNNING) {
-            return;
-        }
-        tickClownBalls(now);
-    }
 
-    /** Kinds driven by the shared periodic {@link #specialMobNextAt} timer (Fire Lord / Guardian only). */
-    private static boolean isPeriodicSpecialKind(final ZombieKind kind) {
-        return kind == ZombieKind.FIRE_LORD || kind == ZombieKind.GUARDIAN_ZOMBIE;
-    }
 
-    /** First-pulse grace / retry cadence for the periodic special-mob timer. */
-    private static long periodicSpecialIntervalMillis(final ZombieKind kind) {
-        if (kind == ZombieKind.FIRE_LORD) {
-            return SpecialMobRules.FIRE_LORD_AURA_INTERVAL_MILLIS;
-        }
-        return SpecialMobRules.GUARDIAN_LASER_INTERVAL_MILLIS;
-    }
 
-    /**
-     * Task-21 Chagluglu ink loop (every tick): real trigger range 8.0 blocks
-     * with LOS, 6.0 s cooldown, damage {@code 3.0×(1+Strength/35)} and the real
-     * 0.4–0.7 s blindness window. The squid's hidden carrier has zero melee
-     * damage, so ink is its only attack.
-     */
-    private void tickChaglugluInk(final long now) {
-        for (final TrackedZombie tracked : new ArrayList<>(zombies.values())) {
-            if (tracked.kind() != ZombieKind.CHAGLUGLU) {
-                continue;
-            }
-            final LivingEntity squid = tracked.entity();
-            if (squid == null || !squid.isValid() || squid.isDead()) {
-                continue;
-            }
-            final UUID id = squid.getUniqueId();
-            final long nextAt = specialMobNextAt.computeIfAbsent(id,
-                    ignored -> now + SpecialMobRules.CHAGLUGLU_INK_INTERVAL_MILLIS);
-            if (now < nextAt) {
-                continue;
-            }
-            final boolean fired = chaglugluInkPulse(squid);
-            specialMobNextAt.put(id, now + (fired
-                    ? SpecialMobRules.CHAGLUGLU_INK_INTERVAL_MILLIS
-                    : SpecialMobRules.CHAGLUGLU_INK_RETRY_MILLIS));
-            if (session == null || session.getPhase() != GamePhase.RUNNING) {
-                return;
-            }
-        }
-    }
 
-    /**
-     * Task-21 Blaze volley loop (every tick). Each Blaze fires a 3-shot volley
-     * 0.3 s apart with ±12° spread; after the third shot the next volley is
-     * 5.0 s away. Range 24.0 blocks, line of sight required. Vanilla Blaze
-     * fireballs are cancelled by {@code GameListener} so only this controlled
-     * path damages players (18.0 direct hit + 4 s ground fire).
-     */
-    private void tickBlazeVolleys(final long now) {
-        blazeVolleys.keySet().removeIf(id -> {
-            final TrackedZombie tracked = zombies.get(id);
-            return tracked == null || tracked.kind() != ZombieKind.BLAZE
-                    || tracked.entity() == null || !tracked.entity().isValid()
-                    || tracked.entity().isDead();
-        });
-        for (final TrackedZombie tracked : new ArrayList<>(zombies.values())) {
-            if (tracked.kind() != ZombieKind.BLAZE) {
-                continue;
-            }
-            final LivingEntity blaze = tracked.entity();
-            if (blaze == null || !blaze.isValid() || blaze.isDead()) {
-                continue;
-            }
-            final UUID id = blaze.getUniqueId();
-            if (isOutsideWindow(blaze.getLocation())) {
-                // Still outside a window: only finish breaking out. Cancel any
-                // in-flight volley state; once inside a new state starts after
-                // the normal short retry delay.
-                blazeVolleys.remove(id);
-                continue;
-            }
-            final BlazeVolleyState state = blazeVolleys.computeIfAbsent(id,
-                    ignored -> new BlazeVolleyState());
-            if (state.shotsLeft > 0) {
-                if (now < state.nextShotAt) {
-                    continue;
-                }
-                final Player target = Bukkit.getPlayer(state.targetId);
-                if (!isEligiblePlayerTarget(target) || target.getWorld() != blaze.getWorld()
-                        || blaze.getLocation().distanceSquared(target.getLocation())
-                        > FireballRules.BLAZE_RANGE * FireballRules.BLAZE_RANGE) {
-                    state.shotsLeft = 0;
-                    state.targetId = null;
-                    state.nextShotAt = now + FireballRules.BLAZE_RETRY_MILLIS;
-                    continue;
-                }
-                final int shotIndex = FireballRules.BLAZE_VOLLEY_SIZE - state.shotsLeft;
-                fireBlazeFireball(blaze, target, shotIndex);
-                state.shotsLeft--;
-                if (state.shotsLeft <= 0) {
-                    state.targetId = null;
-                    state.nextShotAt = state.nextVolleyAt;
-                } else {
-                    state.nextShotAt = now + FireballRules.BLAZE_SHOT_INTERVAL_MILLIS;
-                }
-            } else {
-                if (state.nextVolleyAt <= 0L) {
-                    state.nextVolleyAt = now + FireballRules.BLAZE_RETRY_MILLIS;
-                    continue;
-                }
-                if (now < state.nextVolleyAt) {
-                    continue;
-                }
-                final Player target = nearestVolleyTarget(blaze, FireballRules.BLAZE_RANGE);
-                if (target == null) {
-                    state.nextVolleyAt = now + FireballRules.BLAZE_RETRY_MILLIS;
-                    continue;
-                }
-                state.shotsLeft = FireballRules.BLAZE_VOLLEY_SIZE;
-                state.targetId = target.getUniqueId();
-                state.nextVolleyAt = now + FireballRules.BLAZE_VOLLEY_INTERVAL_MILLIS;
-                state.nextShotAt = now;
-            }
-            if (session == null || session.getPhase() != GamePhase.RUNNING) {
-                return;
-            }
-        }
-    }
 
-    /**
-     * Task-21 Clown throw loop (every tick): 0.5 s wind-up then one juggling
-     * ball, 3.5 s between throws, 14.0 block range / 2.0 block minimum
-     * distance, 3.5 block blast with the authoritative Strength falloff.
-     */
-    private void tickClownThrows(final long now) {
-        clownWindupEnds.keySet().removeIf(id -> !zombies.containsKey(id));
-        clownNextThrowAt.keySet().removeIf(id -> !zombies.containsKey(id));
-        for (final TrackedZombie tracked : new ArrayList<>(zombies.values())) {
-            if (tracked.kind() != ZombieKind.CLOWN) {
-                continue;
-            }
-            final LivingEntity clown = tracked.entity();
-            if (clown == null || !clown.isValid() || clown.isDead()) {
-                continue;
-            }
-            final UUID id = clown.getUniqueId();
-            final Long windupEnd = clownWindupEnds.get(id);
-            if (windupEnd != null) {
-                if (now < windupEnd) {
-                    continue;
-                }
-                clownWindupEnds.remove(id);
-                final Player target = nearestVolleyTarget(clown, SpecialMobRules.CLOWN_THROW_RANGE);
-                if (target != null
-                        && clown.getLocation().distance(target.getLocation())
-                        >= SpecialMobRules.CLOWN_THROW_MIN_DISTANCE) {
-                    throwClownBall(clown, target, now);
-                }
-                clownNextThrowAt.put(id, now + SpecialMobRules.CLOWN_THROW_INTERVAL_MILLIS);
-                continue;
-            }
-            final long nextAt = clownNextThrowAt.computeIfAbsent(id,
-                    ignored -> now + SpecialMobRules.CLOWN_THROW_INTERVAL_MILLIS);
-            if (now < nextAt) {
-                continue;
-            }
-            final Player target = nearestVolleyTarget(clown, SpecialMobRules.CLOWN_THROW_RANGE);
-            if (target == null
-                    || clown.getLocation().distance(target.getLocation())
-                    < SpecialMobRules.CLOWN_THROW_MIN_DISTANCE) {
-                clownNextThrowAt.put(id, now + SpecialMobRules.CLOWN_THROW_RETRY_MILLIS);
-                continue;
-            }
-            clownWindupEnds.put(id, now + SpecialMobRules.CLOWN_THROW_WINDUP_MILLIS);
-            if (session == null || session.getPhase() != GamePhase.RUNNING) {
-                return;
-            }
-        }
-    }
 
-    /**
-     * Task-21 Charged Creeper proximity trigger (every tick): a live tracked
-     * Charged Creeper within {@link #CHARGED_CREEPER_TRIGGER_DISTANCE} (3.0
-     * blocks, vanilla creeper trigger range) of an eligible participant
-     * detonates immediately at its own position. Player weapon/projectile hits
-     * are handled elsewhere. No chain reaction.
-     */
-    private void tickChargedCreepers(final long now) {
-        for (final TrackedZombie tracked : new ArrayList<>(zombies.values())) {
-            if (tracked.kind() != ZombieKind.CHARGED_CREEPER) {
-                continue;
-            }
-            final LivingEntity creeper = tracked.entity();
-            if (creeper == null || !creeper.isValid() || creeper.isDead()) {
-                continue;
-            }
-            final Player near = nearestVolleyTarget(creeper, CHARGED_CREEPER_TRIGGER_DISTANCE);
-            if (near == null) {
-                continue;
-            }
-            // 2026-12-21 20:4x: a nearby player lights the uninterruptible
-            // 1.5 s swelling fuse instead of an instant detonation.
-            igniteChargedCreeper(creeper);
-            if (session == null || session.getPhase() != GamePhase.RUNNING) {
-                return;
-            }
-        }
-    }
 
-    /**
-     * Task-35 Eye Hunter custom 1.8-style bow loop (runs every tick from the
-     * existing 1-tick task). A living tracked Eye Hunter that continuously sees
-     * a live participant within 15 blocks for 20 ticks stops pathfinding/goals
-     * (AI off) and fires plugin-spawned arrows on the distance-scaled 20..60
-     * tick cooldown ({@link RangedVolleyRules#eyeHunterCooldownTicks(double)}).
-     * Like 1.8 EntityAIArrowAttack, the first cooldown is computed when the
-     * target is acquired (so a far target waits up to 60 ticks, not a fixed
-     * 20-tick grace) and is restarted after sight/range is lost.
-     * When sight/range is lost its AI is restored so the normal
-     * {@code maintainZombies} pathfinding walks it closer. Vanilla skeleton
-     * bow shots are cancelled by {@code GameListener} -> {@link #isCustomBowMob}.
-     */
-    private void tickEyeHunters(final long now) {
-        if (session == null || cleaningUp || session.getPhase() != GamePhase.RUNNING) {
-            return;
-        }
-        for (final TrackedZombie tracked : new ArrayList<>(zombies.values())) {
-            if (tracked.kind() != ZombieKind.EYE_HUNTER) {
-                continue;
-            }
-            final LivingEntity shooter = tracked.entity();
-            if (shooter == null || !shooter.isValid() || shooter.isDead()) {
-                if (shooter != null) {
-                    eyeHunterSeeTicks.remove(shooter.getUniqueId());
-                    eyeHunterNextShotAt.remove(shooter.getUniqueId());
-                }
-                continue;
-            }
-            final UUID id = shooter.getUniqueId();
-            final Player target = nearestAlivePlayer(shooter.getLocation());
-            final double distanceSq = target == null ? Double.MAX_VALUE
-                    : shooter.getLocation().distanceSquared(target.getLocation());
-            final boolean sees = target != null && isEligiblePlayerTarget(target)
-                    && RangedVolleyRules.eyeHunterInRange(distanceSq)
-                    && shooter.hasLineOfSight(target);
-            if (!sees) {
-                removeEyeHunterSpeedLock(shooter);
-                eyeHunterSeeTicks.put(id, 0);
-                eyeHunterNextShotAt.remove(id);
-                if (shooter instanceof Mob mob) {
-                    if (!mob.hasAI()) {
-                        mob.setAI(true);
-                        mob.setAware(true);
-                    }
-                    if (target != null && isEligiblePlayerTarget(target)
-                            && !target.equals(mob.getTarget())) {
-                        mob.setTarget(target);
-                    }
-                }
-                continue;
-            }
-            // 2026-12-23 combined feedback: clear line of sight + ability to
-            // attack grants a -100% MOVEMENT_SPEED attribute modifier using
-            // add_multiplied_total (Bukkit's MULTIPLY_SCALAR_1), rooting the
-            // Eye Hunter in EZ/Normal. RIP ignores this rule and keeps the
-            // normal 1.9+ skeleton strafe/move-and-shoot AI (never rooted, no
-            // setAI(false) either).
-            if (DifficultyRules.eyeHunterHoldsStillWhenAbleToAttack(session.getDifficulty())) {
-                applyEyeHunterSpeedLock(shooter);
-            } else {
-                removeEyeHunterSpeedLock(shooter);
-            }
-            final double distance = Math.sqrt(Math.max(0.0, distanceSq));
-            if (!eyeHunterNextShotAt.containsKey(id)) {
-                // 1.8 EntityAIArrowAttack: rangedAttackTime < 0 -> initial
-                // cooldown = floor(distanceRatio * 40 + 20) ticks.
-                eyeHunterNextShotAt.put(id, now + RangedVolleyRules.eyeHunterCooldownMillis(distance));
-            }
-            final int seen = Math.min(RangedVolleyRules.EYE_HUNTER_SEE_TICKS,
-                    eyeHunterSeeTicks.getOrDefault(id, 0) + 1);
-            eyeHunterSeeTicks.put(id, seen);
-            if (shooter instanceof Mob mob) {
-                if (!target.equals(mob.getTarget())) {
-                    mob.setTarget(target);
-                }
-                // The hold-still state is expressed by the speed attribute
-                // modifier above, not by disabling AI. Keep the AI available
-                // so RIP retains the mobile 1.9+ bow movement and EZ/Normal
-                // resumes walking immediately when line of sight is lost.
-                if (!mob.hasAI()) {
-                    mob.setAI(true);
-                    mob.setAware(true);
-                }
-            }
-            if (seen < RangedVolleyRules.EYE_HUNTER_SEE_TICKS) {
-                continue;
-            }
-            if (now < eyeHunterNextShotAt.getOrDefault(id, 0L)) {
-                continue;
-            }
-            fireEyeHunterArrow(shooter, target, distance);
-            eyeHunterNextShotAt.put(id, now + RangedVolleyRules.eyeHunterCooldownMillis(distance));
-        }
-    }
 
-    /**
-     * Applies the Eye Hunter's -100% movement-speed modifier with
-     * {@code add_multiplied_total} semantics. In the Bukkit enum this is
-     * {@link AttributeModifier.Operation#MULTIPLY_SCALAR_1}; the total speed
-     * becomes {@code speed * (1 - 1.0) = 0}.
-     */
-    private void applyEyeHunterSpeedLock(final LivingEntity shooter) {
-        if (shooter == null) {
-            return;
-        }
-        final AttributeInstance speed = shooter.getAttribute(Attribute.MOVEMENT_SPEED);
-        if (speed == null || speed.getModifier(eyeHunterSpeedLockKey) != null) {
-            return;
-        }
-        speed.addTransientModifier(new AttributeModifier(eyeHunterSpeedLockKey, -1.0,
-                AttributeModifier.Operation.MULTIPLY_SCALAR_1));
-    }
 
-    /** Removes only the plugin's hold-still modifier, restoring normal movement. */
-    private void removeEyeHunterSpeedLock(final LivingEntity shooter) {
-        if (shooter == null) {
-            return;
-        }
-        final AttributeInstance speed = shooter.getAttribute(Attribute.MOVEMENT_SPEED);
-        if (speed != null && speed.getModifier(eyeHunterSpeedLockKey) != null) {
-            speed.removeModifier(eyeHunterSpeedLockKey);
-        }
-    }
 
-    /**
-     * Spawns one tagged, non-pickup Eye Hunter arrow toward {@code target}:
-     * real 1.8 skeleton launch speed 1.6 with no plugin-added spread. The
-     * vanilla 1.8 skeleton base damage 2.0 * charge factor is passed to
-     * {@code setDamage}; the server resolves the actual arrow hit using real
-     * arrow physics and the existing flat armor formula. No special
-     * armor-specific reduction is applied.
-     */
-    private void fireEyeHunterArrow(final LivingEntity shooter, final Player target,
-                                    final double distance) {
-        final World world = shooter.getWorld();
-        final Location eye = shooter.getEyeLocation();
-        final Location aim = target.getEyeLocation().clone().add(0.0,
-                RangedVolleyRules.eyeHunterAimLift(distance), 0.0);
-        Vector direction = aim.toVector().subtract(eye.toVector());
-        if (direction.lengthSquared() < 1.0E-6) {
-            return;
-        }
-        direction.normalize();
-        try {
-            final org.bukkit.entity.Arrow arrow = world.spawnArrow(
-                    eye.clone(), direction,
-                    (float) RangedVolleyRules.EYE_HUNTER_ARROW_SPEED, 0.0f,
-                    org.bukkit.entity.Arrow.class);
-            arrow.setShooter(shooter);
-            arrow.setDamage(RangedVolleyRules.eyeHunterArrowBaseDamage(distance));
-            arrow.setCritical(false);
-            arrow.setKnockbackStrength(0);
-            arrow.setPickupStatus(org.bukkit.entity.AbstractArrow.PickupStatus.DISALLOWED);
-            arrow.getPersistentDataContainer().set(mobArrowKey, PersistentDataType.STRING,
-                    shooter.getUniqueId().toString());
-            world.playSound(eye, Sound.ENTITY_SKELETON_SHOOT, 1.0f,
-                    0.95f + ThreadLocalRandom.current().nextFloat() * 0.1f);
-        } catch (final RuntimeException ex) {
-            plugin.getLogger().log(Level.WARNING, "Could not launch Eye Hunter arrow", ex);
-        }
-    }
 
-    /**
-     * One PENDING_AUTHORITY Chagluglu ink pulse: the whole ink hit is disabled
-     * by default because damage / cooldown / range / hit method have no
-     * authoritative values in the sources. When the placeholder flag is
-     * explicitly enabled for future tuning, it draws an ink streak to the
-     * nearest visible participant in range, applies blindness for a duration
-     * rolled from the REAL source window 0.4-0.7 s (8..14 ticks; never shortens
-     * a longer existing blindness), and deals one direct hit attributed to the
-     * tracked Chagluglu squid. The non-numeric rule that the carrier has zero
-     * melee damage stays active even while this pending attack is off.
-     */
-    private boolean chaglugluInkPulse(final LivingEntity squid) {
-        final World world = squid.getWorld();
-        final Player target = nearestVolleyTarget(squid, SpecialMobRules.CHAGLUGLU_INK_RANGE);
-        if (target == null || target.getWorld() != world) {
-            return false;
-        }
-        final Location from = squid.getEyeLocation();
-        final Vector delta = target.getEyeLocation().toVector().subtract(from.toVector());
-        final double length = delta.length();
-        if (length > 0.05) {
-            final Vector step = delta.clone().normalize().multiply(0.45);
-            final Location point = from.clone();
-            final int count = Math.min(32, (int) Math.ceil(length / 0.45));
-            for (int i = 0; i < count; i++) {
-                point.add(step);
-                world.spawnParticle(Particle.SQUID_INK, point, 2, 0.06, 0.06, 0.06, 0.01);
-            }
-        }
-        world.playSound(from, Sound.ENTITY_SQUID_SQUIRT, 1.0f, 0.85f);
-        final int ticks = SpecialMobRules.chaglugluInkBlindnessTicks(ThreadLocalRandom.current());
-        final PotionEffect current = target.getPotionEffect(PotionEffectType.BLINDNESS);
-        if (current == null || current.getDuration() < ticks) {
-            target.addPotionEffect(new PotionEffect(PotionEffectType.BLINDNESS,
-                    ticks, 0, false, true, true));
-        }
-        final int round = session == null ? 1 : session.getRound();
-        final double damage = StrengthRules.chaglugluInkDamage(round);
-        target.setNoDamageTicks(0);
-        target.damage(damage, squid);
-        plugin.getLogger().fine("[chagluglu] ink hit " + target.getName() + " for "
-                + String.format(Locale.ROOT, "%.1f", damage)
-                + " (3.0*(1+Strength/35), round " + round + ") + blindness "
-                + (ticks * 50) + "ms (real 0.4-0.7 s window)");
-        return true;
-    }
 
-    /**
-     * Task-21 Clown TNT throw (user 2026-12-21 20:1x "向玩家方向丢出TNT掉落物
-     * 过约1s后爆炸"; corrected 2026-12-22 to a real TNT item entity, not a
-     * primed TNT): spawns one unpickupable {@link org.bukkit.entity.Item}
-     * showing a vanilla TNT item and launches it toward {@code target} (the
-     * caller already validated the 14.0 block range / 2.0 block minimum
-     * distance and the 0.5 s wind-up). Only the plugin's deadline explodes it
-     * after {@link SpecialMobRules#CLOWN_TNT_FUSE_TICKS} ticks through
-     * {@link #explodeClownBallItem}, so no primed-TNT entity or vanilla
-     * explosion is involved. A {@code TextDisplay} hologram follows the item.
-     */
-    private boolean throwClownBall(final LivingEntity clown, final Player target, final long now) {
-        final World world = clown.getWorld();
-        if (target == null || target.getWorld() != world) {
-            return false;
-        }
-        final Location eye = clown.getEyeLocation();
-        final Location aim = target.getLocation().clone().add(0.0,
-                Math.max(0.2, target.getHeight() * 0.5), 0.0);
-        final Vector delta = aim.toVector().subtract(eye.toVector());
-        if (delta.length() < 0.25) {
-            return false;
-        }
-        final Location spawn = eye.clone().add(delta.clone().normalize().multiply(0.7));
-        final Vector velocity = clownTntVelocity(spawn, aim);
-        final UUID ownerId = clown.getUniqueId();
-        final ItemStack tntStack = new ItemStack(Material.TNT);
-        final ItemMeta tntMeta = tntStack.getItemMeta();
-        tntMeta.getPersistentDataContainer().set(clownBallKey,
-                PersistentDataType.STRING, ownerId.toString());
-        tntStack.setItemMeta(tntMeta);
-        try {
-            final org.bukkit.entity.Item tnt = world.spawn(spawn,
-                    org.bukkit.entity.Item.class, item -> {
-                        item.setItemStack(tntStack);
-                        item.setPickupDelay(Short.MAX_VALUE);
-                        item.setCanPlayerPickup(false);
-                        item.setCanMobPickup(false);
-                        item.setWillAge(false);
-                        item.setUnlimitedLifetime(true);
-                        item.getPersistentDataContainer().set(clownBallKey,
-                                PersistentDataType.STRING, ownerId.toString());
-                    });
-            tnt.setVelocity(velocity);
-            clownBallExplodeAt.put(tnt.getUniqueId(),
-                    now + SpecialMobRules.CLOWN_TNT_FUSE_TICKS * 50L);
-            spawnClownBallHologram(tnt);
-            return true;
-        } catch (final RuntimeException ex) {
-            plugin.getLogger().log(Level.WARNING, "Could not launch Clown thrown TNT item", ex);
-            return false;
-        }
-    }
 
-    /**
-     * Ballistic launch velocity that lands a thrown item (per-tick drag 0.98
-     * and gravity 0.04) from {@code spawn} at {@code aim} in exactly
-     * {@link SpecialMobRules#CLOWN_TNT_FUSE_TICKS} ticks, so the fuse detonates
-     * right at the player. Horizontal speed comes from the closed-form per-tick
-     * drag sum; the vertical component is found by a short bisection against the
-     * exact per-tick integration. [remake] — the user gave no numeric throw data.
-     */
-    private Vector clownTntVelocity(final Location spawn, final Location aim) {
-        final int ticks = SpecialMobRules.CLOWN_TNT_FUSE_TICKS;
-        final double drag = 0.98;
-        final double gravity = 0.04;
-        final double dx = aim.getX() - spawn.getX();
-        final double dy = aim.getY() - spawn.getY();
-        final double dz = aim.getZ() - spawn.getZ();
-        double dragSum = 0.0;
-        double factor = 1.0;
-        for (int i = 0; i < ticks; i++) {
-            dragSum += factor;
-            factor *= drag;
-        }
-        final double horizontal = dragSum <= 0.0 ? 0.0 : 1.0 / dragSum;
-        final double vx = dx * horizontal;
-        final double vz = dz * horizontal;
-        double low = -4.0;
-        double high = 4.0;
-        for (int iteration = 0; iteration < 40; iteration++) {
-            final double mid = (low + high) * 0.5;
-            if (tntVerticalTravel(mid, ticks, drag, gravity) < dy) {
-                low = mid;
-            } else {
-                high = mid;
-            }
-        }
-        final double vy = (low + high) * 0.5;
-        return new Vector(vx, vy, vz);
-    }
 
-    /** Vertical distance a body launched at {@code vy} travels over {@code ticks} (drag + gravity). */
-    private static double tntVerticalTravel(final double vy, final int ticks,
-                                            final double drag, final double gravity) {
-        double velocity = vy;
-        double travelled = 0.0;
-        for (int i = 0; i < ticks; i++) {
-            velocity *= drag;
-            velocity -= gravity;
-            travelled += velocity;
-        }
-        return travelled;
-    }
 
-    /** Spawns the quiet hologram symbol that follows one thrown TNT item. */
-    private void spawnClownBallHologram(final Entity ball) {
-        if (ball == null) {
-            return;
-        }
-        try {
-            final org.bukkit.entity.TextDisplay display = ball.getWorld().spawn(
-                    ball.getLocation().clone().add(0.0, 0.8, 0.0),
-                    org.bukkit.entity.TextDisplay.class, d -> {
-                        d.text(Component.text(SpecialMobRules.CLOWN_BALL_HOLOGRAM_TEXT,
-                                NamedTextColor.RED));
-                        d.setBillboard(org.bukkit.entity.Display.Billboard.CENTER);
-                        d.setSeeThrough(true);
-                        d.setGravity(false);
-                        d.setInvulnerable(true);
-                        d.setPersistent(false);
-                    });
-            clownBallHolograms.put(ball.getUniqueId(), display.getUniqueId());
-        } catch (final RuntimeException ex) {
-            plugin.getLogger().log(Level.FINE, "Could not spawn Clown TNT hologram", ex);
-        }
-    }
 
-    /** Keeps one ball's hologram above the ball; removes it when the ball is gone. */
-    private void followClownBallHologram(final UUID ballId, final Entity ball) {
-        final UUID hologramId = clownBallHolograms.get(ballId);
-        if (hologramId == null) {
-            return;
-        }
-        final Entity hologram = Bukkit.getEntity(hologramId);
-        if (hologram == null || !hologram.isValid()) {
-            clownBallHolograms.remove(ballId);
-            return;
-        }
-        if (ball == null || !ball.isValid()) {
-            hologram.remove();
-            clownBallHolograms.remove(ballId);
-            return;
-        }
-        hologram.teleport(ball.getLocation().clone().add(0.0, 0.8, 0.0));
-    }
 
-    /** Removes the hologram attached to one ball (detonation / cleanup). */
-    private void removeClownBallHologram(final UUID ballId) {
-        final UUID hologramId = clownBallHolograms.remove(ballId);
-        if (hologramId == null) {
-            return;
-        }
-        final Entity hologram = Bukkit.getEntity(hologramId);
-        if (hologram != null && hologram.isValid()) {
-            hologram.remove();
-        }
-    }
 
-    /**
-     * Detonates one tagged Clown thrown TNT item: authoritative radius 3.5
-     * with {@code max × max(0.3, 1 − d/3.5)} player-only damage (max =
-     * {@code 3.0×(1+Strength/20)} for the current round), explosion
-     * particles/sound, no block damage and no damage to other session zombies.
-     * Called by {@link #tickClownBalls} when the item's 20-tick countdown
-     * expires. The item entity is removed and the blast is fully custom — no
-     * primed TNT or vanilla explosion event is involved.
-     */
-    private void explodeClownBallItem(final org.bukkit.entity.Item tntItem) {
-        if (tntItem == null) {
-            return;
-        }
-        final UUID itemId = tntItem.getUniqueId();
-        clownBallExplodeAt.remove(itemId);
-        removeClownBallHologram(itemId);
-        final World world = tntItem.getWorld();
-        final Location center = tntItem.getLocation().clone();
-        final String rawOwner = tntItem.getPersistentDataContainer()
-                .get(clownBallKey, PersistentDataType.STRING);
-        LivingEntity owner = null;
-        if (rawOwner != null) {
-            try {
-                final UUID ownerId = UUID.fromString(rawOwner);
-                final Entity ownerEntity = Bukkit.getEntity(ownerId);
-                final TrackedZombie ownerTracked = zombies.get(ownerId);
-                if (ownerEntity instanceof LivingEntity living && living.isValid() && !living.isDead()
-                        && ownerTracked != null && ownerTracked.kind() == ZombieKind.CLOWN) {
-                    owner = living;
-                }
-            } catch (final IllegalArgumentException ignored) {
-                owner = null;
-            }
-        }
-        if (tntItem.isValid()) {
-            tntItem.remove();
-        }
-        if (owner == null || world == null || session == null
-                || session.getPhase() != GamePhase.RUNNING) {
-            return;
-        }
-        final int round = session.getRound();
-        // 2026-12-22 user: Clown blasts no longer ignore invulnerability
-        // frames. Do NOT reset noDamageTicks here: vanilla then keeps the
-        // strongest blast inside the window and drops weaker/equal ones,
-        // while any unrelated damage source's i-frames also stay intact.
-        damagePlayersAround(center, d -> StrengthRules.clownBallDamage(d, round), owner, false);
-        world.spawnParticle(Particle.EXPLOSION, center.clone().add(0.0, 0.3, 0.0), 1, 0.0, 0.0, 0.0, 0.0);
-        world.spawnParticle(Particle.FLAME, center, 12, 1.0, 0.35, 1.0, 0.03);
-        world.spawnParticle(Particle.LARGE_SMOKE, center, 8, 0.8, 0.35, 0.8, 0.025);
-        world.playSound(center, Sound.ENTITY_GENERIC_EXPLODE, 1.0f, 1.05f);
-        plugin.getLogger().fine("[clown] thrown TNT item exploded at " + center.getBlockX() + ","
-                + center.getBlockY() + "," + center.getBlockZ()
-                + " (radius " + StrengthRules.CLOWN_BALL_RADIUS + ", max "
-                + String.format(Locale.ROOT, "%.2f", StrengthRules.clownBallMaxDamage(round))
-                + " at round " + round + ", player-only)");
-    }
 
-    /**
-     * Per-tick Clown TNT item driver: once a thrown item's countdown expires,
-     * detonate it through the custom player-only blast and remove it. Between
-     * launch and detonation (and for cleanup of missing/invalid items) the
-     * hologram follows the item entity.
-     */
-    private void tickClownBalls(final long now) {
-        if (clownBallExplodeAt.isEmpty() || session == null
-                || session.getPhase() != GamePhase.RUNNING) {
-            return;
-        }
-        for (final UUID itemId : new ArrayList<>(clownBallExplodeAt.keySet())) {
-            final Entity entity = Bukkit.getEntity(itemId);
-            if (!(entity instanceof org.bukkit.entity.Item tntItem)
-                    || !tntItem.isValid() || tntItem.isDead()) {
-                clownBallExplodeAt.remove(itemId);
-                removeClownBallHologram(itemId);
-                continue;
-            }
-            if (now >= clownBallExplodeAt.getOrDefault(itemId, Long.MAX_VALUE)) {
-                explodeClownBallItem(tntItem);
-                continue;
-            }
-            followClownBallHologram(itemId, tntItem);
-        }
-    }
 
-    /**
-     * Tracks one live tracked zombie owner of {@code kind}, or null when it is
-     * dead/gone. Used to stop fireballs/hazards immediately with their owner.
-     */
-    private LivingEntity liveTrackedOwner(final UUID id, final ZombieKind kind) {
-        if (id == null) {
-            return null;
-        }
-        final TrackedZombie tracked = zombies.get(id);
-        if (tracked == null || tracked.kind() != kind) {
-            return null;
-        }
-        final LivingEntity living = tracked.entity();
-        return living != null && living.isValid() && !living.isDead() ? living : null;
-    }
 
-    /**
-     * One Blaze fireball launch (task-21 authoritative): a vanilla-style
-     * {@code SmallFireball} (tagged, non-incendiary, yield 0) aimed at
-     * {@code target} with the ±12° spread. Vanilla block/fire explosion is
-     * suppressed; {@link #handleExplosionPrime} routes it to
-     * {@link #detonateBlazeFireball} (ground fire only). Direct player hits are
-     * resolved at 18.0 HP by the projectile bridge.
-     */
-    private boolean fireBlazeFireball(final LivingEntity blaze, final Player target,
-                                      final int shotIndex) {
-        final World world = blaze.getWorld();
-        if (target == null || target.getWorld() != world) {
-            return false;
-        }
-        final Location eye = blaze.getEyeLocation();
-        final Location aim = target.getLocation().clone().add(0.0,
-                Math.max(0.2, target.getHeight() * 0.55), 0.0);
-        Vector direction = aim.toVector().subtract(eye.toVector());
-        if (direction.lengthSquared() < 1.0E-6) {
-            return false;
-        }
-        direction.normalize();
-        direction = spreadDirection(direction, FireballRules.BLAZE_SPREAD_DEGREES);
-        final Location spawn = eye.clone().add(direction.clone().multiply(0.8));
-        try {
-            final org.bukkit.entity.SmallFireball fireball = world.spawn(spawn,
-                    org.bukkit.entity.SmallFireball.class, f -> {
-                f.setShooter(blaze);
-                f.setIsIncendiary(false);
-                f.setYield(0.0f);
-                f.getPersistentDataContainer().set(blazeFireballKey,
-                        PersistentDataType.STRING, blaze.getUniqueId().toString());
-            });
-            fireball.setVelocity(direction.clone().multiply(FireballRules.BLAZE_FIREBALL_SPEED));
-            world.playSound(eye, Sound.ENTITY_BLAZE_SHOOT, 1.0f,
-                    0.95f + ThreadLocalRandom.current().nextFloat() * 0.1f);
-            return true;
-        } catch (final RuntimeException ex) {
-            plugin.getLogger().log(Level.WARNING, "Could not launch Blaze fireball", ex);
-            return false;
-        }
-    }
 
-    /**
-     * Controlled Blaze fireball impact (task-21): no block-breaking explosion
-     * (vanilla prime cancelled) and no monster damage; the impact starts the
-     * authoritative 4.0 s ground fire below the hit point. Player direct hits
-     * are handled at 18.0 HP in {@code handleMobProjectileAttack}.
-     */
-    private void detonateBlazeFireball(final Fireball fireball) {
-        if (fireball == null) {
-            return;
-        }
-        final Location center = fireball.getLocation().clone();
-        final World world = center.getWorld();
-        if (world == null) {
-            return;
-        }
-        final String rawOwner = fireball.getPersistentDataContainer()
-                .get(blazeFireballKey, PersistentDataType.STRING);
-        UUID ownerId = null;
-        if (rawOwner != null) {
-            try {
-                ownerId = UUID.fromString(rawOwner);
-            } catch (final IllegalArgumentException ignored) {
-                ownerId = null;
-            }
-        }
-        LivingEntity shooter = liveTrackedOwner(ownerId, ZombieKind.BLAZE);
-        if (shooter == null) {
-            final ProjectileSource source = fireball.getShooter();
-            if (source instanceof LivingEntity living && living.isValid() && !living.isDead()) {
-                final TrackedZombie tracked = zombies.get(living.getUniqueId());
-                if (tracked != null && tracked.kind() == ZombieKind.BLAZE) {
-                    shooter = living;
-                    if (ownerId == null) {
-                        ownerId = living.getUniqueId();
-                    }
-                }
-            }
-        }
-        if (shooter == null) {
-            // Owner died / round no longer has it: no post-death blast.
-            return;
-        }
-        if (ownerId == null) {
-            ownerId = shooter.getUniqueId();
-        }
-        igniteBlazeGround(center, ownerId);
-        world.spawnParticle(Particle.SMALL_FLAME, center, 8, 0.35, 0.25, 0.35, 0.02);
-        world.spawnParticle(Particle.SMOKE, center, 5, 0.3, 0.2, 0.3, 0.02);
-        world.playSound(center, Sound.ENTITY_GENERIC_EXPLODE, 0.7f, 1.3f);
-        plugin.getLogger().fine("[blaze] fireball landed at " + center.getBlockX() + ","
-                + center.getBlockY() + "," + center.getBlockZ()
-                + " (ground fire " + FireballRules.BLAZE_GROUND_FIRE_DURATION_MILLIS
-                + " ms, 1.0 HP/0.5 s, player-only)");
-    }
 
-    /**
-     * Starts the authoritative 4.0 s ground fire at the first solid floor
-     * below {@code impact}: a <b>real {@code Material.FIRE} block</b> is placed
-     * through {@code setSessionBlock} (so it is restored at expiry and by the
-     * global session rollback) and tracked for the 2.0 HP/s (1.0 per 0.5 s)
-     * player-only burn pulse. Expiry removes the fire block.
-     */
-    private void igniteBlazeGround(final Location impact, final UUID ownerId) {
-        if (impact == null || impact.getWorld() == null || ownerId == null || activeWorld == null) {
-            return;
-        }
-        for (final BlazeGroundFire existing : blazeGroundFires) {
-            if (ownerId.equals(existing.ownerId)
-                    && existing.center.getWorld() == impact.getWorld()
-                    && existing.center.distance(impact) <= 2.0) {
-                return; // same fireball hit resolves via multiple events; keep one patch
-            }
-        }
-        final World world = impact.getWorld();
-        final int x = (int) Math.floor(impact.getX());
-        final int z = (int) Math.floor(impact.getZ());
-        final int startY = (int) Math.floor(impact.getY());
-        for (int y = startY; y >= startY - 5; y--) {
-            final Block below = world.getBlockAt(x, y - 1, z);
-            final Block at = world.getBlockAt(x, y, z);
-            final Block above = world.getBlockAt(x, y + 1, z);
-            if (below.getType().isSolid() && !at.getType().isSolid() && !above.getType().isSolid()) {
-                final long now = System.currentTimeMillis();
-                final Location center = new Location(world, x + 0.5, y, z + 0.5);
-                final BlockPos firePos = new BlockPos(x, y, z);
-                // Place the real Fire block (recorded for restoration). If
-                // another owner already recorded this position (window / door
-                // / task-53), do not steal it and do not create a patch there.
-                if (recordedChanges.contains(firePos)) {
-                    return;
-                }
-                setSessionBlock(at, Material.FIRE.createBlockData());
-                blazeGroundFires.add(new BlazeGroundFire(center, ownerId,
-                        now + FireballRules.BLAZE_GROUND_FIRE_DURATION_MILLIS, firePos, now));
-                return;
-            }
-        }
-    }
 
-    /**
-     * Ticks Blaze ground-fire patches: every 0.5 s each living participant
-     * inside the 1.0-block fire footprint takes 1.0 HP (2.0 HP/s) attributed to
-     * the owning Blaze; at 4.0 s the placed Fire block is restored/extinguished.
-     * A patch whose Blaze died / left tracking is cleared immediately.
-     */
-    private void tickBlazeGroundFires(final long now) {
-        if (blazeGroundFires.isEmpty()) {
-            return;
-        }
-        for (final BlazeGroundFire fire : new ArrayList<>(blazeGroundFires)) {
-            if (!blazeGroundFires.contains(fire)) {
-                continue;
-            }
-            if (now >= fire.expiresAt || session == null
-                    || session.getPhase() != GamePhase.RUNNING) {
-                restoreBlazeFireBlock(fire);
-                blazeGroundFires.remove(fire);
-                continue;
-            }
-            final LivingEntity owner = liveTrackedOwner(fire.ownerId, ZombieKind.BLAZE);
-            final World world = fire.center.getWorld();
-            if (owner == null || world == null) {
-                restoreBlazeFireBlock(fire);
-                blazeGroundFires.remove(fire);
-                continue;
-            }
-            if (now >= fire.nextPulseAt) {
-                fire.nextPulseAt = now + FireballRules.BLAZE_GROUND_FIRE_PULSE_MILLIS;
-                for (final GamePlayer gp : session.getPlayers()) {
-                    if (gp.isDowned()) {
-                        continue;
-                    }
-                    final Player player = Bukkit.getPlayer(gp.getUuid());
-                    if (player == null || !player.isOnline() || player.isDead()
-                            || player.getWorld() != world
-                            || (player.getGameMode() == GameMode.SPECTATOR || player.getGameMode() == GameMode.CREATIVE)) {
-                        continue;
-                    }
-                    if (!FireballRules.isInBlazeGroundFire(
-                            player.getLocation().distance(fire.center))) {
-                        continue;
-                    }
-                    player.setNoDamageTicks(0);
-                    player.setFireTicks(Math.max(player.getFireTicks(),
-                            FireballRules.BLAZE_GROUND_FIRE_FIRE_TICKS));
-                    blazeBurnAttributedUntil.put(player.getUniqueId(),
-                            now + FireballRules.BLAZE_GROUND_FIRE_FIRE_TICKS * 50L + 500L);
-                    player.damage(FireballRules.BLAZE_GROUND_FIRE_DAMAGE, owner);
-                    if (session == null || session.getPhase() != GamePhase.RUNNING) {
-                        return;
-                    }
-                }
-            }
-        }
-    }
 
-    /** Restores a ground-fire patch's Fire block through the selective session rollback. */
-    private void restoreBlazeFireBlock(final BlazeGroundFire fire) {
-        if (fire == null || fire.fireBlock == null || activeWorld == null) {
-            return;
-        }
-        try {
-            restoreSessionBlocks(Set.of(fire.fireBlock));
-        } catch (final RuntimeException ex) {
-            plugin.getLogger().log(Level.FINE, "Could not extinguish Blaze ground fire at "
-                    + fire.fireBlock, ex);
-        }
-    }
 
-    /**
-     * Display name of the Blaze whose ground fire is burning/covering
-     * {@code player} (within the patch radius plus a small exit margin), or
-     * null. Used only to attribute an otherwise "Unknown" fire-tick down.
-     */
-    private String blazeGroundFireKillerNear(final Player player) {
-        if (player == null || blazeGroundFires.isEmpty()) {
-            return null;
-        }
-        final Location location = player.getLocation();
-        for (final BlazeGroundFire fire : blazeGroundFires) {
-            if (fire.center.getWorld() != location.getWorld()) {
-                continue;
-            }
-            if (liveTrackedOwner(fire.ownerId, ZombieKind.BLAZE) == null) {
-                continue;
-            }
-            if (location.distance(fire.center)
-                    <= FireballRules.BLAZE_GROUND_FIRE_RADIUS + 0.75) {
-                return ZombieKind.BLAZE.displayName();
-            }
-        }
-        return null;
-    }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
     /**
      * One Fire Lord aura pulse (G-02, [remake] every 1 s): flame/lava ring at
@@ -6912,7 +4227,7 @@ public abstract class ZombieManager extends GameRuntimeBase {
      * the 1.0 direct hit; the effect is not gated by the map's doFireTick=false
      * block-spread rule. No per-pulse log (avoids chat/log spam).
      */
-    private void fireLordAuraPulse(final LivingEntity fireLord) {
+    public void fireLordAuraPulse(final LivingEntity fireLord) {
         final Location center = fireLord.getLocation();
         final World world = center.getWorld();
         if (world == null || session == null) {
@@ -6968,7 +4283,7 @@ public abstract class ZombieManager extends GameRuntimeBase {
      * true only when a shot actually fired (otherwise the scheduler retries
      * shortly instead of waiting the full interval).
      */
-    private boolean guardianLaserPulse(final LivingEntity guardian) {
+    public boolean guardianLaserPulse(final LivingEntity guardian) {
         final Location from = guardian.getLocation();
         final World world = from.getWorld();
         if (world == null || session == null) {
@@ -7200,9 +4515,9 @@ public abstract class ZombieManager extends GameRuntimeBase {
             internalDamageVictims.clear();
             pendingArmorBypass.clear();
             actionBarUntil.clear();
-            slimeNextAttackAt.clear();
-            chainLineageRoot.clear();
-            chainLineageSpawned.clear();
+            cubeOperations.slimeNextAttackAt().clear();
+            cubeOperations.chainLineageRoot().clear();
+            cubeOperations.chainLineageSpawned().clear();
             giantNextAttackAt.clear();
             pigZombieBaseSpeed.clear();
             spawnWaveContext.clear();
@@ -7372,7 +4687,7 @@ public abstract class ZombieManager extends GameRuntimeBase {
         ufoOperations.startUfoOpeningAnimation(roundNumber);
     }
 
-    private void tickUfoDropStates() {
+    public void tickUfoDropStates() {
         ufoOperations.tickUfoDropStates();
     }
 
@@ -7384,7 +4699,7 @@ public abstract class ZombieManager extends GameRuntimeBase {
         ufoOperations.clearUfoDropState(entity);
     }
 
-    private void tickUfoVisuals() {
+    public void tickUfoVisuals() {
         ufoOperations.tickUfoVisuals();
     }
 
@@ -7439,5 +4754,244 @@ public abstract class ZombieManager extends GameRuntimeBase {
         void tickWorldEnderWarning(long now);
 
         void onWorldEnderSlain();
+    }
+
+    /** Install the R4-03b ranged/special-mob service once from the GameManager constructor. */
+    protected void installRangedService(final RangedOperations ranged) {
+        if (ranged == null) {
+            throw new NullPointerException("ranged operations");
+        }
+        this.rangedOperations = ranged;
+    }
+
+    // ---- live host wrappers used by ZombieRangedService (one-line super / live view)
+    public WindowRuntime nearestWindowTo(final Location loc, final double radius) {
+        return super.nearestWindowTo(loc, radius);
+    }
+
+    public boolean isInteriorSide(final WindowRuntime runtime, final Location loc) {
+        return super.isInteriorSide(runtime, loc);
+    }
+
+    public Player nearestAlivePlayer(final Location from) {
+        return super.nearestAlivePlayer(from);
+    }
+
+    public void playWorldSound(final Location location, final Sound sound, final float volume, final float pitch) {
+        super.playWorldSound(location, sound, volume, pitch);
+    }
+
+    public void removeSpawnWaveContext(final UUID id) {
+        spawnWaveContext.remove(id);
+    }
+
+    public int rainbowArmorFrame() {
+        return rainbowArmorFrame;
+    }
+
+    public NamespacedKey zombieKey() {
+        return zombieKey;
+    }
+
+    public Set<UUID> megaChainCubes() {
+        return cubeOperations.megaChainCubes();
+    }
+
+    public NamespacedKey blazeFireballKey() {
+        return blazeFireballKey;
+    }
+
+    public Map<UUID, Long> blazeBurnAttributedUntil() {
+        return blazeBurnAttributedUntil;
+    }
+
+    // ---- old ranged/special method names -> ZombieRangedService
+    public boolean isManagedMobProjectile(final Projectile projectile) {
+        return rangedOperations.isManagedMobProjectile(projectile);
+    }
+
+    private String blazeGroundFireKillerNear(final Player player) {
+        return rangedOperations.blazeGroundFireKillerNear(player);
+    }
+
+    protected void cancelMobRangedAttacks() {
+        rangedOperations.cancelMobRangedAttacks();
+    }
+
+    private void clearMobRangedState(final UUID id, final ZombieKind kind) {
+        rangedOperations.clearMobRangedState(id, kind);
+    }
+
+    public void clearRainbowVolleyState(final UUID id) {
+        rangedOperations.clearRainbowVolleyState(id);
+    }
+
+    private int damagePlayersAround(final Location center, final java.util.function.DoubleUnaryOperator damageAt, final Entity damager) {
+        return rangedOperations.damagePlayersAround(center, damageAt, damager);
+    }
+
+    private int damagePlayersAround(final Location center, final java.util.function.DoubleUnaryOperator damageAt, final Entity damager, final boolean resetHurtCooldown) {
+        return rangedOperations.damagePlayersAround(center, damageAt, damager, resetHurtCooldown);
+    }
+
+    private void detonateBlazeFireball(final Fireball fireball) {
+        rangedOperations.detonateBlazeFireball(fireball);
+    }
+
+    public void handleMobProjectileAttack(final EntityDamageByEntityEvent event, final Projectile projectile) {
+        rangedOperations.handleMobProjectileAttack(event, projectile);
+    }
+
+    public void handleMobProjectileHit(final Projectile projectile) {
+        rangedOperations.handleMobProjectileHit(projectile);
+    }
+
+    public boolean isCustomBowMob(final Entity entity) {
+        return rangedOperations.isCustomBowMob(entity);
+    }
+
+    public boolean isInBlazeGroundFire(final Player player) {
+        return rangedOperations.isInBlazeGroundFire(player);
+    }
+
+    public boolean isInsideBlazeGroundFire(final Entity entity) {
+        return rangedOperations.isInsideBlazeGroundFire(entity);
+    }
+
+    private boolean isOutsideWindow(final Location where) {
+        return rangedOperations.isOutsideWindow(where);
+    }
+
+    protected void maintainRangedVolley(final TrackedZombie tracked, final LivingEntity entity, final long now) {
+        rangedOperations.maintainRangedVolley(tracked, entity, now);
+    }
+
+    private Player nearestVolleyTarget(final LivingEntity shooter, final double maxDistance) {
+        return rangedOperations.nearestVolleyTarget(shooter, maxDistance);
+    }
+
+    public boolean shouldCancelVanillaBlazeProjectile(final Projectile projectile) {
+        return rangedOperations.shouldCancelVanillaBlazeProjectile(projectile);
+    }
+
+    protected void tickSpecialMobs(final long now) {
+        rangedOperations.tickSpecialMobs(now);
+    }
+
+    /** Operations that ZombieManager calls on the focused ranged/special-mob service. */
+    public interface RangedOperations {
+        boolean isManagedMobProjectile(Projectile projectile);
+
+        String blazeGroundFireKillerNear(final Player player);
+
+        void cancelMobRangedAttacks();
+
+        void clearMobRangedState(final UUID id, final ZombieKind kind);
+
+        void clearRainbowVolleyState(final UUID id);
+
+        int damagePlayersAround(final Location center, final java.util.function.DoubleUnaryOperator damageAt, final Entity damager);
+
+        int damagePlayersAround(final Location center, final java.util.function.DoubleUnaryOperator damageAt, final Entity damager, final boolean resetHurtCooldown);
+
+        void detonateBlazeFireball(final Fireball fireball);
+
+        void handleMobProjectileAttack(final EntityDamageByEntityEvent event, final Projectile projectile);
+
+        void handleMobProjectileHit(final Projectile projectile);
+
+        boolean isCustomBowMob(final Entity entity);
+
+        boolean isInBlazeGroundFire(final Player player);
+
+        boolean isInsideBlazeGroundFire(final Entity entity);
+
+        boolean isOutsideWindow(final Location where);
+
+        void maintainRangedVolley(final TrackedZombie tracked, final LivingEntity entity, final long now);
+
+        Player nearestVolleyTarget(final LivingEntity shooter, final double maxDistance);
+
+        boolean shouldCancelVanillaBlazeProjectile(final Projectile projectile);
+
+        void tickSpecialMobs(final long now);
+
+        void scheduleFirstVolley(final UUID id, final ZombieKind kind);
+
+        void clearSpecialMobNextAt();
+    }
+
+    /** Install the R4-03b cube/slime service once from the GameManager constructor. */
+    protected void installCubeService(final CubeOperations cube) {
+        if (cube == null) {
+            throw new NullPointerException("cube operations");
+        }
+        this.cubeOperations = cube;
+    }
+
+    // ---- old cube/slime method names -> ZombieCubeService
+    protected void growCube(final TrackedZombie tracked, final LivingEntity entity, final long now) {
+        cubeOperations.growCube(tracked, entity, now);
+    }
+
+    public void handleSlimeSplit(final SlimeSplitEvent event) {
+        cubeOperations.handleSlimeSplit(event);
+    }
+
+    private Location pickCubeSpawnLocation(final ZombieKind kind, final Location preferred, final List<SpawnPointDefinition> points, final int index) {
+        return cubeOperations.pickCubeSpawnLocation(kind, preferred, points, index);
+    }
+
+    private Location pickMegaCubeSpawnLocation(final ZombieKind kind, final Location streetPreferred, final List<SpawnPointDefinition> points, final int index) {
+        return cubeOperations.pickMegaCubeSpawnLocation(kind, streetPreferred, points, index);
+    }
+
+    private void spawnMoltenSplit(final ZombieKind kind, final LivingEntity dead) {
+        cubeOperations.spawnMoltenSplit(kind, dead);
+    }
+
+    protected void spawnWormVariant(final ZombieKind kind, final LivingEntity dead) {
+        cubeOperations.spawnWormVariant(kind, dead);
+    }
+
+    protected void splitCubeOnDeath(final ZombieKind kind, final LivingEntity dead) {
+        cubeOperations.splitCubeOnDeath(kind, dead);
+    }
+
+    protected void tickSlimeWalking() {
+        cubeOperations.tickSlimeWalking();
+    }
+
+    /** Operations that ZombieManager calls on the focused cube/slime service. */
+    public interface CubeOperations {
+        void growCube(final TrackedZombie tracked, final LivingEntity entity, final long now);
+
+        void handleSlimeSplit(final SlimeSplitEvent event);
+
+        Location pickCubeSpawnLocation(final ZombieKind kind, final Location preferred, final List<SpawnPointDefinition> points, final int index);
+
+        Location pickMegaCubeSpawnLocation(final ZombieKind kind, final Location streetPreferred, final List<SpawnPointDefinition> points, final int index);
+
+        void spawnMoltenSplit(final ZombieKind kind, final LivingEntity dead);
+
+        void spawnWormVariant(final ZombieKind kind, final LivingEntity dead);
+
+        void splitCubeOnDeath(final ZombieKind kind, final LivingEntity dead);
+
+        void tickSlimeWalking();
+
+        Map<UUID, Long> cubeNextGrowAt();
+
+        Map<UUID, Integer> cubeGrowAttempts();
+
+        Set<UUID> megaChainCubes();
+
+        Set<UUID> fixedMagmaCubes();
+
+        Map<UUID, Long> slimeNextAttackAt();
+
+        Map<UUID, UUID> chainLineageRoot();
+
+        Map<UUID, Integer> chainLineageSpawned();
     }
 }

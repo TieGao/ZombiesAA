@@ -131,6 +131,8 @@ import io.github.zombiesaa.runtime.weapon.WeaponFxService;
 import io.github.zombiesaa.runtime.weapon.WeaponHost;
 import io.github.zombiesaa.runtime.weapon.WeaponSkillService;
 import io.github.zombiesaa.runtime.zombie.ZombieBossService;
+import io.github.zombiesaa.runtime.zombie.ZombieCubeService;
+import io.github.zombiesaa.runtime.zombie.ZombieRangedService;
 import io.github.zombiesaa.runtime.zombie.ZombieUfoService;
 import io.github.zombiesaa.zombie.ZombieManager;
 import static io.github.zombiesaa.hud.HudManager.lockHunger;
@@ -208,6 +210,8 @@ public final class GameManager extends ZombieManager implements AdminDebugHost, 
         this.weaponSkillService = new WeaponSkillService(this, weaponFxService);
         this.weaponCombatService = new WeaponCombatService(this, weaponFxService, weaponSkillService);
         installZombieServices(new ZombieUfoService(this), new ZombieBossService(this));
+        installRangedService(new ZombieRangedService(this));
+        installCubeService(new ZombieCubeService(this));
         this.adminDebugService = new AdminDebugService(this);
         this.settingsMenu = new GameSettingsMenu(this, plugin);
         this.loadoutProtection = new LoadoutProtectionListener(this, weaponItems, skillItems, settingsMenu);
@@ -2362,7 +2366,7 @@ public final class GameManager extends ZombieManager implements AdminDebugHost, 
         final double bypass = Math.min(base, Math.max(0.0, pendingArmorBypass.getOrDefault(victimId, 0.0)));
         final ZombieKind kind = tracked.kind();
         final boolean magmaChain = kind == ZombieKind.MEGA_MAGMA
-                || (kind == ZombieKind.MAGMA_BLOB && megaChainCubes.contains(victimId));
+                || (kind == ZombieKind.MAGMA_BLOB && megaChainCubes().contains(victimId));
         if (magmaChain) {
             if (!CubeMobCompat.isCube(living)) {
                 return;
