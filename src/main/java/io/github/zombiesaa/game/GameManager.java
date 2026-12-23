@@ -130,6 +130,8 @@ import io.github.zombiesaa.runtime.weapon.WeaponCombatService;
 import io.github.zombiesaa.runtime.weapon.WeaponFxService;
 import io.github.zombiesaa.runtime.weapon.WeaponHost;
 import io.github.zombiesaa.runtime.weapon.WeaponSkillService;
+import io.github.zombiesaa.runtime.zombie.ZombieBossService;
+import io.github.zombiesaa.runtime.zombie.ZombieUfoService;
 import io.github.zombiesaa.zombie.ZombieManager;
 import static io.github.zombiesaa.hud.HudManager.lockHunger;
 
@@ -205,6 +207,7 @@ public final class GameManager extends ZombieManager implements AdminDebugHost, 
         this.weaponFxService = new WeaponFxService(this);
         this.weaponSkillService = new WeaponSkillService(this, weaponFxService);
         this.weaponCombatService = new WeaponCombatService(this, weaponFxService, weaponSkillService);
+        installZombieServices(new ZombieUfoService(this), new ZombieBossService(this));
         this.adminDebugService = new AdminDebugService(this);
         this.settingsMenu = new GameSettingsMenu(this, plugin);
         this.loadoutProtection = new LoadoutProtectionListener(this, weaponItems, skillItems, settingsMenu);
