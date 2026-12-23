@@ -48,6 +48,11 @@ public final class MapServiceSelfTest {
     private static final String MR = "io.github.zombiesaa.map.MapRuntime";
     private static final String MS = "io.github.zombiesaa.runtime.map.MapService";
     private static final String MH = "io.github.zombiesaa.runtime.map.MapHost";
+    private static final String MI = "io.github.zombiesaa.runtime.map.MapInteractionService";
+    private static final String WSVC = "io.github.zombiesaa.runtime.map.WindowService";
+    private static final String DSERV = "io.github.zombiesaa.runtime.map.DoorService";
+    private static final String CDISP = "io.github.zombiesaa.runtime.map.ComponentDisplayService";
+    private static final String MSTATE = "io.github.zombiesaa.runtime.map.MapServiceState";
 
     private MapServiceSelfTest() {
     }
@@ -129,6 +134,44 @@ public final class MapServiceSelfTest {
             names.add(method.getName());
         }
         return names;
+    }
+
+    private static Set<String> instanceFieldNames(final Class<?> type) {
+        final Set<String> names = new LinkedHashSet<>();
+        for (final Field field : type.getDeclaredFields()) {
+            if (!Modifier.isStatic(field.getModifiers())) {
+                names.add(field.getName());
+            }
+        }
+        return names;
+    }
+
+    private static Set<String> staticFieldNames(final Class<?> type) {
+        final Set<String> names = new LinkedHashSet<>();
+        for (final Field field : type.getDeclaredFields()) {
+            if (Modifier.isStatic(field.getModifiers())) {
+                names.add(field.getName());
+            }
+        }
+        return names;
+    }
+
+    private static Set<String> publicMethodNames(final Class<?> type) {
+        final Set<String> names = new LinkedHashSet<>();
+        for (final Method method : type.getDeclaredMethods()) {
+            if (Modifier.isPublic(method.getModifiers()) && !method.isSynthetic()) {
+                names.add(method.getName());
+            }
+        }
+        return names;
+    }
+
+    private static Class<?> fieldType(final Class<?> type, final String name) {
+        try {
+            return type.getDeclaredField(name).getType();
+        } catch (final NoSuchFieldException ex) {
+            throw new AssertionError("FAIL: missing field " + type.getSimpleName() + "." + name);
+        }
     }
 
     // ------------------------------------------------- 1. inheritance chain / utility
@@ -243,82 +286,281 @@ public final class MapServiceSelfTest {
     // ------------------------------------------------- 2. service owns the map state
 
     private static void testServiceStateOwnership() {
-        final Class<?> service = load(MS);
+        final Class<?> facade = load(MS);
         final Class<?> host = load(MH);
         final Class<?> base = load(GRB);
         final Class<?> gm = load(GM);
         final Class<?> mapRuntime = load(MR);
+        final Class<?> interaction = load(MI);
+        final Class<?> window = load(WSVC);
+        final Class<?> door = load(DSERV);
+        final Class<?> component = load(CDISP);
+        final Class<?> state = load(MSTATE);
+        final Class<?>[] services = {interaction, window, door, component};
+        final String[] serviceNames = {"MapInteractionService", "WindowService", "DoorService", "ComponentDisplayService"};
 
-        // Exactly host + the 10 former MapRuntime instance fields; nothing else is stored.
-        final Set<String> instanceFields = new LinkedHashSet<>();
-        final Set<String> staticFields = new LinkedHashSet<>();
-        for (final Field field : service.getDeclaredFields()) {
-            if (Modifier.isStatic(field.getModifiers())) {
-                staticFields.add(field.getName());
-            } else {
-                instanceFields.add(field.getName());
-                check(Modifier.isPrivate(field.getModifiers()), "MapService field is private: " + field.getName());
-            }
+        // --- R4-02b: four focused plain final services (not subclasses, not listeners) ----------
+        for (int i = 0; i < services.length; i++) {
+            check(Modifier.isFinal(services[i].getModifiers()), serviceNames[i] + " is final");
+            eq(Object.class, services[i].getSuperclass(), serviceNames[i] + " extends Object (a focused service, not a base class)");
+            check(!org.bukkit.event.Listener.class.isAssignableFrom(services[i]), serviceNames[i] + " is not a Bukkit listener");
+            check(!base.isAssignableFrom(services[i]), serviceNames[i] + " is not a GameRuntimeBase subclass");
+            check(!facade.isAssignableFrom(services[i]), serviceNames[i] + " is not a subclass of the facade");
+            eq(1, services[i].getDeclaredConstructors().length, serviceNames[i] + " has exactly one constructor");
         }
-        eq(new LinkedHashSet<>(Arrays.asList(
-                        "host", "componentLabelTexts", "componentLabelPriceComponents",
-                        "interactionHintTargets", "interactionHintSession", "componentLabelPriceStands",
-                        "floatingShopDisplayComponents", "doorPriceHolograms", "doorHologramLanguages",
-                        "windowRepairStates", "windowRepairSession")),
-                instanceFields,
-                "MapService owns exactly host + the 10 former MapRuntime instance fields");
-        eq(new LinkedHashSet<>(Arrays.asList("ARMOR_DISPLAY_YAW", "ARMOR_LABEL_LIFT", "LUCKY_LABEL_LIFT")),
-                staticFields, "MapService static fields are only the 3 immutable constants moved from MapRuntime");
-        for (final Field field : service.getDeclaredFields()) {
-            if (Modifier.isStatic(field.getModifiers())) {
-                check(Modifier.isFinal(field.getModifiers()), "MapService static field is final: " + field.getName());
-                check(!java.util.Collection.class.isAssignableFrom(field.getType())
-                                && !java.util.Map.class.isAssignableFrom(field.getType()),
-                        "MapService static field is not a collection: " + field.getName());
-            }
-        }
+
+        // --- MapServiceState: the single owner of exactly the 10 former MapRuntime instance fields
+        final Set<String> stateFieldNames = new LinkedHashSet<>(Arrays.asList(
+                "componentLabelTexts", "componentLabelPriceComponents", "interactionHintTargets",
+                "interactionHintSession", "componentLabelPriceStands", "floatingShopDisplayComponents",
+                "doorPriceHolograms", "doorHologramLanguages", "windowRepairStates", "windowRepairSession"));
+        eq(stateFieldNames, instanceFieldNames(state), "MapServiceState owns exactly the 10 former MapRuntime instance fields");
+        eq(0, staticFieldNames(state).size(), "MapServiceState has no static fields");
+        check(Modifier.isFinal(state.getModifiers()), "MapServiceState is final");
+        check(!Modifier.isPublic(state.getModifiers()), "MapServiceState is package-private (internal shared owner)");
+        eq(1, state.getDeclaredConstructors().length, "MapServiceState has exactly one constructor");
         try {
-            final Field f = service.getDeclaredField("host");
-            eq(host, f.getType(), "MapService.host has type MapHost");
-            check(Modifier.isFinal(f.getModifiers()), "MapService.host is final");
-            eq(java.util.Map.class, service.getDeclaredField("componentLabelTexts").getType(), "componentLabelTexts is a Map");
-            eq(java.util.Map.class, service.getDeclaredField("interactionHintTargets").getType(), "interactionHintTargets is a Map");
-            eq(java.util.Map.class, service.getDeclaredField("componentLabelPriceStands").getType(), "componentLabelPriceStands is a Map");
-            eq(java.util.Map.class, service.getDeclaredField("floatingShopDisplayComponents").getType(), "floatingShopDisplayComponents is a Map");
-            eq(java.util.Map.class, service.getDeclaredField("doorPriceHolograms").getType(), "doorPriceHolograms is a Map");
-            eq(java.util.Map.class, service.getDeclaredField("doorHologramLanguages").getType(), "doorHologramLanguages is a Map");
-            eq(java.util.Map.class, service.getDeclaredField("windowRepairStates").getType(), "windowRepairStates is a Map");
-            eq(io.github.zombiesaa.game.GameSession.class, service.getDeclaredField("interactionHintSession").getType(),
+            eq(java.util.Map.class, state.getDeclaredField("componentLabelTexts").getType(), "componentLabelTexts is a Map");
+            eq(java.util.Map.class, state.getDeclaredField("componentLabelPriceComponents").getType(), "componentLabelPriceComponents is a Map");
+            eq(java.util.Map.class, state.getDeclaredField("interactionHintTargets").getType(), "interactionHintTargets is a Map");
+            eq(java.util.Map.class, state.getDeclaredField("componentLabelPriceStands").getType(), "componentLabelPriceStands is a Map");
+            eq(java.util.Map.class, state.getDeclaredField("floatingShopDisplayComponents").getType(), "floatingShopDisplayComponents is a Map");
+            eq(java.util.Map.class, state.getDeclaredField("doorPriceHolograms").getType(), "doorPriceHolograms is a Map");
+            eq(java.util.Map.class, state.getDeclaredField("doorHologramLanguages").getType(), "doorHologramLanguages is a Map");
+            eq(java.util.Map.class, state.getDeclaredField("windowRepairStates").getType(), "windowRepairStates is a Map");
+            eq(io.github.zombiesaa.game.GameSession.class, state.getDeclaredField("interactionHintSession").getType(),
                     "interactionHintSession is a GameSession marker");
-            eq(io.github.zombiesaa.game.GameSession.class, service.getDeclaredField("windowRepairSession").getType(),
+            eq(io.github.zombiesaa.game.GameSession.class, state.getDeclaredField("windowRepairSession").getType(),
                     "windowRepairSession is a GameSession marker");
         } catch (final NoSuchFieldException ex) {
-            throw new AssertionError("FAIL: missing MapService field: " + ex);
+            throw new AssertionError("FAIL: missing MapServiceState field: " + ex);
         }
         eq(0, mapRuntime.getDeclaredFields().length, "MapRuntime utility holds zero fields (no state copy left behind)");
 
-        final Constructor<?>[] ctors = service.getDeclaredConstructors();
-        eq(1, ctors.length, "MapService has exactly one constructor");
-        eq(1, ctors[0].getParameterCount(), "MapService constructor takes one parameter");
-        eq(host, ctors[0].getParameterTypes()[0], "MapService(MapHost) constructor");
-        check(Modifier.isPublic(ctors[0].getModifiers()), "MapService(MapHost) is public");
-        boolean npe = false;
+        // --- facade: only the shared state + the four services; no direct state fields
+        eq(new LinkedHashSet<>(Arrays.asList("state", "interactionService", "windowService", "doorService", "componentDisplayService")),
+                instanceFieldNames(facade),
+                "MapService facade declares exactly state + the 4 focused services");
+        eq(0, staticFieldNames(facade).size(), "MapService facade has no static fields");
         try {
-            ctors[0].newInstance((Object) null);
-        } catch (final ReflectiveOperationException ex) {
-            npe = ex.getCause() instanceof NullPointerException;
+            eq(state, facade.getDeclaredField("state").getType(), "MapService.state has type MapServiceState");
+            eq(interaction, facade.getDeclaredField("interactionService").getType(), "MapService.interactionService has type MapInteractionService");
+            eq(window, facade.getDeclaredField("windowService").getType(), "MapService.windowService has type WindowService");
+            eq(door, facade.getDeclaredField("doorService").getType(), "MapService.doorService has type DoorService");
+            eq(component, facade.getDeclaredField("componentDisplayService").getType(),
+                    "MapService.componentDisplayService has type ComponentDisplayService");
+            for (final Field field : facade.getDeclaredFields()) {
+                check(Modifier.isPrivate(field.getModifiers()) && Modifier.isFinal(field.getModifiers()),
+                        "facade field is private final: " + field.getName());
+            }
+        } catch (final NoSuchFieldException ex) {
+            throw new AssertionError("FAIL: missing MapService facade field: " + ex);
         }
-        check(npe, "MapService rejects a null host with NullPointerException");
 
-        // Forwarders on GameRuntimeBase: exact signatures + one-line delegation to the one service.
+        // --- each service: host + the same state (+ explicit collaborators) only; no copied state fields
+        eq(new LinkedHashSet<>(Arrays.asList("host", "state")), instanceFieldNames(interaction),
+                "MapInteractionService holds only host + state");
+        eq(new LinkedHashSet<>(Arrays.asList("host", "state", "interactionService")), instanceFieldNames(window),
+                "WindowService holds only host + state + interactionService collaborator");
+        eq(new LinkedHashSet<>(Arrays.asList("host", "state", "interactionService")), instanceFieldNames(door),
+                "DoorService holds only host + state + interactionService collaborator");
+        eq(new LinkedHashSet<>(Arrays.asList("host", "state", "doorService")), instanceFieldNames(component),
+                "ComponentDisplayService holds only host + state + doorService collaborator");
+        for (final Class<?> serviceClass : services) {
+            for (final Field field : serviceClass.getDeclaredFields()) {
+                check(Modifier.isPrivate(field.getModifiers()) && Modifier.isFinal(field.getModifiers()),
+                        serviceClass.getSimpleName() + " field is private final: " + field.getName());
+            }
+            eq(host, fieldType(serviceClass, "host"), serviceClass.getSimpleName() + ".host type is MapHost");
+            eq(state, fieldType(serviceClass, "state"), serviceClass.getSimpleName() + ".state type is MapServiceState");
+            for (final String owned : stateFieldNames) {
+                boolean declared = false;
+                try {
+                    serviceClass.getDeclaredField(owned);
+                    declared = true;
+                } catch (final NoSuchFieldException ignored) {
+                    // expected: no state field copies in the focused services
+                }
+                check(!declared, serviceClass.getSimpleName() + " does not hold a copy of state field " + owned);
+            }
+        }
+        eq(interaction, fieldType(window, "interactionService"),
+                "WindowService.interactionService type is MapInteractionService");
+        eq(interaction, fieldType(door, "interactionService"),
+                "DoorService.interactionService type is MapInteractionService");
+        eq(door, fieldType(component, "doorService"),
+                "ComponentDisplayService.doorService type is DoorService");
+        eq(0, staticFieldNames(interaction).size(), "MapInteractionService has no static fields");
+        eq(0, staticFieldNames(window).size(), "WindowService has no static fields");
+        eq(0, staticFieldNames(door).size(), "DoorService has no static fields");
+        eq(new LinkedHashSet<>(Arrays.asList("ARMOR_DISPLAY_YAW", "ARMOR_LABEL_LIFT", "LUCKY_LABEL_LIFT")),
+                staticFieldNames(component),
+                "ComponentDisplayService owns the 3 immutable layout constants moved from MapRuntime");
+        for (final Field field : component.getDeclaredFields()) {
+            if (Modifier.isStatic(field.getModifiers())) {
+                check(Modifier.isFinal(field.getModifiers()), "ComponentDisplayService static field is final: " + field.getName());
+                check(!java.util.Collection.class.isAssignableFrom(field.getType())
+                                && !java.util.Map.class.isAssignableFrom(field.getType()),
+                        "ComponentDisplayService static field is not a collection: " + field.getName());
+            }
+        }
+
+        // --- constructors: exact parameter lists (host, shared state, explicit collaborators)
+        try {
+            check(Modifier.isPublic(interaction.getDeclaredConstructor(host, state).getModifiers()),
+                    "MapInteractionService(MapHost, MapServiceState) is public");
+            check(Modifier.isPublic(window.getDeclaredConstructor(host, state, interaction).getModifiers()),
+                    "WindowService(MapHost, MapServiceState, MapInteractionService) is public");
+            check(Modifier.isPublic(door.getDeclaredConstructor(host, state, interaction).getModifiers()),
+                    "DoorService(MapHost, MapServiceState, MapInteractionService) is public");
+            check(Modifier.isPublic(component.getDeclaredConstructor(host, state, door).getModifiers()),
+                    "ComponentDisplayService(MapHost, MapServiceState, DoorService) is public");
+            final Constructor<?> facadeCtor = facade.getDeclaredConstructor(host);
+            check(Modifier.isPublic(facadeCtor.getModifiers()), "MapService(MapHost) is public");
+            eq(1, facade.getDeclaredConstructors().length, "MapService has exactly one constructor");
+            boolean npe = false;
+            try {
+                facadeCtor.newInstance((Object) null);
+            } catch (final ReflectiveOperationException ex) {
+                npe = ex.getCause() instanceof NullPointerException;
+            }
+            check(npe, "MapService rejects a null host with NullPointerException");
+        } catch (final NoSuchMethodException ex) {
+            throw new AssertionError("FAIL: missing expected map-service constructor: " + ex);
+        }
+
+        // --- responsibility ownership: each former MapService behaviour lives on one focused service
+        eq(new LinkedHashSet<>(Arrays.asList("restoreBlocks", "setSessionBlock", "restoreSessionBlocks",
+                        "hasInteractionHint", "tickInteractionHints", "floatingShopLookingAt", "cleanupArenaDecor")),
+                publicMethodNames(interaction), "MapInteractionService public responsibilities");
+        eq(new LinkedHashSet<>(Arrays.asList("nearestWindowTo", "isInteriorSide", "interiorWindowSpot",
+                        "breakWindowBoardAt", "initWindowRuntimes", "handleWindowClick", "tickSneakRepairs", "windowUnderAttack")),
+                publicMethodNames(window), "WindowService public responsibilities");
+        eq(new LinkedHashSet<>(Arrays.asList("handleDoorClick", "spawnAreaOf", "isSpawnAreaActive",
+                        "doorForInteraction", "doorNear", "spawnDoorHolograms", "clearDoorHolograms",
+                        "removeDoorHologram", "restoreDoorBlocks")),
+                publicMethodNames(door), "DoorService public responsibilities");
+        eq(new LinkedHashSet<>(Arrays.asList("spawnComponentDisplays", "clearComponentDisplays",
+                        "isComponentDisplayEntity", "armorShopForEntity", "floatingShopForEntity",
+                        "applyArmorSet", "updateArmorDisplays", "updateComponentLabelVisibility")),
+                publicMethodNames(component), "ComponentDisplayService public responsibilities");
+        final Set<String> facadeExpected = new LinkedHashSet<>(Arrays.asList(
+                "nearestWindowTo", "isInteriorSide", "interiorWindowSpot", "breakWindowBoardAt", "initWindowRuntimes",
+                "tickSneakRepairs", "handleDoorClick", "spawnAreaOf", "isSpawnAreaActive", "doorForInteraction",
+                "spawnDoorHolograms", "clearDoorHolograms", "restoreDoorBlocks", "restoreBlocks", "setSessionBlock",
+                "restoreSessionBlocks", "cleanupArenaDecor", "tickInteractionHints", "floatingShopLookingAt",
+                "hasInteractionHint", "spawnComponentDisplays", "clearComponentDisplays", "isComponentDisplayEntity",
+                "armorShopForEntity", "floatingShopForEntity", "updateArmorDisplays", "updateComponentLabelVisibility"));
+        eq(facadeExpected, publicMethodNames(facade), "MapService facade exposes exactly the 27 old entry points");
+
+        // --- source files, line counts and thin-facade assertions
         final Path root = sourceRoot();
         final String baseSource = readSource(root.resolve("game").resolve("GameRuntimeBase.java"));
-        final String serviceSource = readSource(root.resolve("runtime").resolve("map").resolve("MapService.java"));
         final String hostSource = readSource(root.resolve("runtime").resolve("map").resolve("MapHost.java"));
         final String gmSource = readSource(root.resolve("game").resolve("GameManager.java"));
         final String zmSource = readSource(root.resolve("zombie").resolve("ZombieManager.java"));
         final String mrSource = readSource(root.resolve("map").resolve("MapRuntime.java"));
+        final String facadeSource = readSource(root.resolve("runtime").resolve("map").resolve("MapService.java"));
+        final String stateSource = readSource(root.resolve("runtime").resolve("map").resolve("MapServiceState.java"));
+        final String interactionSource = readSource(root.resolve("runtime").resolve("map").resolve("MapInteractionService.java"));
+        final String windowSource = readSource(root.resolve("runtime").resolve("map").resolve("WindowService.java"));
+        final String doorSource = readSource(root.resolve("runtime").resolve("map").resolve("DoorService.java"));
+        final String componentSource = readSource(root.resolve("runtime").resolve("map").resolve("ComponentDisplayService.java"));
 
+        final int facadeLines = facadeSource.split("\n").length;
+        final int interactionLines = interactionSource.split("\n").length;
+        final int windowLines = windowSource.split("\n").length;
+        final int doorLines = doorSource.split("\n").length;
+        final int componentLines = componentSource.split("\n").length;
+        check(facadeLines <= 250, "MapService facade is thin (" + facadeLines + " lines <= 250)");
+        check(interactionLines < 1000, "MapInteractionService is well below 2000 lines (" + interactionLines + ")");
+        check(windowLines < 1000, "WindowService is well below 2000 lines (" + windowLines + ")");
+        check(doorLines < 1000, "DoorService is well below 2000 lines (" + doorLines + ")");
+        check(componentLines < 1000, "ComponentDisplayService is well below 2000 lines (" + componentLines + ")");
+        check(stateSource.split("\n").length <= 120, "MapServiceState is a small state-only owner");
+        check(facadeSource.contains("private final MapServiceState state = new MapServiceState();"),
+                "facade creates the single MapServiceState");
+        check(facadeSource.contains("this.interactionService = new MapInteractionService(host, state);")
+                        && facadeSource.contains("this.windowService = new WindowService(host, state, interactionService);")
+                        && facadeSource.contains("this.doorService = new DoorService(host, state, interactionService);")
+                        && facadeSource.contains("this.componentDisplayService = new ComponentDisplayService(host, state, doorService);"),
+                "facade wires the four services in dependency order with the shared state");
+        eq(5, countOccurrences(facadeSource, "new ") - countOccurrences(facadeSource, "new NullPointerException("),
+                "facade contains only the 5 construction expressions (state + 4 services)");
+        eq(1, countOccurrences(facadeSource, "new NullPointerException(\"host\")"),
+                "facade only creates the NPE for its host null check");
+        check(!facadeSource.contains("Bukkit.") && !facadeSource.contains("Component.") && !facadeSource.contains("getBlockAt(")
+                        && !facadeSource.contains(" for (") && !facadeSource.contains(" while ("),
+                "facade contains no Bukkit/Adventure logic or loops");
+        eq(1, countOccurrences(facadeSource, "if ("), "facade's only if is the host null check");
+        check(!facadeSource.contains("static "), "facade has no static members");
+
+        final String[][] facadeMap = {
+                {"nearestWindowTo", "windowService"}, {"isInteriorSide", "windowService"}, {"interiorWindowSpot", "windowService"},
+                {"breakWindowBoardAt", "windowService"}, {"initWindowRuntimes", "windowService"}, {"tickSneakRepairs", "windowService"},
+                {"handleDoorClick", "doorService"}, {"spawnAreaOf", "doorService"}, {"isSpawnAreaActive", "doorService"},
+                {"doorForInteraction", "doorService"}, {"spawnDoorHolograms", "doorService"}, {"clearDoorHolograms", "doorService"},
+                {"restoreDoorBlocks", "doorService"}, {"restoreBlocks", "interactionService"}, {"setSessionBlock", "interactionService"},
+                {"restoreSessionBlocks", "interactionService"}, {"cleanupArenaDecor", "interactionService"},
+                {"tickInteractionHints", "interactionService"}, {"floatingShopLookingAt", "interactionService"},
+                {"hasInteractionHint", "interactionService"}, {"spawnComponentDisplays", "componentDisplayService"},
+                {"clearComponentDisplays", "componentDisplayService"}, {"isComponentDisplayEntity", "componentDisplayService"},
+                {"armorShopForEntity", "componentDisplayService"}, {"floatingShopForEntity", "componentDisplayService"},
+                {"updateArmorDisplays", "componentDisplayService"}, {"updateComponentLabelVisibility", "componentDisplayService"}
+        };
+        for (final String[] entry : facadeMap) {
+            check(facadeSource.contains(entry[1] + "." + entry[0] + "("),
+                    "facade delegates " + entry[0] + " to " + entry[1]);
+        }
+
+        // each state field is really used by exactly its owning service; no facade/service copies are declared
+        final String[][] stateOwners = {
+                {"componentLabelTexts", "ComponentDisplayService"}, {"componentLabelPriceComponents", "ComponentDisplayService"},
+                {"componentLabelPriceStands", "ComponentDisplayService"}, {"floatingShopDisplayComponents", "ComponentDisplayService"},
+                {"interactionHintTargets", "MapInteractionService"}, {"interactionHintSession", "MapInteractionService"},
+                {"doorPriceHolograms", "DoorService"}, {"doorHologramLanguages", "DoorService"},
+                {"windowRepairStates", "WindowService"}, {"windowRepairSession", "WindowService"}
+        };
+        final String[][] namedSources = {
+                {"ComponentDisplayService", componentSource}, {"MapInteractionService", interactionSource},
+                {"DoorService", doorSource}, {"WindowService", windowSource}
+        };
+        for (final String[] entry : stateOwners) {
+            for (final String[] named : namedSources) {
+                final boolean used = named[1].contains("state." + entry[0]);
+                if (named[0].equals(entry[1])) {
+                    check(used, entry[1] + " uses its own state." + entry[0]);
+                } else {
+                    check(!used, named[0] + " does not touch " + entry[1] + "'s state." + entry[0]);
+                }
+            }
+            check(!facadeSource.contains("state." + entry[0]) && !stateSource.contains("state." + entry[0]),
+                    "facade/state source does not prefix " + entry[0]);
+        }
+
+        // explicit cross-service collaborators (no duplicated logic beyond the small exact door lookup)
+        check(windowSource.contains("interactionService.setSessionBlock("), "WindowService calls MapInteractionService.setSessionBlock");
+        check(doorSource.contains("interactionService.setSessionBlock("), "DoorService calls MapInteractionService.setSessionBlock");
+        check(doorSource.contains("ComponentDisplayService.spawnHologramLine(host, "),
+                "DoorService calls the shared ComponentDisplayService.spawnHologramLine static helper");
+        check(doorSource.contains("ComponentDisplayService.nearestParticipantLanguage(host, "),
+                "DoorService calls the shared ComponentDisplayService.nearestParticipantLanguage static helper");
+        check(componentSource.contains("doorService.updateDoorHologramTexts("),
+                "ComponentDisplayService refreshes door prices through DoorService.updateDoorHologramTexts");
+        check(componentSource.contains("static org.bukkit.entity.ArmorStand spawnHologramLine(final MapHost host, final Location location,"),
+                "shared hologram line spawner is a package-private static helper taking the host");
+        check(componentSource.contains("static String nearestParticipantLanguage(final MapHost host, final Location at) {"),
+                "shared participant-language helper is a package-private static taking the host");
+        check(doorSource.contains("void updateDoorHologramTexts()"), "updateDoorHologramTexts is package-private for the display service");
+        check(!interactionSource.contains("doorForInteraction("),
+                "MapInteractionService has no DoorService dependency (inline exact-block lookup in doorForBlock)");
+        check(doorSource.contains("import static io.github.zombiesaa.map.MapRuntime.doorOpenedMessage;")
+                        && doorSource.contains("import static io.github.zombiesaa.map.MapRuntime.doorOpenedTitle;"),
+                "DoorService reuses MapRuntime's door message/title helpers via static imports");
+        check(componentSource.contains("import static io.github.zombiesaa.map.MapRuntime.componentDisplayIcon;"),
+                "ComponentDisplayService reuses MapRuntime.componentDisplayIcon via a static import");
+
+        // Forwarders on GameRuntimeBase: exact signatures + one-line delegation to the facade.
         check(baseSource.contains("protected MapService mapService;"),
                 "GameRuntimeBase declares the single protected MapService mapService field");
         final Field mapServiceField;
@@ -327,15 +569,14 @@ public final class MapServiceSelfTest {
         } catch (final NoSuchFieldException ex) {
             throw new AssertionError("FAIL: GameRuntimeBase.mapService is missing");
         }
-        eq(service, mapServiceField.getType(), "GameRuntimeBase.mapService has type MapService");
+        eq(facade, mapServiceField.getType(), "GameRuntimeBase.mapService has type MapService (the facade)");
         check(Modifier.isProtected(mapServiceField.getModifiers()) && !Modifier.isStatic(mapServiceField.getModifiers()),
-                "mapService is a protected instance field (single live service)");
+                "mapService is a protected instance field (single live facade)");
         check(baseSource.contains("import io.github.zombiesaa.runtime.map.MapService;"),
                 "GameRuntimeBase imports MapService");
-        check(baseSource.contains("import io.github.zombiesaa.runtime.map.MapHost;") == false,
+        check(!baseSource.contains("import io.github.zombiesaa.runtime.map.MapHost;"),
                 "GameRuntimeBase does not depend on MapHost (only GameManager implements it)");
 
-        // {name, returnType, visibility, params...}; visibility P=protected, U=public
         final String[][] forwarders = {
                 {"nearestWindowTo", "WindowRuntime", "P", "org.bukkit.Location", "double"},
                 {"isInteriorSide", "boolean", "P", "WindowRuntime", "org.bukkit.Location"},
@@ -398,14 +639,14 @@ public final class MapServiceSelfTest {
             base.getDeclaredMethod("hasInteractionHint", UUID.class);
             baseHasHint = true;
         } catch (final NoSuchMethodException ignored) {
-            // expected: R4-02 removed the base hook; MapService owns the hint
+            // expected: R4-02 removed the base hook; MapInteractionService owns the hint
         }
         check(!baseHasHint, "GameRuntimeBase no longer declares hasInteractionHint");
-        check(serviceSource.contains("public boolean hasInteractionHint(final UUID playerId) {")
-                        && serviceSource.contains("interactionHintTargets.containsKey(playerId)"),
-                "MapService.hasInteractionHint uses its own interactionHintTargets");
+        check(interactionSource.contains("public boolean hasInteractionHint(final UUID playerId) {")
+                        && interactionSource.contains("state.interactionHintTargets.containsKey(playerId)"),
+                "MapInteractionService.hasInteractionHint uses its own interactionHintTargets");
         check(gmSource.contains("return mapService.hasInteractionHint(playerId);"),
-                "GameManager.hudInteractionHint calls MapService.hasInteractionHint");
+                "GameManager.hudInteractionHint calls MapService.hasInteractionHint (facade -> MapInteractionService)");
         check(!gmSource.contains("return hasInteractionHint(playerId);"),
                 "GameManager.hudInteractionHint no longer calls a base hasInteractionHint hook");
 
@@ -452,15 +693,25 @@ public final class MapServiceSelfTest {
         check(gmSource.contains("public Map<String, WindowRuntime> liveWindowRuntimes() {\n        return windowRuntimes;"),
                 "GameManager.liveWindowRuntimes() exposes the live mutable map only for MapService");
 
-        // MapService stores no duplicate runtime state and never constructs the runtime.
-        for (final String forbidden : new String[]{
-                "new GameManager(", "new M4Runtime(", "new MapService(", "new DebugCommands("}) {
-            check(!serviceSource.contains(forbidden), "MapService source must not contain: " + forbidden);
+        // No map service stores duplicate runtime state or ever constructs the runtime.
+        final String[] allServiceSources = {facadeSource, stateSource, interactionSource, windowSource, doorSource, componentSource};
+        for (final String source : allServiceSources) {
+            for (final String forbidden : new String[]{
+                    "new GameManager(", "new M4Runtime(", "new DebugCommands("}) {
+                check(!source.contains(forbidden), "map service source must not contain: " + forbidden);
+            }
         }
-        check(serviceSource.contains("public final class MapService {"),
-                "MapService declaration: plain final service class");
-        check(!serviceSource.contains("class MapService extends") && !serviceSource.contains("class MapService implements"),
-                "MapService extends/implements nothing (a service, not a base class)");
+        for (final String[] named : namedSources) {
+            for (final String forbidden : new String[]{"new MapService(", "new MapServiceState(", "new MapInteractionService(",
+                    "new WindowService(", "new DoorService(", "new ComponentDisplayService(", "class " + named[0] + " extends "
+                    + "", "class " + named[0] + " implements "}) {
+                check(!named[1].contains(forbidden), named[0] + " source must not contain: " + forbidden);
+            }
+        }
+        check(stateSource.contains("final class MapServiceState {"), "MapServiceState is a package-private final state owner");
+        check(!stateSource.contains("class MapServiceState extends") && !stateSource.contains("class MapServiceState implements"),
+                "MapServiceState extends/implements nothing");
+        final String allServiceSource = interactionSource + windowSource + doorSource + componentSource;
         for (final String access : new String[]{
                 "host.session()", "host.activeMap()", "host.activeWorld()", "host.plugin()",
                 "host.weaponItems()", "host.blockChanges()", "host.recordedChanges()",
@@ -469,21 +720,22 @@ public final class MapServiceSelfTest {
                 "host.refreshHud()", "host.onlineParticipants()", "host.feedback(",
                 "host.sendGoldChat(", "host.playWorldSound(", "host.zombies().isEmpty()",
                 "host.zombies().values()", "host.actionBarUntil("}) {
-            check(serviceSource.contains(access), "MapService reads live runtime via " + access);
+            check(allServiceSource.contains(access), "focused map services read live runtime via " + access);
         }
-        check(serviceSource.contains("import static io.github.zombiesaa.map.MapRuntime.doorOpenedMessage;")
-                        && serviceSource.contains("import static io.github.zombiesaa.map.MapRuntime.doorOpenedTitle;")
-                        && serviceSource.contains("import static io.github.zombiesaa.map.MapRuntime.componentDisplayIcon;"),
-                "MapService reuses MapRuntime's 3 static helpers via static imports");
         check(!hostSource.contains("setSession") && !hostSource.contains("setActiveMap")
                         && !hostSource.contains("setMaps") && !hostSource.contains("setHuds")
                         && !hostSource.contains("setWindowRuntimes"),
                 "MapHost adds no session/map/state setters (only live collection accessors)");
 
-        // Production-wide: one MapService, no MapRuntime superclass, still one manager/runtime.
+        // Production-wide: one facade/service set, no MapRuntime superclass, still one manager/runtime.
         int extendsMap = 0;
         int extendsHud = 0;
         int newMapService = 0;
+        int newInteraction = 0;
+        int newWindow = 0;
+        int newDoor = 0;
+        int newComponent = 0;
+        int newState = 0;
         int newManager = 0;
         int newM4 = 0;
         try (Stream<Path> files = Files.walk(root)) {
@@ -492,6 +744,11 @@ public final class MapServiceSelfTest {
                 extendsMap += countOccurrences(source, "extends MapRuntime");
                 extendsHud += countOccurrences(source, "extends HudManager");
                 newMapService += countOccurrences(source, "new MapService(");
+                newInteraction += countOccurrences(source, "new MapInteractionService(");
+                newWindow += countOccurrences(source, "new WindowService(");
+                newDoor += countOccurrences(source, "new DoorService(");
+                newComponent += countOccurrences(source, "new ComponentDisplayService(");
+                newState += countOccurrences(source, "new MapServiceState(");
                 newManager += countOccurrences(source, "new GameManager(");
                 newM4 += countOccurrences(source, "new M4Runtime(");
             }
@@ -501,11 +758,89 @@ public final class MapServiceSelfTest {
         eq(0, extendsMap, "no production class extends MapRuntime any more");
         eq(0, extendsHud, "no production class extends HudManager any more");
         eq(1, newMapService, "exactly one `new MapService(` call site in production (GameManager)");
+        eq(1, newInteraction, "exactly one `new MapInteractionService(` (facade)");
+        eq(1, newWindow, "exactly one `new WindowService(` (facade)");
+        eq(1, newDoor, "exactly one `new DoorService(` (facade)");
+        eq(1, newComponent, "exactly one `new ComponentDisplayService(` (facade)");
+        eq(1, newState, "exactly one `new MapServiceState(` (facade)");
         eq(1, newManager, "still exactly one `new GameManager(` call site in production");
         eq(1, newM4, "still exactly one `new M4Runtime(` call site in production");
     }
 
+
     // ------------------------------------------------- 3. pure static helpers unchanged
+
+    /**
+     * Minimal dynamic MapHost stub for the independent-construction test: every
+     * primitive returns its zero value, collections return fresh empty mutable
+     * instances, everything else null. No server/Bukkit state is read.
+     */
+    private static MapHost stubHost() {
+        return (MapHost) java.lang.reflect.Proxy.newProxyInstance(
+                MapHost.class.getClassLoader(), new Class<?>[]{MapHost.class}, (proxy, method, args) -> {
+                    final Class<?> returnType = method.getReturnType();
+                    if (returnType == boolean.class) {
+                        return false;
+                    }
+                    if (returnType == int.class) {
+                        return 0;
+                    }
+                    if (returnType == long.class) {
+                        return 0L;
+                    }
+                    if (returnType == double.class) {
+                        return 0.0;
+                    }
+                    if (java.util.Map.class.isAssignableFrom(returnType)) {
+                        return new java.util.HashMap<>();
+                    }
+                    if (java.util.List.class.isAssignableFrom(returnType)) {
+                        return new java.util.ArrayList<>();
+                    }
+                    if (java.util.Set.class.isAssignableFrom(returnType)) {
+                        return new java.util.HashSet<>();
+                    }
+                    return null;
+                });
+    }
+
+    /**
+     * Each focused service can be constructed on its own with (host, shared
+     * state, explicit collaborator) and invoked without the facade / a server.
+     */
+    private static void testFocusedServicesIndependentConstruction() {
+        final MapHost host = stubHost();
+        final MapServiceState state = new MapServiceState();
+        final MapInteractionService interaction = new MapInteractionService(host, state);
+        final WindowService window = new WindowService(host, state, interaction);
+        final DoorService door = new DoorService(host, state, interaction);
+        final ComponentDisplayService component = new ComponentDisplayService(host, state, door);
+        check(interaction != null && window != null && door != null && component != null,
+                "all four focused services construct independently with host + shared state");
+
+        final UUID id = UUID.randomUUID();
+        check(!interaction.hasInteractionHint(id), "fresh MapInteractionService has no hint target");
+        check(!interaction.hasInteractionHint(null), "hasInteractionHint(null) is false");
+        state.interactionHintTargets.put(id, "test-target");
+        check(interaction.hasInteractionHint(id),
+                "MapInteractionService reads the live shared MapServiceState.interactionHintTargets");
+        state.interactionHintTargets.clear();
+
+        // With a null-session/empty stub host these public operations are harmless no-ops.
+        window.tickSneakRepairs();
+        door.clearDoorHolograms();
+        component.clearComponentDisplays();
+        interaction.tickInteractionHints();
+        check(state.doorPriceHolograms.isEmpty() && state.doorHologramLanguages.isEmpty(),
+                "DoorService.clearDoorHolograms clears only its own shared state fields");
+        check(state.componentLabelTexts.isEmpty() && state.componentLabelPriceComponents.isEmpty()
+                        && state.componentLabelPriceStands.isEmpty() && state.floatingShopDisplayComponents.isEmpty(),
+                "ComponentDisplayService.clearComponentDisplays clears only its own shared state fields");
+        check(state.windowRepairStates.isEmpty() && state.windowRepairSession == null,
+                "WindowService.tickSneakRepairs leaves the shared repair state untouched when no session is running");
+        check(state.interactionHintTargets.isEmpty() && state.interactionHintSession == null,
+                "MapInteractionService.tickInteractionHints leaves its state untouched when no session is running");
+    }
 
     private static void testStaticHelpers() {
         final Component doorLine = MapRuntime.doorOpenedMessage("Steve", "Bumper Cars");
@@ -557,6 +892,7 @@ public final class MapServiceSelfTest {
     public static void main(final String[] args) {
         testInheritanceChain();
         testServiceStateOwnership();
+        testFocusedServicesIndependentConstruction();
         testStaticHelpers();
         System.out.println("MAP_SERVICE_SELFTEST_PASS=" + passed);
     }

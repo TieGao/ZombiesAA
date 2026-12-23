@@ -615,10 +615,11 @@ public final class MapDataModelSelfTest {
         check(!game.contains("activeMap.maxRound()") && !game.contains("activeMap.round(targetSource).isEmpty()"),
                 "GameManager has no no-difficulty round lookup left");
 
-        // R4-02: the map-layer instance logic moved from map/MapRuntime to
-        // runtime/map/MapService; activeMap is read through the live MapHost
-        // port (host.activeMap()). The acceptance intent is unchanged.
-        final String runtime = source(Path.of("runtime", "map", "MapService.java").toString());
+        // R4-02/R4-02b: the spawn-area logic moved from map/MapRuntime to
+        // runtime/map/MapService and then to the focused DoorService (door-gated
+        // start areas); activeMap is read through the live MapHost port
+        // (host.activeMap()). The acceptance intent is unchanged.
+        final String runtime = source(Path.of("runtime", "map", "DoorService.java").toString());
         check(runtime.contains("host.activeMap().isStartArea(area)"),
                 "MapService.isSpawnAreaActive delegates to activeMap.isStartArea");
         check(runtime.contains("host.activeMap() == null") && runtime.contains("area.equalsIgnoreCase(\"park_entrance\")"),

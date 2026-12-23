@@ -335,7 +335,8 @@ public final class HudServiceSelfTest {
         final String baseSource = readSource(root.resolve("game").resolve("GameRuntimeBase.java"));
         final String serviceSource = readSource(root.resolve("runtime").resolve("hud").resolve("HudService.java"));
         final String hostSource = readSource(root.resolve("runtime").resolve("hud").resolve("HudHost.java"));
-        final String mapServiceSource = readSource(root.resolve("runtime").resolve("map").resolve("MapService.java"));
+        // R4-02b: the interaction-hint logic lives in the focused MapInteractionService.
+        final String mapServiceSource = readSource(root.resolve("runtime").resolve("map").resolve("MapInteractionService.java"));
         final String gmSource = readSource(root.resolve("game").resolve("GameManager.java"));
         final String mrSource = readSource(root.resolve("map").resolve("MapRuntime.java"));
         final String zmSource = readSource(root.resolve("zombie").resolve("ZombieManager.java"));
@@ -389,7 +390,7 @@ public final class HudServiceSelfTest {
                 "GameRuntimeBase.hasInteractionHint does not forward into HudService (prevents recursion)");
         check(mapServiceSource.contains("public boolean hasInteractionHint(final UUID playerId) {")
                         && mapServiceSource.contains("interactionHintTargets.containsKey(playerId)"),
-                "MapService implements the interaction hint against its own prompt targets");
+                "MapInteractionService implements the interaction hint against its own prompt targets");
         check(gmSource.contains("return mapService.hasInteractionHint(playerId);"),
                 "GameManager.hudInteractionHint calls MapService.hasInteractionHint (no base hook, no recursion)");
         check(mrSource.contains("public final class MapRuntime {"),
