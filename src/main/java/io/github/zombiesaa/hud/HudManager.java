@@ -24,6 +24,7 @@ import io.github.zombiesaa.components.PerkType;
 import io.github.zombiesaa.components.PowerUpType;
 import io.github.zombiesaa.components.SkillItemFactory;
 import io.github.zombiesaa.components.SkillType;
+import io.github.zombiesaa.core.map.MapIntroProfile;
 import io.github.zombiesaa.map.BlockPos;
 import io.github.zombiesaa.map.ComponentDefinition;
 import io.github.zombiesaa.map.DoorDefinition;
@@ -238,7 +239,7 @@ public abstract class HudManager extends GameRuntimeBase {
             }
             PlayerHud hud = huds.get(gp.getUuid());
             if (hud == null) {
-                hud = new PlayerHud(player);
+                hud = new PlayerHud(player, currentMapRules().intro());
                 huds.put(gp.getUuid(), hud);
             }
             // Downed players are represented by a lying Mannequin corpse; the
@@ -266,13 +267,16 @@ public abstract class HudManager extends GameRuntimeBase {
                 // Starting in Ns (no website row since the 2026-12-20 second
                 // correction). No gold rows, Time, Kills or Area during COUNTDOWN.
                 final String introLang = GameIntroText.languageFor(player.locale());
-                sidebarHeader = Component.text(GameIntroText.lobbyHeader(introLang), NamedTextColor.GOLD)
+                // R2-04: the waiting-lobby text is the active map's intro
+                // profile. AA yields the identical historical strings (incl.
+                // 外星游乐园); Standard30 shows its own display name in both
+                // languages with the same generic header/labels.
+                final MapIntroProfile intro = currentMapRules().intro();
+                sidebarHeader = Component.text(intro.lobbyHeader(introLang), NamedTextColor.GOLD)
                         .decorate(TextDecoration.BOLD);
-                lines.addAll(GameIntroText.waitingLobbyBodyLines(
+                lines.addAll(intro.waitingLobbyBodyLines(
                         introLang,
                         LocalDate.now().format(SIDEBAR_DATE),
-                        activeMap == null ? "" : activeMap.id(),
-                        activeMap == null ? "" : activeMap.displayName(),
                         players.size(),
                         activeMap == null ? players.size() : activeMap.maxPlayers(),
                         Math.max(0, countdownLeft)));
@@ -287,7 +291,7 @@ public abstract class HudManager extends GameRuntimeBase {
                 // with the original ZOMBIES / 僵尸末日 title.
                 final String language = GameIntroText.languageFor(player.locale());
                 final boolean zh = GameIntroText.isChinese(language);
-                sidebarHeader = Component.text(GameIntroText.lobbyHeader(language), NamedTextColor.GOLD)
+                sidebarHeader = Component.text(currentMapRules().intro().lobbyHeader(language), NamedTextColor.GOLD)
                         .decorate(TextDecoration.BOLD);
                 lines.add("\u00a77" + LocalDate.now().format(SIDEBAR_DATE));
                 // 2026-12-20 17:0x feedback: one blank row between the date and
@@ -740,12 +744,37 @@ public abstract class HudManager extends GameRuntimeBase {
      * The bar itself is PINK / overlay PROGRESS / progress 1.0 in both.
      */
     public static Component introBossBarTitle(final String language) {
+        // Legacy API (tests / callers without a map): the AA profile, whose
+        // bossbar strings are identical to the historical literals.
+        return introBossBarTitle(MapIntroProfile.alienArcadium(), language);
+    }
+
+    /**
+     * Rules-aware form of {@link #introBossBarTitle(String)}: the plain text
+     * comes from {@code intro.bossBarText(language)} and keeps the captured
+     * styling — en: gold {@code Playing } + gold-bold {@code ZOMBIES}; zh:
+     * gold {@code 体验} + white {@code 僵尸末日}. AA and Standard30 share the
+     * same generic bossbar words today, so the AA output is byte-identical to
+     * the old literals.
+     */
+    public static Component introBossBarTitle(final MapIntroProfile intro, final String language) {
+        final MapIntroProfile profile = intro == null ? MapIntroProfile.alienArcadium() : intro;
+        final String text = profile.bossBarText(language);
         if (GameIntroText.isChinese(language)) {
-            return Component.text("体验", NamedTextColor.GOLD)
-                    .append(Component.text("僵尸末日", NamedTextColor.WHITE));
+            final String prefix = "体验";
+            if (text.startsWith(prefix)) {
+                return Component.text(prefix, NamedTextColor.GOLD)
+                        .append(Component.text(text.substring(prefix.length()), NamedTextColor.WHITE));
+            }
+            return Component.text(text, NamedTextColor.WHITE);
         }
-        return Component.text("Playing ", NamedTextColor.GOLD)
-                .append(Component.text("ZOMBIES", NamedTextColor.GOLD).decorate(TextDecoration.BOLD));
+        final String prefix = "Playing ";
+        if (text.startsWith(prefix)) {
+            return Component.text(prefix, NamedTextColor.GOLD)
+                    .append(Component.text(text.substring(prefix.length()), NamedTextColor.GOLD)
+                            .decorate(TextDecoration.BOLD));
+        }
+        return Component.text(text, NamedTextColor.GOLD);
     }
 
     /**
@@ -766,13 +795,14 @@ public abstract class HudManager extends GameRuntimeBase {
             return;
         }
         final String language = GameIntroText.languageFor(player.locale());
+        final MapIntroProfile intro = currentMapRules().intro();
         if (existing == null) {
-            final BossBar bar = BossBar.bossBar(introBossBarTitle(language), 1.0f,
+            final BossBar bar = BossBar.bossBar(introBossBarTitle(intro, language), 1.0f,
                     BossBar.Color.PINK, BossBar.Overlay.PROGRESS);
             introBars.put(id, new IntroBarState(bar, language));
             player.showBossBar(bar);
         } else if (!language.equals(existing.language)) {
-            existing.bar.name(introBossBarTitle(language));
+            existing.bar.name(introBossBarTitle(intro, language));
             existing.language = language;
         }
     }
@@ -986,8 +1016,12 @@ public abstract class HudManager extends GameRuntimeBase {
         // so they render in that player's own client language.
         final String language = LocalizedText.lang(player);
         // Every empty gun slot shows "Gun #N": AA has three gun slots from the
-        // start (Pistol + Gun #2 + Gun #3 placeholders until bought).
-        for (int slot = HotbarLayout.FIRST_GUN_SLOT; slot <= HotbarLayout.LAST_GUN_SLOT; slot++) {
+        // start (Pistol + Gun #2 + Gun #3 placeholders until bought). R2-04:
+        // the active rules' HotbarPolicy bounds the loop — Standard30 has two
+        // gun slots until the Extra Weapon perk exists (hasExtraWeapon=false),
+        // so index 3 is never touched; AA still loops 1..3 unchanged.
+        final int lastGunSlot = HotbarLayout.lastGunSlot(currentMapRules(), false);
+        for (int slot = HotbarLayout.FIRST_GUN_SLOT; slot <= lastGunSlot; slot++) {
             final ItemStack current = player.getInventory().getItem(slot);
             if (weaponItems.weaponOf(current) != null) {
                 continue;

@@ -1,5 +1,6 @@
 package io.github.zombiesaa.game;
 
+import io.github.zombiesaa.core.map.MapIntroProfile;
 import io.github.zombiesaa.i18n.TextLang;
 
 import java.util.List;
@@ -62,20 +63,20 @@ public final class GameIntroText {
     /** Simplified-Chinese language key (client language {@code zh}). */
     public static final String ZH = "zh";
 
-    public static final String TITLE_EN = "Zombies";
-    public static final String TITLE_ZH = "僵尸末日";
+    public static final String TITLE_EN = MapIntroProfile.TITLE_EN;
+    public static final String TITLE_ZH = MapIntroProfile.TITLE_ZH;
     /** Waiting-lobby sidebar header: all-caps game name (English) / localised name (Chinese). */
-    public static final String LOBBY_HEADER_EN = "ZOMBIES";
-    public static final String LOBBY_HEADER_ZH = "僵尸末日";
+    public static final String LOBBY_HEADER_EN = MapIntroProfile.LOBBY_HEADER_EN;
+    public static final String LOBBY_HEADER_ZH = MapIntroProfile.LOBBY_HEADER_ZH;
     /**
      * Plain text of the PINK waiting-lobby bossbar (2026-12-20 second
      * correction: the MC.HYPIXEL.NET server address was removed, so the bar
      * just says "Playing ZOMBIES" / "体验僵尸末日").
      */
-    public static final String BOSS_BAR_EN = "Playing ZOMBIES";
-    public static final String BOSS_BAR_ZH = "体验僵尸末日";
+    public static final String BOSS_BAR_EN = MapIntroProfile.BOSS_BAR_EN;
+    public static final String BOSS_BAR_ZH = MapIntroProfile.BOSS_BAR_ZH;
     /** Chinese name of the AA map shown in the Chinese waiting-lobby sidebar (client capture). */
-    public static final String AA_MAP_NAME_ZH = "外星游乐园";
+    public static final String AA_MAP_NAME_ZH = MapIntroProfile.AA_MAP_NAME_ZH;
 
     /**
      * The three rotating subtitle quotes, English, in the same index order as
@@ -90,10 +91,7 @@ public final class GameIntroText {
      *       living?} = zh {@code 你最该害怕的是什么？是死者……还是生者？}</li>
      * </ol>
      */
-    public static final List<String> QUOTES_EN = List.of(
-            "Be afraid.",
-            "The fallen have come back for their revenge.",
-            "What should you be most afraid of? The dead... or the living?");
+    public static final List<String> QUOTES_EN = MapIntroProfile.QUOTES_EN;
 
     /**
      * The same three quotes in Simplified Chinese, in the same index order as
@@ -106,10 +104,7 @@ public final class GameIntroText {
      *       {@code What should you be most afraid of? The dead... or the living?}</li>
      * </ol>
      */
-    public static final List<String> QUOTES_ZH = List.of(
-            "你的梦魇将会化为现实。",
-            "堕落之人就此回归，不为别的，只为了报仇。",
-            "你最该害怕的是什么？是死者……还是生者？");
+    public static final List<String> QUOTES_ZH = MapIntroProfile.QUOTES_ZH;
 
     /** Number of final seconds in which the BLOCK_NOTE_BLOCK_HAT countdown tick sounds. */
     public static final int COUNTDOWN_TICK_SOUND_LAST_SECONDS = 5;
@@ -171,8 +166,8 @@ public final class GameIntroText {
      * correction: the sidebar now has two spacers (the trailing blank + website
      * row were removed, so {@code BLANK_ROW_3} is gone too).
      */
-    public static final String BLANK_ROW_1 = "\u00a7r";
-    public static final String BLANK_ROW_2 = "\u00a7r\u00a7r";
+    public static final String BLANK_ROW_1 = MapIntroProfile.BLANK_ROW_1;
+    public static final String BLANK_ROW_2 = MapIntroProfile.BLANK_ROW_2;
 
     private GameIntroText() {
     }
@@ -200,27 +195,27 @@ public final class GameIntroText {
 
     /** Intro /title main line: {@code Zombies} (en) or {@code 僵尸末日} (zh). */
     public static String title(final String lang) {
-        return isChinese(lang) ? TITLE_ZH : TITLE_EN;
+        return MapIntroProfile.alienArcadium().title(lang);
     }
 
     /** Waiting-lobby sidebar header (displayed gold + bold): ZOMBIES / 僵尸末日. */
     public static String lobbyHeader(final String lang) {
-        return isChinese(lang) ? LOBBY_HEADER_ZH : LOBBY_HEADER_EN;
+        return MapIntroProfile.alienArcadium().lobbyHeader(lang);
     }
 
     /** Plain text of the PINK waiting-lobby bossbar in {@code lang}. */
     public static String bossBarText(final String lang) {
-        return isChinese(lang) ? BOSS_BAR_ZH : BOSS_BAR_EN;
+        return MapIntroProfile.alienArcadium().bossBarText(lang);
     }
 
     /** The three rotating quotes of {@code lang}, in the shared index order (0..2). */
     public static List<String> quotes(final String lang) {
-        return isChinese(lang) ? QUOTES_ZH : QUOTES_EN;
+        return MapIntroProfile.alienArcadium().quotes(lang);
     }
 
     /** Number of rotating subtitle quotes (same in both languages). */
     public static int quoteCount() {
-        return QUOTES_EN.size();
+        return MapIntroProfile.alienArcadium().quoteCount();
     }
 
     /**
@@ -230,8 +225,7 @@ public final class GameIntroText {
      * index in their own language.
      */
     public static String quoteFor(final String lang, final int index) {
-        final List<String> list = quotes(lang);
-        return list.get(Math.floorMod(index, list.size()));
+        return MapIntroProfile.alienArcadium().quoteFor(lang, index);
     }
 
     /**
@@ -316,22 +310,12 @@ public final class GameIntroText {
                                                      final String mapId, final String mapDisplayName,
                                                      final int players, final int maxPlayers,
                                                      final int countdownLeft) {
-        final boolean zh = isChinese(lang);
-        final String safeDate = date == null ? "" : date;
-        final String mapName = mapNameFor(lang, mapId, mapDisplayName);
-        final int safePlayers = Math.max(0, players);
-        final int safeMax = Math.max(0, maxPlayers);
-        final int safeLeft = Math.max(0, countdownLeft);
-        return List.of(
-                "\u00a77" + safeDate,
-                BLANK_ROW_1,
-                zh ? "\u00a7f地图: \u00a7a" + mapName
-                        : "\u00a7fMap: \u00a7a" + mapName,
-                zh ? "\u00a7f玩家: \u00a7a" + safePlayers + "/" + safeMax
-                        : "\u00a7fPlayers: \u00a7a" + safePlayers + "/" + safeMax,
-                BLANK_ROW_2,
-                zh ? "\u00a7f即将开始: \u00a7a" + safeLeft + "秒"
-                        : "\u00a7fStarting in \u00a7a" + safeLeft + "s");
+        // Legacy signature (kept for tests/tools): resolve the historical
+        // mapId-based map name first, then reuse the single body layout that
+        // lives in MapIntroProfile. Rules-driven runtime callers use
+        // MapIntroProfile.waitingLobbyBodyLines(lang, date, players, max, left).
+        return MapIntroProfile.waitingLobbyBodyLines(lang, date,
+                mapNameFor(lang, mapId, mapDisplayName), players, maxPlayers, countdownLeft);
     }
 
     /**
@@ -344,9 +328,6 @@ public final class GameIntroText {
      * final-5-seconds wording is known, so that is [remake].
      */
     public static String startBroadcast(final String lang, final int countdownSeconds) {
-        final int seconds = Math.max(0, countdownSeconds);
-        return isChinese(lang)
-                ? "游戏将在" + seconds + "秒后开始！"
-                : "The game starts in " + seconds + " seconds!";
+        return MapIntroProfile.startBroadcastText(lang, countdownSeconds);
     }
 }

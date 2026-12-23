@@ -670,8 +670,14 @@ final class LuckyChestClaimService {
     }
 
     private LuckyChestClaimRules.ClaimInventory inventoryOf(final Player player) {
-        final List<WeaponType> guns = new ArrayList<>(HotbarLayout.GUN_SLOT_COUNT);
-        for (int slot = HotbarLayout.FIRST_GUN_SLOT; slot <= HotbarLayout.LAST_GUN_SLOT; slot++) {
+        // R2-04: the snapshot's gun list is bounded by the active map's
+        // HotbarPolicy (AA 3 unchanged; Standard30 2 until Extra Weapon
+        // exists). The pure claim rules then search only those slots, so
+        // Standard30 never claims into index 3 while AA is byte-identical.
+        final int gunSlotCount = HotbarLayout.gunSlotCount(host.game.currentMapRules(), false);
+        final List<WeaponType> guns = new ArrayList<>(gunSlotCount);
+        for (int slot = HotbarLayout.FIRST_GUN_SLOT;
+             slot < HotbarLayout.FIRST_GUN_SLOT + gunSlotCount; slot++) {
             final ItemStack item = player.getInventory().getItem(slot);
             guns.add(item == null || item.getType().isAir() ? null : host.weaponItems.weaponOf(item));
         }

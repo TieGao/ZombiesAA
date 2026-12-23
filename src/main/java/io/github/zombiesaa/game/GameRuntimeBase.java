@@ -18,12 +18,14 @@ import io.github.zombiesaa.components.PerkType;
 import io.github.zombiesaa.components.PowerUpType;
 import io.github.zombiesaa.components.SkillItemFactory;
 import io.github.zombiesaa.components.SkillType;
+import io.github.zombiesaa.core.map.MapRules;
 import io.github.zombiesaa.i18n.LocalizedText;
 import io.github.zombiesaa.map.BlockPos;
 import io.github.zombiesaa.map.ComponentDefinition;
 import io.github.zombiesaa.map.DoorDefinition;
 import io.github.zombiesaa.map.MapDefinition;
 import io.github.zombiesaa.map.MapLoader;
+import io.github.zombiesaa.map.MapRuleResolver;
 import io.github.zombiesaa.map.RoundDefinition;
 import io.github.zombiesaa.map.SpawnPointDefinition;
 import io.github.zombiesaa.map.SpawnPos;
@@ -474,6 +476,24 @@ public abstract class GameRuntimeBase {
      * from a fresh clock.
      */
     protected long roundsClockStartedAtMillis;
+
+    /**
+     * Pure rule set of the active map (R2-04): parsed from {@link #activeMap}
+     * on every call by {@code MapRuleResolver} — no state is copied or cached.
+     * AA maps get the AA rules (UFO + Endgame, 105 rounds, 12 power-up locks,
+     * 3 gun slots, AA intro); DE/BB/PR get the shared Standard30 rules (no
+     * UFO/Endgame, 30 rounds, 2 shared power-up patterns, 2/3 gun slots,
+     * display-name intro). No active map ({@code null}) returns the AA
+     * default so legacy single-map runtime paths keep working unchanged.
+     *
+     * <p>Exposed as a public accessor (inherited by {@code GameManager}) so
+     * helpers outside the inheritance chain — {@code PowerUpService},
+     * {@code PlayerHud}, the P3 {@code GameContext} — can read the same
+     * rules without a second map/rules field.</p>
+     */
+    public MapRules currentMapRules() {
+        return MapRuleResolver.forMap(activeMap);
+    }
 
     /** True while the current round still has waves waiting to be released. */
     protected boolean hasPendingWaves() {

@@ -159,9 +159,16 @@ public final class PowerUpWiringSelfTest {
                         && pus.contains("onRoundCleared() {") && pus.contains("onZombiesCleared() {")
                         && pus.contains("onRoundSkipped() {"),
                 "PowerUpService exposes onRoundStarted/onZombieSpawned/onRoundCleared/onZombiesCleared/onRoundSkipped");
-        check(pus.contains("RANDOM_DROP_TYPES = List.of( PowerUpType.DOUBLE_GOLD, PowerUpType.CARPENTER, "
-                        + "PowerUpType.BONUS_GOLD)"),
-                "PowerUpService: random trio remains Double Gold / Carpenter / Bonus Gold");
+        // R2-04: the per-kill random pool is no longer an AA-only constant in
+        // PowerUpService; it is read from the active map's PowerUpPolicy
+        // (AA keeps the same trio/order: Double Gold / Carpenter / Bonus Gold).
+        check(!pus.contains("RANDOM_DROP_TYPES"),
+                "PowerUpService: AA-only RANDOM_DROP_TYPES constant is gone (pool comes from the active rules)");
+        check(pus.contains("final List<PowerUpType> randomPool = randomDropTypes(host.game.currentMapRules().powerUps());"),
+                "PowerUpService: random-drop pool is read from the active map rules' PowerUpPolicy");
+        check(pus.contains("private static List<PowerUpType> randomDropTypes(final PowerUpPolicy policy) { "
+                        + "return toRuntimeTypes(policy.randomDropPool()); }"),
+                "PowerUpService.randomDropTypes maps PowerUpPolicy.randomDropPool() in policy order");
         check(pus.contains("if (session == null || session.getPhase() != GamePhase.RUNNING || deathLocation == null "
                         + "|| deathLocation.getWorld() == null || dropChance <= 0.0) { return; }"),
                 "PowerUpService: random drop roll still requires a RUNNING session, a world and a positive chance");

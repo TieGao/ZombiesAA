@@ -183,6 +183,9 @@ public abstract class DebugCommands extends WeaponCombat {
                     "未知武器 id：{0}。请使用 WeaponType 中的小写 id。", weaponId);
             return;
         }
+        // R2-04: the active map's rules decide which hotbar slots are gun
+        // slots (AA 2-4 unchanged; Standard30 only 2-3 until Extra Weapon).
+        final io.github.zombiesaa.core.map.MapRules mapRules = currentMapRules();
         int slot = -1;
         if (slotArg != null && !slotArg.isBlank()) {
             try {
@@ -193,7 +196,7 @@ public abstract class DebugCommands extends WeaponCombat {
                         "栏位必须是整数（1 = 近战，2–4 = 枪械）。");
                 return;
             }
-            if (!HotbarLayout.isWeaponSlot(slot)
+            if (!HotbarLayout.isWeaponSlot(slot, mapRules, false)
                     || (type.isMelee() != (slot == HotbarLayout.MELEE_SLOT))) {
                 i18nSend(sender, NamedTextColor.RED,
                         "Slot mismatch: melee forms use slot 1; firearms use slots 2-4.",
@@ -206,15 +209,16 @@ public abstract class DebugCommands extends WeaponCombat {
             if (type.isMelee()) {
                 slot = HotbarLayout.MELEE_SLOT;
             } else {
+                final int gunSlotCount = HotbarLayout.gunSlotCount(mapRules, false);
                 final java.util.List<WeaponType> gunSlots =
-                        new java.util.ArrayList<>(HotbarLayout.GUN_SLOT_COUNT);
+                        new java.util.ArrayList<>(gunSlotCount);
                 for (int candidate = HotbarLayout.FIRST_GUN_SLOT;
-                     candidate <= HotbarLayout.LAST_GUN_SLOT; candidate++) {
+                     candidate < HotbarLayout.FIRST_GUN_SLOT + gunSlotCount; candidate++) {
                     final WeaponType existing = weaponItems.weaponOf(target.getInventory().getItem(candidate));
                     gunSlots.add(existing != null && existing.isFirearm() ? existing : null);
                 }
                 slot = WeaponSlotRules.chooseGunSlot(
-                        gunSlots, target.getInventory().getHeldItemSlot());
+                        gunSlots, target.getInventory().getHeldItemSlot(), mapRules, false);
                 if (slot < 0) {
                     slot = HotbarLayout.FIRST_GUN_SLOT;
                 }

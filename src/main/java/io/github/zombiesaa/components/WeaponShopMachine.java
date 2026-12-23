@@ -5,6 +5,7 @@ import io.github.zombiesaa.game.GameFeedbackText;
 import io.github.zombiesaa.game.GameSession;
 import io.github.zombiesaa.game.HotbarLayout;
 import io.github.zombiesaa.game.WeaponSlotRules;
+import io.github.zombiesaa.core.map.MapRules;
 import io.github.zombiesaa.i18n.LocalizedText;
 import io.github.zombiesaa.i18n.TextLang;
 import io.github.zombiesaa.i18n.TextNames;
@@ -160,11 +161,17 @@ public final class WeaponShopMachine implements MachineHandler {
      * all three gun slots already hold firearms.
      */
     private static int findFreeGunSlot(final M4Runtime host, final Player player) {
-        final List<WeaponType> gunSlots = new ArrayList<>(HotbarLayout.GUN_SLOT_COUNT);
-        for (int slot = HotbarLayout.FIRST_GUN_SLOT; slot <= HotbarLayout.LAST_GUN_SLOT; slot++) {
+        // R2-04: the active map's HotbarPolicy bounds the gun slots (AA 3
+        // unchanged; Standard30 2 until Extra Weapon exists).
+        final MapRules mapRules = host.game.currentMapRules();
+        final int gunSlotCount = HotbarLayout.gunSlotCount(mapRules, false);
+        final List<WeaponType> gunSlots = new ArrayList<>(gunSlotCount);
+        for (int slot = HotbarLayout.FIRST_GUN_SLOT;
+             slot < HotbarLayout.FIRST_GUN_SLOT + gunSlotCount; slot++) {
             final WeaponType existing = host.weaponItems.weaponOf(player.getInventory().getItem(slot));
             gunSlots.add(existing != null && existing.isFirearm() ? existing : null);
         }
-        return WeaponSlotRules.chooseGunSlot(gunSlots, player.getInventory().getHeldItemSlot());
+        return WeaponSlotRules.chooseGunSlot(gunSlots,
+                player.getInventory().getHeldItemSlot(), mapRules, false);
     }
 }

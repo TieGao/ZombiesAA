@@ -1,5 +1,7 @@
 package io.github.zombiesaa.game;
 
+import io.github.zombiesaa.core.map.HotbarPolicy;
+import io.github.zombiesaa.core.map.MapRules;
 import io.github.zombiesaa.weapon.WeaponType;
 
 import java.util.List;
@@ -33,14 +35,28 @@ public final class WeaponSlotRules {
      * when every gun slot is occupied and the player is not holding a gun.
      */
     public static int chooseGunSlot(final List<WeaponType> gunSlots, final int heldSlot) {
+        // Legacy (AA) behaviour: three gun slots. Kept for existing callers/tests.
+        return chooseGunSlot(gunSlots, heldSlot, null, false);
+    }
+
+    /**
+     * Rules-aware form used by runtime acquisition paths (R2-04): the number
+     * of considered gun slots is {@code rules.hotbar().gunSlotCount(hasExtraWeapon)}
+     * and the held-slot test uses the same policy. AA (or {@code rules == null})
+     * is identical to the legacy three-slot rule; Standard30 allows only two
+     * gun slots until Extra Weapon exists, so its third slot is never chosen.
+     */
+    public static int chooseGunSlot(final List<WeaponType> gunSlots, final int heldSlot,
+                                    final MapRules rules, final boolean hasExtraWeapon) {
         if (gunSlots == null) {
             return -1;
         }
-        final int count = Math.min(HotbarLayout.GUN_SLOT_COUNT, gunSlots.size());
+        final HotbarPolicy hotbar = rules == null ? HotbarPolicy.alienArcadium() : rules.hotbar();
+        final int count = Math.min(hotbar.gunSlotCount(hasExtraWeapon), gunSlots.size());
         if (count <= 0) {
             return -1;
         }
-        if (HotbarLayout.isGunSlot(heldSlot)) {
+        if (hotbar.isGunSlot(heldSlot, hasExtraWeapon)) {
             final int index = heldSlot - HotbarLayout.FIRST_GUN_SLOT;
             if (index >= 0 && index < count && !isFirearm(gunSlots.get(index))) {
                 return heldSlot;
@@ -51,7 +67,7 @@ public final class WeaponSlotRules {
                 return HotbarLayout.FIRST_GUN_SLOT + index;
             }
         }
-        if (HotbarLayout.isGunSlot(heldSlot)) {
+        if (hotbar.isGunSlot(heldSlot, hasExtraWeapon)) {
             final int index = heldSlot - HotbarLayout.FIRST_GUN_SLOT;
             if (index >= 0 && index < count && isFirearm(gunSlots.get(index))) {
                 return heldSlot;

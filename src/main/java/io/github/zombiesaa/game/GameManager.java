@@ -21,6 +21,8 @@ import io.github.zombiesaa.components.PerkType;
 import io.github.zombiesaa.components.PowerUpType;
 import io.github.zombiesaa.components.SkillItemFactory;
 import io.github.zombiesaa.components.SkillType;
+import io.github.zombiesaa.core.map.MapIntroProfile;
+import io.github.zombiesaa.core.map.MapRules;
 import io.github.zombiesaa.i18n.LocalizedText;
 import io.github.zombiesaa.i18n.TextLang;
 import io.github.zombiesaa.map.BlockPos;
@@ -645,11 +647,13 @@ public final class GameManager extends DebugCommands {
             initWindowRuntimes();
             cleanupArenaDecor();
             startHudTask();
+            final MapIntroProfile startIntro = currentMapRules().intro();
             broadcast(players, lang -> Component.text(TextLang.fmt(lang,
-                    "Alien Arcadium: {0} player(s) starting at {1}.",
-                    "外星游乐园：{0} 名玩家正在开始游戏（地图：{1}）。",
+                    "{0}: {1} player(s) starting at {2}.",
+                    "{0}：{1} 名玩家正在开始游戏（地图：{2}）。",
+                    startIntro.mapName(lang),
                     corePlayers.size(),
-                    GameIntroText.mapNameFor(lang, key, definition.displayName())),
+                    startIntro.mapName(lang)),
                     NamedTextColor.GOLD));
             if (countdownSeconds <= 0) {
                 beginRunningRoundOne();
@@ -956,7 +960,10 @@ public final class GameManager extends DebugCommands {
         // ALIEN ARCARIUM each tick); it exists for about 4 s only (2026-12-20
         // 09:xx feedback: fade 500 ms / stay 3000 ms / fade 500 ms), while the
         // sidebar + PINK bossbar carry the rest of the countdown.
-        introQuoteIndex = ThreadLocalRandom.current().nextInt(GameIntroText.quoteCount());
+        // The intro text/profile belongs to the active map rules (R2-04): AA
+        // keeps its exact historical texts, Standard30 uses the same generic
+        // texts with the map's own display name in both languages.
+        introQuoteIndex = ThreadLocalRandom.current().nextInt(currentMapRules().intro().quoteCount());
         showIntroTitle();
         // 2026-12-20 09:34 feedback ("剩余5s时 左下角会进行倒计时 20s 15s 10s 会各自
         // 发一次"; 10:04 correction "将15s的挡位删掉"): chat countdown only at
@@ -1012,6 +1019,7 @@ public final class GameManager extends DebugCommands {
      */
     private void showIntroTitle() {
         final GameIntroText.TitleTiming timing = GameIntroText.introTitleTiming(countdownLeft);
+        final MapIntroProfile intro = currentMapRules().intro();
         final Title.Times times = Title.Times.times(
                 Duration.ofMillis(timing.fadeInMillis()),
                 Duration.ofMillis(timing.stayMillis()),
@@ -1019,8 +1027,8 @@ public final class GameManager extends DebugCommands {
         for (final Player player : onlineParticipants()) {
             final String lang = GameIntroText.languageFor(player.locale());
             final Title shown = Title.title(
-                    Component.text(GameIntroText.title(lang), NamedTextColor.RED),
-                    Component.text(GameIntroText.quoteFor(lang, introQuoteIndex), NamedTextColor.GRAY),
+                    Component.text(intro.title(lang), NamedTextColor.RED),
+                    Component.text(intro.quoteFor(lang, introQuoteIndex), NamedTextColor.GRAY),
                     times);
             player.showTitle(shown);
         }
@@ -1036,9 +1044,10 @@ public final class GameManager extends DebugCommands {
      * decrement.
      */
     private void broadcastIntroStart() {
+        final MapIntroProfile intro = currentMapRules().intro();
         for (final Player player : onlineParticipants()) {
             final String lang = GameIntroText.languageFor(player.locale());
-            player.sendMessage(Component.text(GameIntroText.startBroadcast(lang, countdownLeft),
+            player.sendMessage(Component.text(intro.startBroadcast(lang, countdownLeft),
                     NamedTextColor.YELLOW));
         }
     }
@@ -2211,15 +2220,20 @@ public final class GameManager extends DebugCommands {
      */
     private void applyInGameLoadout(final Player player) {
         final String language = LocalizedText.lang(player);
+        // R2-04: the active map's HotbarPolicy owns the gun-slot count. AA = 3
+        // (unchanged); Standard30 = 2 until the Extra Weapon perk exists, so
+        // slot index 3 stays empty and the skill stays fixed at index 4.
+        final MapRules rules = currentMapRules();
+        final int gunSlotCount = HotbarLayout.gunSlotCount(rules, false);
         player.getInventory().clear();
         player.getInventory().setItem(HotbarLayout.MELEE_SLOT,
                 weaponItems.create(WeaponType.KNIFE, language));
         player.getInventory().setItem(HotbarLayout.FIRST_GUN_SLOT,
                 weaponItems.create(WeaponType.PISTOL, language));
-        player.getInventory().setItem(HotbarLayout.FIRST_GUN_SLOT + 1,
-                HotbarPlaceholders.gunSlot(2, language));
-        player.getInventory().setItem(HotbarLayout.FIRST_GUN_SLOT + 2,
-                HotbarPlaceholders.gunSlot(3, language));
+        for (int gunSlot = 2; gunSlot <= gunSlotCount; gunSlot++) {
+            player.getInventory().setItem(HotbarLayout.FIRST_GUN_SLOT + gunSlot - 1,
+                    HotbarPlaceholders.gunSlot(gunSlot, language));
+        }
         player.getInventory().setItem(HotbarLayout.SKILL_SLOT,
                 HotbarPlaceholders.skillSlot(language));
         for (int i = 0; i < HotbarLayout.PERK_DISPLAY_SLOT_COUNT; i++) {

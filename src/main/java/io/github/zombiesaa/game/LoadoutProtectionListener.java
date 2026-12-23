@@ -2,6 +2,7 @@ package io.github.zombiesaa.game;
 
 import io.github.zombiesaa.components.SkillItemFactory;
 import io.github.zombiesaa.components.SkillType;
+import io.github.zombiesaa.core.map.HotbarPolicy;
 import io.github.zombiesaa.hud.HotbarPlaceholders;
 import io.github.zombiesaa.weapon.WeaponItemFactory;
 import io.github.zombiesaa.weapon.WeaponType;
@@ -153,8 +154,11 @@ public final class LoadoutProtectionListener implements Listener {
         }
 
         final int hotbarSlot = hotbarIndex(event.getRawSlot());
+        // R2-04: AA (3 gun slots) keeps its exact behaviour; Standard30 uses
+        // 2 gun slots, so index 3 is no longer a valid gun/placeholder slot.
+        final HotbarPolicy hotbar = game.currentMapRules().hotbar();
         InventorySlotRules.ClickAction action = InventorySlotRules.decideClick(
-                cursorKind, slotKind, hotbarSlot, session.getPhase());
+                cursorKind, slotKind, hotbarSlot, session.getPhase(), hotbar);
         if (action == InventorySlotRules.ClickAction.ALLOW && click == ClickType.RIGHT
                 && (isProtected(slotKind) || isProtected(cursorKind))) {
             // Right-click would split stack counts (guns use stack count =
@@ -208,6 +212,7 @@ public final class LoadoutProtectionListener implements Listener {
         final int sourceHotbar = hotbarIndex(event.getRawSlot());
         final ItemStack targetItem = player.getInventory().getItem(targetHotbar);
         final InventorySlotRules.ItemKind targetKind = kindOf(targetItem);
+        final HotbarPolicy hotbar = game.currentMapRules().hotbar();
         if (sourceHotbar < 0) {
             // Swapping a backpack/armor/offhand slot with a hotbar slot: only
             // harmless non-loadout items may participate.
@@ -216,8 +221,8 @@ public final class LoadoutProtectionListener implements Listener {
             }
             return;
         }
-        final boolean allowed = InventorySlotRules.allowedAt(slotKind, targetHotbar, session.getPhase())
-                && InventorySlotRules.allowedAt(targetKind, sourceHotbar, session.getPhase())
+        final boolean allowed = InventorySlotRules.allowedAt(slotKind, targetHotbar, session.getPhase(), hotbar)
+                && InventorySlotRules.allowedAt(targetKind, sourceHotbar, session.getPhase(), hotbar)
                 && InventorySlotRules.isMovable(slotKind)
                 && InventorySlotRules.isMovable(targetKind);
         if (!allowed) {
@@ -311,8 +316,9 @@ public final class LoadoutProtectionListener implements Listener {
             return true;
         }
         final PlayerInventory inventory = player.getInventory();
+        final int lastGunSlot = HotbarLayout.lastGunSlot(game.currentMapRules(), false);
         int target = -1;
-        for (int slot = HotbarLayout.FIRST_GUN_SLOT; slot <= HotbarLayout.LAST_GUN_SLOT; slot++) {
+        for (int slot = HotbarLayout.FIRST_GUN_SLOT; slot <= lastGunSlot; slot++) {
             final ItemStack current = inventory.getItem(slot);
             if (current == null || current.getType().isAir()) {
                 target = slot;
@@ -320,7 +326,7 @@ public final class LoadoutProtectionListener implements Listener {
             }
         }
         if (target < 0) {
-            for (int slot = HotbarLayout.FIRST_GUN_SLOT; slot <= HotbarLayout.LAST_GUN_SLOT; slot++) {
+            for (int slot = HotbarLayout.FIRST_GUN_SLOT; slot <= lastGunSlot; slot++) {
                 if (kindOf(inventory.getItem(slot)) == InventorySlotRules.ItemKind.GUN_PLACEHOLDER) {
                     target = slot;
                     break;
@@ -344,8 +350,9 @@ public final class LoadoutProtectionListener implements Listener {
      */
     private void purgeStrayGunPlaceholders(final Player player) {
         final Inventory inventory = player.getInventory();
+        final io.github.zombiesaa.core.map.MapRules rules = game.currentMapRules();
         for (int slot = 0; slot < inventory.getSize(); slot++) {
-            if (HotbarLayout.isGunSlot(slot)) {
+            if (HotbarLayout.isGunSlot(slot, rules, false)) {
                 continue;
             }
             if (kindOf(inventory.getItem(slot)) == InventorySlotRules.ItemKind.GUN_PLACEHOLDER) {

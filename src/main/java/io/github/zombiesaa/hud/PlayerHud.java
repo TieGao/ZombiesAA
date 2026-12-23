@@ -2,6 +2,7 @@ package io.github.zombiesaa.hud;
 
 import io.github.zombiesaa.game.CombatRules;
 import io.github.zombiesaa.game.GameIntroText;
+import io.github.zombiesaa.core.map.MapIntroProfile;
 import io.github.zombiesaa.game.GamePhase;
 import io.github.zombiesaa.game.GamePlayer;
 import io.github.zombiesaa.game.GameRules;
@@ -33,6 +34,20 @@ public final class PlayerHud {
     private final List<String> lines = new ArrayList<>();
 
     public PlayerHud(final Player player) {
+        // Legacy signature (tests/tools): AA profile, identical to the old
+        // hard-coded GameIntroText.lobbyHeader initial objective name.
+        this(player, MapIntroProfile.alienArcadium());
+    }
+
+    /**
+     * Rules-aware constructor (R2-04): the initial sidebar objective name
+     * comes from the active map's intro profile ({@code profile.lobbyHeader}).
+     * HudManager passes {@code currentMapRules().intro()}; AA yields the same
+     * {@code ZOMBIES}/{@code 僵尸末日} as before, Standard30 uses the same
+     * generic header words (only its map display name differs, in the body).
+     */
+    public PlayerHud(final Player player, final MapIntroProfile intro) {
+        final MapIntroProfile profile = intro == null ? MapIntroProfile.alienArcadium() : intro;
         this.board = Bukkit.getScoreboardManager().getNewScoreboard();
         // 2026-12-22: the Ghast's Dinnerbone name is hidden with a team; each
         // player uses this private HUD board, so the team must be installed on
@@ -47,7 +62,7 @@ public final class PlayerHud {
         final String language = player == null ? TextLang.EN
                 : GameIntroText.languageFor(player.locale());
         this.objective = board.registerNewObjective("zombiesaa",
-                Criteria.DUMMY, Component.text(GameIntroText.lobbyHeader(language), NamedTextColor.GOLD));
+                Criteria.DUMMY, Component.text(profile.lobbyHeader(language), NamedTextColor.GOLD));
         this.objective.setDisplaySlot(DisplaySlot.SIDEBAR);
         this.objective.numberFormat(NumberFormat.blank());
         player.setScoreboard(board);

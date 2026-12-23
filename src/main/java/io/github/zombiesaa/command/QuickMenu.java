@@ -12,6 +12,7 @@ import io.github.zombiesaa.components.PerkType;
 import io.github.zombiesaa.components.SkillItemFactory;
 import io.github.zombiesaa.components.SkillType;
 import io.github.zombiesaa.components.UltimatePerkRules;
+import io.github.zombiesaa.core.map.MapRules;
 import io.github.zombiesaa.i18n.LocalizedText;
 import io.github.zombiesaa.i18n.TextLang;
 import io.github.zombiesaa.i18n.TextNames;
@@ -336,12 +337,19 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
         if (type.isMelee()) {
             return HotbarLayout.MELEE_SLOT;
         }
-        final java.util.List<WeaponType> gunSlots = new java.util.ArrayList<>(HotbarLayout.GUN_SLOT_COUNT);
-        for (int slot = HotbarLayout.FIRST_GUN_SLOT; slot <= HotbarLayout.LAST_GUN_SLOT; slot++) {
+        // R2-04: bound the candidate list by the active map's HotbarPolicy
+        // (AA 3 slots unchanged; Standard30 2 with Extra Weapon not yet
+        // implemented, so slot index 3 is never offered/given).
+        final MapRules mapRules = game.currentMapRules();
+        final int gunSlotCount = HotbarLayout.gunSlotCount(mapRules, false);
+        final java.util.List<WeaponType> gunSlots = new java.util.ArrayList<>(gunSlotCount);
+        for (int slot = HotbarLayout.FIRST_GUN_SLOT;
+             slot < HotbarLayout.FIRST_GUN_SLOT + gunSlotCount; slot++) {
             final WeaponType existing = weaponItems.weaponOf(player.getInventory().getItem(slot));
             gunSlots.add(existing != null && existing.isFirearm() ? existing : null);
         }
-        final int chosen = WeaponSlotRules.chooseGunSlot(gunSlots, player.getInventory().getHeldItemSlot());
+        final int chosen = WeaponSlotRules.chooseGunSlot(gunSlots,
+                player.getInventory().getHeldItemSlot(), mapRules, false);
         return chosen >= 0 ? chosen : HotbarLayout.FIRST_GUN_SLOT;
     }
 

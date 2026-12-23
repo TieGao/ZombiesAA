@@ -8,6 +8,10 @@ import io.github.zombiesaa.game.GamePlayer;
 import io.github.zombiesaa.game.GameplayOptions;
 import io.github.zombiesaa.game.GameSession;
 import io.github.zombiesaa.game.ItemLore;
+import io.github.zombiesaa.core.map.MapRules;
+import io.github.zombiesaa.core.map.PowerUpKind;
+import io.github.zombiesaa.core.map.PowerUpPattern;
+import io.github.zombiesaa.core.map.PowerUpPolicy;
 import io.github.zombiesaa.i18n.LocalizedText;
 import io.github.zombiesaa.i18n.TextLang;
 import io.github.zombiesaa.i18n.TextNames;
@@ -65,8 +69,10 @@ import java.util.concurrent.ThreadLocalRandom;
  * display (type-specific item model with a PDC tag), pickup handling, timed
  * expiry and debug hooks. Drops come from two sources:
  * <ul>
- *   <li><b>Fixed-round schedule</b> ({@link PowerUpScheduleRules}, 2026-12-20
- *       15:0x user ruling; task-52 drop mechanism): <b>no longer spawned on
+ *   <li><b>Fixed-round schedule</b> ({@link PowerUpPolicy} of the active map
+ *       rules, 2026-12-20 15:0x user ruling; task-52 drop mechanism; AA's
+ *       tables live in {@code AlienArcadiumPowerUpPolicy}, Standard30's in
+ *       {@code Standard30PowerUpPolicy}): <b>no longer spawned on
  *       the floor at round start</b>. On the first tick of each new RUNNING
  *       round (or from the round-start hook) the service prepares a
  *       {@link PowerUpDropAssignments} table that assigns the table's Insta
@@ -74,8 +80,11 @@ import java.util.concurrent.ThreadLocalRandom;
  *       round) to designated monsters of that round. A designated monster
  *       drops its power-up at its own death location when it is killed. The
  *       three core power-ups each lock their <b>own</b> pattern independently
- *       at game start (Insta Kill 1–2, Max Ammo 1–2, Shopping Spree 1–3); a
- *       boss round clears every drop and every assignment instead.</li>
+ *       at game start for AA (Insta Kill 1–2, Max Ammo 1–2, Shopping Spree
+ *       1–3); Standard30 locks one shared 1–2 pattern for Insta Kill + Max
+ *       Ammo and has no Shopping Spree. A clear round (AA boss rounds;
+ *       Standard30 multiples of 5) clears every drop and every assignment
+ *       instead.</li>
  *   <li><b>Per-kill random drop</b> ({@code game.power-up-drop-chance}, default
  *       0.10): the only natural source of the other three power-ups — Double
  *       Gold, Carpenter and Bonus Gold (no fixed-round table). It keeps at most
@@ -130,8 +139,8 @@ import java.util.concurrent.ThreadLocalRandom;
  *
  * <p>Fixed-round schedule (2026-12-20, gap G-20/G-21, see
  * {@code verify/2026-12-20_powerup_schedule.md}; drop mechanism revised by
- * task-52): the game locks its three independent patterns once per session
- * ({@link PowerUpScheduleRules#rollPattern}). For every new round the service
+ * task-52): the game locks its pattern(s) once per session
+ * ({@link PowerUpPolicy#rollPattern}). For every new round the service
  * prepares a {@link PowerUpDropAssignments} table (from the round-start hook
  * {@link #onRoundStarted(int, int)}, wired into {@code ZombieManager.spawnRound},
  * or lazily on the first HUD tick of the round) that spreads the scheduled
@@ -177,15 +186,6 @@ public final class PowerUpService {
      * {@code "zombiesaa_head"}, 14 chars, which is fine.)
      */
     static final String HEAD_PROFILE_NAME = "zombiesaa_pu";
-    /**
-     * Per-kill random drop candidates (2026-12-20 15:0x user ruling): only the
-     * three power-ups that have no fixed-round table — Double Gold, Carpenter
-     * and Bonus Gold. Insta Kill / Max Ammo / Shopping Spree come exclusively
-     * from the locked round schedule ({@link PowerUpScheduleRules}).
-     */
-    private static final List<PowerUpType> RANDOM_DROP_TYPES = List.of(
-            PowerUpType.DOUBLE_GOLD, PowerUpType.CARPENTER, PowerUpType.BONUS_GOLD);
-
     private final M4Runtime host;
     private final NamespacedKey powerUpKey;
     private final Map<UUID, DropState> powerUpDrops = new HashMap<>();
@@ -203,9 +203,9 @@ public final class PowerUpService {
      * {@link #clearDrops()} and {@link #onSessionEnd()}.
      */
     private long lastPruneAtMillis;
-    /** Locked whole-game schedule: rolled once when a new session is first seen. */
+    /** Locked whole-game schedule (R2-04): rolled once when a new session is first seen, from the active rules' policy. */
     private UUID scheduleSessionId;
-    private PowerUpScheduleRules.Pattern schedulePattern;
+    private PowerUpPattern schedulePattern;
     /** Round whose start-of-round schedule was last applied (-1 = none yet this session). */
     private int lastScheduledRound = -1;
 
@@ -235,6 +235,32 @@ public final class PowerUpService {
     PowerUpService(final M4Runtime host) {
         this.host = host;
         this.powerUpKey = new NamespacedKey(host.plugin, "m4_power_up");
+    }
+
+    /**
+     * Maps pure core power-up kinds (from the active rules) to the runtime
+     * {@link PowerUpType}, preserving the policy's order. R2-04: the schedule
+     * and the random-drop pool are authored in {@code core.map} without
+     * importing {@code components}; this is the single translation point.
+     */
+    private static List<PowerUpType> toRuntimeTypes(final List<PowerUpKind> kinds) {
+        final List<PowerUpType> types = new ArrayList<>(kinds.size());
+        for (final PowerUpKind kind : kinds) {
+            final PowerUpType type = PowerUpType.byId(kind.id());
+            if (type != null) {
+                types.add(type);
+            }
+        }
+        return List.copyOf(types);
+    }
+
+    /**
+     * Per-kill random-drop candidates from the active rule set, in roll order.
+     * AA keeps the historical Double Gold / Carpenter / Bonus Gold order;
+     * Standard30 returns its documented placeholder trio today.
+     */
+    private static List<PowerUpType> randomDropTypes(final PowerUpPolicy policy) {
+        return toRuntimeTypes(policy.randomDropPool());
     }
 
     // ------------------------------------------------------------------
@@ -690,9 +716,13 @@ public final class PowerUpService {
         // Only the three power-ups without a fixed-round table can drop
         // randomly: Double Gold, Carpenter and Bonus Gold. Insta Kill / Max
         // Ammo / Shopping Spree come exclusively from the locked round
-        // schedule (PowerUpScheduleRules), never from this per-kill roll.
-        final List<PowerUpType> candidates = new ArrayList<>(RANDOM_DROP_TYPES.size());
-        for (final PowerUpType type : RANDOM_DROP_TYPES) {
+        // schedule (PowerUpPolicy), never from this per-kill roll. R2-04: the
+        // candidate pool comes from the active map's rules (AA order kept:
+        // Double Gold, Carpenter, Bonus Gold; Standard30 uses the same
+        // documented placeholder pool today).
+        final List<PowerUpType> randomPool = randomDropTypes(host.game.currentMapRules().powerUps());
+        final List<PowerUpType> candidates = new ArrayList<>(randomPool.size());
+        for (final PowerUpType type : randomPool) {
             if (type == PowerUpType.BONUS_GOLD
                     && (session.hasUsedBonusGold() || session.getRound() > 15)) {
                 continue;
@@ -1229,17 +1259,19 @@ public final class PowerUpService {
     }
 
     /**
-     * Locks the three independent schedule patterns once per session
-     * ({@link PowerUpScheduleRules#rollPattern}: Insta Kill 1–2, Max Ammo 1–2,
-     * Shopping Spree 1–3 — 12 equally likely combinations, fixed for the whole
-     * game and logged once). A new session resets the previous session's
-     * round tracker and designated-monster assignment table.
+     * Locks the active map's schedule pattern once per session via
+     * {@link PowerUpPolicy#rollPattern} (AA: the three independent fields —
+     * Insta Kill 1–2, Max Ammo 1–2, Shopping Spree 1–3 → 12 equally likely
+     * combinations; Standard30: one shared 1–2 pattern → 2 combinations,
+     * Shopping Spree always 0). Fixed for the whole game and logged once. A
+     * new session resets the previous session's round tracker and
+     * designated-monster assignment table.
      */
-    private PowerUpScheduleRules.Pattern ensurePatternLocked(final GameSession session) {
+    private PowerUpPattern ensurePatternLocked(final GameSession session) {
         final UUID sessionId = session.getId();
         if (!sessionId.equals(scheduleSessionId)) {
             scheduleSessionId = sessionId;
-            schedulePattern = PowerUpScheduleRules.rollPattern(ThreadLocalRandom.current());
+            schedulePattern = host.game.currentMapRules().powerUps().rollPattern(ThreadLocalRandom.current());
             lastScheduledRound = -1;
             dropAssignments.reset();
             randomDropLimit.reset();
@@ -1255,10 +1287,10 @@ public final class PowerUpService {
      * Prepares the task-52 designated-monster drop table for {@code round}
      * (once per round number):
      * <ul>
-     *   <li>a boss round clears every floor drop (and the table) and schedules
-     *       nothing;</li>
+     *   <li>a clear round (AA boss round / Standard30 multiple of 5) clears
+     *       every floor drop (and the table) and schedules nothing;</li>
      *   <li>a round with no scheduled item leaves the table empty;</li>
-     *   <li>otherwise {@link PowerUpScheduleRules#dropsForRound} are assigned
+     *   <li>otherwise {@link PowerUpPolicy#dropsForRound} are assigned
      *       to designated spawn ordinals of the round's {@code totalZombies}
      *       tracked monsters ({@link PowerUpDropAssignments#prepareRound}).
      *       <b>Nothing is spawned on the floor at round start.</b></li>
@@ -1266,19 +1298,24 @@ public final class PowerUpService {
      */
     private void prepareRoundSchedule(final GameSession session, final int round, final int totalZombies,
                                       final String source) {
-        final PowerUpScheduleRules.Pattern pattern = ensurePatternLocked(session);
+        final MapRules mapRules = host.game.currentMapRules();
+        final PowerUpPolicy powerUps = mapRules.powerUps();
+        final PowerUpPattern pattern = ensurePatternLocked(session);
         if (round == lastScheduledRound) {
             return;
         }
         lastScheduledRound = round;
-        if (PowerUpScheduleRules.isBossRound(round)) {
-            // Boss rounds never drop power-ups and despawn whatever is still on the floor.
+        if (powerUps.clearsPowerUps(round)) {
+            // Clear rounds never drop power-ups and despawn whatever is still
+            // on the floor. AA's clear rounds are all boss rounds (message
+            // unchanged); Standard30's R5/R15/R25 are non-boss clear rounds.
             final int cleared = clearDrops();
             host.plugin.getLogger().info("[powerup] round " + round
-                    + " is a boss round: no scheduled drops, cleared " + cleared + " drop(s)");
+                    + " is a " + (mapRules.isBossRound(round) ? "boss" : "clear")
+                    + " round: no scheduled drops, cleared " + cleared + " drop(s)");
             return;
         }
-        final List<PowerUpType> scheduled = PowerUpScheduleRules.dropsForRound(round, pattern);
+        final List<PowerUpType> scheduled = toRuntimeTypes(powerUps.dropsForRound(round, pattern));
         if (scheduled.isEmpty()) {
             dropAssignments.reset();
             return;

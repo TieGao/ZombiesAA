@@ -638,7 +638,11 @@ public abstract class ZombieManager extends MapRuntime {
         // Warning sounds (UFO 0..170 R10 only, Giant own sequence), wave0 (200)
         // and all airdrop mechanics are untouched.
         clearUfoRoundState();
-        if (UfoDropRules.isDropRound(round.number())) {
+        // R2-04: the AA R10+ central-UFO system only runs when the active
+        // map's rules allow it (AA = true; Standard30 = false, so a 30-round
+        // map gets neither the dome visuals, the opening animation nor the
+        // R10 Elder Guardian warning schedule).
+        if (currentMapRules().ufoEnabled() && UfoDropRules.isDropRound(round.number())) {
             if (UfoOpeningAnimation.playsOpeningAnimation(round.number())) {
                 startUfoOpeningAnimation(round.number());
             } else {
@@ -848,13 +852,14 @@ public abstract class ZombieManager extends MapRuntime {
         // spawnWave the fields stay -1 = Wave 1).
         final int previousWaveIndex = spawningWaveIndex;
         final int previousWaveAtSeconds = spawningWaveAtSeconds;
+        final boolean ufoEnabled = currentMapRules().ufoEnabled();
         spawningWaveIndex = waveIndex;
         spawningWaveAtSeconds = wave.atSeconds();
         try {
             for (final ZombieKind kind : ZombieKind.values()) {
                 final int count = wave.zombies().getOrDefault(kind, 0);
                 for (int i = 0; i < count; i++) {
-                    if (UfoDropRules.shouldAirdrop(roundNumber, waveIndex, kind)) {
+                    if (ufoEnabled && UfoDropRules.shouldAirdrop(roundNumber, waveIndex, kind)) {
                         spawnUfoDropZombie(kind);
                     } else {
                         spawnZombie(kind, roundSpawnIndex++);
@@ -890,7 +895,10 @@ public abstract class ZombieManager extends MapRuntime {
         }
         // 2026-12-20 endgame G-01: the R101 World Ender spawns at the fixed
         // midfield plaza point (EndgameRules), never at the window points.
-        if (kind == ZombieKind.WORLD_ENDER) {
+        // R2-04: only when the active map's rules enable the AA Endgame
+        // (AA = true; Standard30 = false, so a 30-round map never spawns a
+        // World Ender or starts its wipe deadline).
+        if (kind == ZombieKind.WORLD_ENDER && currentMapRules().endgameEnabled()) {
             final LivingEntity boss = spawnWaveZombieAt(kind, worldEnderSpawnLocation());
             if (boss == null) {
                 plugin.getLogger().warning("[endgame] Failed to spawn World Ender at the midfield point");
@@ -1476,6 +1484,14 @@ public abstract class ZombieManager extends MapRuntime {
         if (session == null || activeWorld == null) {
             return;
         }
+        // R2-04 defensive gate: no UFO delivery path may run on a map whose
+        // rules disable the central UFO (Standard30). AA never reaches this
+        // branch because ufoEnabled() is true. Fall back to the ordinary
+        // spawn path so the round's remaining count stays consistent.
+        if (!currentMapRules().ufoEnabled()) {
+            spawnZombie(kind, roundSpawnIndex++);
+            return;
+        }
         int[] spot = pickUfoLandingSpot();
         if (spot == null) {
             if (UfoDropRules.isAirdropKind(kind)) {
@@ -1837,6 +1853,7 @@ public abstract class ZombieManager extends MapRuntime {
         clearUfoOpeningAnimation();
         if (session == null || activeWorld == null || cleaningUp
                 || session.getPhase() != GamePhase.RUNNING
+                || !currentMapRules().ufoEnabled()
                 || !UfoDropRules.isDropRound(roundNumber)
                 || !UfoOpeningAnimation.playsOpeningAnimation(roundNumber)) {
             return;
@@ -1950,7 +1967,9 @@ public abstract class ZombieManager extends MapRuntime {
         final int elapsed = ufoOpeningElapsedTicks;
         final int frame = ufoOpeningFrame;
         if (session == null || cleaningUp || session.getPhase() != GamePhase.RUNNING
-                || session.getRound() != roundNumber || !UfoDropRules.isDropRound(roundNumber)) {
+                || session.getRound() != roundNumber
+                || !currentMapRules().ufoEnabled()
+                || !UfoDropRules.isDropRound(roundNumber)) {
             clearUfoOpeningAnimation();
             return;
         }
@@ -2108,7 +2127,10 @@ public abstract class ZombieManager extends MapRuntime {
             final int round = session == null ? 1 : session.getRound();
             // 2026-12-20 endgame G-01: R102-R105's Old One is the "paper Old One"
             // (archived: 900 HP, almost no attack): [remake] attack 1.0.
+            // R2-04: the paper-Old-One stat override is AA Endgame behaviour
+            // and is gated by the active rules' endgame flag.
             final boolean paperOldOne = kind == ZombieKind.THE_OLD_ONE
+                    && currentMapRules().endgameEnabled()
                     && EndgameRules.isPaperOldOneRound(round);
             // 2026-12-21 Iron Golem authoritative per-round / per-wave table:
             // pass the spawn wave context so HP is resolved by the same
@@ -2213,7 +2235,7 @@ public abstract class ZombieManager extends MapRuntime {
             // 2026-12-20 endgame G-01: World Ender carries the archived 20
             // armour (plain vanilla Attribute.ARMOR; not part of the Mega Magma
             // custom-reduction family, so G-07's monitor does not touch it).
-            if (kind == ZombieKind.WORLD_ENDER) {
+            if (kind == ZombieKind.WORLD_ENDER && currentMapRules().endgameEnabled()) {
                 final AttributeInstance armor = living.getAttribute(Attribute.ARMOR);
                 if (armor != null) {
                     armor.setBaseValue(EndgameRules.WORLD_ENDER_ARMOR);
@@ -2427,7 +2449,7 @@ public abstract class ZombieManager extends MapRuntime {
                 mob.setAware(false);
                 mob.setTarget(null);
             }
-            if (kind == ZombieKind.WORLD_ENDER) {
+            if (kind == ZombieKind.WORLD_ENDER && currentMapRules().endgameEnabled()) {
                 // Keep the R101 boss rooted even while taking weapon damage:
                 // 1.0 resistance cancels vanilla damage knockback, while hits
                 // still deal damage normally. (Unlike Giants this is only set
@@ -4171,9 +4193,14 @@ public abstract class ZombieManager extends MapRuntime {
         // 2026-12-20 endgame G-01: R101 World Ender slain before the 5.0 s wipe
         // (cancel the deadline; the normal round-clear below moves to R102);
         // R102's paper Old One grants the team's ammo refill.
-        if (tracked.kind() == ZombieKind.WORLD_ENDER) {
+        // R2-04: World Ender death handling and the R102 ammo-refill bonus
+        // belong to the AA Endgame; Standard30 (endgameEnabled=false) never
+        // enters either branch.
+        if (tracked.kind() == ZombieKind.WORLD_ENDER && currentMapRules().endgameEnabled()) {
             onWorldEnderSlain();
-        } else if (tracked.kind() == ZombieKind.THE_OLD_ONE && EndgameRules.isAmmoRefillRound(session.getRound())) {
+        } else if (tracked.kind() == ZombieKind.THE_OLD_ONE
+                && currentMapRules().endgameEnabled()
+                && EndgameRules.isAmmoRefillRound(session.getRound())) {
             final int refilled = session.refillAllAmmoForEndgame();
             broadcast(lang -> Component.text(EndgameRules.ammoRefillMessage(lang),
                     NamedTextColor.GREEN));
@@ -7541,6 +7568,12 @@ public abstract class ZombieManager extends MapRuntime {
      * wave generation so a replaced round's stale task never fires.
      */
     private void onWorldEnderSpawned(final LivingEntity boss) {
+        // R2-04 defensive gate: never arm the R101 wipe deadline (or its
+        // scheduled task) on a map whose rules disable the Endgame.
+        if (!currentMapRules().endgameEnabled()) {
+            resetWorldEnderState();
+            return;
+        }
         resetWorldEnderState();
         final UUID bossId = boss.getUniqueId();
         worldEnderId = bossId;

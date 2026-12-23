@@ -1,5 +1,7 @@
 package io.github.zombiesaa.game;
 
+import io.github.zombiesaa.core.map.HotbarPolicy;
+
 /**
  * Pure slot-role rules for the session inventory guard.
  *
@@ -40,17 +42,34 @@ public final class InventorySlotRules {
     }
 
     public static boolean isGunSlot(final int slot) {
-        return slot >= HotbarLayout.FIRST_GUN_SLOT && slot <= HotbarLayout.LAST_GUN_SLOT;
+        return isGunSlot(slot, HotbarPolicy.alienArcadium());
+    }
+
+    /**
+     * Rules-aware gun-slot test (R2-04): AA has gun slots 1–3; Standard30
+     * has only 1–2 until the Extra Weapon perk is implemented
+     * ({@code hasExtraWeapon=false} at every runtime call today), so hotbar
+     * index 3 is treated as an ordinary forbidden loadout slot on Standard30.
+     */
+    public static boolean isGunSlot(final int slot, final HotbarPolicy hotbar) {
+        final HotbarPolicy policy = hotbar == null ? HotbarPolicy.alienArcadium() : hotbar;
+        return policy.isGunSlot(slot, false);
     }
 
     /** Whether an item of {@code kind} may end up in hotbar index {@code slot} (or -1). */
     public static boolean allowedAt(final ItemKind kind, final int slot, final GamePhase phase) {
+        return allowedAt(kind, slot, phase, HotbarPolicy.alienArcadium());
+    }
+
+    /** Rules-aware {@link #allowedAt(ItemKind, int, GamePhase)} (R2-04). */
+    public static boolean allowedAt(final ItemKind kind, final int slot, final GamePhase phase,
+                                    final HotbarPolicy hotbar) {
         if (kind == null || kind == ItemKind.EMPTY) {
             return true;
         }
         final boolean countdown = phase == GamePhase.COUNTDOWN;
         return switch (kind) {
-            case GUN, GUN_PLACEHOLDER -> isGunSlot(slot);
+            case GUN, GUN_PLACEHOLDER -> isGunSlot(slot, hotbar);
             case MELEE -> !countdown && slot == HotbarLayout.MELEE_SLOT;
             case GUIDE -> countdown && slot == HotbarLayout.MELEE_SLOT;
             case SKILL -> !countdown && slot == HotbarLayout.SKILL_SLOT;
@@ -102,6 +121,16 @@ public final class InventorySlotRules {
      */
     public static ClickAction decideClick(final ItemKind cursorKind, final ItemKind slotKind,
                                           final int hotbarSlot, final GamePhase phase) {
+        return decideClick(cursorKind, slotKind, hotbarSlot, phase, HotbarPolicy.alienArcadium());
+    }
+
+    /**
+     * Rules-aware {@link #decideClick(ItemKind, ItemKind, int, GamePhase)}
+     * (R2-04): only gun / placeholder placement is policy-dependent.
+     */
+    public static ClickAction decideClick(final ItemKind cursorKind, final ItemKind slotKind,
+                                          final int hotbarSlot, final GamePhase phase,
+                                          final HotbarPolicy hotbar) {
         final ItemKind cursor = cursorKind == null ? ItemKind.EMPTY : cursorKind;
         final ItemKind slot = slotKind == null ? ItemKind.EMPTY : slotKind;
         if (cursor == ItemKind.GUN_PLACEHOLDER) {
@@ -117,7 +146,7 @@ public final class InventorySlotRules {
             return isMovable(slot) ? ClickAction.ALLOW : ClickAction.DENY;
         }
         if (cursor == ItemKind.GUN) {
-            if (!allowedAt(cursor, hotbarSlot, phase)) {
+            if (!allowedAt(cursor, hotbarSlot, phase, hotbar)) {
                 return ClickAction.RETURN_CURSOR_GUN;
             }
             if (slot == ItemKind.GUN_PLACEHOLDER) {
@@ -128,7 +157,7 @@ public final class InventorySlotRules {
             }
             return ClickAction.RETURN_CURSOR_GUN;
         }
-        if (!isMovable(cursor) || !allowedAt(cursor, hotbarSlot, phase)) {
+        if (!isMovable(cursor) || !allowedAt(cursor, hotbarSlot, phase, hotbar)) {
             return ClickAction.DENY;
         }
         if (slot == ItemKind.GUN_PLACEHOLDER) {
