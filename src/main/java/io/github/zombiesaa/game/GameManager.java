@@ -77,6 +77,12 @@ import org.bukkit.entity.Projectile;
 import org.bukkit.entity.Zombie;
 import org.bukkit.event.Event;
 import org.bukkit.event.block.Action;
+import org.bukkit.event.entity.CreatureSpawnEvent;
+import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.entity.EntityMountEvent;
+import org.bukkit.event.entity.EntityTransformEvent;
+import org.bukkit.event.entity.ExplosionPrimeEvent;
+import org.bukkit.event.entity.SlimeSplitEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
@@ -152,7 +158,7 @@ import static io.github.zombiesaa.hud.HudManager.lockHunger;
  * (start/countdown/rounds/stop/cleanup), the public command API and the
  * Bukkit event entry points.</p>
  */
-public final class GameManager extends ZombieManager implements AdminDebugHost, HudHost, MapHost, WeaponHost {
+public final class GameManager extends GameRuntimeBase implements AdminDebugHost, HudHost, MapHost, WeaponHost {
 
     /** R4-05: former DebugCommands behaviour, wired once to this live runtime. */
     private final AdminDebugService adminDebugService;
@@ -208,8 +214,59 @@ public final class GameManager extends ZombieManager implements AdminDebugHost, 
                                int extraHealthTier, int ultimatePerkTier) {
     }
 
+    // ------------------------------------------- R4-03e: zombie service glue
+    //
+    // R4-03e final chain cut: ZombieManager left the inheritance chain and is now
+    // a static-only shim. Its remaining instance glue (ops references, shared
+    // state/tasks, nested ops interfaces, installers and old-name delegators) is
+    // merged into this class, which already owns the single live runtime. The 10
+    // focused runtime.zombie services keep the only subsystem state and now take
+    // this GameManager as their live host. No state was copied.
+    private UfoOperations ufoOperations;
+    private BossOperations bossOperations;
+    private RangedOperations rangedOperations;
+    private CubeOperations cubeOperations;
+    private SpawnOperations spawnOperations;
+    private LifecycleOperations lifecycleOperations;
+    private AiOperations aiOperations;
+    private CarrierOperations carrierOperations;
+    private CleanupOperations cleanupOperations;
+    private FxOperations fxOperations;
+
+    /** Monotonic token of the round being spawned (delayed wave tasks are guarded by it). */
+    private int waveGeneration;
+
+    /** Player UUID -> epoch ms until which an otherwise unattributed fire-tick down is credited to Blaze. */
+    private final Map<UUID, Long> blazeBurnAttributedUntil = new HashMap<>();
+
+    /** Per-zombie spawn wave context (Iron Golem HP/speed/Strength rows are wave-sensitive; see StrengthRules). */
+    private final Map<UUID, WaveContext> spawnWaveContext = new HashMap<>();
+
+    /** Wave context captured at spawn for wave-sensitive Iron Golem rows (HP / speed / melee Strength). */
+    public record WaveContext(int waveIndex, int waveAtSeconds) {
+    }
+
+    /** PDC owner key (String UUID) on Blaze fireballs. */
+    private final NamespacedKey blazeFireballKey;
+
+    /** Giant-family zombie UUID -> epoch ms of its next manual melee hit (see tickHeavyChasers). */
+    private final Map<UUID, Long> giantNextAttackAt = new HashMap<>();
+
+    /** Pig Zombie UUID -> CSV base MOVEMENT_SPEED chosen at spawn (before the RIP-only half-health +0.05 base bump). */
+    private final Map<UUID, Double> pigZombieBaseSpeed = new HashMap<>();
+
+    /** 1-tick task driving tickGhastVolleys(); started with the session HUD tasks and cancelled on cleanup. */
+    private BukkitTask ghastVolleyTask;
+
+    /** 1-tick task driving tickHeavyChasers() (4 Giant kinds + Iron Golem targeting / Giant walk + melee). */
+    private BukkitTask heavyChaserTask;
+
     public GameManager(final ZombiesAAPlugin plugin, final WorldManager worldManager) {
         super(plugin, worldManager);
+        // R4-03e: the former ZombieManager constructor created the Blaze fireball
+        // PDC key before any zombie service was installed. GameManager now owns it
+        // directly; the key is still created before every service construction.
+        this.blazeFireballKey = new NamespacedKey(plugin, "aa_blaze_fireball");
         this.hudService = new HudService(this);
         this.mapService = new MapService(this);
         this.weaponFxService = new WeaponFxService(this);
@@ -396,13 +453,13 @@ public final class GameManager extends ZombieManager implements AdminDebugHost, 
 
     @Override
     public void damageZombieFromSession(final LivingEntity target, final Player attacker, final double amount) {
-        super.damageZombieFromSession(target, attacker, amount);
+        lifecycleOperations.damageZombieFromSession(target, attacker, amount);
     }
 
     @Override
     public void damageZombieFromSession(final LivingEntity target, final Player attacker, final double amount,
                                         final double armorBypassAmount) {
-        super.damageZombieFromSession(target, attacker, amount, armorBypassAmount);
+        lifecycleOperations.damageZombieFromSession(target, attacker, amount, armorBypassAmount);
     }
 
     @Override
@@ -428,7 +485,7 @@ public final class GameManager extends ZombieManager implements AdminDebugHost, 
 
     @Override
     public void tickRainbowArmor() {
-        super.tickRainbowArmor();
+        fxOperations.tickRainbowArmor();
     }
 
     @Override
@@ -473,12 +530,12 @@ public final class GameManager extends ZombieManager implements AdminDebugHost, 
 
     @Override
     public boolean jumpToRound(final int roundNumber) {
-        return super.jumpToRound(roundNumber);
+        return lifecycleOperations.jumpToRound(roundNumber);
     }
 
     @Override
     public void downPlayer(final Player player) {
-        super.downPlayer(player);
+        lifecycleOperations.downPlayer(player);
     }
 
     @Override
@@ -1102,7 +1159,6 @@ public final class GameManager extends ZombieManager implements AdminDebugHost, 
      * runs (the snapshots of the players still in the game are restored by the
      * superclass as usual).
      */
-    @Override
     public void cleanupSession(final String reason) {
         restoreWorldDifficulty();
         rejoinInventories.clear();
@@ -1116,11 +1172,10 @@ public final class GameManager extends ZombieManager implements AdminDebugHost, 
         // over end, /zombies stop, plugin disable, last-player quit and the
         // countdown-cancel path).
         restoreTabNames();
-        super.cleanupSession(reason);
+        cleanupOperations.cleanupSession(reason);
     }
 
     /** Failed start rollback: nothing saved for /rejoin may outlive the attempt. */
-    @Override
     public void abortSetup() {
         restoreWorldDifficulty();
         rejoinInventories.clear();
@@ -1131,7 +1186,7 @@ public final class GameManager extends ZombieManager implements AdminDebugHost, 
         settingsMenu.closeAll();
         // task-42: also undo any Tab names written before the rollback.
         restoreTabNames();
-        super.abortSetup();
+        cleanupOperations.abortSetup();
     }
 
     /** Prints a deterministic, RCON-friendly status snapshot. */
@@ -2036,8 +2091,8 @@ public final class GameManager extends ZombieManager implements AdminDebugHost, 
      * Chagluglu squid, and the hidden Chagluglu carrier zombie) must never
      * acquire another session monster as its mob target. A null target
      * (forget) and a Player / non-session target pass through; the old
-     * {@link ZombieManager#handleEntityTarget} Giant / Iron Golem player-only
-     * rule still runs afterwards via {@code super}.</p>
+     * {@code ZombieAiService.handleEntityTarget} Giant / Iron Golem player-only
+     * rule still runs afterwards via the AI service.</p>
      *
      * <p>This covers every vanilla target goal, not just the heavy chasers:
      * the Iron Golem's {@code NearestAttackableTargetGoal<Mob>}, the Zombie /
@@ -2045,7 +2100,6 @@ public final class GameManager extends ZombieManager implements AdminDebugHost, 
      * {@code HurtByTargetGoal} retaliation after a stray projectile hit that
      * caused the historical "Skeleton arrow -> Alien -> Eye Hunter" chain.</p>
      */
-    @Override
     public void handleEntityTarget(final EntityTargetEvent event) {
         if (event == null) {
             return;
@@ -2057,7 +2111,7 @@ public final class GameManager extends ZombieManager implements AdminDebugHost, 
                 return;
             }
         }
-        super.handleEntityTarget(event);
+        aiOperations.handleEntityTarget(event);
     }
 
     /** Called at HIGHEST priority for all damage: intercept lethal damage before death. */
@@ -2711,5 +2765,1049 @@ public final class GameManager extends ZombieManager implements AdminDebugHost, 
                 setSessionBlock(block, runtime.originalData.get(i).clone());
             }
         }
+    }
+
+    // ------------------------------------ R4-03e: merged zombie service glue
+    //
+    // R4-03a..d moved the monster layer (UFO, World Ender, ranged, cube, spawn,
+    // lifecycle, AI, carrier, cleanup, FX) into the ten focused runtime.zombie
+    // services. R4-03e merged the remaining ZombieManager instance glue into
+    // GameManager (the one live host) and left ZombieManager as a static-only
+    // shim. These one-line delegators keep every old call site (and the
+    // source-text wiring gates) unchanged. The services hold the only state; the merged
+    // GameManager glue below keeps the live host accessors.
+
+    /** Install the focused zombie services once from the GameManager constructor. */
+    protected void installZombieServices(final UfoOperations ufo, final BossOperations boss) {
+        if (ufo == null || boss == null) {
+            throw new NullPointerException("zombie services");
+        }
+        this.ufoOperations = ufo;
+        this.bossOperations = boss;
+    }
+
+    // ---- live host accessors/callbacks used by ZombieUfoService / ZombieBossService
+
+    @Override
+    public void setSessionBlock(final Block block, final BlockData data) {
+        super.setSessionBlock(block, data);
+    }
+
+    @Override
+    public void restoreSessionBlocks(final Set<BlockPos> positions) {
+        super.restoreSessionBlocks(positions);
+    }
+
+    @Override
+    public void updateHud() {
+        super.updateHud();
+    }
+
+
+    public void broadcastLocalized(final LocalizedText.LocalizedLine line) {
+        broadcast(line);
+    }
+
+    public void showTitleAllLocalized(final LocalizedText.LocalizedLine title,
+                                      final LocalizedText.LocalizedLine subtitle,
+                                      final NamedTextColor titleColor, final NamedTextColor subtitleColor) {
+        showTitleAll(title, subtitle, titleColor, subtitleColor);
+    }
+
+    public int waveGeneration() {
+        return waveGeneration;
+    }
+
+    public int nextRoundSpawnIndex() {
+        return spawnOperations.nextRoundSpawnIndex();
+    }
+
+    // ---- old UFO method names -> ZombieUfoService
+    public void spawnUfoDropZombie(final ZombieKind kind) {
+        ufoOperations.spawnUfoDropZombie(kind);
+    }
+
+    public void clearUfoRoundState() {
+        ufoOperations.clearUfoRoundState();
+    }
+
+    public void setupUfoVisualsForRound() {
+        ufoOperations.setupUfoVisualsForRound();
+    }
+
+    public void startUfoOpeningAnimation(final int roundNumber) {
+        ufoOperations.startUfoOpeningAnimation(roundNumber);
+    }
+
+    public void tickUfoDropStates() {
+        ufoOperations.tickUfoDropStates();
+    }
+
+    public boolean isUfoDropEntity(final Entity entity) {
+        return ufoOperations.isUfoDropEntity(entity);
+    }
+
+    public void clearUfoDropState(final Entity entity) {
+        ufoOperations.clearUfoDropState(entity);
+    }
+
+    public void tickUfoVisuals() {
+        ufoOperations.tickUfoVisuals();
+    }
+
+    // ---- old World Ender method names -> ZombieBossService
+    public void resetWorldEnderState() {
+        bossOperations.resetWorldEnderState();
+    }
+
+    public Location worldEnderSpawnLocation() {
+        return bossOperations.worldEnderSpawnLocation();
+    }
+
+    public void onWorldEnderSpawned(final LivingEntity boss) {
+        bossOperations.onWorldEnderSpawned(boss);
+    }
+
+    public void tickWorldEnderWarning(final long now) {
+        bossOperations.tickWorldEnderWarning(now);
+    }
+
+    public void onWorldEnderSlain() {
+        bossOperations.onWorldEnderSlain();
+    }
+
+    /** Operations that GameManager calls on the focused UFO service (no runtime import needed here). */
+    public interface UfoOperations {
+        void spawnUfoDropZombie(ZombieKind kind);
+
+        void clearUfoRoundState();
+
+        void setupUfoVisualsForRound();
+
+        void startUfoOpeningAnimation(int roundNumber);
+
+        void tickUfoDropStates();
+
+        boolean isUfoDropEntity(Entity entity);
+
+        void clearUfoDropState(Entity entity);
+
+        void tickUfoVisuals();
+    }
+
+    /** Operations that GameManager calls on the focused World Ender boss service. */
+    public interface BossOperations {
+        void resetWorldEnderState();
+
+        Location worldEnderSpawnLocation();
+
+        void onWorldEnderSpawned(LivingEntity boss);
+
+        void tickWorldEnderWarning(long now);
+
+        void onWorldEnderSlain();
+    }
+
+    /** Install the R4-03b ranged/special-mob service once from the GameManager constructor. */
+    protected void installRangedService(final RangedOperations ranged) {
+        if (ranged == null) {
+            throw new NullPointerException("ranged operations");
+        }
+        this.rangedOperations = ranged;
+    }
+
+    // ---- live host wrappers used by ZombieRangedService (one-line super / live view)
+    public WindowRuntime nearestWindowTo(final Location loc, final double radius) {
+        return super.nearestWindowTo(loc, radius);
+    }
+
+    public boolean isInteriorSide(final WindowRuntime runtime, final Location loc) {
+        return super.isInteriorSide(runtime, loc);
+    }
+
+    public Player nearestAlivePlayer(final Location from) {
+        return super.nearestAlivePlayer(from);
+    }
+
+
+    public void removeSpawnWaveContext(final UUID id) {
+        spawnWaveContext.remove(id);
+    }
+
+    public int rainbowArmorFrame() {
+        return fxOperations.rainbowArmorFrame();
+    }
+
+    public NamespacedKey zombieKey() {
+        return zombieKey;
+    }
+
+    public Set<UUID> megaChainCubes() {
+        return cubeOperations.megaChainCubes();
+    }
+
+    public NamespacedKey blazeFireballKey() {
+        return blazeFireballKey;
+    }
+
+    public Map<UUID, Long> blazeBurnAttributedUntil() {
+        return blazeBurnAttributedUntil;
+    }
+
+    // ---- old ranged/special method names -> ZombieRangedService
+    public boolean isManagedMobProjectile(final Projectile projectile) {
+        return rangedOperations.isManagedMobProjectile(projectile);
+    }
+
+    public String blazeGroundFireKillerNear(final Player player) {
+        return rangedOperations.blazeGroundFireKillerNear(player);
+    }
+
+    public void cancelMobRangedAttacks() {
+        rangedOperations.cancelMobRangedAttacks();
+    }
+
+    public void clearMobRangedState(final UUID id, final ZombieKind kind) {
+        rangedOperations.clearMobRangedState(id, kind);
+    }
+
+    public void clearRainbowVolleyState(final UUID id) {
+        rangedOperations.clearRainbowVolleyState(id);
+    }
+
+    public int damagePlayersAround(final Location center, final java.util.function.DoubleUnaryOperator damageAt, final Entity damager) {
+        return rangedOperations.damagePlayersAround(center, damageAt, damager);
+    }
+
+    public int damagePlayersAround(final Location center, final java.util.function.DoubleUnaryOperator damageAt, final Entity damager, final boolean resetHurtCooldown) {
+        return rangedOperations.damagePlayersAround(center, damageAt, damager, resetHurtCooldown);
+    }
+
+    public void detonateBlazeFireball(final Fireball fireball) {
+        rangedOperations.detonateBlazeFireball(fireball);
+    }
+
+    public void handleMobProjectileAttack(final EntityDamageByEntityEvent event, final Projectile projectile) {
+        rangedOperations.handleMobProjectileAttack(event, projectile);
+    }
+
+    public void handleMobProjectileHit(final Projectile projectile) {
+        rangedOperations.handleMobProjectileHit(projectile);
+    }
+
+    public boolean isCustomBowMob(final Entity entity) {
+        return rangedOperations.isCustomBowMob(entity);
+    }
+
+    public boolean isInBlazeGroundFire(final Player player) {
+        return rangedOperations.isInBlazeGroundFire(player);
+    }
+
+    public boolean isInsideBlazeGroundFire(final Entity entity) {
+        return rangedOperations.isInsideBlazeGroundFire(entity);
+    }
+
+    public boolean isOutsideWindow(final Location where) {
+        return rangedOperations.isOutsideWindow(where);
+    }
+
+    public void maintainRangedVolley(final TrackedZombie tracked, final LivingEntity entity, final long now) {
+        rangedOperations.maintainRangedVolley(tracked, entity, now);
+    }
+
+    public Player nearestVolleyTarget(final LivingEntity shooter, final double maxDistance) {
+        return rangedOperations.nearestVolleyTarget(shooter, maxDistance);
+    }
+
+    public boolean shouldCancelVanillaBlazeProjectile(final Projectile projectile) {
+        return rangedOperations.shouldCancelVanillaBlazeProjectile(projectile);
+    }
+
+    public void tickSpecialMobs(final long now) {
+        rangedOperations.tickSpecialMobs(now);
+    }
+
+    /** Operations that GameManager calls on the focused ranged/special-mob service. */
+    public interface RangedOperations {
+        boolean isManagedMobProjectile(Projectile projectile);
+
+        String blazeGroundFireKillerNear(final Player player);
+
+        void cancelMobRangedAttacks();
+
+        void clearMobRangedState(final UUID id, final ZombieKind kind);
+
+        void clearRainbowVolleyState(final UUID id);
+
+        int damagePlayersAround(final Location center, final java.util.function.DoubleUnaryOperator damageAt, final Entity damager);
+
+        int damagePlayersAround(final Location center, final java.util.function.DoubleUnaryOperator damageAt, final Entity damager, final boolean resetHurtCooldown);
+
+        void detonateBlazeFireball(final Fireball fireball);
+
+        void handleMobProjectileAttack(final EntityDamageByEntityEvent event, final Projectile projectile);
+
+        void handleMobProjectileHit(final Projectile projectile);
+
+        boolean isCustomBowMob(final Entity entity);
+
+        boolean isInBlazeGroundFire(final Player player);
+
+        boolean isInsideBlazeGroundFire(final Entity entity);
+
+        boolean isOutsideWindow(final Location where);
+
+        void maintainRangedVolley(final TrackedZombie tracked, final LivingEntity entity, final long now);
+
+        Player nearestVolleyTarget(final LivingEntity shooter, final double maxDistance);
+
+        boolean shouldCancelVanillaBlazeProjectile(final Projectile projectile);
+
+        void tickSpecialMobs(final long now);
+
+        void scheduleFirstVolley(final UUID id, final ZombieKind kind);
+
+        void clearSpecialMobNextAt();
+    }
+
+    /** Install the R4-03b cube/slime service once from the GameManager constructor. */
+    protected void installCubeService(final CubeOperations cube) {
+        if (cube == null) {
+            throw new NullPointerException("cube operations");
+        }
+        this.cubeOperations = cube;
+    }
+
+    // ---- old cube/slime method names -> ZombieCubeService
+    public void growCube(final TrackedZombie tracked, final LivingEntity entity, final long now) {
+        cubeOperations.growCube(tracked, entity, now);
+    }
+
+    public void handleSlimeSplit(final SlimeSplitEvent event) {
+        cubeOperations.handleSlimeSplit(event);
+    }
+
+    public Location pickCubeSpawnLocation(final ZombieKind kind, final Location preferred, final List<SpawnPointDefinition> points, final int index) {
+        return cubeOperations.pickCubeSpawnLocation(kind, preferred, points, index);
+    }
+
+    public Location pickMegaCubeSpawnLocation(final ZombieKind kind, final Location streetPreferred, final List<SpawnPointDefinition> points, final int index) {
+        return cubeOperations.pickMegaCubeSpawnLocation(kind, streetPreferred, points, index);
+    }
+
+    public void spawnMoltenSplit(final ZombieKind kind, final LivingEntity dead) {
+        cubeOperations.spawnMoltenSplit(kind, dead);
+    }
+
+    public void spawnWormVariant(final ZombieKind kind, final LivingEntity dead) {
+        cubeOperations.spawnWormVariant(kind, dead);
+    }
+
+    public void splitCubeOnDeath(final ZombieKind kind, final LivingEntity dead) {
+        cubeOperations.splitCubeOnDeath(kind, dead);
+    }
+
+    public void tickSlimeWalking() {
+        cubeOperations.tickSlimeWalking();
+    }
+
+    /** Operations that GameManager calls on the focused cube/slime service. */
+    public interface CubeOperations {
+        void growCube(final TrackedZombie tracked, final LivingEntity entity, final long now);
+
+        void handleSlimeSplit(final SlimeSplitEvent event);
+
+        Location pickCubeSpawnLocation(final ZombieKind kind, final Location preferred, final List<SpawnPointDefinition> points, final int index);
+
+        Location pickMegaCubeSpawnLocation(final ZombieKind kind, final Location streetPreferred, final List<SpawnPointDefinition> points, final int index);
+
+        void spawnMoltenSplit(final ZombieKind kind, final LivingEntity dead);
+
+        void spawnWormVariant(final ZombieKind kind, final LivingEntity dead);
+
+        void splitCubeOnDeath(final ZombieKind kind, final LivingEntity dead);
+
+        void tickSlimeWalking();
+
+        Map<UUID, Long> cubeNextGrowAt();
+
+        Map<UUID, Integer> cubeGrowAttempts();
+
+        Set<UUID> megaChainCubes();
+
+        Set<UUID> fixedMagmaCubes();
+
+        Map<UUID, Long> slimeNextAttackAt();
+
+        Map<UUID, UUID> chainLineageRoot();
+
+        Map<UUID, Integer> chainLineageSpawned();
+    }
+
+    /** Install the R4-03c spawn service once from the GameManager constructor. */
+    protected void installSpawnService(final SpawnOperations spawn) {
+        if (spawn == null) {
+            throw new NullPointerException("spawn operations");
+        }
+        this.spawnOperations = spawn;
+    }
+
+    /** Install the R4-03c lifecycle service once from the GameManager constructor. */
+    protected void installLifecycleService(final LifecycleOperations lifecycle) {
+        if (lifecycle == null) {
+            throw new NullPointerException("lifecycle operations");
+        }
+        this.lifecycleOperations = lifecycle;
+    }
+
+    // ---- live host wrappers for R4-03c services
+    public void putSpawnWaveContext(final UUID id, final int waveIndex, final int atSeconds) {
+        spawnWaveContext.put(id, new WaveContext(waveIndex, atSeconds));
+    }
+
+    public void clearSpawnWaveContext() {
+        spawnWaveContext.clear();
+    }
+
+    public Map<UUID, Double> pigZombieBaseSpeed() {
+        return pigZombieBaseSpeed;
+    }
+
+    public Map<UUID, Long> giantNextAttackAt() {
+        return giantNextAttackAt;
+    }
+
+    public void incrementWaveGeneration() {
+        waveGeneration++;
+    }
+
+    public NamespacedKey chaglugluCarrierKey() {
+        return carrierOperations.chaglugluCarrierKey();
+    }
+
+    public void cancelGhastAndHeavyChaserTasks() {
+        cancelTask(ghastVolleyTask);
+        ghastVolleyTask = null;
+        cancelTask(heavyChaserTask);
+        heavyChaserTask = null;
+    }
+
+    public void scheduleFirstVolley(final UUID id, final ZombieKind kind) {
+        rangedOperations.scheduleFirstVolley(id, kind);
+    }
+
+    public void clearSpecialMobNextAt() {
+        rangedOperations.clearSpecialMobNextAt();
+    }
+
+    public Map<UUID, Long> nextWindowBreak() {
+        return nextWindowBreak;
+    }
+
+
+    public Map<UUID, Long> zombieNavNext() {
+        return zombieNavNext;
+    }
+
+
+    public Map<UUID, Double> pendingArmorBypass() {
+        return pendingArmorBypass;
+    }
+
+    public BukkitTask roundTask() {
+        return roundTask;
+    }
+
+    public void setRoundTask(final BukkitTask task) {
+        this.roundTask = task;
+    }
+
+    public void clearRoundTask() {
+        roundTask = null;
+    }
+
+    public void cancelRoundTask() {
+        cancelTask(roundTask);
+        roundTask = null;
+    }
+
+    public void cancelCountdownTask() {
+        cancelTask(countdownTask);
+        countdownTask = null;
+    }
+
+    public BukkitTask gameOverTask() {
+        return gameOverTask;
+    }
+
+    public void setGameOverTask(final BukkitTask task) {
+        this.gameOverTask = task;
+    }
+
+
+    public void setRoundTransitionPending(final boolean pending) {
+        roundTransitionPending = pending;
+    }
+
+    public int gameOverDelaySeconds() {
+        return gameOverDelaySeconds;
+    }
+
+    public void resetWaveState() {
+        super.resetWaveState();
+    }
+
+    public boolean hasPendingWaves() {
+        return super.hasPendingWaves();
+    }
+
+    public boolean[] wavesReleased() {
+        return wavesReleased;
+    }
+
+    public void resetWavesReleased(final int count) {
+        wavesReleased = new boolean[count];
+    }
+
+    public void incrementWavesSpawned() {
+        wavesSpawned++;
+    }
+
+    public void resetWavesSpawned() {
+        wavesSpawned = 0;
+    }
+
+    public void setNextWaveAtMillis(final long value) {
+        nextWaveAtMillis = value;
+    }
+
+    public void setWavesTotal(final int total) {
+        wavesTotal = total;
+    }
+
+    public void setRoundStartedAtMillis(final long value) {
+        roundStartedAtMillis = value;
+    }
+
+    public long roundsClockStartedAtMillis() {
+        return roundsClockStartedAtMillis;
+    }
+
+    public double powerUpDropChance() {
+        return powerUpDropChance;
+    }
+
+
+    public String spawnAreaOf(final SpawnPointDefinition point) {
+        return super.spawnAreaOf(point);
+    }
+
+    public boolean isSpawnAreaActive(final String area) {
+        return super.isSpawnAreaActive(area);
+    }
+
+    public void setRoundsClockStartedAtMillis(final long value) {
+        roundsClockStartedAtMillis = value;
+    }
+
+    public long roundStartedAtMillis() {
+        return roundStartedAtMillis;
+    }
+
+    public List<BukkitTask> waveTasks() {
+        return waveTasks;
+    }
+
+    public void cancelWaveTasks() {
+        super.cancelWaveTasks();
+    }
+
+
+
+    public void superDamageZombieFromSession(final LivingEntity target, final Player attacker, final double amount) {
+        super.damageZombieFromSession(target, attacker, amount);
+    }
+
+    public void superDamageZombieFromSession(final LivingEntity target, final Player attacker, final double amount,
+                                             final double armorBypassAmount) {
+        super.damageZombieFromSession(target, attacker, amount, armorBypassAmount);
+    }
+
+    public Map<UUID, Long> cubeNextGrowAt() {
+        return cubeOperations.cubeNextGrowAt();
+    }
+
+    public Map<UUID, Integer> cubeGrowAttempts() {
+        return cubeOperations.cubeGrowAttempts();
+    }
+
+    public Set<UUID> fixedMagmaCubes() {
+        return cubeOperations.fixedMagmaCubes();
+    }
+
+    public Map<UUID, Long> slimeNextAttackAt() {
+        return cubeOperations.slimeNextAttackAt();
+    }
+
+    public Map<UUID, UUID> chainLineageRoot() {
+        return cubeOperations.chainLineageRoot();
+    }
+
+    public Map<UUID, Integer> chainLineageSpawned() {
+        return cubeOperations.chainLineageSpawned();
+    }
+
+    // ---- old spawn method names -> ZombieSpawnService
+    public void cancelGiantWarnings() {
+        spawnOperations.cancelGiantWarnings();
+    }
+
+    public Location pickStreetSpawnLocation() {
+        return spawnOperations.pickStreetSpawnLocation();
+    }
+
+    public void scheduleGiantWarnings(final RoundDefinition round) {
+        spawnOperations.scheduleGiantWarnings(round);
+    }
+
+    public void spawnRound(final int roundNumber) {
+        spawnOperations.spawnRound(roundNumber);
+    }
+
+    public void spawnWave(final int roundNumber, final int waveIndex, final int generation, final long roundStartMillis) {
+        spawnOperations.spawnWave(roundNumber, waveIndex, generation, roundStartMillis);
+    }
+
+    public LivingEntity spawnWaveZombieAt(final ZombieKind kind, final Location location) {
+        return spawnOperations.spawnWaveZombieAt(kind, location);
+    }
+
+    public void spawnZombie(final ZombieKind kind, final int index) {
+        spawnOperations.spawnZombie(kind, index);
+    }
+
+    public LivingEntity spawnZombieAt(final ZombieKind kind, final Location location, final int slimeSizeOverride, final double healthOverride, final double attackOverride) {
+        return spawnOperations.spawnZombieAt(kind, location, slimeSizeOverride, healthOverride, attackOverride);
+    }
+
+    public LivingEntity spawnZombieAt(final ZombieKind kind, final Location location, final int slimeSizeOverride, final double healthOverride, final double attackOverride, final boolean growingBlob) {
+        return spawnOperations.spawnZombieAt(kind, location, slimeSizeOverride, healthOverride, attackOverride, growingBlob);
+    }
+
+    // ---- old lifecycle method names -> ZombieLifecycleService
+    public void clearZombies() {
+        lifecycleOperations.clearZombies();
+    }
+
+
+
+    public boolean detonateChargedCreeperOnPlayerHit(final LivingEntity target) {
+        return lifecycleOperations.detonateChargedCreeperOnPlayerHit(target);
+    }
+
+    public boolean detonateChargedCreeperOnPlayerHit(final Player attacker, final LivingEntity target) {
+        return lifecycleOperations.detonateChargedCreeperOnPlayerHit(attacker, target);
+    }
+
+
+    public void downPlayer(final Player player, final String killerName) {
+        lifecycleOperations.downPlayer(player, killerName);
+    }
+
+    public void fireLordAuraPulse(final LivingEntity fireLord) {
+        lifecycleOperations.fireLordAuraPulse(fireLord);
+    }
+
+    public boolean guardianLaserPulse(final LivingEntity guardian) {
+        return lifecycleOperations.guardianLaserPulse(guardian);
+    }
+
+    public void handleEntityDeath(final EntityDeathEvent event) {
+        lifecycleOperations.handleEntityDeath(event);
+    }
+
+    public void handleEntityExplode(final EntityExplodeEvent event) {
+        lifecycleOperations.handleEntityExplode(event);
+    }
+
+    public void handleExplosionPrime(final ExplosionPrimeEvent event) {
+        lifecycleOperations.handleExplosionPrime(event);
+    }
+
+    public void handleGameOverAfterState(final boolean victory) {
+        lifecycleOperations.handleGameOverAfterState(victory);
+    }
+
+    public void igniteChargedCreeper(final LivingEntity creeper) {
+        lifecycleOperations.igniteChargedCreeper(creeper);
+    }
+
+    public boolean isBlazeFireball(final Projectile projectile) {
+        return lifecycleOperations.isBlazeFireball(projectile);
+    }
+
+    public boolean isGhastFireball(final Projectile projectile) {
+        return lifecycleOperations.isGhastFireball(projectile);
+    }
+
+
+    public String killerDisplayName(final Entity entity) {
+        return lifecycleOperations.killerDisplayName(entity);
+    }
+
+    public void lookGhastAtPlayer(final org.bukkit.entity.Ghast ghast) {
+        lifecycleOperations.lookGhastAtPlayer(ghast);
+    }
+
+    public void onRoundCleared() {
+        lifecycleOperations.onRoundCleared();
+    }
+
+    public void showRoundBanner(final int roundNumber) {
+        lifecycleOperations.showRoundBanner(roundNumber);
+    }
+
+    public void startNextRound() {
+        lifecycleOperations.startNextRound();
+    }
+
+    public void tickGhastVolleys() {
+        lifecycleOperations.tickGhastVolleys();
+    }
+
+    /** Operations that GameManager calls on the focused spawn service. */
+    public interface SpawnOperations {
+        void cancelGiantWarnings();
+
+        Location pickStreetSpawnLocation();
+
+        void scheduleGiantWarnings(final RoundDefinition round);
+
+        void spawnRound(final int roundNumber);
+
+        void spawnWave(final int roundNumber, final int waveIndex, final int generation, final long roundStartMillis);
+
+        LivingEntity spawnWaveZombieAt(final ZombieKind kind, final Location location);
+
+        void spawnZombie(final ZombieKind kind, final int index);
+
+        LivingEntity spawnZombieAt(final ZombieKind kind, final Location location, final int slimeSizeOverride, final double healthOverride, final double attackOverride);
+
+        LivingEntity spawnZombieAt(final ZombieKind kind, final Location location, final int slimeSizeOverride, final double healthOverride, final double attackOverride, final boolean growingBlob);
+
+        int nextRoundSpawnIndex();
+
+        int spawningWaveIndex();
+
+        int spawningWaveAtSeconds();
+    }
+
+    /** Operations that GameManager calls on the focused lifecycle service. */
+    public interface LifecycleOperations {
+        void clearZombies();
+
+        void damageZombieFromSession(final LivingEntity target, final Player attacker, final double amount);
+
+        void damageZombieFromSession(final LivingEntity target, final Player attacker, final double amount, final double armorBypassAmount);
+
+        boolean detonateChargedCreeperOnPlayerHit(final LivingEntity target);
+
+        boolean detonateChargedCreeperOnPlayerHit(final Player attacker, final LivingEntity target);
+
+        void downPlayer(final Player player);
+
+        void downPlayer(final Player player, final String killerName);
+
+        void fireLordAuraPulse(final LivingEntity fireLord);
+
+        boolean guardianLaserPulse(final LivingEntity guardian);
+
+        void handleEntityDeath(final EntityDeathEvent event);
+
+        void handleEntityExplode(final EntityExplodeEvent event);
+
+        void handleExplosionPrime(final ExplosionPrimeEvent event);
+
+        void handleGameOverAfterState(final boolean victory);
+
+        void igniteChargedCreeper(final LivingEntity creeper);
+
+        boolean isBlazeFireball(final Projectile projectile);
+
+        boolean isGhastFireball(final Projectile projectile);
+
+        boolean jumpToRound(final int roundNumber);
+
+        String killerDisplayName(final Entity entity);
+
+        void lookGhastAtPlayer(final org.bukkit.entity.Ghast ghast);
+
+        void onRoundCleared();
+
+        void showRoundBanner(final int roundNumber);
+
+        void startNextRound();
+
+        void tickGhastVolleys();
+    }
+
+    /** Install the R4-03d AI/maintenance service once from the GameManager constructor. */
+    protected void installAiService(final AiOperations ai) {
+        if (ai == null) {
+            throw new NullPointerException("ai operations");
+        }
+        this.aiOperations = ai;
+    }
+
+    public Map<UUID, WaveContext> spawnWaveContext() {
+        return spawnWaveContext;
+    }
+
+    public void setCleaningUp(final boolean value) {
+        cleaningUp = value;
+    }
+
+    public void clearSession() {
+        session = null;
+    }
+
+    public void clearActiveWorld() {
+        activeWorld = null;
+    }
+
+    public void clearActiveMap() {
+        activeMap = null;
+    }
+
+    public void clearActiveSpawn() {
+        activeSpawn = null;
+    }
+
+    public void resetCountdownLeft() {
+        countdownLeft = 0;
+    }
+
+    public Map<UUID, PlayerHud> huds() {
+        return huds;
+    }
+
+    public Map<UUID, PlayerSnapshot> snapshots() {
+        return snapshots;
+    }
+
+    public Map<UUID, Long> sneakRepairNextAt() {
+        return sneakRepairNextAt;
+    }
+
+    public Map<UUID, Long> actionBarUntil() {
+        return actionBarUntil;
+    }
+
+
+    public void cancelHudTask() {
+        cancelTask(hudTask);
+        hudTask = null;
+    }
+
+    public void cancelReloadBarTask() {
+        cancelTask(reloadBarTask);
+        reloadBarTask = null;
+    }
+
+    public void cancelGameOverTask() {
+        cancelTask(gameOverTask);
+        gameOverTask = null;
+    }
+
+    public void cancelWindowRepairTask() {
+        cancelTask(windowRepairTask);
+        windowRepairTask = null;
+    }
+
+    public void cancelSlimeWalkTask() {
+        cancelTask(slimeWalkTask);
+        slimeWalkTask = null;
+    }
+
+    public void cancelPowerUpBarTask() {
+        super.cancelPowerUpBarTask();
+    }
+
+    public void cancelBurstTasks() {
+        super.cancelBurstTasks();
+    }
+
+    public void clearPowerUpBars() {
+        super.clearPowerUpBars();
+    }
+
+    public void clearDoorHolograms() {
+        super.clearDoorHolograms();
+    }
+
+    public void clearComponentDisplays() {
+        super.clearComponentDisplays();
+    }
+
+    public void restoreBlocks() {
+        super.restoreBlocks();
+    }
+
+    public int spawningWaveIndex() {
+        return spawnOperations.spawningWaveIndex();
+    }
+
+    public int spawningWaveAtSeconds() {
+        return spawnOperations.spawningWaveAtSeconds();
+    }
+
+
+
+    public long windowBreakIntervalMillis() {
+        return windowBreakIntervalMillis;
+    }
+
+    public Location interiorWindowSpot(final WindowRuntime runtime) {
+        return super.interiorWindowSpot(runtime);
+    }
+
+
+    // ---- old AI/maintenance method names -> ZombieAiService
+    public void handleCreatureSpawn(final CreatureSpawnEvent event) {
+        aiOperations.handleCreatureSpawn(event);
+    }
+
+    public void handleEntityJump(final com.destroystokyo.paper.event.entity.EntityJumpEvent event) {
+        aiOperations.handleEntityJump(event);
+    }
+
+    public void handleEntityMount(final EntityMountEvent event) {
+        aiOperations.handleEntityMount(event);
+    }
+
+
+    public void handleEntityTransform(final EntityTransformEvent event) {
+        aiOperations.handleEntityTransform(event);
+    }
+
+    public void maintainZombies(final long now) {
+        aiOperations.maintainZombies(now);
+    }
+
+    public void retargetToPlayer(final Mob mob, final Location loc) {
+        aiOperations.retargetToPlayer(mob, loc);
+    }
+
+    public void tickHeavyChasers() {
+        aiOperations.tickHeavyChasers();
+    }
+
+    /** Operations that GameManager calls on the focused AI/maintenance service. */
+    public interface AiOperations {
+        void handleCreatureSpawn(final CreatureSpawnEvent event);
+
+        void handleEntityJump(final com.destroystokyo.paper.event.entity.EntityJumpEvent event);
+
+        void handleEntityMount(final EntityMountEvent event);
+
+        void handleEntityTarget(final EntityTargetEvent event);
+
+        void handleEntityTransform(final EntityTransformEvent event);
+
+        void maintainZombies(final long now);
+
+        void retargetToPlayer(final Mob mob, final Location loc);
+
+        void tickHeavyChasers();
+    }
+
+    /** Install the R4-03d Chagluglu carrier service once from the GameManager constructor. */
+    protected void installCarrierService(final CarrierOperations carrier) {
+        if (carrier == null) {
+            throw new NullPointerException("carrier operations");
+        }
+        this.carrierOperations = carrier;
+    }
+
+    // ---- old carrier method names -> ZombieCarrierService
+    public boolean attachChaglugluCarrier(final org.bukkit.entity.Squid squid, final ZombieKind kind, final Location location) {
+        return carrierOperations.attachChaglugluCarrier(squid, kind, location);
+    }
+
+    public Entity chaglugluCarrierEntity(final UUID squidId) {
+        return carrierOperations.chaglugluCarrierEntity(squidId);
+    }
+
+    public void handleChaglugluCarrierDeath(final Entity dead) {
+        carrierOperations.handleChaglugluCarrierDeath(dead);
+    }
+
+    public boolean hasValidChaglugluCarrier(final UUID squidId) {
+        return carrierOperations.hasValidChaglugluCarrier(squidId);
+    }
+
+    public boolean isChaglugluCarrier(final Entity entity) {
+        return carrierOperations.isChaglugluCarrier(entity);
+    }
+
+    public void removeAllChaglugluCarriers() {
+        carrierOperations.removeAllChaglugluCarriers();
+    }
+
+    public void removeChaglugluCarrier(final UUID squidId) {
+        carrierOperations.removeChaglugluCarrier(squidId);
+    }
+
+    /** Operations that GameManager calls on the focused Chagluglu carrier service. */
+    public interface CarrierOperations {
+        boolean attachChaglugluCarrier(final org.bukkit.entity.Squid squid, final ZombieKind kind, final Location location);
+
+        Entity chaglugluCarrierEntity(final UUID squidId);
+
+        NamespacedKey chaglugluCarrierKey();
+
+        void handleChaglugluCarrierDeath(final Entity dead);
+
+        boolean hasValidChaglugluCarrier(final UUID squidId);
+
+        boolean isChaglugluCarrier(final Entity entity);
+
+        void removeAllChaglugluCarriers();
+
+        void removeChaglugluCarrier(final UUID squidId);
+    }
+
+    /** Install the R4-03d cleanup service once from the GameManager constructor. */
+    protected void installCleanupService(final CleanupOperations cleanup) {
+        if (cleanup == null) {
+            throw new NullPointerException("cleanup operations");
+        }
+        this.cleanupOperations = cleanup;
+    }
+
+    // ---- old cleanup names: abortSetup / cleanupSession are the existing
+    // GameManager session-end overrides above (they forward to cleanupOperations).
+
+    /** Operations that GameManager calls on the focused cleanup service. */
+    public interface CleanupOperations {
+        void abortSetup();
+
+        void cleanupSession(final String reason);
+    }
+
+    /** Install the R4-03d FX service once from the GameManager constructor. */
+    protected void installFxService(final FxOperations fx) {
+        if (fx == null) {
+            throw new NullPointerException("fx operations");
+        }
+        this.fxOperations = fx;
+    }
+
+
+    /** Operations that GameManager calls on the focused FX service. */
+    public interface FxOperations {
+        void tickRainbowArmor();
+
+        int rainbowArmorFrame();
     }
 }

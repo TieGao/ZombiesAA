@@ -1,5 +1,6 @@
 package io.github.zombiesaa.runtime.zombie;
 
+import io.github.zombiesaa.game.GameManager;
 import io.github.zombiesaa.game.GameRuntimeBase.WindowRuntime;
 import io.github.zombiesaa.compat.CubeMobCompat;
 import io.github.zombiesaa.game.DifficultyRules;
@@ -50,7 +51,7 @@ import io.github.zombiesaa.zombie.ZombieAppearance;
 import io.github.zombiesaa.zombie.ZombieCollisionTeams;
 import io.github.zombiesaa.zombie.ZombieRoundStats;
 import io.github.zombiesaa.game.GameRuntimeBase.TrackedZombie;
-import io.github.zombiesaa.zombie.ZombieManager.WaveContext;
+import io.github.zombiesaa.game.GameManager.WaveContext;
 
 /**
  * Zombie AI / maintenance service (R4-03d): per-tick maintenance, navigation,
@@ -58,9 +59,9 @@ import io.github.zombiesaa.zombie.ZombieManager.WaveContext;
  * that used to live inside ZombieManager. The live runtime is reached through
  * the {@link ZombieManager} host (no state copies).
  */
-public final class ZombieAiService implements ZombieManager.AiOperations {
+public final class ZombieAiService implements GameManager.AiOperations {
 
-    private final ZombieManager host;
+    private final GameManager host;
     private final NamespacedKey pigZombieSpeedCompensationKey;
     private static final double GIANT_ATTACK_RANGE = 4.5;
     private static final long GIANT_ATTACK_COOLDOWN_MILLIS = 1_000L;
@@ -70,7 +71,7 @@ public final class ZombieAiService implements ZombieManager.AiOperations {
     private static final long IRON_GOLEM_ATTACK_COOLDOWN_MILLIS = 1_500L;
     private static final double IRON_GOLEM_TARGET_MAX_Y_DELTA = 4.0;
 
-    public ZombieAiService(final ZombieManager host) {
+    public ZombieAiService(final GameManager host) {
         if (host == null) {
             throw new NullPointerException("host");
         }

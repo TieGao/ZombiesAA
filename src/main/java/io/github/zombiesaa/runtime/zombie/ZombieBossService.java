@@ -1,5 +1,6 @@
 package io.github.zombiesaa.runtime.zombie;
 
+import io.github.zombiesaa.game.GameManager;
 import io.github.zombiesaa.game.GamePhase;
 import io.github.zombiesaa.game.GamePlayer;
 import io.github.zombiesaa.game.GameRuntimeBase.TrackedZombie;
@@ -30,15 +31,15 @@ import io.github.zombiesaa.zombie.ZombieManager;
  * {@code worldEnderWipeTask}; the live runtime is reached through the
  * {@link ZombieManager} host (no state is copied).
  */
-public final class ZombieBossService implements ZombieManager.BossOperations {
+public final class ZombieBossService implements GameManager.BossOperations {
 
-    private final ZombieManager host;
+    private final GameManager host;
     private UUID worldEnderId;
     private long worldEnderDeadlineAt;
     private BukkitTask worldEnderWipeTask;
 
 
-    public ZombieBossService(final ZombieManager host) {
+    public ZombieBossService(final GameManager host) {
         if (host == null) {
             throw new NullPointerException("host");
         }

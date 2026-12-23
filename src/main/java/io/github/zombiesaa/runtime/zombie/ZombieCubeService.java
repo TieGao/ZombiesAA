@@ -1,5 +1,6 @@
 package io.github.zombiesaa.runtime.zombie;
 
+import io.github.zombiesaa.game.GameManager;
 import io.github.zombiesaa.game.GameRuntimeBase.TrackedZombie;
 import io.github.zombiesaa.compat.CubeMobCompat;
 import io.github.zombiesaa.game.GamePhase;
@@ -47,9 +48,9 @@ import io.github.zombiesaa.zombie.ZombieRoundStats;
  * constants; the live runtime is reached through the {@link ZombieManager}
  * host (no state copies).
  */
-public final class ZombieCubeService implements ZombieManager.CubeOperations {
+public final class ZombieCubeService implements GameManager.CubeOperations {
 
-    private final ZombieManager host;
+    private final GameManager host;
     private final Map<UUID, Long> cubeNextGrowAt = new HashMap<>();
     private final Map<UUID, Integer> cubeGrowAttempts = new HashMap<>();
     private final Set<UUID> megaChainCubes = new HashSet<>();
@@ -86,7 +87,7 @@ public final class ZombieCubeService implements ZombieManager.CubeOperations {
         return chainLineageSpawned;
     }
 
-    public ZombieCubeService(final ZombieManager host) {
+    public ZombieCubeService(final GameManager host) {
         if (host == null) {
             throw new NullPointerException("host");
         }

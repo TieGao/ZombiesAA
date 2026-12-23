@@ -1,5 +1,6 @@
 package io.github.zombiesaa.runtime.zombie;
 
+import io.github.zombiesaa.game.GameManager;
 import io.github.zombiesaa.compat.CubeMobCompat;
 import io.github.zombiesaa.game.DifficultyRoundRules;
 import io.github.zombiesaa.game.DifficultyRules;
@@ -69,16 +70,16 @@ import io.github.zombiesaa.game.GameRuntimeBase.TrackedZombie;
  * Zombie spawn service (R4-03c): round/wave scheduling, giant warnings, spawn placement and spawnZombieAt; owns the spawn counters and giant warning task list.
  * Live runtime is reached through the {@link ZombieManager} host (no state copies).
  */
-public final class ZombieSpawnService implements ZombieManager.SpawnOperations {
+public final class ZombieSpawnService implements GameManager.SpawnOperations {
 
-    private final ZombieManager host;
+    private final GameManager host;
     private int roundSpawnIndex;
     private int spawningWaveIndex = -1;
     private int spawningWaveAtSeconds = -1;
     private final List<org.bukkit.scheduler.BukkitTask> giantWarningTasks = new ArrayList<>();
 
 
-    public ZombieSpawnService(final ZombieManager host) {
+    public ZombieSpawnService(final GameManager host) {
         if (host == null) {
             throw new NullPointerException("host");
         }

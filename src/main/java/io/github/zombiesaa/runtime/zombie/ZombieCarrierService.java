@@ -1,5 +1,6 @@
 package io.github.zombiesaa.runtime.zombie;
 
+import io.github.zombiesaa.game.GameManager;
 import io.github.zombiesaa.zombie.ZombieKind;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -34,13 +35,13 @@ import io.github.zombiesaa.zombie.ZombieTags;
  * Owns the carrier map + PDC ownership key; the live runtime is reached
  * through the {@link ZombieManager} host (no state copies).
  */
-public final class ZombieCarrierService implements ZombieManager.CarrierOperations {
+public final class ZombieCarrierService implements GameManager.CarrierOperations {
 
-    private final ZombieManager host;
+    private final GameManager host;
     private final Map<UUID, UUID> chaglugluCarriers = new HashMap<>();
     private final NamespacedKey chaglugluCarrierKey;
 
-    public ZombieCarrierService(final ZombieManager host) {
+    public ZombieCarrierService(final GameManager host) {
         if (host == null) {
             throw new NullPointerException("host");
         }

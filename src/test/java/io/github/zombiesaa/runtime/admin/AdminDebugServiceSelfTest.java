@@ -156,7 +156,10 @@ public final class AdminDebugServiceSelfTest {
         final Class<?> context = load("io.github.zombiesaa.runtime.GameContext");
 
         check(Modifier.isFinal(gameManager.getModifiers()), "GameManager is final");
-        eq(zombieManager, gameManager.getSuperclass(), "GameManager extends ZombieManager directly (R4-04 weapon chain skipped)");
+        eq(load("io.github.zombiesaa.game.GameRuntimeBase"), gameManager.getSuperclass(),
+                "GameManager extends GameRuntimeBase directly (R4-03e final chain cut)");
+        check(!zombieManager.isAssignableFrom(gameManager), "ZombieManager left the chain (R4-03e static-only shim)");
+        eq(Object.class, zombieManager.getSuperclass(), "ZombieManager extends Object (out of the runtime chain)");
         check(!weaponCombat.isAssignableFrom(gameManager), "GameManager is not a WeaponCombat");
         check(!debugCommands.isAssignableFrom(gameManager), "GameManager is not a DebugCommands");
         check(!weaponCombat.isAssignableFrom(debugCommands), "DebugCommands no longer extends WeaponCombat");
@@ -165,22 +168,23 @@ public final class AdminDebugServiceSelfTest {
         check(Modifier.isFinal(service.getModifiers()), "AdminDebugService is final");
         eq(Object.class, service.getSuperclass(), "AdminDebugService extends Object (a service, not a base class)");
 
-        // The full chain (R4-05 + R4-01 + R4-02 + R4-04): DebugCommands, HudManager,
-        // MapRuntime and the Weapon* chain no longer remain on it; GameManager
-        // depth 8 (P3) -> 2 now (only ZombieManager -> GameRuntimeBase above it).
+        // The full chain (R4-05 + R4-01 + R4-02 + R4-04 + R4-03e): DebugCommands,
+        // HudManager, MapRuntime, Weapon* and ZombieManager no longer remain on it;
+        // GameManager depth 8 (P3) -> 1 now (GameRuntimeBase directly).
         final List<String> chain = new ArrayList<>();
         for (Class<?> current = gameManager; current != null; current = current.getSuperclass()) {
             chain.add(current.getName());
         }
         eq(Arrays.asList(
                         "io.github.zombiesaa.game.GameManager",
-                        "io.github.zombiesaa.zombie.ZombieManager",
                         "io.github.zombiesaa.game.GameRuntimeBase",
                         "java.lang.Object"),
                 chain,
-                "GameManager -> ZombieManager -> GameRuntimeBase -> Object "
-                        + "(DebugCommands, HudManager, MapRuntime and Weapon* nodes gone)");
-        eq(2, chain.size() - 2, "GameManager inheritance depth is 2 (was 8 at P3)");
+                "GameManager -> GameRuntimeBase -> Object "
+                        + "(DebugCommands, HudManager, MapRuntime, Weapon* and ZombieManager nodes gone)");
+        eq(1, chain.size() - 2, "GameManager inheritance depth is 1 (was 8 at P3, 2 before R4-03e)");
+        check(!chain.contains("io.github.zombiesaa.zombie.ZombieManager"),
+                "ZombieManager is not in the GameManager inheritance chain (R4-03e static-only shim)");
         check(!chain.contains("io.github.zombiesaa.dev.DebugCommands"),
                 "DebugCommands is not in the GameManager inheritance chain");
         check(!chain.contains("io.github.zombiesaa.hud.HudManager"),
@@ -324,8 +328,8 @@ public final class AdminDebugServiceSelfTest {
         check(!managerSource.contains("new M4Runtime("), "GameManager still never constructs M4Runtime itself");
         check(!managerSource.contains("import io.github.zombiesaa.dev.DebugCommands;"),
                 "GameManager no longer imports DebugCommands");
-        check(managerSource.contains("public final class GameManager extends ZombieManager implements AdminDebugHost, HudHost, MapHost, WeaponHost {"),
-                "GameManager declaration: extends ZombieManager implements AdminDebugHost, HudHost, MapHost, WeaponHost");
+        check(managerSource.contains("public final class GameManager extends GameRuntimeBase implements AdminDebugHost, HudHost, MapHost, WeaponHost {"),
+                "GameManager declaration: extends GameRuntimeBase implements AdminDebugHost, HudHost, MapHost, WeaponHost");
         check(managerSource.contains("private final AdminDebugService adminDebugService;"),
                 "GameManager has one private final AdminDebugService field");
         final int superAt = managerSource.indexOf("        super(plugin, worldManager);");

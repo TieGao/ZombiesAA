@@ -188,23 +188,25 @@ public final class MapServiceSelfTest {
         final Class<?> hudManager = load("io.github.zombiesaa.hud.HudManager");
 
         check(Modifier.isFinal(gameManager.getModifiers()), "GameManager is final");
-        eq(zombieManager, gameManager.getSuperclass(), "GameManager extends ZombieManager directly (R4-04 weapon chain skipped)");
+        eq(base, gameManager.getSuperclass(), "GameManager extends GameRuntimeBase directly (R4-03e final chain cut)");
         check(!weaponCombat.isAssignableFrom(gameManager), "GameManager is not a WeaponCombat");
-        eq(base, zombieManager.getSuperclass(), "ZombieManager extends GameRuntimeBase directly (MapRuntime skipped)");
+        check(!zombieManager.isAssignableFrom(gameManager), "ZombieManager left the chain (R4-03e static-only shim)");
+        eq(Object.class, zombieManager.getSuperclass(), "ZombieManager extends Object (out of the runtime chain)");
         check(!mapRuntime.isAssignableFrom(zombieManager), "ZombieManager is not a MapRuntime");
         check(!mapRuntime.isAssignableFrom(gameManager), "GameManager is not a MapRuntime");
         check(!hudManager.isAssignableFrom(mapRuntime), "MapRuntime is not a HudManager");
 
-        // Full chain after R4-05 + R4-01 + R4-02 + R4-04: depth 2, no
-        // DebugCommands / HudManager / MapRuntime / Weapon* nodes.
+        // Full chain after R4-05 + R4-01 + R4-02 + R4-04 + R4-03e: depth 1, no
+        // DebugCommands / HudManager / MapRuntime / Weapon* / ZombieManager nodes.
         final List<String> chain = new ArrayList<>();
         for (Class<?> current = gameManager; current != null; current = current.getSuperclass()) {
             chain.add(current.getName());
         }
-        eq(Arrays.asList(GM, ZM, GRB, "java.lang.Object"),
+        eq(Arrays.asList(GM, GRB, "java.lang.Object"),
                 chain,
-                "GameManager -> ZombieManager -> GameRuntimeBase -> Object");
-        eq(2, chain.size() - 2, "GameManager inheritance depth is 2 (was 5 after R4-02, 8 at P3)");
+                "GameManager -> GameRuntimeBase -> Object (ZombieManager left the chain, R4-03e)");
+        eq(1, chain.size() - 2, "GameManager inheritance depth is 1 (was 5 after R4-02, 8 at P3)");
+        check(!chain.contains(ZM), "ZombieManager is not in the GameManager inheritance chain (R4-03e)");
         check(!chain.contains("io.github.zombiesaa.map.MapRuntime"), "MapRuntime is not in the GameManager chain");
         check(!chain.contains("io.github.zombiesaa.hud.HudManager"), "HudManager is not in the GameManager chain");
         check(!chain.contains("io.github.zombiesaa.dev.DebugCommands"), "DebugCommands is not in the GameManager chain");
@@ -667,11 +669,12 @@ public final class MapServiceSelfTest {
         check(superAt >= 0 && hudAt > superAt, "hudService is initialized after super(plugin, worldManager)");
         check(mapAt > hudAt, "mapService is initialized after hudService");
         check(debugAt > mapAt && settingsAt > debugAt, "mapService is live before the debug service and the rest of the constructor");
-        check(gmSource.contains("public final class GameManager extends ZombieManager implements AdminDebugHost, HudHost, MapHost, WeaponHost {"),
-                "GameManager declaration: extends ZombieManager implements AdminDebugHost, HudHost, MapHost, WeaponHost");
-        check(zmSource.contains("public abstract class ZombieManager extends GameRuntimeBase {"),
-                "ZombieManager declaration: extends GameRuntimeBase");
-        check(!zmSource.contains("extends MapRuntime"), "ZombieManager no longer extends MapRuntime");
+        check(gmSource.contains("public final class GameManager extends GameRuntimeBase implements AdminDebugHost, HudHost, MapHost, WeaponHost {"),
+                "GameManager declaration: extends GameRuntimeBase implements AdminDebugHost, HudHost, MapHost, WeaponHost");
+        check(zmSource.contains("public final class ZombieManager {"),
+                "ZombieManager declaration: standalone static-only shim (no base class)");
+        check(!zmSource.contains("extends ") && !zmSource.contains("implements "),
+                "ZombieManager shim has no extends/implements clause");
         check(!zmSource.contains("import io.github.zombiesaa.map.MapRuntime;"), "ZombieManager no longer imports MapRuntime");
         check(mrSource.contains("public final class MapRuntime {"), "MapRuntime declaration: static utility class");
         check(!mrSource.contains("extends ") && !mrSource.contains("implements "),

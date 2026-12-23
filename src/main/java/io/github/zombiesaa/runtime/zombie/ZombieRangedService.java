@@ -1,5 +1,6 @@
 package io.github.zombiesaa.runtime.zombie;
 
+import io.github.zombiesaa.game.GameManager;
 import io.github.zombiesaa.game.DifficultyRules;
 import io.github.zombiesaa.game.GamePhase;
 import io.github.zombiesaa.game.GamePlayer;
@@ -67,9 +68,9 @@ import static io.github.zombiesaa.zombie.ZombieManager.BLAZE_WINDOW_EXIT_SEARCH_
  * Owns the former ranged/special state fields and nested state types; the live
  * runtime is reached through the {@link ZombieManager} host (no state copies).
  */
-public final class ZombieRangedService implements ZombieManager.RangedOperations {
+public final class ZombieRangedService implements GameManager.RangedOperations {
 
-    private final ZombieManager host;
+    private final GameManager host;
     private final Map<UUID, Long> specialMobNextAt = new HashMap<>();
     private final Map<UUID, Integer> eyeHunterSeeTicks = new HashMap<>();
     private final Map<UUID, Long> eyeHunterNextShotAt = new HashMap<>();
@@ -140,7 +141,7 @@ public final class ZombieRangedService implements ZombieManager.RangedOperations
     }
 
 
-    public ZombieRangedService(final ZombieManager host) {
+    public ZombieRangedService(final GameManager host) {
         if (host == null) {
             throw new NullPointerException("host");
         }

@@ -150,24 +150,27 @@ public final class HudServiceSelfTest {
         final Class<?> context = load("io.github.zombiesaa.runtime.GameContext");
 
         check(Modifier.isFinal(gameManager.getModifiers()), "GameManager is final");
-        eq(zombieManager, gameManager.getSuperclass(), "GameManager extends ZombieManager directly (R4-04 weapon chain skipped)");
+        eq(load(GRB), gameManager.getSuperclass(), "GameManager extends GameRuntimeBase directly (R4-03e final chain cut)");
+        check(!zombieManager.isAssignableFrom(gameManager), "ZombieManager left the chain (R4-03e static-only shim)");
+        eq(Object.class, zombieManager.getSuperclass(), "ZombieManager extends Object (out of the runtime chain)");
         check(!weaponCombat.isAssignableFrom(gameManager), "GameManager is not a WeaponCombat");
         eq(Object.class, mapRuntime.getSuperclass(), "MapRuntime extends Object (R4-02: static utility outside the chain)");
         check(Modifier.isFinal(mapRuntime.getModifiers()), "MapRuntime utility is final");
         check(!hudManager.isAssignableFrom(mapRuntime), "MapRuntime is not a HudManager");
         check(!hudManager.isAssignableFrom(gameManager), "GameManager is not a HudManager");
 
-        // Full chain after R4-05 + R4-01 + R4-02 + R4-04: depth 2, no
-        // DebugCommands / HudManager / MapRuntime / Weapon* nodes.
+        // Full chain after R4-05 + R4-01 + R4-02 + R4-04 + R4-03e: depth 1, no
+        // DebugCommands / HudManager / MapRuntime / Weapon* / ZombieManager nodes.
         final List<String> chain = new ArrayList<>();
         for (Class<?> current = gameManager; current != null; current = current.getSuperclass()) {
             chain.add(current.getName());
         }
         eq(Arrays.asList(
-                        GM, ZM, GRB, "java.lang.Object"),
+                        GM, GRB, "java.lang.Object"),
                 chain,
-                "GameManager -> ZombieManager -> GameRuntimeBase -> Object");
-        eq(2, chain.size() - 2, "GameManager inheritance depth is 2 (was 5 after R4-02, 8 at P3)");
+                "GameManager -> GameRuntimeBase -> Object (ZombieManager left the chain, R4-03e)");
+        eq(1, chain.size() - 2, "GameManager inheritance depth is 1 (was 5 after R4-02, 8 at P3)");
+        check(!chain.contains(ZM), "ZombieManager is not in the GameManager inheritance chain (R4-03e)");
         check(!chain.contains("io.github.zombiesaa.hud.HudManager"), "HudManager is not in the GameManager chain");
         check(!chain.contains("io.github.zombiesaa.dev.DebugCommands"), "DebugCommands is not in the GameManager chain");
         check(!chain.contains("io.github.zombiesaa.map.MapRuntime"), "MapRuntime is not in the GameManager chain (R4-02)");
@@ -421,8 +424,8 @@ public final class HudServiceSelfTest {
         check(!gmSource.contains("powerUpBarTask =") && !gmSource.contains("(powerUpBarTask")
                         && !gmSource.contains("this::tickPowerUpBars"),
                 "GameManager no longer touches powerUpBarTask directly or references tickPowerUpBars as a method ref");
-        check(!zmSource.contains("powerUpBarTask =") && !zmSource.contains("(powerUpBarTask"),
-                "ZombieManager no longer touches powerUpBarTask directly");
+        check(!zmSource.contains("powerUpBarTask"),
+                "ZombieManager static shim no longer touches powerUpBarTask directly");
         eq(1, countOccurrences(gmSource, "startPowerUpBarTask();"),
                 "GameManager.startHudTask starts the power-up bar refresh through startPowerUpBarTask()");
         eq(2, countOccurrences(cleanupSource, "cancelPowerUpBarTask();"),
@@ -442,8 +445,8 @@ public final class HudServiceSelfTest {
         check(superAt >= 0 && hudAt > superAt, "hudService is initialized after super(plugin, worldManager)");
         check(debugAt > hudAt && settingsAt > debugAt,
                 "hudService is the first assignment after super(), before the debug service and the rest of the constructor");
-        check(gmSource.contains("public final class GameManager extends ZombieManager implements AdminDebugHost, HudHost, MapHost, WeaponHost {"),
-                "GameManager declaration: extends ZombieManager implements AdminDebugHost, HudHost, MapHost, WeaponHost");
+        check(gmSource.contains("public final class GameManager extends GameRuntimeBase implements AdminDebugHost, HudHost, MapHost, WeaponHost {"),
+                "GameManager declaration: extends GameRuntimeBase implements AdminDebugHost, HudHost, MapHost, WeaponHost");
         check(!gmSource.contains("import io.github.zombiesaa.hud.HudManager;"),
                 "GameManager no longer imports HudManager (lockHunger comes via a static import)");
         check(gmSource.contains("import static io.github.zombiesaa.hud.HudManager.lockHunger;"),

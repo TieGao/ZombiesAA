@@ -1,5 +1,6 @@
 package io.github.zombiesaa.runtime.zombie;
 
+import io.github.zombiesaa.game.GameManager;
 import io.github.zombiesaa.game.GamePhase;
 import io.github.zombiesaa.game.GameRuntimeBase.TrackedZombie;
 import io.github.zombiesaa.map.BlockPos;
@@ -42,9 +43,9 @@ import static io.github.zombiesaa.zombie.ZombieManager.UFO_DROP_TAG;
  * Owns the 10 UFO state fields + its 7 private layout constants in the shared
  * live {@link ZombieManager} host; no state is copied.
  */
-public final class ZombieUfoService implements ZombieManager.UfoOperations {
+public final class ZombieUfoService implements GameManager.UfoOperations {
 
-    private final ZombieManager host;
+    private final GameManager host;
     private static final double UFO_DROP_Y = 101.0;
     private static final int UFO_LAND_X_MIN = -4;
     private static final int UFO_LAND_X_MAX = 4;
@@ -65,7 +66,7 @@ public final class ZombieUfoService implements ZombieManager.UfoOperations {
     private final NamespacedKey ufoDropKey;
 
 
-    public ZombieUfoService(final ZombieManager host) {
+    public ZombieUfoService(final GameManager host) {
         if (host == null) {
             throw new NullPointerException("host");
         }

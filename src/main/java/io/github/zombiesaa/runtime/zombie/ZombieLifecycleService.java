@@ -1,5 +1,6 @@
 package io.github.zombiesaa.runtime.zombie;
 
+import io.github.zombiesaa.game.GameManager;
 import io.github.zombiesaa.game.DifficultyRoundRules;
 import io.github.zombiesaa.game.GameDifficulty;
 import io.github.zombiesaa.game.GamePhase;
@@ -63,9 +64,9 @@ import io.github.zombiesaa.game.GameRuntimeBase.TrackedZombie;
  * Zombie lifecycle service (R4-03c): round clear/next round, death/down, explosion/detonation, Ghast/FireLord/Guardian, abort/cleanup.
  * Live runtime is reached through the {@link ZombieManager} host (no state copies).
  */
-public final class ZombieLifecycleService implements ZombieManager.LifecycleOperations {
+public final class ZombieLifecycleService implements GameManager.LifecycleOperations {
 
-    private final ZombieManager host;
+    private final GameManager host;
     private final Map<UUID, String> deathKillerNames = new HashMap<>();
     private final Map<UUID, GhastVolleyState> ghastVolleys = new HashMap<>();
     private final NamespacedKey ghastFireballKey;
@@ -88,7 +89,7 @@ public final class ZombieLifecycleService implements ZombieManager.LifecycleOper
     }
 
 
-    public ZombieLifecycleService(final ZombieManager host) {
+    public ZombieLifecycleService(final GameManager host) {
         if (host == null) {
             throw new NullPointerException("host");
         }

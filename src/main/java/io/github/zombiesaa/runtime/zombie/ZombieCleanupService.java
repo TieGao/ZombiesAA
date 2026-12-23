@@ -1,5 +1,6 @@
 package io.github.zombiesaa.runtime.zombie;
 
+import io.github.zombiesaa.game.GameManager;
 import io.github.zombiesaa.game.GamePlayer;
 import io.github.zombiesaa.game.PlayerSnapshot;
 import io.github.zombiesaa.i18n.LocalizedText;
@@ -27,11 +28,11 @@ import io.github.zombiesaa.zombie.ZombieManager;
  * in ZombieManager. All base state is read/written through live host ports;
  * no state is copied.
  */
-public final class ZombieCleanupService implements ZombieManager.CleanupOperations {
+public final class ZombieCleanupService implements GameManager.CleanupOperations {
 
-    private final ZombieManager host;
+    private final GameManager host;
 
-    public ZombieCleanupService(final ZombieManager host) {
+    public ZombieCleanupService(final GameManager host) {
         if (host == null) {
             throw new NullPointerException("host");
         }
@@ -98,7 +99,10 @@ public final class ZombieCleanupService implements ZombieManager.CleanupOperatio
         } finally {
             host.clearPowerUpBars();
             host.huds().clear();
-            host.windowRuntimes().clear();
+        // R4-03e fix: windowRuntimes() is the read-only admin view now that
+        // cleanup runs outside the GameManager inheritance chain; mutate the
+        // live backing map through the dedicated live accessor.
+        host.liveWindowRuntimes().clear();
             host.nextWindowBreak().clear();
             host.burnUntil().clear();
             host.internalDamageVictims().clear();
@@ -197,7 +201,7 @@ public final class ZombieCleanupService implements ZombieManager.CleanupOperatio
             // session() end (previously only abortSetup called this) so the bar
             // can never outlive the session() it belongs to.
             host.clearPowerUpBars();
-            host.windowRuntimes().clear();
+        host.liveWindowRuntimes().clear();
             host.nextWindowBreak().clear();
             host.burnUntil().clear();
             host.internalDamageVictims().clear();

@@ -181,20 +181,22 @@ public final class WeaponServiceSelfTest {
         final Class<?> weaponHost = load(WH);
 
         check(Modifier.isFinal(gameManager.getModifiers()), "GameManager is final");
-        eq(zombieManager, gameManager.getSuperclass(), "GameManager extends ZombieManager directly (R4-04)");
-        eq(base, zombieManager.getSuperclass(), "ZombieManager extends GameRuntimeBase directly");
+        eq(base, gameManager.getSuperclass(), "GameManager extends GameRuntimeBase directly (R4-03e final chain cut)");
+        check(!zombieManager.isAssignableFrom(gameManager), "ZombieManager left the chain (R4-03e static-only shim)");
+        eq(Object.class, zombieManager.getSuperclass(), "ZombieManager extends Object (out of the runtime chain)");
         check(!weaponCombat.isAssignableFrom(gameManager), "GameManager is not a WeaponCombat");
         check(!weaponSkills.isAssignableFrom(gameManager), "GameManager is not a WeaponSkills");
         check(!weaponEffects.isAssignableFrom(gameManager), "GameManager is not a WeaponEffects");
 
-        // Full chain after R4-05/R4-01/R4-02/R4-04: depth 2, no weapon-chain nodes.
+        // Full chain after R4-05/R4-01/R4-02/R4-04/R4-03e: depth 1, no weapon-chain nodes.
         final List<String> chain = new ArrayList<>();
         for (Class<?> current = gameManager; current != null; current = current.getSuperclass()) {
             chain.add(current.getName());
         }
-        eq(Arrays.asList(GM, ZM, GRB, "java.lang.Object"), chain,
-                "GameManager -> ZombieManager -> GameRuntimeBase -> Object");
-        eq(2, chain.size() - 2, "GameManager inheritance depth is 2 (was 5 after R4-02, 8 at P3)");
+        eq(Arrays.asList(GM, GRB, "java.lang.Object"), chain,
+                "GameManager -> GameRuntimeBase -> Object (ZombieManager left the chain, R4-03e)");
+        eq(1, chain.size() - 2, "GameManager inheritance depth is 1 (was 5 after R4-02, 8 at P3)");
+        check(!chain.contains(ZM), "ZombieManager is not in the GameManager inheritance chain (R4-03e)");
         for (final String gone : new String[]{
                 "io.github.zombiesaa.weapon.WeaponCombat", "io.github.zombiesaa.weapon.WeaponSkills",
                 "io.github.zombiesaa.weapon.WeaponEffects", "io.github.zombiesaa.map.MapRuntime",
@@ -541,9 +543,9 @@ public final class WeaponServiceSelfTest {
                         && baseSource.contains("return zombies;"),
                 "GameRuntimeBase implements zombies() with the one live map after R4-04 (WeaponCombat left the chain)");
 
-        // --- GameManager: extends ZombieManager, creates the 3 services once in order, implements WeaponHost.
-        check(gmSource.contains("public final class GameManager extends ZombieManager implements AdminDebugHost, HudHost, MapHost, WeaponHost {"),
-                "GameManager declaration: extends ZombieManager implements AdminDebugHost, HudHost, MapHost, WeaponHost");
+        // --- GameManager: extends GameRuntimeBase, creates the 3 services once in order, implements WeaponHost.
+        check(gmSource.contains("public final class GameManager extends GameRuntimeBase implements AdminDebugHost, HudHost, MapHost, WeaponHost {"),
+                "GameManager declaration: extends GameRuntimeBase implements AdminDebugHost, HudHost, MapHost, WeaponHost");
         final int superAt = gmSource.indexOf("        super(plugin, worldManager);");
         final int hudAt = gmSource.indexOf("        this.hudService = new HudService(this);");
         final int mapAt = gmSource.indexOf("        this.mapService = new MapService(this);");
@@ -568,8 +570,9 @@ public final class WeaponServiceSelfTest {
         for (final String call : new String[]{
                 "super.updateXpBar(player, gp, now);", "super.handleDoorClick(player, gp, door);",
                 "super.applyKnockback(attacker, target, strength);",
-                "super.tickRainbowArmor();", "return burnUntil;", "return internalDamageVictims;",
-                "return activeBursts;", "return burstTasks;", "super.damageZombieFromSession(target, attacker, amount);"}) {
+                "fxOperations.tickRainbowArmor();", "return burnUntil;", "return internalDamageVictims;",
+                "return activeBursts;", "return burstTasks;",
+                "lifecycleOperations.damageZombieFromSession(target, attacker, amount);"}) {
             check(gmSource.contains(call), "GameManager WeaponHost delegate: " + call);
         }
 

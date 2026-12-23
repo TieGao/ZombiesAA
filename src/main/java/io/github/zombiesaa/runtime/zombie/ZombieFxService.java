@@ -1,5 +1,6 @@
 package io.github.zombiesaa.runtime.zombie;
 
+import io.github.zombiesaa.game.GameManager;
 import io.github.zombiesaa.game.GameRuntimeBase.TrackedZombie;
 import io.github.zombiesaa.compat.SoundCompat;
 import org.bukkit.Color;
@@ -24,12 +25,12 @@ import io.github.zombiesaa.zombie.ZombieAppearance;
  * floating name-tag hide/release helpers that used to live in ZombieManager.
  * Pure static helpers stay static; the frame counter is the only state.
  */
-public final class ZombieFxService implements ZombieManager.FxOperations {
+public final class ZombieFxService implements GameManager.FxOperations {
 
-    private final ZombieManager host;
+    private final GameManager host;
     private int rainbowArmorFrame;
 
-    public ZombieFxService(final ZombieManager host) {
+    public ZombieFxService(final GameManager host) {
         if (host == null) {
             throw new NullPointerException("host");
         }
