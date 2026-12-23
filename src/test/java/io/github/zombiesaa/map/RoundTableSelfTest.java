@@ -781,6 +781,7 @@ public final class RoundTableSelfTest {
     private static Map<String, Object> minimalRoot() {
         final Map<String, Object> root = new LinkedHashMap<>();
         root.put("id", "test");
+        root.put("kind", "de");
         root.put("world", "TestWorld");
         root.put("spawn", Map.of("x", 0, "y", 64, "z", 0));
         return root;

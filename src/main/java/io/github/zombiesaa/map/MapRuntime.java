@@ -574,7 +574,15 @@ public abstract class MapRuntime extends HudManager {
         if (area == null || area.isBlank()) {
             return true;
         }
-        if (area.equalsIgnoreCase("park_entrance")) {
+        if (activeMap == null) {
+            // No active map (legacy path): preserve AA's hard-coded Park Entrance.
+            if (area.equalsIgnoreCase("park_entrance")) {
+                return true;
+            }
+        } else if (activeMap.isStartArea(area)) {
+            // Configured start-areas (aa.yml: [park_entrance]); maps without
+            // start-areas keep the legacy park_entrance fallback inside
+            // MapDefinition.isStartArea.
             return true;
         }
         if (activeMap != null && session != null) {

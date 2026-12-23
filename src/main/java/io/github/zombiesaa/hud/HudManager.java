@@ -357,8 +357,11 @@ public abstract class HudManager extends GameRuntimeBase {
                         + "\u00a7a" + formatClock(session.getElapsedMillis(now))
                         + (zh ? "\u00a7f 击杀: \u00a7a" : "\u00a7f Kills: \u00a7a") + gp.getKills());
                 lines.add((zh ? "\u00a7f区域: " : "\u00a7fArea: ") + "\u00a7a"
-                        + AARegions.areaAt(player.getLocation().getX(), player.getLocation().getZ(),
-                                language));
+                        + (activeMap != null
+                                ? activeMap.areaNameAt(player.getLocation().getX(),
+                                        player.getLocation().getZ(), language)
+                                : AARegions.areaAt(player.getLocation().getX(),
+                                        player.getLocation().getZ(), language)));
             }
             // Sidebar header = the objective's display name: gold bold
             // ZOMBIES / 僵尸末日 in both COUNTDOWN and the match (per client

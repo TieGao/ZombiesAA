@@ -575,7 +575,7 @@ public abstract class ZombieManager extends MapRuntime {
         // 2026-12-20 endgame G-01: a new round always starts with no pending
         // R101 wipe (a stale one-shot from an aborted / jumped round is cancelled).
         resetWorldEnderState();
-        final RoundDefinition round = activeMap.round(roundNumber).orElse(null);
+        final RoundDefinition round = activeMap.round(roundNumber, session.getDifficulty()).orElse(null);
         if (round == null) {
             if (session.markGameOver(true)) {
                 handleGameOverAfterState(true);
@@ -819,7 +819,7 @@ public abstract class ZombieManager extends MapRuntime {
                 || generation != waveGeneration || session.getRound() != roundNumber) {
             return;
         }
-        final RoundDefinition round = activeMap.round(roundNumber).orElse(null);
+        final RoundDefinition round = activeMap.round(roundNumber, session.getDifficulty()).orElse(null);
         if (round == null || waveIndex < 0 || waveIndex >= round.waveCount()
                 || waveIndex >= wavesReleased.length || wavesReleased[waveIndex]) {
             return;
@@ -2759,7 +2759,7 @@ public abstract class ZombieManager extends MapRuntime {
         // R101 wipe into the intermission / next round.
         resetWorldEnderState();
         final int current = session.getRound();
-        if (current >= activeMap.maxRound()) {
+        if (current >= activeMap.maxRound(session.getDifficulty())) {
             if (session.markGameOver(true)) {
                 handleGameOverAfterState(true);
             }
@@ -2815,14 +2815,14 @@ public abstract class ZombieManager extends MapRuntime {
         }
         roundTransitionPending = false;
         final int next = DifficultyRoundRules.nextSourceRound(activeMap.id(),
-                session.getDifficulty(), session.getRound(), activeMap.maxRound());
+                session.getDifficulty(), session.getRound(), activeMap.maxRound(session.getDifficulty()));
         if (next < 1) {
             if (session.markGameOver(true)) {
                 handleGameOverAfterState(true);
             }
             return;
         }
-        final RoundDefinition round = activeMap.round(next).orElse(null);
+        final RoundDefinition round = activeMap.round(next, session.getDifficulty()).orElse(null);
         if (round == null) {
             if (session.markGameOver(true)) {
                 handleGameOverAfterState(true);
@@ -2843,7 +2843,7 @@ public abstract class ZombieManager extends MapRuntime {
         if (session == null || session.getPhase() != GamePhase.RUNNING || activeMap == null) {
             return false;
         }
-        final RoundDefinition target = activeMap.round(roundNumber).orElse(null);
+        final RoundDefinition target = activeMap.round(roundNumber, session.getDifficulty()).orElse(null);
         if (target == null) {
             return false;
         }
@@ -2927,7 +2927,7 @@ public abstract class ZombieManager extends MapRuntime {
         if (victory) {
             final int rounds = activeMap == null ? 0
                     : DifficultyRoundRules.maxDisplayRound(activeMap.id(),
-                            session.getDifficulty(), activeMap.maxRound());
+                            session.getDifficulty(), activeMap.maxRound(session.getDifficulty()));
             // 2026-12-20 endgame G-01 (R105): the final victory banner is
             // "You Win!" (gold bold) over the cleared-round subtitle; the
             // VICTORY sidebar status, chat broadcast, cleanup delay and lobby

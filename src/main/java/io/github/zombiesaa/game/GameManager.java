@@ -11,6 +11,7 @@ import io.github.zombiesaa.components.M4Runtime;
 import io.github.zombiesaa.dev.DebugCommands;
 import io.github.zombiesaa.dev.RuntimeSelfTestBridge;
 import io.github.zombiesaa.game.PlayerSnapshot;
+import io.github.zombiesaa.game.GameDifficulty;
 
 import io.github.zombiesaa.WorldManager;
 import io.github.zombiesaa.ZombiesAAPlugin;
@@ -27,6 +28,7 @@ import io.github.zombiesaa.map.ComponentDefinition;
 import io.github.zombiesaa.map.DoorDefinition;
 import io.github.zombiesaa.map.MapDefinition;
 import io.github.zombiesaa.map.MapLoader;
+import io.github.zombiesaa.map.MapRegistry;
 import io.github.zombiesaa.map.RoundDefinition;
 import io.github.zombiesaa.map.SpawnPointDefinition;
 import io.github.zombiesaa.map.SpawnPos;
@@ -426,24 +428,33 @@ public final class GameManager extends DebugCommands {
         }
     }
 
-    /** Loads the bundled map config; called on enable and by /zombies reload. */
+    /**
+     * Loads the bundled maps listed by {@code maps:} in config.yml; called on
+     * enable and by /zombies reload. A missing/empty list keeps the legacy
+     * default {@code [aa]}. Each map is loaded independently through
+     * {@link MapRegistry}: a missing/broken map is logged at WARNING and
+     * skipped without aborting the others or the reload. If AA itself is not
+     * among the loaded maps, AA gameplay is reported unavailable as before.
+     */
     public void loadMaps() {
         maps.clear();
-        try (InputStream in = plugin.getResource("maps/aa.yml")) {
-            if (in == null) {
-                plugin.getLogger().warning("maps/aa.yml is missing from the plugin jar; AA gameplay is unavailable");
-                return;
-            }
-            final MapDefinition definition = MapLoader.load(in);
-            maps.put(definition.id().toLowerCase(Locale.ROOT), definition);
+        List<String> configured = plugin.getConfig().getStringList("maps");
+        if (configured == null || configured.isEmpty()) {
+            configured = List.of("aa");
+        }
+        final MapRegistry registry = MapRegistry.loadAll(configured, plugin::getResource,
+                warning -> plugin.getLogger().warning(warning));
+        maps.putAll(registry.loaded());
+        for (final MapDefinition definition : registry.loaded().values()) {
             plugin.getLogger().info("Loaded map '" + definition.id() + "': spawn="
                     + definition.spawn() + " (confirmed=" + definition.spawnConfirmed() + ")"
                     + ", doors=" + definition.doors().size()
                     + ", windows=" + definition.windows().size()
                     + ", spawn-points=" + definition.spawnPoints().size()
-                    + ", rounds=" + definition.rounds().size());
-        } catch (final IOException | RuntimeException ex) {
-            plugin.getLogger().log(Level.SEVERE, "Failed to load maps/aa.yml; AA gameplay is unavailable", ex);
+                    + ", rounds=" + definition.rounds(GameDifficulty.NORMAL).size());
+        }
+        if (!maps.containsKey("aa")) {
+            plugin.getLogger().warning("map 'aa' is not loaded; AA gameplay is unavailable");
         }
     }
 
@@ -1425,7 +1436,7 @@ public final class GameManager extends DebugCommands {
         }
         final int currentSource = session.getRound();
         final int current = session.getDisplayRound();
-        final int max = activeMap == null ? 0 : activeMap.maxRound();
+        final int max = activeMap == null ? 0 : activeMap.maxRound(session.getDifficulty());
         final int maxDisplay = DifficultyRoundRules.maxDisplayRound(
                 session.getMapId(), session.getDifficulty(), max);
         final int targetSource;
@@ -1436,7 +1447,8 @@ public final class GameManager extends DebugCommands {
             targetSource = activeMap == null ? -1
                     : DifficultyRoundRules.nextSourceRound(session.getMapId(),
                             session.getDifficulty(), currentSource, max);
-            if (targetSource < 0 || activeMap == null || activeMap.round(targetSource).isEmpty()) {
+            if (targetSource < 0 || activeMap == null
+                    || activeMap.round(targetSource, session.getDifficulty()).isEmpty()) {
                 if (activeMap != null && currentSource >= max) {
                     replyf(sender, NamedTextColor.RED,
                             "Round {0} is the last round; there is no round to skip to.",
@@ -1454,7 +1466,8 @@ public final class GameManager extends DebugCommands {
             targetDisplay = targetRound;
             targetSource = DifficultyRoundRules.sourceRoundForDisplay(session.getMapId(),
                     session.getDifficulty(), targetRound, max);
-            if (targetSource < 0 || activeMap == null || activeMap.round(targetSource).isEmpty()) {
+            if (targetSource < 0 || activeMap == null
+                    || activeMap.round(targetSource, session.getDifficulty()).isEmpty()) {
                 replyf(sender, NamedTextColor.RED,
                         "No such round: {0} (configured 1..{1}).",
                         "不存在该回合：{0}（已配置 1..{1}）。", targetRound, maxDisplay);

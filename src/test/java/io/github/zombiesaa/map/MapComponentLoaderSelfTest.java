@@ -551,6 +551,8 @@ public final class MapComponentLoaderSelfTest {
 
         final Map<String, Object> minimal = new LinkedHashMap<>();
         minimal.put("id", "test");
+        minimal.put("kind", "de");
+        minimal.put("rounds", List.of(Map.of("round", 1, "zombies", Map.of("alien", 1))));
         minimal.put("world", "TestWorld");
         minimal.put("spawn", Map.of("x", 0, "y", 64, "z", 0));
         final Map<String, Object> badComponent = new LinkedHashMap<>();
@@ -564,6 +566,8 @@ public final class MapComponentLoaderSelfTest {
 
         final Map<String, Object> duplicate = new LinkedHashMap<>();
         duplicate.put("id", "test");
+        duplicate.put("kind", "de");
+        duplicate.put("rounds", List.of(Map.of("round", 1, "zombies", Map.of("alien", 1))));
         duplicate.put("world", "TestWorld");
         duplicate.put("spawn", Map.of("x", 0, "y", 64, "z", 0));
         final Map<String, Object> c = new LinkedHashMap<>();
@@ -576,6 +580,8 @@ public final class MapComponentLoaderSelfTest {
 
         final Map<String, Object> badPool = new LinkedHashMap<>();
         badPool.put("id", "test");
+        badPool.put("kind", "de");
+        badPool.put("rounds", List.of(Map.of("round", 1, "zombies", Map.of("alien", 1))));
         badPool.put("world", "TestWorld");
         badPool.put("spawn", Map.of("x", 0, "y", 64, "z", 0));
         badPool.put("lucky-chest-pool", List.of("weapon:no_such_gun"));
@@ -584,15 +590,19 @@ public final class MapComponentLoaderSelfTest {
 
         final Map<String, Object> defaultPool = new LinkedHashMap<>();
         defaultPool.put("id", "test");
+        defaultPool.put("kind", "de");
+        defaultPool.put("rounds", List.of(Map.of("round", 1, "zombies", Map.of("alien", 1))));
         defaultPool.put("world", "TestWorld");
         defaultPool.put("spawn", Map.of("x", 0, "y", 64, "z", 0));
         final MapDefinition loaded = MapLoader.fromRoot(defaultPool);
         check(loaded.components().isEmpty(), "no components section means no components");
-        eq(MapLoader.defaultLuckyChestPool(), loaded.luckyChestPool(), "default Lucky Chest pool used when absent");
+        eq(List.of(), loaded.luckyChestPool(), "missing lucky-chest-pool loads an empty pool (no AA silent default)");
 
         // ---- New schema validation: weapon_shop / perk_vending / ammo_refill.
         final Map<String, Object> base = new LinkedHashMap<>();
         base.put("id", "test");
+        base.put("kind", "de");
+        base.put("rounds", List.of(Map.of("round", 1, "zombies", Map.of("alien", 1))));
         base.put("world", "TestWorld");
         base.put("spawn", Map.of("x", 0, "y", 64, "z", 0));
 

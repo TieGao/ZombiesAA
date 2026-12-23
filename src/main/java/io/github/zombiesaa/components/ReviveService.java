@@ -9,6 +9,7 @@ import io.github.zombiesaa.i18n.LocalizedText;
 import io.github.zombiesaa.i18n.TextLang;
 import io.github.zombiesaa.i18n.TextNames;
 import io.github.zombiesaa.map.AARegions;
+import io.github.zombiesaa.map.MapDefinition;
 import io.github.zombiesaa.zombie.ZombieKind;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -219,10 +220,12 @@ public final class ReviveService {
      * In GAME_OVER (the last player downed the team) only the broadcast is
      * sent: there is no revive window and nobody can revive them.
      */
-    private static void announceDown(final GameSession session, final Player player,
-                                     final GamePlayer gp, final GamePhase phase,
-                                     final String killerName) {
-        final String area = AARegions.areaAt(player.getLocation().getX(), player.getLocation().getZ());
+    private void announceDown(final GameSession session, final Player player,
+                              final GamePlayer gp, final GamePhase phase,
+                              final String killerName) {
+        final MapDefinition map = host.game.currentMap();
+        final double areaX = player.getLocation().getX();
+        final double areaZ = player.getLocation().getZ();
         final UUID targetId = player.getUniqueId();
         for (final GamePlayer member : session.getPlayers()) {
             final Player online = Bukkit.getPlayer(member.getUuid());
@@ -230,8 +233,13 @@ public final class ReviveService {
                 continue;
             }
             // task-49: every recipient's copy is rendered in that player's own
-            // client language (killer kind / area name included).
+            // client language (killer kind / area name included). The area name
+            // comes from the active map's configured areas; legacy maps without
+            // areas keep the AARegions fallback.
             final String lang = LocalizedText.lang(online);
+            final String area = map != null
+                    ? map.areaNameAt(areaX, areaZ, lang)
+                    : TextNames.area(AARegions.areaAt(areaX, areaZ), lang);
             online.sendMessage(knockedDownMessage(lang, gp.getName(), killerName, area));
             if (phase != GamePhase.RUNNING) {
                 continue;

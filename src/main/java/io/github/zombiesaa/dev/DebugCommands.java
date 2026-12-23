@@ -530,13 +530,14 @@ public abstract class DebugCommands extends WeaponCombat {
                     "当前没有进行中的对局，无法更改回合。");
             return;
         }
-        final int maxRound = activeMap == null ? 0 : activeMap.maxRound();
+        final int maxRound = activeMap == null ? 0 : activeMap.maxRound(session.getDifficulty());
         final int maxDisplay = DifficultyRoundRules.maxDisplayRound(
                 session.getMapId(), session.getDifficulty(), maxRound);
         final int sourceRound = activeMap == null ? -1
                 : DifficultyRoundRules.sourceRoundForDisplay(session.getMapId(),
                         session.getDifficulty(), roundNumber, maxRound);
-        final RoundDefinition target = sourceRound < 1 ? null : activeMap.round(sourceRound).orElse(null);
+        final RoundDefinition target = sourceRound < 1 ? null
+                : activeMap.round(sourceRound, session.getDifficulty()).orElse(null);
         if (target == null) {
             i18nSendf(sender, NamedTextColor.RED,
                     "No such round: {0} (configured 1..{1}).",

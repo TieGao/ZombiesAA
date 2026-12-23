@@ -2,6 +2,11 @@
 # The lobby is the main server world (server.properties level-name=ArcadeLobby).
 # Other worlds are loaded by Bukkit.createWorld(...) from their folders in the
 # server directory. Disable a map here to skip loading it.
+# Ordered list of bundled maps/<id>.yml resources loaded on enable and reload.
+# Missing/empty falls back to [aa] (legacy config compatibility). Add future
+# maps here (e.g. deadend / badblood / prison); a broken map is logged as a
+# warning and skipped without blocking the others.
+maps: [aa]
 worlds:
   lobby:
     world: ArcadeLobby

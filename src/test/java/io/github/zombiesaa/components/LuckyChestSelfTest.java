@@ -191,7 +191,8 @@ public final class LuckyChestSelfTest {
 
         // The real bundled chest is configured unlimited (uses 0) at 1000 G.
         final MapDefinition real = MapLoader.fromRoot(Map.of(
-                "id", "t", "world", "w", "spawn", Map.of("x", 0, "y", 64, "z", 0),
+                "id", "t", "kind", "de", "world", "w", "spawn", Map.of("x", 0, "y", 64, "z", 0),
+                "rounds", List.of(Map.of("round", 1, "zombies", Map.of("alien", 1))),
                 "components", List.of(Map.of(
                         "id", "chest", "type", "lucky_chest", "cost", 1000, "uses", 0,
                         "trigger", Map.of("x", 0, "y", 64, "z", 0)))));
