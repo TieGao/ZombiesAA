@@ -8,8 +8,9 @@ import io.github.zombiesaa.game.GameRules;
 import io.github.zombiesaa.game.GameSession;
 import io.github.zombiesaa.game.HotbarLayout;
 import io.github.zombiesaa.components.M4Runtime;
-import io.github.zombiesaa.dev.DebugCommands;
 import io.github.zombiesaa.dev.RuntimeSelfTestBridge;
+import io.github.zombiesaa.runtime.admin.AdminDebugHost;
+import io.github.zombiesaa.runtime.admin.AdminDebugService;
 import io.github.zombiesaa.game.PlayerSnapshot;
 import io.github.zombiesaa.game.GameDifficulty;
 
@@ -103,6 +104,7 @@ import java.io.InputStream;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -134,7 +136,10 @@ import io.github.zombiesaa.zombie.ZombieManager;
  * (start/countdown/rounds/stop/cleanup), the public command API and the
  * Bukkit event entry points.</p>
  */
-public final class GameManager extends DebugCommands {
+public final class GameManager extends WeaponCombat implements AdminDebugHost {
+
+    /** R4-05: former DebugCommands behaviour, wired once to this live runtime. */
+    private final AdminDebugService adminDebugService;
 
     /**
      * Index (0..2) of the subtitle quote picked for the current game's intro
@@ -189,9 +194,133 @@ public final class GameManager extends DebugCommands {
 
     public GameManager(final ZombiesAAPlugin plugin, final WorldManager worldManager) {
         super(plugin, worldManager);
+        this.adminDebugService = new AdminDebugService(this);
         this.settingsMenu = new GameSettingsMenu(this, plugin);
         this.loadoutProtection = new LoadoutProtectionListener(this, weaponItems, skillItems, settingsMenu);
         this.practiceDummies = new PracticeDummyManager(this, plugin);
+    }
+
+    // ------------------------------------------ R4-05 admin debug service / host
+    //
+    // The former DebugCommands base class is now runtime.admin.AdminDebugService.
+    // GameManager no longer extends it: the 16 public debugX entry points used by
+    // ZombiesCommand stay here as thin delegates to the one service instance.
+    // Every extra runtime operation the service needs is an AdminDebugHost
+    // method implemented below as a one-line delegate to the existing runtime
+    // path; no state is copied and no protected field is made public.
+
+    @Override
+    public void feedback(final Player player, final String message,
+                         final NamedTextColor color) {
+        super.feedback(player, message, color);
+    }
+
+    @Override
+    public List<Player> onlineParticipants() {
+        return super.onlineParticipants();
+    }
+
+    @Override
+    public boolean jumpToRound(final int roundNumber) {
+        return super.jumpToRound(roundNumber);
+    }
+
+    @Override
+    public void downPlayer(final Player player) {
+        super.downPlayer(player);
+    }
+
+    @Override
+    public boolean breakWindowBoardAt(final WindowRuntime runtime, final int index) {
+        return super.breakWindowBoardAt(runtime, index);
+    }
+
+    /** Live unmodifiable view of the runtime's existing window map (never a copy). */
+    @Override
+    public Map<String, WindowRuntime> windowRuntimes() {
+        return Collections.unmodifiableMap(windowRuntimes);
+    }
+
+    /** Admin-only M2 verification helper: adds gold directly. */
+    public void debugGold(final CommandSender sender, final String playerName, final long amount) {
+        adminDebugService.debugGold(sender, playerName, amount);
+    }
+
+    /** Admin-only M3 verification helper: gives a specific weapon form into a weapon slot. */
+    public void debugGiveWeapon(final CommandSender sender, final String playerName,
+                                final String weaponId, final String slotArg) {
+        adminDebugService.debugGiveWeapon(sender, playerName, weaponId, slotArg);
+    }
+
+    /** Admin-only M3 helper: runs the real Ultimate upgrade for the held weapon. */
+    public void debugUpgradeWeapon(final CommandSender sender, final String playerName) {
+        adminDebugService.debugUpgradeWeapon(sender, playerName);
+    }
+
+    /** Admin-only M3 helper: grant/equip a skill into hotbar slot 5 and clear its cooldown. */
+    public void debugGiveSkill(final CommandSender sender, final String playerName, final String skillId) {
+        adminDebugService.debugGiveSkill(sender, playerName, skillId);
+    }
+
+    /** Admin-only M3 helper: buys the next tier of a perk through the real purchase path. */
+    public void debugBuyPerk(final CommandSender sender, final String playerName, final String perkId) {
+        adminDebugService.debugBuyPerk(sender, playerName, perkId);
+    }
+
+    /** Admin-only M3 helper: free perk grant for isolated effect tests. */
+    public void debugGrantPerk(final CommandSender sender, final String playerName, final String perkId) {
+        adminDebugService.debugGrantPerk(sender, playerName, perkId);
+    }
+
+    /** Admin-only helper: refill every owned firearm state without paying. */
+    public void debugRefill(final CommandSender sender, final String playerName) {
+        adminDebugService.debugRefill(sender, playerName);
+    }
+
+    /** Admin-only helper: kills all spawned zombies through the normal death/credit path. */
+    public void debugKillZombies(final CommandSender sender, final String playerName) {
+        adminDebugService.debugKillZombies(sender, playerName);
+    }
+
+    /** Admin-only M5 helper: jump the running game to a round through the normal scheduler path. */
+    public void debugSetRound(final CommandSender sender, final int roundNumber) {
+        adminDebugService.debugSetRound(sender, roundNumber);
+    }
+
+    /** Admin-only M2 helper: downs a participant through the normal down path. */
+    public void debugDown(final CommandSender sender, final String playerName) {
+        adminDebugService.debugDown(sender, playerName);
+    }
+
+    /** Admin-only helper: force-revive a downed/dead participant through the debug revive path. */
+    public void debugRevive(final CommandSender sender, final String playerName) {
+        adminDebugService.debugRevive(sender, playerName);
+    }
+
+    /** Admin-only M2 helper: break one intact board of a window. */
+    public void debugBreakWindow(final CommandSender sender, final String windowId) {
+        adminDebugService.debugBreakWindow(sender, windowId);
+    }
+
+    /** Admin-only cube ground-walk probe helper. */
+    public void debugCubeProbe(final CommandSender sender, final String kindArg) {
+        adminDebugService.debugCubeProbe(sender, kindArg);
+    }
+
+    /** Admin-only hook: /zombies debug powerup <player> <id>. */
+    public void debugPowerUp(final CommandSender sender, final String playerName, final String powerUpId) {
+        adminDebugService.debugPowerUp(sender, playerName, powerUpId);
+    }
+
+    /** Admin-only hook: /zombies debug machine <player> <componentId> [teamService]. */
+    public void debugMachine(final CommandSender sender, final String playerName,
+                             final String componentId, final String option) {
+        adminDebugService.debugMachine(sender, playerName, componentId, option);
+    }
+
+    /** Admin-only hook: /zombies debug drop <player> <powerUpId>. */
+    public void debugDropPowerUp(final CommandSender sender, final String playerName, final String powerUpId) {
+        adminDebugService.debugDropPowerUp(sender, playerName, powerUpId);
     }
 
     // ------------------------------------------------- task-49 i18n helpers

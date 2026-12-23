@@ -367,7 +367,10 @@ public final class MapRulesWiringSelfTest {
         final String hud = readSource("src/main/java/io/github/zombiesaa/hud/HudManager.java");
         final String quick = readSource("src/main/java/io/github/zombiesaa/command/QuickMenu.java");
         final String shop = readSource("src/main/java/io/github/zombiesaa/components/WeaponShopMachine.java");
-        final String debug = readSource("src/main/java/io/github/zombiesaa/dev/DebugCommands.java");
+        // R4-05: debugGiveWeapon moved from dev/DebugCommands to
+        // runtime/admin/AdminDebugService; it reads the active rules through the
+        // read-only GameContext port (host.mapRules(), same currentMapRules()).
+        final String debug = readSource("src/main/java/io/github/zombiesaa/runtime/admin/AdminDebugService.java");
         final String chest = readSource("src/main/java/io/github/zombiesaa/components/LuckyChestClaimService.java");
 
         // HotbarLayout rules-aware API + legacy AA constants.
@@ -488,13 +491,13 @@ public final class MapRulesWiringSelfTest {
                 "WeaponShopMachine.findFreeGunSlot: candidate list sized by the active rules");
         check(shop.contains("WeaponSlotRules.chooseGunSlot(gunSlots, player.getInventory().getHeldItemSlot(), mapRules, false);"),
                 "WeaponShopMachine.findFreeGunSlot: uses the rules-aware chooseGunSlot overload");
-        check(debug.contains("final io.github.zombiesaa.core.map.MapRules mapRules = currentMapRules();"),
-                "DebugCommands.debugGiveWeapon: resolves the active rules");
+        check(debug.contains("final io.github.zombiesaa.core.map.MapRules mapRules = host.mapRules();"),
+                "AdminDebugService.debugGiveWeapon: resolves the active rules through GameContext.mapRules()");
         check(debug.contains("if (!HotbarLayout.isWeaponSlot(slot, mapRules, false)"),
-                "DebugCommands.debugGiveWeapon: explicit slot validation uses the rules-aware weapon-slot test");
+                "AdminDebugService.debugGiveWeapon: explicit slot validation uses the rules-aware weapon-slot test");
         check(debug.contains("final int gunSlotCount = HotbarLayout.gunSlotCount(mapRules, false);")
                         && debug.contains("WeaponSlotRules.chooseGunSlot( gunSlots, target.getInventory().getHeldItemSlot(), mapRules, false);"),
-                "DebugCommands.debugGiveWeapon: auto slot choice uses the active rules");
+                "AdminDebugService.debugGiveWeapon: auto slot choice uses the active rules");
         check(chest.contains("final int gunSlotCount = HotbarLayout.gunSlotCount(host.game.currentMapRules(), false); "
                         + "final List<WeaponType> guns = new ArrayList<>(gunSlotCount); for (int slot = HotbarLayout.FIRST_GUN_SLOT; "
                         + "slot < HotbarLayout.FIRST_GUN_SLOT + gunSlotCount; slot++) {"),

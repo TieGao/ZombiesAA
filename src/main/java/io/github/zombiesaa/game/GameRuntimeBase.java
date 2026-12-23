@@ -128,9 +128,13 @@ import io.github.zombiesaa.zombie.ZombieManager;
  *       MapRuntime (map)    - windows, doors, holograms, component displays, rollback
  *         ZombieManager (zombie) - spawning, navigation, rounds, death, cleanup
  *           WeaponCombat (weapon) - firing, reload, skills, weapon item sync, effects
- *             DebugCommands (dev) - /zombies debug handlers
- *               GameManager (game) - lifecycle, status, public entry points
+ *             GameManager (game) - lifecycle, status, public entry points
  * </pre>
+ *
+ * <p>R4-05 removed the former {@code DebugCommands} base class from this
+ * chain: its {@code /zombies debug} behaviour now lives in
+ * {@code runtime.admin.AdminDebugService}, wired to the live runtime through
+ * the {@code AdminDebugHost} port implemented by {@code GameManager}.</p>
  *
  * <p>State is held here once so every feature layer sees the same session,
  * world, zombies, window runtimes and block-change journal. Pure authority for

@@ -1,821 +1,98 @@
 package io.github.zombiesaa.dev;
 
-import io.github.zombiesaa.game.*;
-import io.github.zombiesaa.game.CombatRules;
-import io.github.zombiesaa.game.GamePhase;
-import io.github.zombiesaa.game.GamePlayer;
-import io.github.zombiesaa.game.GameRules;
-import io.github.zombiesaa.game.GameSession;
-import io.github.zombiesaa.game.HotbarLayout;
-import io.github.zombiesaa.game.WeaponSlotRules;
-import io.github.zombiesaa.components.M4Runtime;
-import io.github.zombiesaa.game.PlayerSnapshot;
-
-import io.github.zombiesaa.WorldManager;
-import io.github.zombiesaa.ZombiesAAPlugin;
-import io.github.zombiesaa.components.ArmorTier;
-import io.github.zombiesaa.components.ComponentType;
-import io.github.zombiesaa.components.PerkType;
-import io.github.zombiesaa.components.PowerUpType;
-import io.github.zombiesaa.components.SkillItemFactory;
-import io.github.zombiesaa.components.SkillType;
-import io.github.zombiesaa.i18n.LocalizedText;
-import io.github.zombiesaa.i18n.TextLang;
-import io.github.zombiesaa.i18n.TextNames;
-import io.github.zombiesaa.map.BlockPos;
-import io.github.zombiesaa.map.ComponentDefinition;
-import io.github.zombiesaa.map.DoorDefinition;
-import io.github.zombiesaa.map.MapDefinition;
-import io.github.zombiesaa.map.MapLoader;
-import io.github.zombiesaa.map.RoundDefinition;
-import io.github.zombiesaa.map.SpawnPointDefinition;
-import io.github.zombiesaa.map.SpawnPos;
-import io.github.zombiesaa.map.WindowDefinition;
-import io.github.zombiesaa.weapon.HeldFireCadence;
-import io.github.zombiesaa.weapon.WeaponItemFactory;
-import io.github.zombiesaa.weapon.WeaponFamily;
-import io.github.zombiesaa.weapon.WeaponState;
-import io.github.zombiesaa.weapon.WeaponType;
-import io.github.zombiesaa.weapon.ShotBehavior;
-import io.github.zombiesaa.zombie.CubeGroundMovement;
-import io.github.zombiesaa.zombie.CubeSplitRules;
-import io.github.zombiesaa.zombie.ZombieKind;
-import io.github.zombiesaa.zombie.ZombieAppearance;
-import io.github.zombiesaa.zombie.VanillaMobVariants;
-import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.NamedTextColor;
-import net.kyori.adventure.title.Title;
-import org.bukkit.Bukkit;
-import org.bukkit.Color;
-import org.bukkit.FluidCollisionMode;
-import org.bukkit.GameMode;
-import org.bukkit.Location;
-import org.bukkit.Material;
-import org.bukkit.NamespacedKey;
-import org.bukkit.Particle;
-import org.bukkit.Sound;
-import org.bukkit.World;
-import org.bukkit.attribute.Attribute;
-import org.bukkit.attribute.AttributeInstance;
-import org.bukkit.block.Block;
-import org.bukkit.block.data.BlockData;
+import io.github.zombiesaa.runtime.admin.AdminDebugHost;
+import io.github.zombiesaa.runtime.admin.AdminDebugService;
 import org.bukkit.command.CommandSender;
-import org.bukkit.entity.AbstractSkeleton;
-import io.github.zombiesaa.compat.CubeMobCompat;
-import org.bukkit.entity.Entity;
-import org.bukkit.entity.EntityType;
-import org.bukkit.entity.LivingEntity;
-import org.bukkit.entity.Mob;
-import org.bukkit.entity.Player;
-import org.bukkit.entity.Projectile;
-import org.bukkit.entity.Zombie;
-import org.bukkit.event.Event;
-import org.bukkit.event.block.Action;
-import org.bukkit.event.entity.EntityDamageByEntityEvent;
-import org.bukkit.event.entity.EntityDamageEvent;
-import org.bukkit.event.entity.EntityDeathEvent;
-import org.bukkit.event.entity.PlayerDeathEvent;
-import org.bukkit.event.player.PlayerItemConsumeEvent;
-import org.bukkit.event.player.PlayerItemHeldEvent;
-import org.bukkit.event.player.PlayerItemDamageEvent;
-import org.bukkit.event.player.PlayerInteractEvent;
-import org.bukkit.event.player.PlayerRespawnEvent;
-import org.bukkit.inventory.EntityEquipment;
-import org.bukkit.inventory.EquipmentSlot;
-import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.meta.Damageable;
-import org.bukkit.persistence.PersistentDataType;
-import org.bukkit.potion.PotionEffect;
-import org.bukkit.potion.PotionEffectType;
-import org.bukkit.projectiles.ProjectileSource;
-import org.bukkit.scheduler.BukkitTask;
-import org.bukkit.util.RayTraceResult;
-import org.bukkit.util.Vector;
-
-import java.io.IOException;
-import java.io.InputStream;
-import java.time.Duration;
-import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.Deque;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Iterator;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
-import java.util.UUID;
-import java.util.logging.Level;
-import io.github.zombiesaa.game.GameRuntimeBase;
-import io.github.zombiesaa.hud.HudManager;
-import io.github.zombiesaa.hud.PlayerHud;
-import io.github.zombiesaa.map.MapRuntime;
-import io.github.zombiesaa.weapon.WeaponCombat;
-import io.github.zombiesaa.zombie.ZombieManager;
 
 /**
- * Admin/debug commands ({@code /zombies debug ...}) used for acceptance tests.
+ * Legacy compatibility facade for the former {@code DebugCommands} base class.
+ *
+ * <p><b>Since R4-05 this class is no longer part of the runtime inheritance
+ * chain and holds no state.</b> The debug behaviour lives in
+ * {@link AdminDebugService} ({@code runtime.admin}), which receives the live
+ * runtime through the {@link AdminDebugHost} port. {@code GameManager} extends
+ * {@code WeaponCombat} directly and keeps the public {@code debugX} entry
+ * points used by {@code ZombiesCommand}.</p>
+ *
+ * <p>This shim exists only so out-of-tree/admin callers that still construct
+ * the old type against an {@code AdminDebugHost} keep compiling; production
+ * code does not use it. Every method delegates to a stateless
+ * {@link AdminDebugService} bound to the supplied host.</p>
+ *
+ * @deprecated use {@link AdminDebugService} directly.
  */
+@Deprecated
+public final class DebugCommands {
 
-public abstract class DebugCommands extends WeaponCombat {
+    private final AdminDebugService adminDebugService;
 
-    protected DebugCommands(final ZombiesAAPlugin plugin, final WorldManager worldManager) {
-        super(plugin, worldManager);
+    public DebugCommands(final AdminDebugHost host) {
+        this.adminDebugService = new AdminDebugService(host);
     }
-    // ----------------------------------------------------- test/admin helpers
 
-    /**
-     * Admin-only M2 verification helper: adds gold directly. This exists so a
-     * short test session can exercise the 1500 G door without grinding 150
-     * kills before the M5 round table is available.
-     */
     public void debugGold(final CommandSender sender, final String playerName, final long amount) {
-        if (session == null || session.getPhase() != GamePhase.RUNNING) {
-            i18nSend(sender, NamedTextColor.RED,
-                    "No RUNNING game to add gold to.", "当前没有进行中的对局，无法添加金币。");
-            return;
-        }
-        if (amount <= 0L || amount > 1_000_000L) {
-            i18nSend(sender, NamedTextColor.RED,
-                    "Amount must be between 1 and 1000000.", "数量必须在 1 到 1000000 之间。");
-            return;
-        }
-        final Player target = Bukkit.getPlayerExact(playerName);
-        final GamePlayer gp = target == null ? null : session.getPlayer(target.getUniqueId());
-        if (target == null || gp == null) {
-            i18nSendf(sender, NamedTextColor.RED,
-                    "Not a player in the active game: {0}",
-                    "{0} 不是当前对局中的玩家。", playerName);
-            return;
-        }
-        gp.addGold(amount);
-        i18nFeedbackf(target, NamedTextColor.GOLD,
-                "+{0} G (admin test grant)", "+{0} 金币（管理员测试发放）", amount);
-        i18nSendf(sender, NamedTextColor.GREEN,
-                "Added {0} G to {1} (now {2} G).",
-                "已向 {1} 添加 {0} 金币（当前 {2} 金币）。",
-                amount, target.getName(), gp.getGold());
-        updateHud();
+        adminDebugService.debugGold(sender, playerName, amount);
     }
 
-    /**
-     * Admin-only M3 verification helper: gives a specific weapon form into a
-     * weapon slot. {@code slotArg} is the 1-based original hotbar slot
-     * (1 = melee, 2-4 = guns); when omitted the melee form goes to slot 1 and
-     * a firearm goes to the first empty gun slot (or the currently held gun /
-     * slot 2 when all three are full).
-     */
     public void debugGiveWeapon(final CommandSender sender, final String playerName,
                                 final String weaponId, final String slotArg) {
-        final Player target = debugTarget(sender, playerName);
-        if (target == null) {
-            return;
-        }
-        final WeaponType type = WeaponType.byId(weaponId == null ? null
-                : weaponId.trim().toLowerCase(Locale.ROOT));
-        if (type == null) {
-            i18nSendf(sender, NamedTextColor.RED,
-                    "Unknown weapon id: {0}. Use a lowercase id from WeaponType.",
-                    "未知武器 id：{0}。请使用 WeaponType 中的小写 id。", weaponId);
-            return;
-        }
-        // R2-04: the active map's rules decide which hotbar slots are gun
-        // slots (AA 2-4 unchanged; Standard30 only 2-3 until Extra Weapon).
-        final io.github.zombiesaa.core.map.MapRules mapRules = currentMapRules();
-        int slot = -1;
-        if (slotArg != null && !slotArg.isBlank()) {
-            try {
-                slot = Integer.parseInt(slotArg.trim()) - 1;
-            } catch (final NumberFormatException ex) {
-                i18nSend(sender, NamedTextColor.RED,
-                        "Slot must be an integer (1 = melee, 2-4 = guns).",
-                        "栏位必须是整数（1 = 近战，2–4 = 枪械）。");
-                return;
-            }
-            if (!HotbarLayout.isWeaponSlot(slot, mapRules, false)
-                    || (type.isMelee() != (slot == HotbarLayout.MELEE_SLOT))) {
-                i18nSend(sender, NamedTextColor.RED,
-                        "Slot mismatch: melee forms use slot 1; firearms use slots 2-4.",
-                        "栏位不匹配：近战形态使用栏位 1；枪械使用栏位 2–4。");
-                return;
-            }
-        }
-        final GamePlayer gp = session.getPlayer(target.getUniqueId());
-        if (slot < 0) {
-            if (type.isMelee()) {
-                slot = HotbarLayout.MELEE_SLOT;
-            } else {
-                final int gunSlotCount = HotbarLayout.gunSlotCount(mapRules, false);
-                final java.util.List<WeaponType> gunSlots =
-                        new java.util.ArrayList<>(gunSlotCount);
-                for (int candidate = HotbarLayout.FIRST_GUN_SLOT;
-                     candidate < HotbarLayout.FIRST_GUN_SLOT + gunSlotCount; candidate++) {
-                    final WeaponType existing = weaponItems.weaponOf(target.getInventory().getItem(candidate));
-                    gunSlots.add(existing != null && existing.isFirearm() ? existing : null);
-                }
-                slot = WeaponSlotRules.chooseGunSlot(
-                        gunSlots, target.getInventory().getHeldItemSlot(), mapRules, false);
-                if (slot < 0) {
-                    slot = HotbarLayout.FIRST_GUN_SLOT;
-                }
-            }
-        }
-        target.getInventory().setItem(slot, weaponItems.create(type, LocalizedText.lang(target)));
-        gp.getWeapon(type);
-        i18nFeedbackf(target, NamedTextColor.GREEN,
-                "Equipped {0} in slot {1}.", "已装备 {0} 到栏位 {1}。",
-                TextNames.weapon(type, LocalizedText.lang(target)), slot + 1);
-        i18nSendf(sender, NamedTextColor.GREEN,
-                "Gave {0} ({1}) to {2} in hotbar slot {3}.",
-                "已将 {0}（{1}）给予 {2}，位于快捷栏第 {3} 格。",
-                type.getId(), TextNames.weapon(type, LocalizedText.lang(sender)),
-                target.getName(), slot + 1);
-        updateHud();
+        adminDebugService.debugGiveWeapon(sender, playerName, weaponId, slotArg);
     }
 
-    /**
-     * Admin-only M3 helper: runs the real Ultimate upgrade for the item in the
-     * player's main hand ({@link GameSession#tryUpgradeWeapon(UUID, WeaponType)}),
-     * charging 1500 G and replacing the held item with its next form.
-     */
     public void debugUpgradeWeapon(final CommandSender sender, final String playerName) {
-        final Player target = debugTarget(sender, playerName);
-        if (target == null) {
-            return;
-        }
-        final WeaponType held = weaponItems.weaponOf(target.getInventory().getItemInMainHand());
-        if (held == null) {
-            i18nSend(sender, NamedTextColor.RED,
-                    "Hold a weapon in the main hand before upgrading.",
-                    "升级前请先手持一把武器。");
-            return;
-        }
-        final GameSession.UpgradeResult result = session.tryUpgradeWeapon(target.getUniqueId(), held);
-        switch (result.outcome()) {
-            case UPGRADED -> {
-                target.getInventory().setItem(target.getInventory().getHeldItemSlot(),
-                        weaponItems.create(result.upgraded(), LocalizedText.lang(target)));
-                target.playSound(target.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.8f, 1.3f);
-                i18nFeedbackf(target, NamedTextColor.GREEN,
-                        "Upgraded to {0}  (-{1} G, {2} G left)",
-                        "已升级为 {0}  （-{1} 金币，剩余 {2} 金币）",
-                        TextNames.weapon(result.upgraded(), LocalizedText.lang(target)),
-                        result.cost(), result.remainingGold());
-                i18nSendf(sender, NamedTextColor.GREEN,
-                        "Upgraded {0}: {1} -> {2} for {3} G.",
-                        "已升级 {0}：{1} -> {2}，花费 {3} 金币。",
-                        target.getName(), held.getId(), result.upgraded().getId(), result.cost());
-                updateHud();
-            }
-            case MAX_TIER -> i18nSendf(sender, NamedTextColor.YELLOW,
-                    "{0} is already at its maximum tier.", "{0}已达到最高阶。",
-                    TextNames.weapon(held, LocalizedText.lang(sender)));
-            case NOT_UPGRADABLE -> i18nSendf(sender, NamedTextColor.YELLOW,
-                    "{0} has no upgrade chain.", "{0}没有可升级路线。",
-                    TextNames.weapon(held, LocalizedText.lang(sender)));
-            case INSUFFICIENT_GOLD -> {
-                i18nSendf(sender, NamedTextColor.RED,
-                        "Not enough gold: need {0} G, player has {1} G.",
-                        "金币不足：需要 {0} 金币，玩家拥有 {1} 金币。",
-                        result.cost(), result.remainingGold());
-                i18nFeedbackf(target, NamedTextColor.RED,
-                        "Not enough gold to upgrade ({0} G).", "金币不足，无法升级（{0} 金币）。",
-                        result.cost());
-            }
-            default -> i18nSendf(sender, NamedTextColor.RED,
-                    "Cannot upgrade right now ({0}).", "当前无法升级（{0}）。", result.outcome());
-        }
+        adminDebugService.debugUpgradeWeapon(sender, playerName);
     }
 
-    /** Admin-only M3 helper: grant/equip a skill into hotbar slot 5 (index 4) and clear its cooldown. */
     public void debugGiveSkill(final CommandSender sender, final String playerName, final String skillId) {
-        final Player target = debugTarget(sender, playerName);
-        if (target == null) {
-            return;
-        }
-        final SkillType skill = SkillType.byId(skillId == null ? null : skillId.trim().toLowerCase(Locale.ROOT));
-        if (skill == null) {
-            i18nSendf(sender, NamedTextColor.RED,
-                    "Unknown skill id: {0} (heal | lightning_rod).",
-                    "未知技能 id：{0}（heal | lightning_rod）。", skillId);
-            return;
-        }
-        final GamePlayer gp = session.getPlayer(target.getUniqueId());
-        gp.setSkill(skill);
-        target.getInventory().setItem(HotbarLayout.SKILL_SLOT,
-                skillItems.create(skill, LocalizedText.lang(target)));
-        i18nFeedbackf(target, NamedTextColor.AQUA,
-                "Skill equipped: {0} (right-click to use).",
-                "已装备技能：{0}（右键使用）。", TextNames.skill(skill, LocalizedText.lang(target)));
-        i18nSendf(sender, NamedTextColor.GREEN,
-                "Gave skill {0} to {1} (hotbar slot 5).",
-                "已将技能 {0} 给予 {1}（快捷栏第 5 格）。", skill.getId(), target.getName());
-        updateHud();
+        adminDebugService.debugGiveSkill(sender, playerName, skillId);
     }
 
-    /**
-     * Admin-only M3 helper: buys the next tier of a perk through the real AA
-     * purchase path ({@link GameSession#tryBuyPerk(UUID, PerkType)}), deducting
-     * its AA price and applying runtime effects. Machine/power gating is not
-     * required for this debug helper.
-     */
     public void debugBuyPerk(final CommandSender sender, final String playerName, final String perkId) {
-        final Player target = debugTarget(sender, playerName);
-        if (target == null) {
-            return;
-        }
-        final PerkType perk = PerkType.byId(perkId == null ? null : perkId.trim().toLowerCase(Locale.ROOT));
-        if (perk == null) {
-            i18nSendf(sender, NamedTextColor.RED,
-                    "Unknown perk id: {0} (speed | frozen_bullets | quick_fire | quick_revive | extra_health | ultimate).",
-                    "未知增益 id：{0}（speed | frozen_bullets | quick_fire | quick_revive | extra_health | ultimate）。",
-                    perkId);
-            return;
-        }
-        final GameSession.PerkPurchaseResult result = session.tryBuyPerk(target.getUniqueId(), perk);
-        switch (result.outcome()) {
-            case PURCHASED -> {
-                final GamePlayer gp = session.getPlayer(target.getUniqueId());
-                syncPerkEffects(target, gp);
-                target.playSound(target.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.8f, 1.45f);
-                final String targetLang = LocalizedText.lang(target);
-                final String senderLang = LocalizedText.lang(sender);
-                final String targetLabel = perkLabel(perk, result.tier(), targetLang);
-                final String senderLabel = perkLabel(perk, result.tier(), senderLang);
-                i18nFeedbackf(target, NamedTextColor.GREEN,
-                        "Perk bought: {0}  (-{1} G, {2} G left)",
-                        "已购买增益：{0}  （-{1} 金币，剩余 {2} 金币）",
-                        targetLabel, result.cost(), result.remainingGold());
-                i18nSendf(sender, NamedTextColor.GREEN,
-                        "Bought {0} for {1} ({2} G; {3} G left).",
-                        "已为 {1} 购买 {0}（{2} 金币；剩余 {3} 金币）。",
-                        senderLabel, target.getName(), result.cost(), result.remainingGold());
-                updateHud();
-            }
-            case INSUFFICIENT_GOLD -> {
-                i18nSendf(sender, NamedTextColor.RED,
-                        "Not enough gold: need {0} G, player has {1} G.",
-                        "金币不足：需要 {0} 金币，玩家拥有 {1} 金币。",
-                        result.cost(), result.remainingGold());
-                i18nFeedbackf(target, NamedTextColor.RED,
-                        "Not enough gold for {0} ({1} G).",
-                        "金币不足，无法购买{0}（{1} 金币）。",
-                        TextNames.perk(perk, LocalizedText.lang(target)), result.cost());
-            }
-            case ALREADY_OWNED -> i18nSendf(sender, NamedTextColor.YELLOW,
-                    "{0} already owns {1}.", "{0} 已拥有 {1}。",
-                    target.getName(), TextNames.perk(perk, LocalizedText.lang(sender)));
-            case MAX_TIER -> i18nSendf(sender, NamedTextColor.YELLOW,
-                    "{0} is already at maximum tier.", "{0}已达到最高阶。",
-                    TextNames.perk(perk, LocalizedText.lang(sender)));
-            case LOCKED -> i18nSendf(sender, NamedTextColor.RED,
-                    "ULTIMATE PERK is locked: complete the 4/4 diamond armour set first.",
-                    "终极增益尚未解锁：请先集齐 4/4 钻石套。");
-            case DISABLED -> i18nSendf(sender, NamedTextColor.RED,
-                    "The Ultimate Perk is disabled in the current game settings.",
-                    "当前游戏设置未启用终极增益。");
-            case SLOTS_FULL -> {
-                i18nSendf(sender, NamedTextColor.YELLOW,
-                        "{0} already owns 3 perks; replace one before buying {1}.",
-                        "{0} 已拥有 3 个增益；购买 {1} 前需要先替换一个。",
-                        target.getName(), TextNames.perk(perk, LocalizedText.lang(sender)));
-                i18nFeedbackf(target, NamedTextColor.YELLOW,
-                        "Perk slots full (3/3) — open the Perk Vending Machine to choose a replacement.",
-                        "增益已满（3/3）——打开增益自动售货机选择要替换的增益。");
-            }
-            default -> i18nSendf(sender, NamedTextColor.RED,
-                    "Cannot buy perk right now ({0}).", "当前无法购买该增益（{0}）。", result.outcome());
-        }
+        adminDebugService.debugBuyPerk(sender, playerName, perkId);
     }
 
-    /** Admin-only M3 helper: free perk grant for isolated effect tests (no gold or power check). */
     public void debugGrantPerk(final CommandSender sender, final String playerName, final String perkId) {
-        final Player target = debugTarget(sender, playerName);
-        if (target == null) {
-            return;
-        }
-        final PerkType perk = PerkType.byId(perkId == null ? null : perkId.trim().toLowerCase(Locale.ROOT));
-        if (perk == null) {
-            i18nSendf(sender, NamedTextColor.RED,
-                    "Unknown perk id: {0}.", "未知增益 id：{0}。", perkId);
-            return;
-        }
-        final GamePlayer gp = session.getPlayer(target.getUniqueId());
-        if (perk == PerkType.ULTIMATE && !session.getGameplayOptions().ultimatePerk()) {
-            i18nSendf(sender, NamedTextColor.RED,
-                    "The Ultimate Perk is disabled in the current game settings.",
-                    "当前游戏设置未启用终极增益。");
-            return;
-        }
-        final boolean granted;
-        if (perk.isTiered()) {
-            granted = gp.getPerkTier(perk) < perk.maxTier() && gp.grantPerk(perk);
-        } else {
-            granted = gp.grantPerk(perk);
-        }
-        if (!granted) {
-            final String senderLang = LocalizedText.lang(sender);
-            if (gp.hasPerk(perk)) {
-                i18nSendf(sender, NamedTextColor.YELLOW,
-                        "{0} already has {1}" + (perk.isTiered() ? " at max tier." : "."),
-                        "{0} 已拥有 {1}" + (perk.isTiered() ? "，且已达到最高阶。" : "。"),
-                        target.getName(), TextNames.perk(perk, senderLang));
-            } else {
-                i18nSendf(sender, NamedTextColor.YELLOW,
-                        "{0} already owns 3 perks — remove one with the Quick Menu or the Perk Vending Machine before granting {1}.",
-                        "{0} 已拥有 3 个增益——请先用快速获取菜单或增益自动售货机移除/替换一个，再发放 {1}。",
-                        target.getName(), TextNames.perk(perk, senderLang));
-            }
-            return;
-        }
-        syncPerkEffects(target, gp);
-        final String targetLabel = perkLabel(perk, gp.getPerkTier(perk), LocalizedText.lang(target));
-        final String senderLabel = perkLabel(perk, gp.getPerkTier(perk), LocalizedText.lang(sender));
-        i18nFeedbackf(target, NamedTextColor.LIGHT_PURPLE,
-                "Perk granted: {0}", "已发放增益：{0}", targetLabel);
-        i18nSendf(sender, NamedTextColor.GREEN,
-                "Granted {0} to {1} (max_health={2}).",
-                "已向 {1} 发放 {0}（最大生命={2}）。",
-                senderLabel, target.getName(), formatDamage(gp.getMaxHealth()));
-        updateHud();
+        adminDebugService.debugGrantPerk(sender, playerName, perkId);
     }
 
-    /** Admin-only helper: refill every owned firearm state without paying. */
     public void debugRefill(final CommandSender sender, final String playerName) {
-        final Player target = debugTarget(sender, playerName);
-        if (target == null) {
-            return;
-        }
-        final GamePlayer gp = session.getPlayer(target.getUniqueId());
-        for (final WeaponState state : gp.getOwnedWeaponStates()) {
-            if (!state.getType().isMelee()) {
-                state.refill();
-            }
-        }
-        i18nFeedback(target, NamedTextColor.GREEN,
-                "All firearms refilled (admin test).", "所有枪械弹药已补满（管理员测试）。");
-        i18nSendf(sender, NamedTextColor.GREEN,
-                "Refilled all owned firearms of {0}.", "已补满 {0} 拥有的所有枪械。", target.getName());
-        updateHud();
+        adminDebugService.debugRefill(sender, playerName);
     }
 
-    /** Resolves an online participant for admin debug helpers, or sends a uniform error. */
-    protected Player debugTarget(final CommandSender sender, final String playerName) {
-        if (session == null || session.getPhase() != GamePhase.RUNNING) {
-            i18nSend(sender, NamedTextColor.RED,
-                    "No RUNNING game to use this debug command in.",
-                    "当前没有进行中的对局，无法使用此调试命令。");
-            return null;
-        }
-        final Player target = playerName == null ? null : Bukkit.getPlayerExact(playerName);
-        if (target == null || session.getPlayer(target.getUniqueId()) == null) {
-            i18nSendf(sender, NamedTextColor.RED,
-                    "Not a player in the active game: {0}",
-                    "{0} 不是当前对局中的玩家。", playerName);
-            return null;
-        }
-        return target;
-    }
-
-    /**
-     * Admin-only verification helper: kills all currently spawned zombies
-     * with {@code killer} as the credited player. Death events go through the
-     * normal handler, so kill counters, round clear and cleanup are the real
-     * runtime paths (not a direct state mutation). It does not mint gold:
-     * AA hit gold is paid by real weapon hits, and this helper deals its
-     * damage directly without going through a gun or knife.
-     */
     public void debugKillZombies(final CommandSender sender, final String playerName) {
-        if (session == null || session.getPhase() != GamePhase.RUNNING) {
-            i18nSend(sender, NamedTextColor.RED,
-                    "No RUNNING game to kill zombies in.",
-                    "当前没有进行中的对局，无法清除僵尸。");
-            return;
-        }
-        final Player killer = Bukkit.getPlayerExact(playerName);
-        if (killer == null || session.getPlayer(killer.getUniqueId()) == null) {
-            i18nSendf(sender, NamedTextColor.RED,
-                    "Not a player in the active game: {0}",
-                    "{0} 不是当前对局中的玩家。", playerName);
-            return;
-        }
-        final List<TrackedZombie> snapshot = new ArrayList<>(zombies.values());
-        if (snapshot.isEmpty()) {
-            i18nSend(sender, NamedTextColor.YELLOW,
-                    "No live zombies to kill.", "没有存活的僵尸可清除。");
-            return;
-        }
-        int killed = 0;
-        for (final TrackedZombie tracked : snapshot) {
-            final LivingEntity entity = tracked.entity();
-            if (entity.isValid() && !entity.isDead()) {
-                damageZombieFromSession(entity, killer, Math.max(1000.0, entity.getHealth() + 100.0));
-                killed++;
-            }
-        }
-        i18nSendf(sender, NamedTextColor.GREEN,
-                "Admin test kill triggered for {0} zombie(s), credited to {1}.",
-                "已触发管理员测试清除 {0} 只僵尸，击杀记入 {1}。", killed, killer.getName());
+        adminDebugService.debugKillZombies(sender, playerName);
     }
 
-    /**
-     * Admin-only M5 verification helper: jump the running game to round
-     * {@code roundNumber}. Uses the normal wave-scheduler path, so the target
-     * round's waves, totals and HUD behave exactly like a real round.
-     */
     public void debugSetRound(final CommandSender sender, final int roundNumber) {
-        if (session == null || session.getPhase() != GamePhase.RUNNING) {
-            i18nSend(sender, NamedTextColor.RED,
-                    "No RUNNING game to change the round in.",
-                    "当前没有进行中的对局，无法更改回合。");
-            return;
-        }
-        final int maxRound = activeMap == null ? 0 : activeMap.maxRound(session.getDifficulty());
-        final int maxDisplay = DifficultyRoundRules.maxDisplayRound(
-                session.getMapId(), session.getDifficulty(), maxRound);
-        final int sourceRound = activeMap == null ? -1
-                : DifficultyRoundRules.sourceRoundForDisplay(session.getMapId(),
-                        session.getDifficulty(), roundNumber, maxRound);
-        final RoundDefinition target = sourceRound < 1 ? null
-                : activeMap.round(sourceRound, session.getDifficulty()).orElse(null);
-        if (target == null) {
-            i18nSendf(sender, NamedTextColor.RED,
-                    "No such round: {0} (configured 1..{1}).",
-                    "不存在该回合：{0}（已配置 1..{1}）。",
-                    roundNumber, maxDisplay);
-            return;
-        }
-        final int previous = session.getDisplayRound();
-        if (!jumpToRound(sourceRound)) {
-            i18nSendf(sender, NamedTextColor.RED,
-                    "Could not jump to round {0}.", "无法跳转至第 {0} 回合。", roundNumber);
-            return;
-        }
-        final Title.Times times = Title.Times.times(Duration.ofMillis(150),
-                Duration.ofMillis(900), Duration.ofMillis(250));
-        for (final Player online : onlineParticipants()) {
-            final String lang = LocalizedText.lang(online);
-            online.showTitle(Title.title(
-                    Component.text(TextLang.isChinese(lang)
-                            ? "第" + roundNumber + "回合" : "ROUND " + roundNumber, NamedTextColor.RED),
-                    Component.text(TextLang.fmt(lang,
-                            "Debug jump ({0} zombies, {1} waves)",
-                            "调试跳转（{0} 只僵尸，{1} 波）",
-                            target.totalZombies(), target.waveCount()), NamedTextColor.GRAY),
-                    times));
-        }
-        i18nSendf(sender, NamedTextColor.GREEN,
-                "Jumped from round {0} to round {1} ({2} zombies, {3} waves, first wave at {4}s).",
-                "已从第 {0} 回合跳转至第 {1} 回合（{2} 只僵尸，{3} 波，第一波在 {4} 秒）。",
-                previous, roundNumber, target.totalZombies(), target.waveCount(),
-                target.waves().get(0).atSeconds());
+        adminDebugService.debugSetRound(sender, roundNumber);
     }
 
-    /** Admin-only M2 verification helper: downs a participant through the normal down path. */
     public void debugDown(final CommandSender sender, final String playerName) {
-        if (session == null || session.getPhase() != GamePhase.RUNNING) {
-            i18nSend(sender, NamedTextColor.RED,
-                    "No RUNNING game to down a player in.",
-                    "当前没有进行中的对局，无法击倒玩家。");
-            return;
-        }
-        final Player target = Bukkit.getPlayerExact(playerName);
-        final GamePlayer gp = target == null ? null : session.getPlayer(target.getUniqueId());
-        if (target == null || gp == null) {
-            i18nSendf(sender, NamedTextColor.RED,
-                    "Not a player in the active game: {0}",
-                    "{0} 不是当前对局中的玩家。", playerName);
-            return;
-        }
-        if (gp.isDowned()) {
-            i18nSendf(sender, NamedTextColor.YELLOW,
-                    "{0} is already down.", "{0} 已经倒地了。", target.getName());
-            return;
-        }
-        downPlayer(target);
-        i18nSendf(sender, NamedTextColor.GREEN,
-                "Downed {0} via the runtime down path.",
-                "已通过运行时倒地流程击倒 {0}。", target.getName());
+        adminDebugService.debugDown(sender, playerName);
     }
 
-    /**
-     * Admin-only debug helper: force-revive a downed/dead participant (or the
-     * sender when no name is supplied) so a tester can self-revive.
-     */
     public void debugRevive(final CommandSender sender, final String playerName) {
-        if (session == null || session.getPhase() != GamePhase.RUNNING) {
-            i18nSend(sender, NamedTextColor.RED,
-                    "No RUNNING game to revive a player in.",
-                    "当前没有进行中的对局，无法复活玩家。");
-            return;
-        }
-        final String name = playerName == null || playerName.isBlank()
-                ? (sender instanceof Player player ? player.getName() : null)
-                : playerName;
-        final Player target = name == null ? null : Bukkit.getPlayerExact(name);
-        final GamePlayer gp = target == null ? null : session.getPlayer(target.getUniqueId());
-        if (target == null || gp == null) {
-            i18nSendf(sender, NamedTextColor.RED,
-                    "Not a player in the active game: {0}",
-                    "{0} 不是当前对局中的玩家。", String.valueOf(name));
-            return;
-        }
-        if (!m4Runtime.debugRevive(target, gp)) {
-            i18nSendf(sender, NamedTextColor.YELLOW,
-                    "{0} is not downed or dead.", "{0} 当前没有倒地或死亡。", target.getName());
-            return;
-        }
-        i18nSendf(sender, NamedTextColor.GREEN,
-                "Revived {0} via the debug path.", "已通过调试路径复活 {0}。", target.getName());
+        adminDebugService.debugRevive(sender, playerName);
     }
 
-    /** Admin-only M2 verification helper: break one intact board of a window. */
     public void debugBreakWindow(final CommandSender sender, final String windowId) {
-        if (session == null || session.getPhase() != GamePhase.RUNNING) {
-            i18nSend(sender, NamedTextColor.RED,
-                    "No RUNNING game to damage a window in.",
-                    "当前没有进行中的对局，无法破坏窗户。");
-            return;
-        }
-        WindowRuntime chosen = null;
-        if (windowId == null || windowId.isBlank()) {
-            for (final WindowRuntime runtime : windowRuntimes.values()) {
-                if (runtime.remainingIntact() > 0) {
-                    chosen = runtime;
-                    break;
-                }
-            }
-        } else {
-            chosen = windowRuntimes.get(windowId);
-        }
-        if (chosen == null) {
-            i18nSendf(sender, NamedTextColor.RED,
-                    "Unknown window: {0}", "未知窗户：{0}", windowId);
-            return;
-        }
-        int index = -1;
-        for (int i = 0; i < chosen.positions.size(); i++) {
-            if (!chosen.broken[i]) {
-                index = i;
-                break;
-            }
-        }
-        if (index < 0 || !breakWindowBoardAt(chosen, index)) {
-            i18nSendf(sender, NamedTextColor.YELLOW,
-                    "Window {0} has no intact boards left.",
-                    "窗户 {0} 没有完好的窗板了。", chosen.definition.id());
-            return;
-        }
-        i18nSendf(sender, NamedTextColor.GREEN,
-                "Broke one board on window {0} (broken={1}).",
-                "已破坏窗户 {0} 的一块窗板（已破坏数={1}）。",
-                chosen.definition.id(), session.getBrokenBoards(chosen.definition.id()));
-        updateHud();
+        adminDebugService.debugBreakWindow(sender, windowId);
     }
 
-    /**
-     * Admin acceptance helper for the 2026-12-22 cube ground-walk rewrite:
-     * spawns one untracked Slime / MagmaCube at the arena centre, installs the
-     * zombie-style MoveControl and logs its position while it walks 5 blocks
-     * on the flat floor. {@code step} starts on the lower terrace
-     * (9.5,71,12.5) and walks up the one-block ledge to (7.5,72,12.5); the
-     * per-tick log shows the zombie-style arc (no one-tick Y snap). Everything
-     * is removed after 5 s.
-     */
     public void debugCubeProbe(final CommandSender sender, final String kindArg) {
-        final World world = Bukkit.getWorld("ZombiesAA");
-        if (world == null) {
-            sender.sendMessage(Component.text("ZombiesAA world is not loaded.", NamedTextColor.RED));
-            return;
-        }
-        final String arg = kindArg == null ? "blob" : kindArg.toLowerCase(Locale.ROOT);
-        final boolean mega = arg.contains("mega");
-        final boolean big = arg.contains("big");
-        // "husk" spawns an ordinary zombie body at the same spot for a
-        // side-by-side comparison of the step-up motion. Keywords combine:
-        // "step" = one-block ledge route, "magma" = MagmaCube, "stepmagma" =
-        // MagmaCube on the ledge route.
-        final boolean husk = arg.contains("husk");
-        final boolean step = arg.contains("step") || husk;
-        final ZombieKind kind = mega ? ZombieKind.MEGA_MAGMA
-                : arg.contains("magma") ? ZombieKind.MAGMA_BLOB : ZombieKind.BLOB;
-        final ZombieAppearance skin = ZombieAppearance.of(kind);
-        if (skin == null) {
-            sender.sendMessage(Component.text("No skin for " + kind.id(), NamedTextColor.RED));
-            return;
-        }
-        final Location spawn = step ? new Location(world, 9.5, 71.0, 12.5)
-                : new Location(world, 0.5, 72.0, 12.5);
-        final Location target = step ? new Location(world, 7.5, 72.0, 12.5)
-                : new Location(world, 5.5, 72.0, 12.5);
-        // Probe entities must not randomize into vanilla variants either
-        // (random cube size, chicken jockey, gear, leader bonuses, ...).
-        final Entity created = VanillaMobVariants.spawnUnrandomized(world, spawn,
-                husk ? EntityType.HUSK : skin.entityType());
-        if (!(created instanceof LivingEntity living)) {
-            if (created != null) {
-                created.remove();
-            }
-            sender.sendMessage(Component.text("Cube probe spawn failed.", NamedTextColor.RED));
-            return;
-        }
-        final String label = husk ? "husk" : kind.id();
-        if (husk) {
-            sender.sendMessage(Component.text("[cubeprobe] husk spawn="
-                    + formatLoc(living.getLocation()), NamedTextColor.GRAY));
-        } else {
-            if (CubeMobCompat.isCube(living)) {
-                CubeMobCompat.setApiSize(living, CubeSplitRules.apiSize(mega ? 23 : big ? 8 : 1));
-            }
-            final CubeGroundMovement.Result installed = CubeGroundMovement.install(living);
-            sender.sendMessage(Component.text("[cubeprobe] " + label + " spawn="
-                    + formatLoc(living.getLocation()) + " install=" + installed.success()
-                    + " " + installed.detail(), NamedTextColor.GRAY));
-        }
-        final int[] ticks = {0};
-        final BukkitTask[] task = {null};
-        task[0] = Bukkit.getScheduler().runTaskTimer(plugin, () -> {
-            ticks[0] += 1;
-            if (ticks[0] == 20 && living instanceof Mob mob) {
-                final boolean path = mob.getPathfinder().moveTo(
-                        target, 1.0);
-                final var current = mob.getPathfinder().getCurrentPath();
-                plugin.getLogger().info("[cubeprobe] " + label
-                        + " path=" + path + " start=" + formatLoc(living.getLocation())
-                        + " points=" + (current == null ? "null" : current.getPoints()));
-            }
-            if (ticks[0] >= 20) {
-                plugin.getLogger().info("[cubeprobe] " + label + " t=" + ticks[0]
-                        + " loc=" + formatLoc(living.getLocation())
-                        + " onGround=" + living.isOnGround()
-                        + " vy=" + String.format(Locale.ROOT, "%.3f", living.getVelocity().getY()));
-            }
-            if (ticks[0] >= 100) {
-                task[0].cancel();
-                if (living.isValid()) {
-                    living.remove();
-                }
-            }
-        }, 1L, 1L);
+        adminDebugService.debugCubeProbe(sender, kindArg);
     }
 
-    private static String formatLoc(final Location location) {
-        return String.format(Locale.ROOT, "%.2f/%.2f/%.2f",
-                location.getX(), location.getY(), location.getZ());
-    }
-
-    // ------------------------------------------------- task-49 i18n helpers
-
-    /** Label used by debug feedback: {@code <Perk> Tier N} in EN, {@code <增益> 第 N 阶} in ZH. */
-    private static String perkLabel(final PerkType perk, final int tier, final String lang) {
-        final String name = TextNames.perk(perk, lang);
-        if (!perk.isTiered()) {
-            return name;
-        }
-        return TextLang.isChinese(lang)
-                ? name + " 第 " + tier + " 阶"
-                : name + " Tier " + tier;
-    }
-
-    private static void i18nSend(final CommandSender sender, final NamedTextColor color,
-                                 final String en, final String zh) {
-        sender.sendMessage(Component.text(TextLang.pick(LocalizedText.lang(sender), en, zh), color));
-    }
-
-    private static void i18nSendf(final CommandSender sender, final NamedTextColor color,
-                                  final String en, final String zh, final Object... args) {
-        sender.sendMessage(Component.text(TextLang.fmt(LocalizedText.lang(sender), en, zh, args), color));
-    }
-
-    private void i18nFeedback(final Player target, final NamedTextColor color,
-                              final String en, final String zh) {
-        feedback(target, TextLang.pick(LocalizedText.lang(target), en, zh), color);
-    }
-
-    private void i18nFeedbackf(final Player target, final NamedTextColor color,
-                               final String en, final String zh, final Object... args) {
-        feedback(target, TextLang.fmt(LocalizedText.lang(target), en, zh, args), color);
-    }
-
-    // ------------------------------------------------------------- M4 hooks
-
-    /** Admin-only hook: /zombies debug powerup <player> <id>. */
     public void debugPowerUp(final CommandSender sender, final String playerName, final String powerUpId) {
-        m4Runtime.debugPowerUp(sender, playerName, powerUpId);
+        adminDebugService.debugPowerUp(sender, playerName, powerUpId);
     }
 
-    /** Admin-only hook: /zombies debug machine <player> <componentId> [teamService]. */
     public void debugMachine(final CommandSender sender, final String playerName,
                              final String componentId, final String option) {
-        m4Runtime.debugMachine(sender, playerName, componentId, option);
+        adminDebugService.debugMachine(sender, playerName, componentId, option);
     }
 
-    /** Admin-only hook: /zombies debug drop <player> <powerUpId>. */
     public void debugDropPowerUp(final CommandSender sender, final String playerName, final String powerUpId) {
-        m4Runtime.debugDrop(sender, playerName, powerUpId);
+        adminDebugService.debugDropPowerUp(sender, playerName, powerUpId);
     }
 }

@@ -586,13 +586,20 @@ public final class MapDataModelSelfTest {
         check(spawnRoundStart >= 0 && spawnRoundLookup > spawnRoundStart && bannerCall > spawnRoundLookup,
                 "spawnRound selects its table with session.getDifficulty() before rolling waves/banner");
 
-        final String debug = source(Path.of("dev", "DebugCommands.java").toString());
-        check(debug.contains("activeMap.maxRound(session.getDifficulty())"),
-                "DebugCommands round max uses session difficulty");
-        check(debug.contains("activeMap.round(sourceRound, session.getDifficulty()).orElse(null)"),
-                "DebugCommands round lookup uses session difficulty");
+        // R4-05: the debug helpers moved from dev/DebugCommands to
+        // runtime/admin/AdminDebugService; the service reads the live runtime
+        // through AdminDebugHost, so fields are reached as host.activeMap() /
+        // host.session(). The difficulty rule asserted here is unchanged.
+        final String debug = source(Path.of("runtime", "admin", "AdminDebugService.java").toString());
+        check(debug.contains("host.activeMap().maxRound(host.session().getDifficulty())"),
+                "AdminDebugService round max uses session difficulty");
+        check(debug.contains("host.activeMap().round(sourceRound, host.session().getDifficulty()).orElse(null)"),
+                "AdminDebugService round lookup uses session difficulty");
         check(!debug.contains("activeMap.maxRound()") && !debug.contains("activeMap.round(sourceRound).orElse(null)"),
-                "DebugCommands has no no-difficulty round lookup left");
+                "AdminDebugService has no no-difficulty round lookup left");
+        check(!debug.contains("host.activeMap().maxRound()")
+                        && !debug.contains("host.activeMap().round(sourceRound).orElse(null)"),
+                "AdminDebugService has no no-difficulty host.activeMap() round lookup left");
 
         final String game = source(Path.of("game", "GameManager.java").toString());
         check(game.contains("plugin.getConfig().getStringList(\"maps\")"),
