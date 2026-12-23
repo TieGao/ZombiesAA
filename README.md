@@ -23,7 +23,7 @@ Minimum supported version is **26.1.1**; older servers reject the plugin with `U
 
 ## Installation
 
-1. Download `ZombiesAA-0.1.0-SNAPSHOT.jar` from [Releases](https://github.com/TieGao/ZombiesAA/releases).
+1. Download `ZombiesAA-0.1.0.jar` from [Releases](https://github.com/TieGao/ZombiesAA/releases).
 2. Place it in the server's `plugins/` directory and restart.
 3. First start creates `plugins/ZombiesAA/config.yml`.
 4. Prepare your own worlds (no map data is bundled): set `level-name=ArcadeLobby` for the lobby world, and provide the `ZombiesAA` world and its map points — see [Maps & configuration](#maps--configuration).
@@ -76,7 +76,7 @@ The repository contains **no map data**. The bundled map definition `maps/aa.yml
 Requires **JDK 25**, Maven 3.9.x and Paper API `26.2.build.135-stable`:
 
 ```bash
-mvn -DskipTests package     # -> target/ZombiesAA-0.1.0-SNAPSHOT.jar
+mvn -DskipTests package     # -> target/ZombiesAA-0.1.0.jar
 ```
 
 Source-level checks live under `src/test/java` and are not packaged into the release jar.

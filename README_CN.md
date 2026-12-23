@@ -23,7 +23,7 @@
 
 ## 安装
 
-1. 从 [Releases](https://github.com/TieGao/ZombiesAA/releases) 下载 `ZombiesAA-0.1.0-SNAPSHOT.jar`。
+1. 从 [Releases](https://github.com/TieGao/ZombiesAA/releases) 下载 `ZombiesAA-0.1.0.jar`。
 2. 放入服务端 `plugins/` 目录并重启。
 3. 首次启动会生成 `plugins/ZombiesAA/config.yml`。
 4. 自行准备世界（仓库不含地图数据）：`level-name=ArcadeLobby` 作为大厅主世界，并提供 `ZombiesAA` 世界及对应地图点位，详见 [地图与配置](#地图与配置)。
@@ -76,7 +76,7 @@
 需要 **JDK 25**、Maven 3.9.x 与 Paper API `26.2.build.135-stable`：
 
 ```bash
-mvn -DskipTests package     # 生成 target/ZombiesAA-0.1.0-SNAPSHOT.jar
+mvn -DskipTests package     # 生成 target/ZombiesAA-0.1.0.jar
 ```
 
 源码级检查位于 `src/test/java`，不会被打进 release jar。
