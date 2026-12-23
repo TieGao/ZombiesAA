@@ -2,6 +2,7 @@ package io.github.zombiesaa.weapon;
 
 import io.github.zombiesaa.game.CombatRules;
 import io.github.zombiesaa.game.GamePlayer;
+import io.github.zombiesaa.game.GameplayOptions;
 import io.github.zombiesaa.game.GameRuntimeBase.HitAccumulator;
 import io.github.zombiesaa.game.GameRuntimeBase.PelletTrace;
 import io.github.zombiesaa.game.GameRuntimeBase.ShotgunTarget;
@@ -82,10 +83,12 @@ public final class FlameStreamBehavior implements WeaponBehavior {
                 ? ctx.coneDirection(aim, spreadRadians) : aim;
         final double jetDirectionY = jetDirection.getY();
         final boolean critical = CombatRules.isCriticalShot(jetDirectionY);
-        final double damage = CombatRules.pelletDamageFor(type.getDamage(), jetDirectionY);
+        final GameplayOptions rules = ctx.gameplayOptions();
+        final double damage = CombatRules.pelletDamageFor(type.getDamage(), jetDirectionY, rules);
         // 2026-12-20 10:42 task-40: critical = 1.5x damage (2 -> 3) and that
         // full 1.5x damage bypasses armor; non-critical = 2 with flat 1.8 armor.
-        final double armorBypass = CombatRules.pelletArmorBypassFor(type.getDamage(), jetDirectionY);
+        final double armorBypass = CombatRules.pelletArmorBypassFor(
+                type.getDamage(), jetDirectionY, rules);
         // 2026-12-19 Insta Kill: the jet is lethal and pays the flat +50 kill
         // reward (credited + announced inside damageZombieFromSession) instead
         // of the Flamethrower's per-hit / critical hit gold.

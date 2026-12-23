@@ -2,7 +2,7 @@ package io.github.zombiesaa.zombie;
 
 import org.bukkit.Color;
 import org.bukkit.Material;
-import org.bukkit.entity.AbstractCubeMob;
+import io.github.zombiesaa.compat.CubeMobCompat;
 import org.bukkit.entity.Creeper;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.LivingEntity;
@@ -132,6 +132,11 @@ public final class ZombieAppearance {
         return rainbowArmor;
     }
 
+    /** True when the gear uses the custom enchantment glint override. */
+    public boolean enchantedGear() {
+        return enchantedGear;
+    }
+
     /** Static leather dye RGB (-1 when none); ignored for rainbowArmor kinds. */
     public int leatherColor() {
         return leatherColor;
@@ -240,8 +245,13 @@ public final class ZombieAppearance {
                 .note("§2 Astronaut Helmet head + 3/4 white leather armour; sword by round: stone → R18 iron → R29 diamond (ZombieRoundStats)").build(),
                 "space_crew");
         register(new Builder("space_blaster", "Space Blaster", EntityType.ZOMBIE)
-                .head(ZombieHead.SPACE_CORE).mainHand(Material.IRON_HORSE_ARMOR)
-                .note("§2/§4 Space Core head, holds IRON_HORSE_ARMOR as gun").build());
+                .head(ZombieHead.SPACE_CORE)
+                .chestplate(Material.LEATHER_CHESTPLATE).leggings(Material.LEATHER_LEGGINGS)
+                .boots(Material.LEATHER_BOOTS).leatherColor(0xF2F2F2)
+                .mainHand(Material.IRON_HORSE_ARMOR)
+                .note("§2/§4 Space Core head + 3/4 white leather armour (2026-12-23 combined feedback); "
+                        + "holds IRON_HORSE_ARMOR as gun. Do not confuse with Mini Space Blaster's 3/4 iron set.")
+                .build());
         register(new Builder("mini_space_blaster", "Mini Space Blaster", EntityType.ZOMBIE)
                 .baby(true).head(ZombieHead.SPACE_CORE).mainHand(Material.IRON_HORSE_ARMOR)
                 .chestplate(Material.IRON_CHESTPLATE).leggings(Material.IRON_LEGGINGS)
@@ -296,12 +306,17 @@ public final class ZombieAppearance {
         // --- vanilla zombie + helmet/hand items (table §4) ---
         register(new Builder("da_bomb", "Da Bomb", EntityType.ZOMBIE)
                 .baby(true).head(ZombieHead.BOB_OMB)
-                .note("§2/§4 baby zombie wearing the Bob-Omb head (TNT fallback no longer used)").build(),
+                .chestplate(Material.LEATHER_CHESTPLATE).leggings(Material.LEATHER_LEGGINGS)
+                .boots(Material.LEATHER_BOOTS).leatherColor(0x000000)
+                .note("§2/§4 baby zombie wearing the Bob-Omb head + 3/4 jet-black leather armour (2026-12-22 user)").build(),
                 "boom", "dabomb", "da_bomb_zombie");
         register(new Builder("fire_lord", "Fire Lord", EntityType.ZOMBIE)
                 .head(ZombieHead.SURTUR)
+                .chestplate(Material.LEATHER_CHESTPLATE).leggings(Material.LEATHER_LEGGINGS)
+                .boots(Material.LEATHER_BOOTS).leatherColor(0xFF8C00)
+                .enchantedGear(true)
                 .mainHand(Material.BLAZE_ROD)
-                .note("§2/§4 Surtur head + still holding a blaze rod (burn aura not modelled here)").build());
+                .note("§2/§4 Surtur head + 3/4 orange enchanted leather armour + enchanted blaze rod (enchantment_glint_override=true via enchantedGear; 2026-12-22 user)").build());
         register(new Builder("rainbow_zombie", "Rainbow Zombie", EntityType.ZOMBIE)
                 .head(ZombieHead.SHELDON_J_PLANKTON)
                 .chestplate(Material.LEATHER_CHESTPLATE).leggings(Material.LEATHER_LEGGINGS)
@@ -324,10 +339,11 @@ public final class ZombieAppearance {
                 .boots(Material.DIAMOND_BOOTS)
                 .note("§4 diamond-armour giant stage (rounds 30–53): FULL diamond set (helmet+chest+legs+boots), empty-handed; HP per round 170/210/260/400/420 / defence 20 (ZombieRoundStats)").build());
         register(new Builder("rainbow_giant", "Rainbow Giant", EntityType.GIANT)
+                .helmet(Material.LEATHER_HELMET)
                 .chestplate(Material.LEATHER_CHESTPLATE).leggings(Material.LEATHER_LEGGINGS)
                 .boots(Material.LEATHER_BOOTS).rainbowArmor(true)
                 .mainHand(Material.GOLDEN_SWORD)
-                .note("§tofix3 Rainbow Giant (R54–100): rainbow leather armour (DYE_AURORA, 3/4 set) + golden sword default; diamond sword by round+wave at spawn (R85 last, R95 last two, all R90/R100 — ZombieRoundStats); HP 650/700/750, defence 7").build());
+                .note("§tofix3 Rainbow Giant (R54–100): full 4-piece rainbow leather armour incl. color-changing leather hat (DYE_AURORA, 2 ticks/frame) + golden sword default; diamond sword by round+wave at spawn (R85 last, R95 last two, all R90/R100 — ZombieRoundStats); HP 650/700/750, defence 7").build());
         register(new Builder("molten_zombie", "Molten Zombie", EntityType.ZOMBIE)
                 .head(ZombieHead.FIRE_GOLEM)
                 .chestplate(Material.LEATHER_CHESTPLATE).leggings(Material.LEATHER_LEGGINGS)
@@ -399,15 +415,16 @@ public final class ZombieAppearance {
         if (living instanceof Wolf wolf && angry) {
             wolf.setAngry(true);
         }
-        // Paper 26.2: Slime and MagmaCube are siblings (both extend
-        // AbstractCubeMob); MagmaCube is NOT a Slime. Use the common cube type
-        // so magma_blob really gets its full Size 9 (and split children their
+        // Paper 26.2+: Slime and MagmaCube are siblings (both extend
+        // AbstractCubeMob); MagmaCube is NOT a Slime. 26.1.x only has the
+        // Slime -> MagmaCube hierarchy. CubeMobCompat covers both so
+        // magma_blob really gets its full Size 9 (and split children their
         // explicit override size from CubeSplitRules).
-        if (living instanceof AbstractCubeMob cube && slimeSize > 0) {
-            // Appearance entries keep the captured NBT Size. Paper 26.2's
-            // AbstractCubeMob#setSize expects the internal size (NBT Size + 1,
-            // minimum 1), so NBT 23 (mega) is API 24.
-            cube.setSize(CubeSplitRules.apiSize(slimeSize));
+        if (CubeMobCompat.isCube(living) && slimeSize > 0) {
+            // Appearance entries keep the captured NBT Size. The cube setSize
+            // expects the internal size (NBT Size + 1, minimum 1), so NBT 23
+            // (mega) is API 24.
+            CubeMobCompat.setApiSize(living, CubeSplitRules.apiSize(slimeSize));
         }
         if (invisible) {
             living.setInvisible(true);

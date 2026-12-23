@@ -118,6 +118,7 @@ public final class MapLoader {
             final String name = str(map.get("name"), id);
             final BlockPos trigger = blockPos(map.get("trigger"), where + ".trigger");
             final List<BlockPos> extraTriggers = parseExtraTriggers(map, where);
+            final List<BlockPos> interactionCells = parseInteractionCells(map, where);
             final String perkId = str(map.get("perk"), "").trim().toLowerCase(Locale.ROOT);
             if (type == ComponentType.PERK_MACHINE) {
                 if (PerkType.byId(perkId) == null) {
@@ -180,7 +181,7 @@ public final class MapLoader {
                 }
             }
             result.add(new ComponentDefinition(id, type, name, trigger, perkId, weaponId, cost, uses,
-                    radius, extraTriggers, requiresPower,
+                    radius, extraTriggers, interactionCells, requiresPower,
                     bool(map.get("confirmed"), where + ".confirmed", false),
                     str(map.get("note"), "")));
         }
@@ -207,6 +208,39 @@ public final class MapLoader {
         final List<BlockPos> result = new ArrayList<>(list.size());
         for (int i = 0; i < list.size(); i++) {
             result.add(blockPos(list.get(i), where + ".extra-triggers[" + i + "]"));
+        }
+        return List.copyOf(result);
+    }
+
+    /**
+     * Parses the optional {@code interaction-cells:} list for floating shops
+     * (the 2026-12-23 two-cell aim volume above each quartz stair). Same
+     * coordinate forms as {@code trigger:}. Absent/empty means no aim volume
+     * and keeps the previous block/radius interaction path. Duplicate cells
+     * within one component are rejected; the compact constructor in
+     * {@link ComponentDefinition} also enforces radius 0 whenever this list is
+     * present.
+     */
+    private static List<BlockPos> parseInteractionCells(final Map<String, Object> map, final String where) {
+        Object raw = null;
+        if (map.containsKey("interaction-cells")) {
+            raw = map.get("interaction-cells");
+        } else if (map.containsKey("interaction_cells")) {
+            raw = map.get("interaction_cells");
+        }
+        if (raw == null) {
+            return List.of();
+        }
+        final List<?> list = asList(raw, where + ".interaction-cells");
+        final Set<BlockPos> seen = new HashSet<>();
+        final List<BlockPos> result = new ArrayList<>(list.size());
+        for (int i = 0; i < list.size(); i++) {
+            final BlockPos cell = blockPos(list.get(i), where + ".interaction-cells[" + i + "]");
+            if (!seen.add(cell)) {
+                throw new IllegalArgumentException(where
+                        + ".interaction-cells contains duplicate cell " + cell);
+            }
+            result.add(cell);
         }
         return List.copyOf(result);
     }

@@ -29,8 +29,9 @@ import java.util.concurrent.ThreadLocalRandom;
  * <p>{@code uses} is the per-session cap configured on the component: a
  * positive value keeps the finite {@code EMPTY} behaviour (demo chest, 5
  * uses), while {@code uses: 0} marks the official AA Lucky Chest as unlimited
- * — draws are never exhausted and the message says so. Both halves of the
- * double chest route here through the component's extra trigger.</p>
+ * — draws are never exhausted. Both halves of the double chest route here
+ * through the component's extra trigger, and one chest can only be opened by
+ * one player at a time (roll + 10 s claim window).</p>
  */
 public final class LuckyChestMachine implements MachineHandler {
     @Override
@@ -40,6 +41,12 @@ public final class LuckyChestMachine implements MachineHandler {
         // fallback claim rather than a second paid roll.
         if (host.luckyClaims.hasPending(player.getUniqueId())) {
             host.luckyClaims.claimFromChest(player, gp);
+            return;
+        }
+        if (host.luckyClaims.isChestBusy(definition.id())) {
+            M4Runtime.message(player, lang -> Component.text(TextLang.pick(lang,
+                    "Someone else is already opening this Lucky Chest.",
+                    "这个幸运箱正在被其他玩家开启。"), NamedTextColor.YELLOW));
             return;
         }
         final long now = System.currentTimeMillis();

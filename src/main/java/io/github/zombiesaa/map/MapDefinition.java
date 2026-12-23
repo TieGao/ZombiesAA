@@ -207,7 +207,7 @@ public final class MapDefinition {
         double bestDistSq = Double.POSITIVE_INFINITY;
         for (final ComponentDefinition component : components) {
             final double radius = component.radius();
-            if (radius <= 0.0) {
+            if (radius <= 0.0 || !component.interactionCells().isEmpty()) {
                 continue;
             }
             // Block centers are (x+0.5, y+0.5, z+0.5) for both the trigger and

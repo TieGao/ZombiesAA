@@ -1,6 +1,7 @@
 package io.github.zombiesaa.weapon;
 
 import io.github.zombiesaa.game.GamePlayer;
+import io.github.zombiesaa.game.GameplayOptions;
 import io.github.zombiesaa.game.GameRuntimeBase.HitAccumulator;
 import io.github.zombiesaa.game.GameRuntimeBase.PelletTrace;
 import io.github.zombiesaa.game.GameRuntimeBase.ShotgunTarget;
@@ -27,6 +28,15 @@ import java.util.UUID;
  */
 public interface WeaponContext {
     GameSession session();
+
+    /**
+     * Frozen switches of the current session. Fake/legacy contexts without a
+     * session fall back to the official preset.
+     */
+    default GameplayOptions gameplayOptions() {
+        final GameSession current = session();
+        return current == null ? GameplayOptions.OFFICIAL : current.getGameplayOptions();
+    }
 
     boolean isCleaningUp();
 

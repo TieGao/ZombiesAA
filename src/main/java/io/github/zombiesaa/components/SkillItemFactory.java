@@ -61,10 +61,10 @@ public final class SkillItemFactory {
                 Component.text(zh
                         ? (type == SkillType.HEAL
                                 ? "右键：治疗 8 颗心（附近队友 4 颗心）"
-                                : "右键：电击棒（80 点伤害）")
+                                : "右键：电击棒（160 点基础伤害）")
                         : (type == SkillType.HEAL
                                 ? "Right-click: heal 8 hearts (nearby 4)"
-                                : "Right-click: Lightning Rod (80 damage)"), NamedTextColor.GRAY),
+                                : "Right-click: Lightning Rod (160 base damage)"), NamedTextColor.GRAY),
                 Component.text(zh
                         ? "冷却 " + (type.getCooldownMillis() / 1000L) + " 秒"
                         : "Cooldown " + (type.getCooldownMillis() / 1000L) + "s", NamedTextColor.DARK_GRAY))));

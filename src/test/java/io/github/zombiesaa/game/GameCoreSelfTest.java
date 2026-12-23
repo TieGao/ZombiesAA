@@ -1599,6 +1599,10 @@ public final class GameCoreSelfTest {
         check(p.grantPerk(PerkType.SPEED), "setup: grant Speed");
         check(p.grantPerk(PerkType.QUICK_FIRE), "setup: grant Quick Fire");
         check(p.grantPerk(PerkType.QUICK_REVIVE), "setup: grant Quick Revive");
+        check(!p.grantPerk(PerkType.EXTRA_HEALTH),
+                "setup: the 3-perk cap rejects a fourth distinct perk");
+        check(p.removePerk(PerkType.QUICK_REVIVE),
+                "setup: remove Quick Revive to replace it with Extra Health");
         for (int i = 0; i < 3; i++) {
             check(p.grantPerk(PerkType.EXTRA_HEALTH), "setup: grant Extra Health tier " + (i + 1));
         }
@@ -1618,10 +1622,12 @@ public final class GameCoreSelfTest {
         check(p.markDowned(), "task-41: a living player goes down");
         check(p.isDowned() && !p.isDead(), "downed player is downed, not DEAD");
         check(p.hasPerk(PerkType.SPEED) && p.hasPerk(PerkType.QUICK_FIRE)
-                && p.hasPerk(PerkType.QUICK_REVIVE), "task-41: going down keeps every non-tiered perk");
+                && p.hasPerk(PerkType.EXTRA_HEALTH), "task-41: going down keeps all three perks");
+        check(!p.hasPerk(PerkType.QUICK_REVIVE), "task-41: the replaced Quick Revive stays gone");
         eq(3, p.getExtraHealthTier(), "task-41: going down keeps Extra Health tiers");
         eq(32.0, p.getMaxHealth(), "task-41: going down keeps the Extra Health max health");
-        eq(300L, p.getReviveDurationMillis(), "task-41: Quick Revive still applies while downed");
+        eq(1_500L, p.getReviveDurationMillis(),
+                "task-41: base revive timer after Quick Revive was replaced");
         eq(400L, p.getFireIntervalMillis(WeaponType.PISTOL), "task-41: Quick Fire still applies while downed");
         eq(ArmorTier.DIAMOND_BOOTS, p.getArmorTier(), "task-41: going down keeps armor");
         eq(SkillType.LIGHTNING_ROD, p.getSkill(), "task-41: going down keeps the skill");
@@ -1637,7 +1643,7 @@ public final class GameCoreSelfTest {
         eq(0, p.getExtraHealthTier(), "task-41: DEAD wipes Extra Health tiers");
         eq(20.0, p.getMaxHealth(), "task-41: DEAD returns max health to base 20");
         eq(500L, p.getFireIntervalMillis(WeaponType.PISTOL), "task-41: DEAD removes Quick Fire");
-        eq(1_500L, p.getReviveDurationMillis(), "task-41: DEAD removes Quick Revive");
+        eq(1_500L, p.getReviveDurationMillis(), "task-41: DEAD leaves the base revive timer");
         eq(ArmorTier.DIAMOND_BOOTS, p.getArmorTier(), "task-41: DEAD keeps armor");
         eq(SkillType.LIGHTNING_ROD, p.getSkill(), "task-41: DEAD keeps the skill");
         eq(magAfterShot, p.getPistol().getAmmoInMagazine(), "task-41: DEAD keeps pistol magazine ammo");

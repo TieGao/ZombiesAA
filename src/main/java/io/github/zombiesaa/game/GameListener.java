@@ -4,12 +4,15 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.entity.Projectile;
+import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.entity.EntityMountEvent;
 import org.bukkit.event.entity.EntityShootBowEvent;
 import org.bukkit.event.entity.EntityTargetEvent;
+import org.bukkit.event.entity.EntityTransformEvent;
 import org.bukkit.event.entity.ExplosionPrimeEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.entity.ProjectileLaunchEvent;
@@ -89,6 +92,28 @@ public final class GameListener implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onEntityTarget(final EntityTargetEvent event) {
         gameManager.handleEntityTarget(event);
+    }
+
+    /**
+     * 2026-12-22: vanilla special-variant guards. Block the vanilla JOCKEY /
+     * MOUNT chicken spawns and REINFORCEMENTS zombie spawns while our game
+     * world is active. Our own tracked/carrier spawns use SpawnReason.CUSTOM.
+     */
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onCreatureSpawn(final CreatureSpawnEvent event) {
+        gameManager.handleCreatureSpawn(event);
+    }
+
+    /** Never let a zombie mount a chicken (would create a chicken jockey). */
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onEntityMount(final EntityMountEvent event) {
+        gameManager.handleEntityMount(event);
+    }
+
+    /** Never let a game zombie drown into a Drowned (or Skeleton freeze into a Stray). */
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onEntityTransform(final EntityTransformEvent event) {
+        gameManager.handleEntityTransform(event);
     }
 
     /**

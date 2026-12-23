@@ -41,6 +41,7 @@ import io.github.zombiesaa.zombie.CubeGroundMovement;
 import io.github.zombiesaa.zombie.CubeSplitRules;
 import io.github.zombiesaa.zombie.ZombieKind;
 import io.github.zombiesaa.zombie.ZombieAppearance;
+import io.github.zombiesaa.zombie.VanillaMobVariants;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.title.Title;
@@ -60,7 +61,7 @@ import org.bukkit.block.Block;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.AbstractSkeleton;
-import org.bukkit.entity.AbstractCubeMob;
+import io.github.zombiesaa.compat.CubeMobCompat;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.LivingEntity;
@@ -326,8 +327,8 @@ public abstract class DebugCommands extends WeaponCombat {
         final PerkType perk = PerkType.byId(perkId == null ? null : perkId.trim().toLowerCase(Locale.ROOT));
         if (perk == null) {
             i18nSendf(sender, NamedTextColor.RED,
-                    "Unknown perk id: {0} (speed | frozen_bullets | quick_fire | quick_revive | extra_health).",
-                    "未知增益 id：{0}（speed | frozen_bullets | quick_fire | quick_revive | extra_health）。",
+                    "Unknown perk id: {0} (speed | frozen_bullets | quick_fire | quick_revive | extra_health | ultimate).",
+                    "未知增益 id：{0}（speed | frozen_bullets | quick_fire | quick_revive | extra_health | ultimate）。",
                     perkId);
             return;
         }
@@ -367,6 +368,21 @@ public abstract class DebugCommands extends WeaponCombat {
             case MAX_TIER -> i18nSendf(sender, NamedTextColor.YELLOW,
                     "{0} is already at maximum tier.", "{0}已达到最高阶。",
                     TextNames.perk(perk, LocalizedText.lang(sender)));
+            case LOCKED -> i18nSendf(sender, NamedTextColor.RED,
+                    "ULTIMATE PERK is locked: complete the 4/4 diamond armour set first.",
+                    "终极增益尚未解锁：请先集齐 4/4 钻石套。");
+            case DISABLED -> i18nSendf(sender, NamedTextColor.RED,
+                    "The Ultimate Perk is disabled in the current game settings.",
+                    "当前游戏设置未启用终极增益。");
+            case SLOTS_FULL -> {
+                i18nSendf(sender, NamedTextColor.YELLOW,
+                        "{0} already owns 3 perks; replace one before buying {1}.",
+                        "{0} 已拥有 3 个增益；购买 {1} 前需要先替换一个。",
+                        target.getName(), TextNames.perk(perk, LocalizedText.lang(sender)));
+                i18nFeedbackf(target, NamedTextColor.YELLOW,
+                        "Perk slots full (3/3) — open the Perk Vending Machine to choose a replacement.",
+                        "增益已满（3/3）——打开增益自动售货机选择要替换的增益。");
+            }
             default -> i18nSendf(sender, NamedTextColor.RED,
                     "Cannot buy perk right now ({0}).", "当前无法购买该增益（{0}）。", result.outcome());
         }
@@ -385,23 +401,36 @@ public abstract class DebugCommands extends WeaponCombat {
             return;
         }
         final GamePlayer gp = session.getPlayer(target.getUniqueId());
+        if (perk == PerkType.ULTIMATE && !session.getGameplayOptions().ultimatePerk()) {
+            i18nSendf(sender, NamedTextColor.RED,
+                    "The Ultimate Perk is disabled in the current game settings.",
+                    "当前游戏设置未启用终极增益。");
+            return;
+        }
         final boolean granted;
-        if (perk == PerkType.EXTRA_HEALTH) {
-            granted = gp.getExtraHealthTier() < PerkType.MAX_EXTRA_HEALTH_TIER && gp.grantPerk(perk);
+        if (perk.isTiered()) {
+            granted = gp.getPerkTier(perk) < perk.maxTier() && gp.grantPerk(perk);
         } else {
             granted = gp.grantPerk(perk);
         }
         if (!granted) {
             final String senderLang = LocalizedText.lang(sender);
-            i18nSendf(sender, NamedTextColor.YELLOW,
-                    "{0} already has {1}" + (perk == PerkType.EXTRA_HEALTH ? " at max tier." : "."),
-                    "{0} 已拥有 {1}" + (perk == PerkType.EXTRA_HEALTH ? "，且已达到最高阶。" : "。"),
-                    target.getName(), TextNames.perk(perk, senderLang));
+            if (gp.hasPerk(perk)) {
+                i18nSendf(sender, NamedTextColor.YELLOW,
+                        "{0} already has {1}" + (perk.isTiered() ? " at max tier." : "."),
+                        "{0} 已拥有 {1}" + (perk.isTiered() ? "，且已达到最高阶。" : "。"),
+                        target.getName(), TextNames.perk(perk, senderLang));
+            } else {
+                i18nSendf(sender, NamedTextColor.YELLOW,
+                        "{0} already owns 3 perks — remove one with the Quick Menu or the Perk Vending Machine before granting {1}.",
+                        "{0} 已拥有 3 个增益——请先用快速获取菜单或增益自动售货机移除/替换一个，再发放 {1}。",
+                        target.getName(), TextNames.perk(perk, senderLang));
+            }
             return;
         }
         syncPerkEffects(target, gp);
-        final String targetLabel = perkLabel(perk, gp.getExtraHealthTier(), LocalizedText.lang(target));
-        final String senderLabel = perkLabel(perk, gp.getExtraHealthTier(), LocalizedText.lang(sender));
+        final String targetLabel = perkLabel(perk, gp.getPerkTier(perk), LocalizedText.lang(target));
+        final String senderLabel = perkLabel(perk, gp.getPerkTier(perk), LocalizedText.lang(sender));
         i18nFeedbackf(target, NamedTextColor.LIGHT_PURPLE,
                 "Perk granted: {0}", "已发放增益：{0}", targetLabel);
         i18nSendf(sender, NamedTextColor.GREEN,
@@ -501,16 +530,22 @@ public abstract class DebugCommands extends WeaponCombat {
                     "当前没有进行中的对局，无法更改回合。");
             return;
         }
-        final RoundDefinition target = activeMap == null ? null : activeMap.round(roundNumber).orElse(null);
+        final int maxRound = activeMap == null ? 0 : activeMap.maxRound();
+        final int maxDisplay = DifficultyRoundRules.maxDisplayRound(
+                session.getMapId(), session.getDifficulty(), maxRound);
+        final int sourceRound = activeMap == null ? -1
+                : DifficultyRoundRules.sourceRoundForDisplay(session.getMapId(),
+                        session.getDifficulty(), roundNumber, maxRound);
+        final RoundDefinition target = sourceRound < 1 ? null : activeMap.round(sourceRound).orElse(null);
         if (target == null) {
             i18nSendf(sender, NamedTextColor.RED,
                     "No such round: {0} (configured 1..{1}).",
                     "不存在该回合：{0}（已配置 1..{1}）。",
-                    roundNumber, activeMap == null ? 0 : activeMap.maxRound());
+                    roundNumber, maxDisplay);
             return;
         }
-        final int previous = session.getRound();
-        if (!jumpToRound(roundNumber)) {
+        final int previous = session.getDisplayRound();
+        if (!jumpToRound(sourceRound)) {
             i18nSendf(sender, NamedTextColor.RED,
                     "Could not jump to round {0}.", "无法跳转至第 {0} 回合。", roundNumber);
             return;
@@ -672,10 +707,14 @@ public abstract class DebugCommands extends WeaponCombat {
                 : new Location(world, 0.5, 72.0, 12.5);
         final Location target = step ? new Location(world, 7.5, 72.0, 12.5)
                 : new Location(world, 5.5, 72.0, 12.5);
-        final Entity created = husk ? world.spawnEntity(spawn, EntityType.HUSK)
-                : world.spawnEntity(spawn, skin.entityType());
+        // Probe entities must not randomize into vanilla variants either
+        // (random cube size, chicken jockey, gear, leader bonuses, ...).
+        final Entity created = VanillaMobVariants.spawnUnrandomized(world, spawn,
+                husk ? EntityType.HUSK : skin.entityType());
         if (!(created instanceof LivingEntity living)) {
-            created.remove();
+            if (created != null) {
+                created.remove();
+            }
             sender.sendMessage(Component.text("Cube probe spawn failed.", NamedTextColor.RED));
             return;
         }
@@ -684,8 +723,8 @@ public abstract class DebugCommands extends WeaponCombat {
             sender.sendMessage(Component.text("[cubeprobe] husk spawn="
                     + formatLoc(living.getLocation()), NamedTextColor.GRAY));
         } else {
-            if (living instanceof AbstractCubeMob cube) {
-                cube.setSize(CubeSplitRules.apiSize(mega ? 23 : big ? 8 : 1));
+            if (CubeMobCompat.isCube(living)) {
+                CubeMobCompat.setApiSize(living, CubeSplitRules.apiSize(mega ? 23 : big ? 8 : 1));
             }
             final CubeGroundMovement.Result installed = CubeGroundMovement.install(living);
             sender.sendMessage(Component.text("[cubeprobe] " + label + " spawn="
@@ -729,7 +768,7 @@ public abstract class DebugCommands extends WeaponCombat {
     /** Label used by debug feedback: {@code <Perk> Tier N} in EN, {@code <增益> 第 N 阶} in ZH. */
     private static String perkLabel(final PerkType perk, final int tier, final String lang) {
         final String name = TextNames.perk(perk, lang);
-        if (perk != PerkType.EXTRA_HEALTH) {
+        if (!perk.isTiered()) {
             return name;
         }
         return TextLang.isChinese(lang)

@@ -1,6 +1,7 @@
 package io.github.zombiesaa.hud;
 
 import io.github.zombiesaa.game.CombatRules;
+import io.github.zombiesaa.game.GameDifficulty;
 import io.github.zombiesaa.game.GamePhase;
 import io.github.zombiesaa.game.GamePlayer;
 import io.github.zombiesaa.game.GameRules;
@@ -8,6 +9,7 @@ import io.github.zombiesaa.game.GameSession;
 import io.github.zombiesaa.game.HotbarLayout;
 import io.github.zombiesaa.game.GameIntroText;
 import io.github.zombiesaa.game.HungerLock;
+import io.github.zombiesaa.game.MapDifficultyRules;
 import io.github.zombiesaa.i18n.LocalizedText;
 import io.github.zombiesaa.i18n.TextLang;
 import io.github.zombiesaa.i18n.TextNames;
@@ -296,12 +298,12 @@ public abstract class HudManager extends GameRuntimeBase {
                     case RUNNING -> {
                         if (roundTransitionPending) {
                             lines.add(zh
-                                    ? "\u00a7c第" + session.getRound() + "回合 \u00a77已清场"
-                                    : "\u00a7cRound " + session.getRound() + " \u00a77cleared");
+                                    ? "\u00a7c第" + session.getDisplayRound() + "回合 \u00a77已清场"
+                                    : "\u00a7cRound " + session.getDisplayRound() + " \u00a77cleared");
                         } else {
                             final StringBuilder roundLine = new StringBuilder(zh
-                                    ? "\u00a7c第" + session.getRound() + "回合"
-                                    : "\u00a7cRound " + session.getRound());
+                                    ? "\u00a7c第" + session.getDisplayRound() + "回合"
+                                    : "\u00a7cRound " + session.getDisplayRound());
                             if (wavesTotal > 0) {
                                 // Round progress stays TEXT in the scoreboard (the
                                 // original never used a bossbar for it).
@@ -346,7 +348,11 @@ public abstract class HudManager extends GameRuntimeBase {
                     }
                 }
                 lines.add(SIDEBAR_BLANK_ROW_2);
-                lines.add(zh ? "\u00a7f难度: \u00a7a普通模式" : "\u00a7fDifficulty: \u00a7aNormal");
+                if (activeMap != null
+                        && MapDifficultyRules.supportsDifficultySelection(activeMap.id())) {
+                    lines.add((zh ? "\u00a7f难度: \u00a7a" : "\u00a7fDifficulty: \u00a7a")
+                            + difficultyLabel(session.getDifficulty(), zh));
+                }
                 lines.add((zh ? "\u00a7f时间: " : "\u00a7fTime: ")
                         + "\u00a7a" + formatClock(session.getElapsedMillis(now))
                         + (zh ? "\u00a7f 击杀: \u00a7a" : "\u00a7f Kills: \u00a7a") + gp.getKills());
@@ -862,6 +868,16 @@ public abstract class HudManager extends GameRuntimeBase {
         return String.format(Locale.ROOT, "%02d:%02d", totalSeconds / 60L, totalSeconds % 60L);
     }
 
+    /** Sidebar labels: EZ / Normal / RIP. */
+    public static String difficultyLabel(final GameDifficulty difficulty, final boolean zh) {
+        final GameDifficulty value = difficulty == null ? GameDifficulty.EZ : difficulty;
+        return switch (value) {
+            case EZ -> zh ? "EZ 模式" : "EZ";
+            case NORMAL -> zh ? "普通模式" : "Normal";
+            case RIP -> "RIP";
+        };
+    }
+
     /**
      * Vanilla XP bar as the gun ammo / cooldown display (original-server style):
      * <ul>
@@ -958,6 +974,11 @@ public abstract class HudManager extends GameRuntimeBase {
      * mirrors its remaining cooldown seconds (2026-12-20 14:0x feedback).
      */
     protected void renderHotbarPlaceholders(final Player player, final GamePlayer gp) {
+        // COUNTDOWN uses the separate pre-game layout (Guide + Pistol 10/999 +
+        // centre Settings) and deliberately has no in-game slot placeholders.
+        if (session != null && session.getPhase() == GamePhase.COUNTDOWN) {
+            return;
+        }
         // task-49: placeholders / perk icons belong to this player's hotbar only,
         // so they render in that player's own client language.
         final String language = LocalizedText.lang(player);

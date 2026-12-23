@@ -265,7 +265,8 @@ public final class LocalizationSelfTest {
         }
         // Spot checks for the documented labels / decimal format.
         final List<String> rifleZh = WeaponDescriptions.statLines(WeaponType.RIFLE, "zh");
-        check(rifleZh.get(0).equals("▪ 伤害：6.0 HP"), "Rifle ZH damage: " + rifleZh.get(0));
+        check(rifleZh.get(0).equals("▪ 伤害：6.0 HP"),
+                "Rifle ZH damage shows the published base 6.0: " + rifleZh.get(0));
         check(rifleZh.contains("▪ 射速：0.20 秒"), "Rifle ZH fire rate two decimals: " + rifleZh);
         check(rifleZh.contains("▪ 装填：1.5 秒"), "Rifle ZH reload one decimal: " + rifleZh);
         final List<String> rainbowZh = WeaponDescriptions.statLines(WeaponType.RAINBOW_RIFLE, "zh");
@@ -627,7 +628,7 @@ public final class LocalizationSelfTest {
         eq("World Ender", EndgameRules.WORLD_ENDER_NAME, "World Ender constant EN unchanged");
         eq("You Win!", EndgameRules.VICTORY_TITLE, "victory title constant EN unchanged");
         eq("Ammo refilled!", EndgameRules.AMMO_REFILL_MESSAGE, "ammo refill constant EN unchanged");
-        eq("You made it to Round 105!", EndgameRules.victorySubtitle(105), "legacy victorySubtitle EN");
+        eq("You survived to round 105!", EndgameRules.victorySubtitle(105), "legacy victorySubtitle EN");
         eq("4.2s", EndgameRules.wipeCountdownLabel(4_200L), "legacy wipe label EN");
         eq("0.0s", EndgameRules.wipeCountdownLabel(-5L), "legacy wipe label clamps");
 
@@ -647,8 +648,8 @@ public final class LocalizationSelfTest {
         eq("弹药已补满！", EndgameRules.ammoRefillMessage("zh"), "ammoRefillMessage ZH");
         eq("You Win!", EndgameRules.victoryTitle("en"), "victoryTitle EN");
         eq("你赢了！", EndgameRules.victoryTitle("zh"), "victoryTitle ZH");
-        eq("You made it to Round 105!", EndgameRules.victorySubtitle(105, "en"), "victorySubtitle EN");
-        eq("你打到了第 105 回合！", EndgameRules.victorySubtitle(105, "zh"), "victorySubtitle ZH");
+        eq("You survived to round 105!", EndgameRules.victorySubtitle(105, "en"), "victorySubtitle EN");
+        eq("你坚持到了第105回合！", EndgameRules.victorySubtitle(105, "zh"), "victorySubtitle ZH");
         eq("VICTORY: all 105 rounds cleared! Returning to the lobby.",
                 EndgameRules.victoryBroadcast(105, "en"), "victoryBroadcast EN");
         eq("胜利：全部 105 回合已清除！即将返回大厅。",

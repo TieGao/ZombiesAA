@@ -179,10 +179,51 @@ public static double effectiveAttackDamage(final ZombieKind kind) {
      * step; values are held, never interpolated.
      */
     private static final int EYE_HUNTER_FINAL_SPEED_ROUND = 50;
-    private static final int GIANT_FINAL_SPEED_ROUND = 50;
-    private static final int DA_BOMB_FINAL_SPEED_ROUND = 86;
-    /** Pig Zombie's only known Speed row is R16 (waves alternate 0.32 / 0.33). */
+    /** Pig Zombie R16 waves alternate 0.33 / 0.32 (CSV waves 2..6). */
     private static final int PIG_ZOMBIE_ALTERNATING_SPEED_ROUND = 16;
+
+    /**
+     * Pig Zombie authoritative per-round table (user CSV
+     * {@code alien_arcadium_pig_zombie_speeds.csv}, 2026-12-23): step /
+     * hold-previous, never interpolated.
+     *
+     * <ul>
+     *   <li><b>Movement_Speed</b> (base attribute; the vanilla angry modifier
+     *       {@code minecraft:attacking} +0.05 applies while angry):
+     *       R2 0.31, R7 0.33, R11 0.32, R17 0.32, R20 0.35, R32 0.36
+     *       (R34/38/42 also 0.36). R16 alternates per wave: CSV waves 2..6 =
+     *       0.33 / 0.32 / 0.33 / 0.32 / 0.33 (0-based waveIndex 1..5; wave 0
+     *       defaults to 0.32).</li>
+     *   <li><b>Health</b>: R2 18, R7 20, R34 30, R38 20, R42 30.</li>
+     *   <li><b>Strength_Power</b> (AA-specific Strength level, NOT a vanilla
+     *       Strength potion amplifier): R2 0, R11 2, R16 0, R17 2, R20 7,
+     *       R32 9, R34 15, R38 9, R42 15.</li>
+     * </ul>
+     */
+    private static final int[] PIG_ZOMBIE_SPEED_ROUNDS = {2, 7, 11, 17, 20, 32};
+    private static final double[] PIG_ZOMBIE_SPEED_VALUES = {0.31, 0.33, 0.32, 0.32, 0.35, 0.36};
+    private static final int[] PIG_ZOMBIE_HEALTH_ROUNDS = {2, 7, 34, 38, 42};
+    private static final double[] PIG_ZOMBIE_HEALTH_VALUES = {18.0, 20.0, 30.0, 20.0, 30.0};
+    private static final int[] PIG_ZOMBIE_STRENGTH_ROUNDS = {2, 11, 16, 17, 20, 32, 34, 38, 42};
+    private static final double[] PIG_ZOMBIE_STRENGTH_VALUES = {0.0, 2.0, 0.0, 2.0, 7.0, 9.0, 15.0, 9.0, 15.0};
+
+    /**
+     * RIP-only half-health enrage: base MOVEMENT_SPEED +0.05 (ADD_VALUE, the
+     * same +0.05 as the vanilla angry modifier). This is a base-attribute bump
+     * on top of the CSV base speed, not a replacement for being angry: Pig
+     * Zombies are always angry/attacking in every difficulty.
+     */
+    public static final double PIG_ZOMBIE_RIP_ENRAGE_BASE_SPEED_BONUS = 0.05;
+
+    /**
+     * Vanilla ZombifiedPiglin angry modifier ({@code minecraft:attacking},
+     * ADD_VALUE +0.05) that the server adds automatically while the pig is
+     * angry. Pig Zombies must be angry to attack in every difficulty, so
+     * {@code ZombieManager} cancels this with a -0.05 compensation modifier:
+     * non-RIP (and RIP above half health) move at the CSV base speed; RIP
+     * at/below half health gets the +0.05 base bump only.
+     */
+    public static final double PIG_ZOMBIE_VANILLA_ANGRY_SPEED_MODIFIER = 0.05;
 
     /**
      * Worm Zombie / Baby Worm (Earthworm) <b>exact per-round movement speed</b>
@@ -282,6 +323,20 @@ public static double effectiveAttackDamage(final ZombieKind kind) {
     }
 
     /**
+     * Strength_Power (AA-specific attack-scaling Strength level, NOT a vanilla
+     * Strength potion amplifier — applying it as a potion level would one-shot
+     * players) for Pig Zombie, from the 2026-12-23 CSV. 0 for other kinds.
+     * The vanilla melee damage stays Attack Power 5.0; no Strength potion
+     * effect is applied.
+     */
+    public static double pigZombieStrengthPower(final ZombieKind kind, final int roundNumber) {
+        if (kind != ZombieKind.PIG_ZOMBIE) {
+            return 0.0;
+        }
+        return steppedValue(roundNumber, PIG_ZOMBIE_STRENGTH_ROUNDS, PIG_ZOMBIE_STRENGTH_VALUES);
+    }
+
+    /**
      * Movement speed of a freshly spawned {@code kind} at {@code roundNumber}.
      * Equivalent to {@code movementSpeed(kind, roundNumber, -1, -1)}.
      */
@@ -301,19 +356,23 @@ public static double effectiveAttackDamage(final ZombieKind kind) {
      *   <li>Eye Hunter: {@code 0.33} → {@code 0.37}. The handoff gives only the
      *       endpoints, so the step round 50 is a documented [remake]
      *       reconstruction.</li>
-     *   <li>Pig Zombie: at R16 waves alternate {@code 0.32} (even 0-based
-     *       {@code waveIndex}, starting with wave 0) and {@code 0.33} (odd
-     *       waveIndex). With no wave index, {@code waveAtSeconds} maps onto the
-     *       R16 schedule (10/16/22/27/33/38 s); with neither, wave 0 (0.32) is
-     *       assumed. Other rounds keep the kind base speed [remake/pending].</li>
-     *   <li>Giant (all four kinds): {@code 0.41} → {@code 0.46}. The handoff has
-     *       no transition round, so round 50 is a [remake] reconstruction.</li>
+     *   <li>Pig Zombie (2026-12-23 user CSV): step table R2 0.31, R7 0.33,
+     *       R11 0.32, R17 0.32, R20 0.35, R32+ 0.36. R16 waves alternate
+     *       {@code 0.32} (even 0-based {@code waveIndex}, starting with wave 0)
+     *       and {@code 0.33} (odd waveIndex) — CSV waves 2..6 = 0.33/0.32/
+     *       0.33/0.32/0.33. With no wave index, {@code waveAtSeconds} maps
+     *       onto the R16 schedule (10/16/22/27/33/38 s); with neither, wave 0
+     *       (0.32) is assumed.</li>
+     *   <li>Giant (all four kinds): its own vanilla Giant base {@code 0.5}
+     *       ({@code Giant#createAttributes}); NOT the zombie staircase and no
+     *       per-round step (2026-12-22 user).</li>
      *   <li>Ghast {@code 0.70}; The Old One {@code 0.495}; Mega Blob
      *       {@code 0.70}; Mega Magma {@code 0.42}; World Ender {@code 0.25} —
-     *       constant rows at every round.</li>
-     *   <li>Da Bomb: {@code 0.45} → {@code 0.495}. The handoff has no transition
-     *       round; round 86 (its medium HP anchor) is a [remake]
-     *       reconstruction.</li>
+     *       constant rows at every round. Blaze uses vanilla {@code 0.23}
+     *       (2026-12-22, replacing the old 0.70).</li>
+     *   <li>Da Bomb: 2026-12-22 user — same per-round base speed as
+     *       {@link ZombieKind#EARTHWORM} (and the same baby +50% final speed),
+     *       replacing the old {@code 0.45} → {@code 0.495} row.</li>
      *   <li>Iron Golem: authoritative per-round / per-wave carry-forward table
      *       (user 2026-12-21 18:30) resolved by
      *       {@link StrengthRules#ironGolemSpeed(int, int, int)}: R20 W2
@@ -353,13 +412,17 @@ public static double effectiveAttackDamage(final ZombieKind kind) {
                     final int wave = pigZombieRound16Wave(waveIndex, waveAtSeconds);
                     return (wave & 1) == 0 ? 0.32 : 0.33;
                 }
-                return kind.movementSpeed();
+                return steppedValue(round, PIG_ZOMBIE_SPEED_ROUNDS, PIG_ZOMBIE_SPEED_VALUES);
             case GHAST:
                 return 0.70;
             case THE_OLD_ONE:
                 return 0.495;
             case DA_BOMB:
-                return round >= DA_BOMB_FINAL_SPEED_ROUND ? 0.495 : 0.45;
+                // 2026-12-22 user: reuse Earthworm's speed - the attribute is
+                // the baby-worm base speed, and the shared baby-zombie +50%
+                // modifier then gives Da Bomb the same slower final speed as
+                // Earthworm (0.42..0.465 by round).
+                return movementSpeed(ZombieKind.EARTHWORM, round, waveIndex, waveAtSeconds);
             case MEGA_BLOB:
                 return 0.70;
             case MEGA_MAGMA:
@@ -378,13 +441,20 @@ public static double effectiveAttackDamage(final ZombieKind kind) {
                 // (2026-12-21 18:30); see StrengthRules#ironGolemSpeed.
                 return StrengthRules.ironGolemSpeed(round, waveIndex, waveAtSeconds);
             case BLAZE:
-                // Task-21 authoritative: Blaze speed 0.7 (vanilla-like hover AI).
-                return 0.70;
+                // 2026-12-22 user: 0.70 was >3x the vanilla Blaze MOVEMENT_SPEED
+                // (0.23) and made it rush the player as soon as it left the
+                // window. Use the vanilla attribute; its own hover MoveControl
+                // and normal chase speed then apply both before and after
+                // breaking out of the window.
+                return 0.23;
             case GIANT:
             case GIANT_IRON:
             case GIANT_DIAMOND:
             case RAINBOW_GIANT:
-                return round >= GIANT_FINAL_SPEED_ROUND ? 0.46 : 0.41;
+                // 2026-12-22 user: a Giant is not a Zombie and does not inherit
+                // the zombie speed staircase; it keeps its own vanilla Giant
+                // base MOVEMENT_SPEED 0.5 (Giant#createAttributes).
+                return HeavyMobRules.GIANT_VANILLA_MOVEMENT_SPEED;
             case WORM_ZOMBIE:
                 // 2026-12-21 21:2x exact speed table: 0.30 (R5-27) / 0.31
                 // (R28-37) / 0.32 (R38-63) / 0.35 (R64-73) / 0.36 (R74+).
@@ -526,7 +596,8 @@ public static double effectiveAttackDamage(final ZombieKind kind) {
      * row (Space Grunt) and the four Giants keep their previous constant /
      * per-round tables.</p>
      *
-     * <p>Anchor summary: Eye Hunter R51 100 / R79 130; Pig Zombie R42 30;
+     * <p>Anchor summary: Eye Hunter R51 100 / R79 130; Pig Zombie (2026-12-23
+     * CSV step table) R2 18 / R7 20 / R34 30 / R38 20 / R42 30;
      * Worm Zombie R64 100 / R84 110 / R94 130; Earthworm R64 25 / R84 35 /
      * R94 50; Space Blaster R49 50 / R55 100; Rainbow Zombie R49 40; Slime
      * Blob R47 150; Sentinel R45 40 / R65 80 / R75 100 / R85 110 / R95 120;
@@ -627,7 +698,9 @@ public static double effectiveAttackDamage(final ZombieKind kind) {
             case EYE_HUNTER:
                 return anchoredHealth(kind, roundNumber, 51, 100.0, 79, 130.0);
             case PIG_ZOMBIE:
-                return anchoredHealth(kind, roundNumber, 42, 30.0);
+                // 2026-12-23 user CSV (alien_arcadium_pig_zombie_speeds.csv):
+                // exact step table, not interpolated.
+                return steppedValue(roundNumber, PIG_ZOMBIE_HEALTH_ROUNDS, PIG_ZOMBIE_HEALTH_VALUES);
             case WORM_ZOMBIE:
                 // 2026-12-21 21:3x user CSV: 17/28/35/100/100/110/130 HP at
                 // R5/28/38/64/74/84/94 (step, hold previous — no interpolation).

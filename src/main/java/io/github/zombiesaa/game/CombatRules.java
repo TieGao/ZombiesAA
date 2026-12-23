@@ -19,14 +19,15 @@ package io.github.zombiesaa.game;
  * Bullets the critical hit pays an additional +3 gold. Horizontal/downward
  * directions are unchanged from the accepted M3-0 behaviour.
  *
- * <p><b>2026-12-20 10:42 original-mechanics rule (task-40; supersedes the
- * earlier task-39 wording "no 1.5x damage"): a critical hit deals 1.5x base
- * damage AND ignores armor</b> — the full 1.5x damage lands without any armor
- * mitigation (neither the flat 1.8 armor nor the Mega Magma 90-armor layer),
- * while non-critical hits go through the flat 1.8 armor rule
- * ({@code min(20, armor)/25} = 4% per point, cap 80%; task-40). Gold is still
- * 1.5x, floored; Golden Bullets adds +3 (not sold in AA, the runtime passes
- * {@code false}). Source (C grade): NamuWiki weapon page — {@code 공격이
+ * <p><b>Critical damage and armor bypass are separate settings.</b> Official
+ * uses 1.5x base damage, Enhanced uses 2.0x; the damage multiplier is selected
+ * through {@link GameplayOption#ENHANCED_CRIT_DAMAGE}. The separate
+ * {@link GameplayOption#CRIT_ARMOR_BYPASS} switch is on in both presets and
+ * lets the full critical damage ignore the flat 1.8 armor and the Mega Magma
+ * 90-armor layer; turning it off applies normal armor to the multiplied hit.
+ * Critical <b>gold</b> always stays 1.5x, floored (Golden Bullets adds +3; not
+ * sold in AA, the runtime passes {@code false}). Source (C grade): NamuWiki
+ * weapon page — {@code 공격이
  * 방어력을 무시하고 들어감과 동시에 일반적으로 1.5배의 골드를 얻게 된다.}
  * ("the attack goes through ignoring defense and normally grants 1.5x gold")
  * plus the user's 2026-12-20 10:42 clarification "暴击就是1.5x伤害 不过可以等同
@@ -44,16 +45,28 @@ package io.github.zombiesaa.game;
  * y component equals the aim's y component.</p>
  */
 public final class CombatRules {
+    /**
+     * Neutral baseline; the temporary 2.0x default-damage balance pass was
+     * reverted. Non-crit, no-perk hits use the published weapon/skill tables
+     * unchanged; only the gameplay switches and ULTIMATE PERK may amplify them.
+     * Kept as a named constant so tooltip/test helpers share one baseline.
+     */
+    public static final double BASE_PLAYER_DAMAGE_MULTIPLIER = 1.0;
+
     /** Minimum upward y component of the projectile's own direction (after spread) for a critical hit (about 1.72 degrees up). */
     public static final double CRIT_MIN_AIM_Y = 0.03;
 
     /**
-     * Critical multiplier in percent (150 = 1.5x) for critical gold (floored)
-     * and, since the user's 2026-12-20 10:42 correction, for critical damage
-     * too ({@link #criticalDamage(double)} = base × 1.5; the full 1.5x hit
-     * ignores armor).
+     * Critical <b>gold</b> multiplier in percent (150 = 1.5x, floored). Gold
+     * stays on the official 1.5x value in both gameplay presets; the damage
+     * multiplier is selected separately from {@link GameplayOptions}.
      */
     public static final long CRIT_PERCENT = 150L;
+
+    /** Official critical damage multiplier (1.5x). */
+    public static final double OFFICIAL_CRIT_DAMAGE_MULTIPLIER = 1.5;
+    /** Enhanced critical damage multiplier (2.0x), configurable independently. */
+    public static final double ENHANCED_CRIT_DAMAGE_MULTIPLIER = 2.0;
 
     /** Extra gold paid on a critical hit while Golden Bullets is owned. */
     public static final long GOLDEN_BULLETS_CRIT_BONUS = 3L;
@@ -108,15 +121,23 @@ public final class CombatRules {
                 ? Long.MAX_VALUE : scaled + GOLDEN_BULLETS_CRIT_BONUS;
     }
 
+    /** Selected critical damage multiplier: official 1.5x, enhanced 2.0x. */
+    public static double criticalDamageMultiplier(final GameplayOptions options) {
+        return options != null && options.enhancedCritDamage()
+                ? ENHANCED_CRIT_DAMAGE_MULTIPLIER : OFFICIAL_CRIT_DAMAGE_MULTIPLIER;
+    }
+
     /**
-     * Critical hit damage for a base hit of {@code baseDamage}:
-     * {@code max(0, baseDamage) × 1.5}, per the user's 2026-12-20 10:42
-     * correction ("暴击就是1.5x伤害 不过可以等同无无视护甲 但就是1.5x伤害").
-     * This 1.5x damage is the amount a critical hit deals; it also bypasses
-     * armor in full ({@link #armorBypassDamage(double, boolean)}).
+     * Critical hit damage for a base hit under the supplied session switches:
+     * {@code max(0, baseDamage) × 1.5} (Official) or {@code × 2.0} (Enhanced).
      */
+    public static double criticalDamage(final double baseDamage, final GameplayOptions options) {
+        return Math.max(0.0, baseDamage) * criticalDamageMultiplier(options);
+    }
+
+    /** Official-default overload retained for pure rules/tests. */
     public static double criticalDamage(final double baseDamage) {
-        return Math.max(0.0, baseDamage) * 1.5;
+        return criticalDamage(baseDamage, GameplayOptions.OFFICIAL);
     }
 
     /**
@@ -126,20 +147,35 @@ public final class CombatRules {
      * The critical 1.5x damage also ignores armor via
      * {@link #pelletArmorBypassFor(double, double)}.
      */
+    public static double pelletDamageFor(final double baseDamage, final double directionY,
+                                         final GameplayOptions options) {
+        return isCriticalShot(directionY)
+                ? criticalDamage(baseDamage, options) : Math.max(0.0, baseDamage);
+    }
+
+    /** Official-default overload retained for pure rules/tests. */
     public static double pelletDamageFor(final double baseDamage, final double directionY) {
-        return isCriticalShot(directionY) ? criticalDamage(baseDamage) : Math.max(0.0, baseDamage);
+        return pelletDamageFor(baseDamage, directionY, GameplayOptions.OFFICIAL);
     }
 
     /**
      * The armor-bypassing (critical) share of one hit: for a critical hit the
-     * whole DEALT base damage ({@code max(0, dealtDamage)} — since 2026-12-20
-     * 10:42 this is the ×1.5 critical damage) ignores armor; for a
-     * non-critical hit nothing bypasses armor (0). This is the
+     * whole DEALT damage ignores armor when the separate
+     * {@link GameplayOption#CRIT_ARMOR_BYPASS} switch is on; when it is off or
+     * the hit is not critical, nothing bypasses armor. {@code dealtDamage} is
+     * already the selected critical damage amount. This is the
      * {@code bypassDamage} fed into
      * {@code GameRuntimeBase.damageZombieFromSession(..., armorBypassAmount)}.
      */
+    public static double armorBypassDamage(final double dealtDamage, final boolean critical,
+                                           final GameplayOptions options) {
+        final boolean bypass = options == null || options.critArmorBypass();
+        return critical && bypass ? Math.max(0.0, dealtDamage) : 0.0;
+    }
+
+    /** Official-default overload: critical armor bypass is on in the official preset. */
     public static double armorBypassDamage(final double dealtDamage, final boolean critical) {
-        return critical ? Math.max(0.0, dealtDamage) : 0.0;
+        return armorBypassDamage(dealtDamage, critical, GameplayOptions.OFFICIAL);
     }
 
     /**
@@ -147,8 +183,18 @@ public final class CombatRules {
      * critical damage ({@code criticalDamage(baseDamage)} = base × 1.5);
      * any other direction bypasses 0.
      */
+    public static double pelletArmorBypassFor(final double baseDamage, final double directionY,
+                                              final GameplayOptions options) {
+        if (!isCriticalShot(directionY)) {
+            return 0.0;
+        }
+        final double critDamage = criticalDamage(baseDamage, options);
+        return armorBypassDamage(critDamage, true, options);
+    }
+
+    /** Official-default overload retained for pure rules/tests. */
     public static double pelletArmorBypassFor(final double baseDamage, final double directionY) {
-        return isCriticalShot(directionY) ? criticalDamage(baseDamage) : 0.0;
+        return pelletArmorBypassFor(baseDamage, directionY, GameplayOptions.OFFICIAL);
     }
 
     /**
@@ -191,5 +237,32 @@ public final class CombatRules {
     /** Applies a percentage to a base fire interval, floored, never negative. */
     public static long intervalMillis(final long baseMillis, final long percent) {
         return GameRules.applyPercent(Math.max(0L, baseMillis), Math.max(0L, percent));
+    }
+
+    /**
+     * Final direct-damage multiplier for one player: neutral baseline times
+     * the player's ULTIMATE PERK multiplier. Damage is kept
+     * as {@code double}; never floor it (Shotgun pellets are 4.5 base).
+     */
+    public static double playerDamageMultiplier(final int playerCount, final int ultimatePerkLevel) {
+        return BASE_PLAYER_DAMAGE_MULTIPLIER
+                * io.github.zombiesaa.components.UltimatePerkRules.damageMultiplier(
+                        playerCount, ultimatePerkLevel);
+    }
+
+    /**
+     * Base to which the flat player armor reduction applies. Official sword
+     * blocking is applied first (the BLOCKING modifier is negative), so armor
+     * must only see the remaining positive damage. Enhanced deliberately keeps
+     * the legacy behavior of applying armor to the full pre-block base (which
+     * can stack to full immunity with high armor).
+     */
+    public static double playerArmorDamageBase(final double baseDamage,
+                                               final double blockingModifier,
+                                               final boolean enhancedSwordBlock) {
+        if (enhancedSwordBlock) {
+            return Math.max(0.0, baseDamage);
+        }
+        return Math.max(0.0, baseDamage + Math.min(0.0, blockingModifier));
     }
 }

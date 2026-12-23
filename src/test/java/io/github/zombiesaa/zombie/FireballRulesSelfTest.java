@@ -82,19 +82,22 @@ public final class FireballRulesSelfTest {
         check(FireballRules.CREEPER_EXPLOSION_RADIUS > 0.0
                         && FireballRules.CREEPER_EXPLOSION_RADIUS < 6.0,
                 "Charged Creeper broadcast radius is smaller than the vanilla charged radius 6 [remake]");
-        eq(18.0, FireballRules.creeperExplosionDamage(0.0), "Charged Creeper centre damage 18");
-        eq(6.0, FireballRules.creeperExplosionDamage(FireballRules.CREEPER_EXPLOSION_RADIUS),
-                "Charged Creeper edge damage 6");
-        eq(12.0, FireballRules.creeperExplosionDamage(FireballRules.CREEPER_EXPLOSION_RADIUS / 2.0),
-                "Charged Creeper damage is linear (midpoint of 18 and 6 = 12)");
+        eq(54.0, FireballRules.creeperExplosionDamage(0.0),
+                "Charged Creeper centre damage 18 x 3 = 54");
+        eq(18.0, FireballRules.creeperExplosionDamage(FireballRules.CREEPER_EXPLOSION_RADIUS),
+                "Charged Creeper edge damage 6 x 3 = 18");
+        eq(36.0, FireballRules.creeperExplosionDamage(FireballRules.CREEPER_EXPLOSION_RADIUS / 2.0),
+                "Charged Creeper damage is linear (midpoint of 54 and 18 = 36)");
         eq(0.0, FireballRules.creeperExplosionDamage(FireballRules.CREEPER_EXPLOSION_RADIUS + 0.0001),
                 "Charged Creeper deals 0 just outside its radius");
         eq(0.0, FireballRules.creeperExplosionDamage(-0.5), "Charged Creeper deals 0 for a negative distance");
         eq(0.0, FireballRules.creeperExplosionDamage(Double.NaN), "Charged Creeper deals 0 for NaN distance");
         check(FireballRules.creeperExplosionDamage(1.0) > FireballRules.creeperExplosionDamage(3.0),
                 "Charged Creeper damage decreases with distance");
-        check(FireballRules.creeperExplosionDamage(0.0) < 20.0,
-                "a full-health unarmoured player survives one centre blast (18 < 20 HP) [remake]");
+        eq(3.0, FireballRules.CREEPER_DAMAGE_MULTIPLIER,
+                "Charged Creeper blast uses the 2026-12-22 user x3 damage multiplier");
+        check(FireballRules.creeperExplosionDamage(0.0) >= 20.0,
+                "after the x3 balance a centre blast can knock down a full-health unarmoured player");
         check(FireballRules.creeperExplosionDamage(0.0) > 10.0,
                 "Charged Creeper centre blast is a meaningful hit [remake]");
 

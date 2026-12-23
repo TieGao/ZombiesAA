@@ -1,0 +1,177 @@
+package io.github.zombiesaa.game;
+
+import io.github.zombiesaa.weapon.WeaponItemFactory;
+import io.github.zombiesaa.zombie.FireballRules;
+
+import java.util.List;
+
+/**
+ * Pure self-test for the 2026-12-23 combined difficulty rules: EZ round-table
+ * compression, regeneration/Resistance tuning, RIP monster tuning and the
+ * Knife 1.5 s axe-disable scale.
+ */
+public final class DifficultyRulesSelfTest {
+    private static int passed = 0;
+
+    private static void check(final boolean ok, final String name) {
+        if (!ok) {
+            throw new AssertionError("FAIL: " + name);
+        }
+        passed++;
+    }
+
+    private static void eq(final Object expected, final Object actual, final String name) {
+        if (expected == null ? actual != null : !expected.equals(actual)) {
+            throw new AssertionError("FAIL: " + name + " (expected=" + expected + ", actual=" + actual + ")");
+        }
+        passed++;
+    }
+
+    private static void close(final double expected, final double actual, final String name) {
+        if (Math.abs(expected - actual) > 1.0e-6) {
+            throw new AssertionError("FAIL: " + name + " (expected=" + expected + ", actual=" + actual + ")");
+        }
+        passed++;
+    }
+
+    private static GamePlayer player(final long id, final String name) {
+        return new GamePlayer(new java.util.UUID(0L, id), name);
+    }
+
+    private static void testRoundCompression() {
+        check(DifficultyRoundRules.compressesRounds("aa", GameDifficulty.EZ),
+                "EZ on AA compresses the round table");
+        check(!DifficultyRoundRules.compressesRounds("aa", GameDifficulty.NORMAL),
+                "Normal keeps the full 105-round table");
+        check(!DifficultyRoundRules.compressesRounds("aa", GameDifficulty.RIP),
+                "RIP keeps the full 105-round table");
+        check(!DifficultyRoundRules.compressesRounds("deadend", GameDifficulty.EZ),
+                "other maps keep their own EZ table");
+        eq(75, DifficultyRoundRules.maxDisplayRound("aa", GameDifficulty.EZ, 105),
+                "EZ AA last displayed round is 75");
+        eq(105, DifficultyRoundRules.maxDisplayRound("aa", GameDifficulty.NORMAL, 105),
+                "Normal AA last round stays 105");
+        eq(30, DifficultyRoundRules.maxDisplayRound("deadend", GameDifficulty.EZ, 30),
+                "non-AA EZ max round is not compressed");
+
+        eq(70, DifficultyRoundRules.sourceRoundForDisplay("aa", GameDifficulty.EZ, 70, 105),
+                "EZ displays source 1-70 unchanged");
+        eq(101, DifficultyRoundRules.sourceRoundForDisplay("aa", GameDifficulty.EZ, 71, 105),
+                "EZ displayed 71 uses source endgame round 101");
+        eq(105, DifficultyRoundRules.sourceRoundForDisplay("aa", GameDifficulty.EZ, 75, 105),
+                "EZ displayed 75 uses source endgame round 105");
+        eq(-1, DifficultyRoundRules.sourceRoundForDisplay("aa", GameDifficulty.EZ, 76, 105),
+                "EZ rejects rounds above 75");
+        eq(-1, DifficultyRoundRules.sourceRoundForDisplay("aa", GameDifficulty.EZ, 0, 105),
+                "EZ rejects round 0");
+        eq(105, DifficultyRoundRules.sourceRoundForDisplay("aa", GameDifficulty.NORMAL, 105, 105),
+                "Normal still accepts source 105");
+        eq(-1, DifficultyRoundRules.sourceRoundForDisplay("aa", GameDifficulty.NORMAL, 106, 105),
+                "Normal rejects 106");
+
+        eq(71, DifficultyRoundRules.displayRound("aa", GameDifficulty.EZ, 101),
+                "source 101 displays as EZ round 71");
+        eq(75, DifficultyRoundRules.displayRound("aa", GameDifficulty.EZ, 105),
+                "source 105 displays as EZ round 75");
+        eq(70, DifficultyRoundRules.displayRound("aa", GameDifficulty.EZ, 70),
+                "source 70 displays unchanged");
+        eq(101, DifficultyRoundRules.displayRound("aa", GameDifficulty.NORMAL, 101),
+                "Normal displays source 101 unchanged");
+
+        eq(101, DifficultyRoundRules.nextSourceRound("aa", GameDifficulty.EZ, 70, 105),
+                "EZ jumps from source 70 to 101, removing 71-100");
+        eq(102, DifficultyRoundRules.nextSourceRound("aa", GameDifficulty.EZ, 101, 105),
+                "EZ endgame advances 101 -> 102");
+        eq(105, DifficultyRoundRules.nextSourceRound("aa", GameDifficulty.EZ, 104, 105),
+                "EZ endgame advances 104 -> 105");
+        eq(-1, DifficultyRoundRules.nextSourceRound("aa", GameDifficulty.EZ, 105, 105),
+                "EZ ends at source 105 (display 75)");
+        eq(2, DifficultyRoundRules.nextSourceRound("aa", GameDifficulty.EZ, 1, 105),
+                "EZ early rounds advance normally");
+        eq(71, DifficultyRoundRules.nextSourceRound("aa", GameDifficulty.NORMAL, 70, 105),
+                "Normal keeps round 71");
+        eq(-1, DifficultyRoundRules.nextSourceRound("aa", GameDifficulty.NORMAL, 105, 105),
+                "Normal ends at 105");
+        eq(-1, DifficultyRoundRules.nextSourceRound("deadend", GameDifficulty.EZ, 30, 30),
+                "other maps still end at their configured max round");
+
+        final GameSession session = new GameSession("aa", List.of(player(1L, "EZ")));
+        eq(GameDifficulty.NORMAL, session.getDifficulty(),
+                "AA defaults to Normal after the default-tier change");
+        check(session.setDifficulty(GameDifficulty.EZ), "EZ remains selectable on AA in COUNTDOWN");
+        eq(GameDifficulty.EZ, session.getDifficulty(), "EZ selected for the round-compression test");
+        check(session.markRunning(), "AA EZ session starts");
+        check(session.beginRound(101, 1), "source round 101 is accepted internally");
+        eq(101, session.getRound(), "internal table round stays 101");
+        eq(71, session.getDisplayRound(), "display round is compressed to 71");
+        check(session.beginRound(105, 1), "source round 105 is accepted internally");
+        eq(75, session.getDisplayRound(), "final source round 105 displays as 75");
+    }
+
+    private static void testDifficultyTuning() {
+        eq(1, DifficultyRules.regenerationAmplifierAfterDamage(GameDifficulty.EZ),
+                "EZ drops to Regeneration II (amp 1) after damage");
+        eq(0, DifficultyRules.regenerationAmplifierAfterDamage(GameDifficulty.NORMAL),
+                "Normal drops to Regeneration I (amp 0)");
+        eq(0, DifficultyRules.regenerationAmplifierAfterDamage(GameDifficulty.RIP),
+                "RIP shares Normal's Regeneration I floor");
+        eq(2, DifficultyRules.regenerationAmplifierOutOfCombat(),
+                "all modes rise to Regeneration III out of combat");
+        eq(0, DifficultyRules.permanentResistanceAmplifier(GameDifficulty.EZ),
+                "EZ grants Resistance I (amp 0 = 20%), not Resistance II");
+        eq(-1, DifficultyRules.permanentResistanceAmplifier(GameDifficulty.NORMAL),
+                "Normal has no permanent Resistance");
+        eq(-1, DifficultyRules.permanentResistanceAmplifier(GameDifficulty.RIP),
+                "RIP has no permanent Resistance (same buffs as Normal)");
+
+        close(0.0666, DifficultyRules.oldOneDiamondAxeChance(GameDifficulty.RIP),
+                "RIP The Old One diamond-axe chance is 6.66%");
+        close(0.0, DifficultyRules.oldOneDiamondAxeChance(GameDifficulty.NORMAL),
+                "Normal The Old One never rolls the RIP diamond axe");
+        close(0.0, DifficultyRules.oldOneDiamondAxeChance(GameDifficulty.EZ),
+                "EZ The Old One never rolls the RIP diamond axe");
+        check(DifficultyRules.pigZombieEnragesAtHalfHealth(GameDifficulty.RIP),
+                "RIP pig zombies get the half-health +0.05 base speed bonus");
+        check(!DifficultyRules.pigZombieEnragesAtHalfHealth(GameDifficulty.NORMAL)
+                        && !DifficultyRules.pigZombieEnragesAtHalfHealth(GameDifficulty.EZ),
+                "EZ/Normal pig zombies get no half-health speed bonus");
+        check(DifficultyRules.eyeHunterHoldsStillWhenAbleToAttack(GameDifficulty.EZ)
+                        && DifficultyRules.eyeHunterHoldsStillWhenAbleToAttack(GameDifficulty.NORMAL)
+                        && !DifficultyRules.eyeHunterHoldsStillWhenAbleToAttack(GameDifficulty.RIP),
+                "Eye Hunter holds still in EZ/Normal and moves in RIP");
+    }
+
+    private static void testCreeperRipLethal() {
+        final double normalCentre = FireballRules.creeperExplosionDamage(0.0);
+        final double ezCentre = FireballRules.creeperExplosionDamage(0.0, GameDifficulty.EZ);
+        final double ripCentre = FireballRules.creeperExplosionDamage(0.0, GameDifficulty.RIP);
+        close(54.0, normalCentre, "normal Charged Creeper centre remains 54 before armor");
+        close(normalCentre, ezCentre, "EZ uses the existing base explosion table");
+        close(200.0, ripCentre, "RIP uses the dedicated 200 pre-armor/pre-hard-scaling centre");
+        // HARD multiplies non-player mob damage by 1.5; a full diamond set is
+        // 20 armor -> 80% flat reduction (only 20% of damage lands).
+        final double ripAfterHardAndDiamond = ripCentre * 1.5 * 0.2;
+        check(ripAfterHardAndDiamond >= 60.0,
+                "RIP Creeper centre downs even a 60 HP full-diamond player");
+        close(0.0, FireballRules.creeperExplosionDamage(
+                        FireballRules.CREEPER_EXPLOSION_RADIUS + 0.01, GameDifficulty.RIP),
+                "RIP Creeper still has zero damage outside its radius");
+    }
+
+    private static void testKnifeAxeDisableScale() {
+        close(1.5, WeaponItemFactory.KNIFE_AXE_DISABLE_SECONDS,
+                "Knife block is disabled for 1.5 s in every mode");
+        close(5.0, WeaponItemFactory.SHIELD_AXE_DISABLE_SECONDS,
+                "vanilla shield reference duration stays 5.0 s");
+        close(0.3, WeaponItemFactory.KNIFE_AXE_DISABLE_COOLDOWN_SCALE,
+                "BlocksAttacks disable_cooldown_scale is 1.5 / 5.0 = 0.3");
+    }
+
+    public static void main(final String[] args) {
+        testRoundCompression();
+        testDifficultyTuning();
+        testCreeperRipLethal();
+        testKnifeAxeDisableScale();
+        System.out.println("DIFFICULTY_RULES_SELFTEST_PASS=" + passed);
+    }
+}

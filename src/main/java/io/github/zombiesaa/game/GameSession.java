@@ -2,6 +2,7 @@ package io.github.zombiesaa.game;
 
 import io.github.zombiesaa.components.ArmorTier;
 import io.github.zombiesaa.components.PerkType;
+import io.github.zombiesaa.components.UltimatePerkRules;
 import io.github.zombiesaa.components.PowerUpType;
 import io.github.zombiesaa.components.TeamService;
 import io.github.zombiesaa.components.WeaponShopRules;
@@ -125,6 +126,12 @@ public final class GameSession {
         UNKNOWN_PLAYER,
         ALREADY_OWNED,
         MAX_TIER,
+        /** Perk purchase would exceed {@link GamePlayer#MAX_PERKS}; choose a replacement first. */
+        SLOTS_FULL,
+        /** ULTIMATE PERK needs the complete 4/4 diamond armour set first. */
+        LOCKED,
+        /** ULTIMATE PERK is disabled by the current session's gameplay settings. */
+        DISABLED,
         INVALID
     }
 
@@ -277,6 +284,14 @@ public final class GameSession {
     private long startedAtMillis;
     private long goldMultiplierPercent = GameRules.DEFAULT_GOLD_MULTIPLIER_PERCENT;
     private boolean victory;
+    /** Latched after a Normal/RIP party shrinks below three during preparation. */
+    private boolean difficultyLocked;
+    /**
+     * Per-session gameplay switches and future difficulty. Immutable snapshots
+     * are replaced only while COUNTDOWN; markRunning() freezes them for the
+     * whole game. New sessions always start at NORMAL + OFFICIAL.
+     */
+    private GameRuleSet ruleSet = GameRuleSet.defaults();
 
     // M4 component state (all reset with the GameSession).
     private boolean powerOn;
@@ -302,14 +317,35 @@ public final class GameSession {
      *                                  null player or duplicate player UUID
      */
     public GameSession(final String mapId, final List<GamePlayer> players) {
+        this(mapId, players, GameRuleSet.defaults());
+    }
+
+    /** Convenience constructor for pure tests/runtime callers that only need to pick switches. */
+    public GameSession(final String mapId, final List<GamePlayer> players,
+                       final GameplayOptions options) {
+        this(mapId, players, new GameRuleSet(GameDifficulty.NORMAL, options));
+    }
+
+    /**
+     * Creates a session with an explicit initial ruleset. The default
+     * two-argument constructor uses {@link GameRuleSet#defaults()} (NORMAL +
+     * OFFICIAL); callers preparing a non-default session pass their snapshot
+     * here before any gameplay item is created.
+     */
+    public GameSession(final String mapId, final List<GamePlayer> players,
+                       final GameRuleSet ruleSet) {
         if (mapId == null || mapId.isBlank()) {
             throw new IllegalArgumentException("mapId must be non-null and not blank");
         }
         if (players == null || players.isEmpty()) {
             throw new IllegalArgumentException("players must contain at least one player");
         }
+        if (ruleSet == null) {
+            throw new IllegalArgumentException("ruleSet must not be null");
+        }
         this.id = UUID.randomUUID();
         this.mapId = mapId;
+        this.ruleSet = ruleSet;
         this.players = new ArrayList<>(players.size());
         this.playersByUuid = new LinkedHashMap<>();
         for (final GamePlayer player : players) {
@@ -351,9 +387,98 @@ public final class GameSession {
         return phase;
     }
 
+    /** Immutable snapshot of this session's difficulty and gameplay switches. */
+    public GameRuleSet getRuleSet() {
+        return ruleSet;
+    }
+
+    public GameplayOptions getGameplayOptions() {
+        return ruleSet.options();
+    }
+
+    public GameDifficulty getDifficulty() {
+        return ruleSet.difficulty();
+    }
+
+    /**
+     * Replaces one gameplay switch while the game is still in COUNTDOWN.
+     * Returns {@code false} (changing nothing) for a null option, an unknown
+     * phase, or the same value. The frozen snapshot is read by all runtime
+     * subsystems once RUNNING begins.
+     */
+    public boolean setGameplayOption(final GameplayOption option, final boolean enabled) {
+        if (option == null || phase != GamePhase.COUNTDOWN) {
+            return false;
+        }
+        final GameplayOptions next = ruleSet.options().with(option, enabled);
+        if (next.equals(ruleSet.options())) {
+            return false;
+        }
+        ruleSet = ruleSet.withOptions(next);
+        return true;
+    }
+
+    /** Toggles one gameplay switch while COUNTDOWN; false outside COUNTDOWN. */
+    public boolean toggleGameplayOption(final GameplayOption option) {
+        if (option == null || phase != GamePhase.COUNTDOWN) {
+            return false;
+        }
+        return setGameplayOption(option, !ruleSet.options().isEnabled(option));
+    }
+
+    /** Applies all switches of a preset atomically while COUNTDOWN. */
+    public boolean applyGameplayPreset(final GameplayPreset preset) {
+        if (preset == null || phase != GamePhase.COUNTDOWN) {
+            return false;
+        }
+        final GameplayOptions next = GameplayOptions.fromPreset(preset);
+        if (next.equals(ruleSet.options())) {
+            return false;
+        }
+        ruleSet = ruleSet.withOptions(next);
+        return true;
+    }
+
+    /**
+     * Selects the encounter difficulty while COUNTDOWN. Known maps (including
+     * Alien Arcadium) accept EZ / Normal / RIP; unknown maps reject changes.
+     * A Normal/RIP party that falls below three is latched to its current
+     * difficulty by {@link #removePlayer(UUID)}.
+     */
+    public boolean setDifficulty(final GameDifficulty difficulty) {
+        if (difficulty == null || phase != GamePhase.COUNTDOWN || difficultyLocked
+                || !MapDifficultyRules.supportsDifficultySelection(mapId)) {
+            return false;
+        }
+        if (difficulty == ruleSet.difficulty()) {
+            return false;
+        }
+        ruleSet = ruleSet.withDifficulty(difficulty);
+        return true;
+    }
+
+    public boolean isGameplayOptionEnabled(final GameplayOption option) {
+        return ruleSet.options().isEnabled(option);
+    }
+
+    /** True once a Normal/RIP party shrank below three and the tier became unchangeable. */
+    public boolean isDifficultyLocked() {
+        return difficultyLocked;
+    }
+
     /** Current round number; starts at {@link GameRules#INITIAL_ROUND}. */
     public int getRound() {
         return round;
+    }
+
+    /**
+     * Round number shown in the sidebar, banners, victory text and skip UI.
+     * Equal to {@link #getRound()} except for EZ/Alien-Arcadium endgame:
+     * source 101-105 displays as 71-75. Internal gameplay tables keep using
+     * {@link #getRound()} so all source-derived stats stay correct.
+     */
+    public int getDisplayRound() {
+        return DifficultyRoundRules.displayRound(mapId, ruleSet.difficulty(), round);
     }
 
     /**
@@ -365,6 +490,41 @@ public final class GameSession {
      */
     public List<GamePlayer> getPlayers() {
         return playersView;
+    }
+
+    /**
+     * Number of current participants used for ULTIMATE PERK pricing and
+     * bonuses: non-quit players only (downed/DEAD players still count because
+     * they remain part of the team), clamped to the four published rows 1..4.
+     * A quit player stops affecting the party scaling immediately; rejoining
+     * restores the larger team row.
+     */
+    public int getEffectivePlayerCount() {
+        int count = 0;
+        for (final GamePlayer player : players) {
+            if (!player.isQuit()) {
+                count++;
+            }
+        }
+        return UltimatePerkRules.playerCount(count);
+    }
+
+    /**
+     * Current total outgoing-damage multiplier for one participant: neutral
+     * base times the live player-count-scaled ULTIMATE PERK bonus when that
+     * option is enabled. Unknown UUIDs (pure probe/fake contexts) keep 1.0x.
+     */
+    public double getOutgoingDamageMultiplier(final UUID playerUuid) {
+        final GamePlayer player = getPlayer(playerUuid);
+        if (player == null) {
+            return 1.0;
+        }
+        if (!ruleSet.options().ultimatePerk()) {
+            // The disabled ULTIMATE option must neutralize any stale/loaded
+            // tier, leaving the neutral baseline (no artificial 2.0x boost).
+            return CombatRules.BASE_PLAYER_DAMAGE_MULTIPLIER;
+        }
+        return player.getOutgoingDamageMultiplier(getEffectivePlayerCount());
     }
 
     /**
@@ -404,6 +564,27 @@ public final class GameSession {
         this.players.add(player);
         this.playersByUuid.put(player.getUuid(), player);
         return true;
+    }
+
+    /**
+     * Removes a participant who chooses to return to the lobby during the
+     * preparation/COUNTDOWN phase. Refused once the round is running (or over),
+     * so in-game participants can never be removed through this pre-game path.
+     */
+    public GamePlayer removePlayer(final UUID playerUuid) {
+        if (playerUuid == null || phase != GamePhase.COUNTDOWN) {
+            return null;
+        }
+        final GamePlayer removed = playersByUuid.remove(playerUuid);
+        if (removed != null) {
+            players.remove(removed);
+            if (ruleSet.difficulty() != GameDifficulty.EZ && players.size() < 3) {
+                // Official rule: keep the chosen Normal/RIP tier, but no further
+                // difficulty changes are allowed after the party drops < 3.
+                difficultyLocked = true;
+            }
+        }
+        return removed;
     }
 
     /** Zombies still alive in the current round (never negative). */
@@ -1086,19 +1267,49 @@ public final class GameSession {
     }
 
     /**
-     * Buys one perk at its AA price. Extra Health is the only tiered perk:
-     * its ten tiers must be bought in order and each adds +4 max HP (2 hearts;
-     * tier 1 = 24 HP, tier 10 = 60 HP).
+     * Buys one perk at its AA price without replacing an owned perk. Extra
+     * Health is the only tiered perk: its ten tiers must be bought in order
+     * and each adds +4 max HP (2 hearts; tier 1 = 24 HP, tier 10 = 60 HP).
+     *
+     * <p>2026-12-22 user: a player may own at most
+     * {@link GamePlayer#MAX_PERKS} distinct perks (the three hotbar slots).
+     * Buying a fourth returns {@link PurchaseOutcome#SLOTS_FULL} without
+     * charging. The caller then lets the player pick an owned perk to replace
+     * and calls {@link #tryBuyPerkReplacing(UUID, PerkType, PerkType)}.</p>
      *
      * <p>The runtime checks the machine's power requirement before calling
      * this method; this pure method handles validation, payment and the grant.</p>
      */
     public PerkPurchaseResult tryBuyPerk(final UUID playerUuid, final PerkType perk) {
+        return tryBuyPerkReplacing(playerUuid, perk, null);
+    }
+
+    /**
+     * Buys one perk, optionally replacing {@code replacedPerk} when the player
+     * already owns {@link GamePlayer#MAX_PERKS} distinct perks.
+     *
+     * <p>Validation order: invalid perk ({@code INVALID}); phase
+     * ({@code NOT_RUNNING}); unknown player; ULTIMATE PERK disabled by the
+     * session settings ({@code DISABLED}); ULTIMATE PERK without complete
+     * 4/4 diamond armour ({@code LOCKED}); maxed tiered perk
+     * ({@code MAX_TIER}) / already owned non-tiered perk
+     * ({@code ALREADY_OWNED}); malformed replacement request ({@code INVALID});
+     * insufficient gold ({@code INSUFFICIENT_GOLD}); a full perk set with
+     * {@code replacedPerk == null} ({@code SLOTS_FULL}). Only a
+     * {@code PURCHASED} result charges gold. The next price for ULTIMATE PERK
+     * is looked up from the live non-quit participant count; Extra Health
+     * keeps its fixed ten-tier table. The replaced perk is lost completely
+     * (tiered perks clear every tier) and a newly bought tiered perk starts at
+     * tier 1.</p>
+     */
+    public PerkPurchaseResult tryBuyPerkReplacing(final UUID playerUuid, final PerkType perk,
+                                                  final PerkType replacedPerk) {
         if (perk == null) {
             return new PerkPurchaseResult(PurchaseOutcome.INVALID, null, 0, 0L, 0L);
         }
         final GamePlayer player = getPlayer(playerUuid);
-        final int currentTier = player == null ? 0 : player.getExtraHealthTier();
+        final int currentTier = player == null ? 0
+                : (perk.isTiered() ? player.getPerkTier(perk) : 0);
         if (phase != GamePhase.RUNNING) {
             return new PerkPurchaseResult(PurchaseOutcome.NOT_RUNNING, perk, currentTier, 0L,
                     player == null ? 0L : player.getGold());
@@ -1106,8 +1317,16 @@ public final class GameSession {
         if (player == null) {
             return new PerkPurchaseResult(PurchaseOutcome.UNKNOWN_PLAYER, perk, 0, 0L, 0L);
         }
-        if (perk == PerkType.EXTRA_HEALTH) {
-            if (currentTier >= PerkType.MAX_EXTRA_HEALTH_TIER) {
+        if (perk == PerkType.ULTIMATE && !ruleSet.options().ultimatePerk()) {
+            return new PerkPurchaseResult(PurchaseOutcome.DISABLED, perk, currentTier, 0L,
+                    player.getGold());
+        }
+        if (perk == PerkType.ULTIMATE && !player.hasFullDiamondArmor()) {
+            return new PerkPurchaseResult(PurchaseOutcome.LOCKED, perk, currentTier, 0L,
+                    player.getGold());
+        }
+        if (perk.isTiered()) {
+            if (currentTier >= perk.maxTier()) {
                 return new PerkPurchaseResult(PurchaseOutcome.MAX_TIER, perk, currentTier, 0L,
                         player.getGold());
             }
@@ -1115,13 +1334,47 @@ public final class GameSession {
             return new PerkPurchaseResult(PurchaseOutcome.ALREADY_OWNED, perk, 0,
                     perk.getBaseCost(), player.getGold());
         }
-        final long cost = perk.costForNextTier(currentTier);
+        final long cost = perk == PerkType.ULTIMATE
+                ? UltimatePerkRules.nextTierCost(getEffectivePlayerCount(), currentTier)
+                : perk.costForNextTier(currentTier);
+        final boolean ownsPerk = player.hasPerk(perk);
+        final boolean needsSlot = !ownsPerk
+                && player.getPerks().size() >= GamePlayer.MAX_PERKS;
+        if (!needsSlot && replacedPerk != null) {
+            // A replacement is only meaningful when the player is at the cap.
+            return new PerkPurchaseResult(PurchaseOutcome.INVALID, perk, currentTier,
+                    cost, player.getGold());
+        }
+        if (needsSlot && replacedPerk != null
+                && (replacedPerk == perk || !player.hasPerk(replacedPerk))) {
+            return new PerkPurchaseResult(PurchaseOutcome.INVALID, perk, currentTier,
+                    cost, player.getGold());
+        }
+        if (cost < 0L || player.getGold() < cost) {
+            return new PerkPurchaseResult(PurchaseOutcome.INSUFFICIENT_GOLD, perk, currentTier,
+                    cost, player.getGold());
+        }
+        if (needsSlot && replacedPerk == null) {
+            // Do not charge yet: the caller shows the replacement picker and
+            // only a confirmed replacement pays the new perk's price.
+            return new PerkPurchaseResult(PurchaseOutcome.SLOTS_FULL, perk, currentTier,
+                    cost, player.getGold());
+        }
         if (!player.spendGold(cost)) {
             return new PerkPurchaseResult(PurchaseOutcome.INSUFFICIENT_GOLD, perk, currentTier,
                     cost, player.getGold());
         }
-        player.grantPerk(perk);
-        final int newTier = perk == PerkType.EXTRA_HEALTH ? player.getExtraHealthTier() : 0;
+        final boolean granted = needsSlot
+                ? player.replacePerk(replacedPerk, perk)
+                : player.grantPerk(perk);
+        if (!granted) {
+            // State changed between validation and grant (not possible in the
+            // single-threaded core); restore the paid amount.
+            player.addGold(cost);
+            return new PerkPurchaseResult(PurchaseOutcome.INVALID, perk, currentTier,
+                    cost, player.getGold());
+        }
+        final int newTier = perk.isTiered() ? player.getPerkTier(perk) : 0;
         return new PerkPurchaseResult(PurchaseOutcome.PURCHASED, perk, newTier, cost, player.getGold());
     }
 
@@ -1375,15 +1628,10 @@ public final class GameSession {
             case FULL_REVIVE -> {
                 for (final GamePlayer member : players) {
                     if (member.revive()) {
-                        // task-41: a Team Machine Full Revive is a paid
-                        // "clean" revive — it wipes every perk and Extra
-                        // Health tier of each teammate it brings back (unlike
-                        // a hold-Shift rescue or the next-round auto revive,
-                        // which keep the perks). This runs BEFORE the runtime
-                        // applies reviveRuntime(), so the revived player's
-                        // MAX_HEALTH is back to the base 20 HP and the
-                        // half-health rule (task-34) settles at 10 HP.
-                        member.clearPerks();
+                        // A Team Machine Full Revive is a "clean" revive: it
+                        // wipes ordinary perks and Extra Health, but the
+                        // ULTIMATE PERK is exempt and survives every death.
+                        member.clearPerksOnDeath();
                         revived.add(member.getUuid());
                     }
                 }

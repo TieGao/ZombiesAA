@@ -1,5 +1,7 @@
 package io.github.zombiesaa.zombie;
 
+import io.github.zombiesaa.game.GameDifficulty;
+
 /**
  * Pure rules for the two plugin-controlled explosion attacks added for the
  * 2026-12-20 gap review <b>G-04 (Charged Creeper)</b> and <b>G-05 (Ghast
@@ -22,8 +24,9 @@ package io.github.zombiesaa.zombie;
  *   <li><b>Charged Creeper (G-04)</b>: the vanilla charged explosion (radius
  *       6, vanilla damage) is replaced by a controlled blast of radius
  *       {@link #CREEPER_EXPLOSION_RADIUS} that deals
- *       {@link #CREEPER_MAX_DAMAGE} at the centre falling linearly to
- *       {@link #CREEPER_MIN_DAMAGE} at the edge; no block damage, no fire, no
+ *       {@link #CREEPER_MAX_DAMAGE} × {@link #CREEPER_DAMAGE_MULTIPLIER} at
+ *       the centre falling linearly to {@link #CREEPER_MIN_DAMAGE} × the
+ *       multiplier at the edge (2026-12-22 ×3 balance); no block damage, no fire, no
  *       damage to other session zombies.</li>
  *   <li><b>Blaze fireball (task-21 / task-28, authoritative 2026-12-21).</b>
  *       User values: fireball direct hit {@code 6.0 × (1 + 250/125) = 18.0}
@@ -77,10 +80,30 @@ public final class FireballRules {
     public static final double CREEPER_MAX_DAMAGE = 18.0;
     /** [remake] player damage at the edge of the Charged Creeper blast. */
     public static final double CREEPER_MIN_DAMAGE = 6.0;
+    /**
+     * 2026-12-22 user balance: the Charged Creeper blast's damage multiplier
+     * is x3 (centre 18 -> 54, edge 6 -> 18 before armor). Its fuse/footing
+     * behaviour and radius are unchanged.
+     */
+    public static final double CREEPER_DAMAGE_MULTIPLIER = 3.0;
+    /**
+     * 2026-12-23 combined feedback: in RIP the Charged Creeper's centre blast
+     * must be lethal to a 40+ HP player in full diamond armour. A full diamond
+     * set has 20 armour points -> 80% flat reduction, and the RIP HARD world
+     * difficulty multiplies non-player mob damage by 1.5. The pre-armor base
+     * therefore has to be at least 40 / 0.2 / 1.5 = 133.33; 200 gives a
+     * 300-damage centre on HARD and 60 damage after full-diamond armour,
+     * enough to down the 60 HP Extra Health maximum. The edge falls to 60
+     * (18 after full-diamond armour on HARD).
+     */
+    public static final double CREEPER_RIP_MAX_DAMAGE = 200.0;
+    /** RIP player damage at the edge before armor / HARD-difficulty scaling. */
+    public static final double CREEPER_RIP_MIN_DAMAGE = 60.0;
 
     // ================================================== task-21 Blaze (authoritative)
     // User 2026-12-21 11:05: Attack Power 6.0, fixed Strength 250 (8-bit signed
-    // overflow), HP 80, speed 0.7, defence 0; behaviour like a vanilla Blaze but
+    // overflow), HP 80, defence 0; speed is vanilla 0.23 (2026-12-22 fix) and
+    // behaviour is like a vanilla Blaze but
     // walks itself out of a window. Fireball/ground-fire numbers below are the
     // user-supplied values; the launch speed 1.0 is the vanilla blaze fireball
     // physics baseline (no user number was given for projectile speed).
@@ -148,8 +171,21 @@ public final class FireballRules {
      * negative / NaN input).
      */
     public static double creeperExplosionDamage(final double distance) {
-        return linearFalloff(distance, CREEPER_EXPLOSION_RADIUS,
+        return CREEPER_DAMAGE_MULTIPLIER * linearFalloff(distance, CREEPER_EXPLOSION_RADIUS,
                 CREEPER_MAX_DAMAGE, CREEPER_MIN_DAMAGE);
+    }
+
+    /**
+     * Difficulty-aware Charged Creeper damage. EZ and Normal keep the existing
+     * balanced falloff (and the world difficulty scales that final damage);
+     * RIP uses the dedicated lethal-centre falloff above.
+     */
+    public static double creeperExplosionDamage(final double distance, final GameDifficulty difficulty) {
+        if (difficulty == GameDifficulty.RIP) {
+            return linearFalloff(distance, CREEPER_EXPLOSION_RADIUS,
+                    CREEPER_RIP_MAX_DAMAGE, CREEPER_RIP_MIN_DAMAGE);
+        }
+        return creeperExplosionDamage(distance);
     }
 
     /** True when a participant at {@code distance} is inside the Blaze's real 24.0-block range. */

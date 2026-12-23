@@ -478,15 +478,17 @@ public final class MapComponentLoaderSelfTest {
         final ComponentDefinition armor = map.component("real_armor_shop_parkentrance").orElseThrow();
         eq(new BlockPos(6, 72, 27), armor.trigger(),
                 "armor shop trigger stays at the marked point (6,72,27)");
-        // 2026-12-19 19:40: the temporary quartz-pillar anchor block at the
-        // trigger was removed per player request ("把这个从地图删了"), so the
-        // armor shop now uses a 3-block area trigger around the quartz-pillar
-        // machine wall (z=28) instead of requiring an exact air block.
-        eq(3.0, armor.radius(), "armor shop uses the area trigger radius 3.0");
+        // 2026-12-23 user: the only purchasable space is the two vertically
+        // stacked air cells directly above the quartz stair (y72 and y73).
+        eq(0.0, armor.radius(), "armor shop no longer has a platform-wide radius");
+        eq(List.of(new BlockPos(6, 72, 27), new BlockPos(6, 73, 27)),
+                armor.interactionCells(), "armor shop has exactly the two quartz-stair cells");
         eq(armor, map.componentAt(new BlockPos(6, 72, 27)).orElse(null),
                 "armor shop exact trigger still matches");
-        eq(armor, map.componentNear(new BlockPos(6, 72, 27)).orElse(null),
-                "armor shop area trigger matches near the machine");
+        check(map.componentNear(new BlockPos(6, 72, 27)).isEmpty(),
+                "armor shop is no longer an area/radius trigger");
+        check(map.componentNear(new BlockPos(6, 72, 28)).isEmpty(),
+                "block beside the armor shop does not match");
         check(map.componentAt(new BlockPos(6, 73, 28)).isEmpty(),
                 "old armor shop trigger (6,73,28) is no longer mapped");
 
@@ -510,36 +512,42 @@ public final class MapComponentLoaderSelfTest {
         final ComponentDefinition ammo = map.component("real_ammo_refill_parkentrance").orElseThrow();
         eq(ComponentType.AMMO_REFILL, ammo.type(), "ammo refill type");
         eq(new BlockPos(-6, 72, 27), ammo.trigger(), "ammo refill trigger at (-6,72,27)");
-        eq(3.5, ammo.radius(), "ammo refill area radius 3.5");
+        eq(0.0, ammo.radius(), "ammo refill no longer has a platform-wide radius");
+        eq(List.of(new BlockPos(-6, 72, 27), new BlockPos(-6, 73, 27)),
+                ammo.interactionCells(), "ammo refill has exactly the two quartz-stair cells");
         eq(0L, ammo.cost(), "ammo refill has no fixed cost (round-based)");
         check(ammo.extraTriggers().isEmpty(), "ammo refill has no extra triggers");
-        eq(ammo, map.componentNear(new BlockPos(-6, 72, 28)).orElse(null),
-                "block near the ammo refill point matches within radius 3.5");
-        eq(ammo, map.componentNear(new BlockPos(-6, 72, 27)).orElse(null),
-                "componentNear also finds a radius component's exact trigger");
+        check(map.componentNear(new BlockPos(-6, 72, 28)).isEmpty(),
+                "block beside the ammo refill point is no longer purchasable");
+        check(map.componentNear(new BlockPos(-6, 72, 27)).isEmpty(),
+                "ammo refill is no longer an area/radius trigger");
         check(map.componentNear(new BlockPos(-6, 72, 31)).isEmpty(),
-                "block 4 away does not match ammo refill radius 3.5");
+                "block 4 away does not match the retired ammo refill radius");
 
         final ComponentDefinition rifle = map.component("real_rifle_shop_parkentrance").orElseThrow();
         eq(ComponentType.WEAPON_SHOP, rifle.type(), "rifle shop type");
         eq("rifle", rifle.weaponId(), "rifle shop sells the base rifle");
         eq(new BlockPos(-14, 72, 12), rifle.trigger(), "rifle shop trigger at (-14,72,12)");
-        eq(3.5, rifle.radius(), "rifle shop area radius 3.5");
+        eq(0.0, rifle.radius(), "rifle shop no longer has a platform-wide radius");
+        eq(List.of(new BlockPos(-14, 72, 12), new BlockPos(-14, 73, 12)),
+                rifle.interactionCells(), "rifle shop has exactly the two quartz-stair cells");
         eq(500L, rifle.cost(), "rifle shop base price 500 G");
         check(rifle.confirmed(), "rifle shop is confirmed");
         check(!rifle.requiresPower(), "rifle shop does not require power");
-        eq(rifle, map.componentNear(new BlockPos(-14, 72, 13)).orElse(null),
-                "rifle shop matches a nearby block within radius");
+        check(map.componentNear(new BlockPos(-14, 72, 13)).isEmpty(),
+                "block beside the rifle shop no longer matches by radius");
 
         final ComponentDefinition shotgun = map.component("real_shotgun_shop_parkentrance").orElseThrow();
         eq(ComponentType.WEAPON_SHOP, shotgun.type(), "shotgun shop type");
         eq("shotgun", shotgun.weaponId(), "shotgun shop sells the base shotgun");
         eq(new BlockPos(6, 72, -3), shotgun.trigger(), "shotgun shop trigger at (6,72,-3)");
-        eq(3.5, shotgun.radius(), "shotgun shop area radius 3.5");
+        eq(0.0, shotgun.radius(), "shotgun shop no longer has a platform-wide radius");
+        eq(List.of(new BlockPos(6, 72, -3), new BlockPos(6, 73, -3)),
+                shotgun.interactionCells(), "shotgun shop has exactly the two quartz-stair cells");
         eq(500L, shotgun.cost(), "shotgun shop base price 500 G");
         check(shotgun.confirmed(), "shotgun shop is confirmed");
-        eq(shotgun, map.componentNear(new BlockPos(4, 72, -3)).orElse(null),
-                "nearest radius component (shotgun shop) wins near the Park Entrance");
+        check(map.componentNear(new BlockPos(4, 72, -3)).isEmpty(),
+                "a block two cells from the shotgun shop no longer matches by radius");
 
         final Map<String, Object> minimal = new LinkedHashMap<>();
         minimal.put("id", "test");

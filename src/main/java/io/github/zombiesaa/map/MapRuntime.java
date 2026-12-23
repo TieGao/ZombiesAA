@@ -146,6 +146,13 @@ public abstract class MapRuntime extends HudManager {
      * Lucky Chest claim text / the original map entity dumps).
      */
     private final Map<UUID, UUID> componentLabelPriceStands = new HashMap<>();
+    /**
+     * Visible floating-shop drop Item UUID -> component id. Only shops with
+     * explicit interactionCells are registered, so right-clicking the actual
+     * floating icon works for the Aim-cell shops without giving every other
+     * display entity purchase behaviour.
+     */
+    private final Map<UUID, String> floatingShopDisplayComponents = new HashMap<>();
     /** Door id -> price-stand UUID; the name stand stays in {@code doorHolograms}. */
     private final Map<String, UUID> doorPriceHolograms = new HashMap<>();
     /** task-49: language last rendered on each door hologram (name + price). */
@@ -1104,6 +1111,9 @@ public abstract class MapRuntime extends HudManager {
                     drop.setPersistent(true);
                     drop.setSilent(true);
                     componentDisplays.add(drop.getUniqueId());
+                    if (FloatingShopInteractionRules.usesAimCells(component)) {
+                        floatingShopDisplayComponents.put(drop.getUniqueId(), component.id());
+                    }
                 }
                 if (armorShop) {
                     // The original armor shop shows a small armor stand wearing
@@ -1243,6 +1253,7 @@ public abstract class MapRuntime extends HudManager {
         componentLabelTexts.clear();
         componentLabelPriceComponents.clear();
         componentLabelPriceStands.clear();
+        floatingShopDisplayComponents.clear();
         armorDisplays.clear();
     }
 
@@ -1277,6 +1288,24 @@ public abstract class MapRuntime extends HudManager {
             }
         }
         return null;
+    }
+
+    /**
+     * The floating-shop component (Ammo Refill / Rifle / Shotgun) owning a
+     * visible dropped-icon entity, or null. Armor's visible mini stand keeps
+     * using {@link #armorShopForEntity(UUID)}.
+     */
+    public ComponentDefinition floatingShopForEntity(final java.util.UUID entityId) {
+        if (entityId == null || activeMap == null) {
+            return null;
+        }
+        final String componentId = floatingShopDisplayComponents.get(entityId);
+        if (componentId == null) {
+            return null;
+        }
+        return activeMap.component(componentId)
+                .filter(FloatingShopInteractionRules::usesAimCells)
+                .orElse(null);
     }
 
     /** Equips the four armor pieces of {@code tier} onto a (mini) armor stand. */
@@ -1682,6 +1711,16 @@ public abstract class MapRuntime extends HudManager {
         if (activeWorld == null || player == null || player.getWorld() != activeWorld) {
             return null;
         }
+        // Floating-item shops (armor / ammo / rifle / shotgun): their two
+        // interaction cells are air directly above a quartz stair, so normal
+        // block ray tracing can never hit them. Use the shared aim-cell ray
+        // before the block trace; this is the same test the right-click
+        // handler uses, so prompt and purchase area match exactly.
+        final ComponentDefinition aimedShop = floatingShopLookingAt(
+                player, FloatingShopInteractionRules.MAX_INTERACTION_REACH);
+        if (aimedShop != null && canInteractWithComponent(player, aimedShop)) {
+            return componentInteraction(aimedShop);
+        }
         // "Looking at" first: a 5-block block ray trace, exact trigger or the
         // component's configured interaction radius.
         final RayTraceResult hit = activeWorld.rayTraceBlocks(player.getEyeLocation(),
@@ -1747,6 +1786,11 @@ public abstract class MapRuntime extends HudManager {
             if (!component.confirmed()) {
                 continue;
             }
+            // Shops with explicit aim cells are prompted only by the shared
+            // ray test above; never by the generic 2.5-block proximity halo.
+            if (FloatingShopInteractionRules.usesAimCells(component)) {
+                continue;
+            }
             final BlockPos trigger = component.trigger();
             final double dx = loc.getX() - trigger.centerX();
             final double dy = loc.getY() - trigger.y();
@@ -1766,6 +1810,49 @@ public abstract class MapRuntime extends HudManager {
             }
         }
         return best;
+    }
+
+    /**
+     * Nearest floating-shop component whose configured two-cell volume the
+     * player's look ray hits within vanilla block reach, and which is not
+     * occluded by an earlier solid block. The caller must have already checked
+     * the game phase/participant state (tickInteractionHints and
+     * WeaponCombat.handleInteract both do). Pure geometry lives in
+     * {@link FloatingShopInteractionRules}; this wrapper only reads the
+     * player's eye/direction and the world block ray.
+     */
+    protected ComponentDefinition floatingShopLookingAt(final Player player, final double reach) {
+        if (activeWorld == null || activeMap == null || player == null
+                || player.getWorld() != activeWorld || !(reach > 0.0)) {
+            return null;
+        }
+        final double maxDistance = Math.min(reach,
+                FloatingShopInteractionRules.MAX_INTERACTION_REACH);
+        final Location eye = player.getEyeLocation();
+        final Vector direction = eye.getDirection();
+        final ComponentDefinition aimed = FloatingShopInteractionRules.firstHit(
+                activeMap.components(), eye.getX(), eye.getY(), eye.getZ(),
+                direction.getX(), direction.getY(), direction.getZ(), maxDistance);
+        if (aimed == null) {
+            return null;
+        }
+        final RayTraceResult blockHit = activeWorld.rayTraceBlocks(eye, direction, maxDistance,
+                FluidCollisionMode.NEVER, true);
+        if (blockHit == null || blockHit.getHitBlock() == null) {
+            return aimed;
+        }
+        final Block hitBlock = blockHit.getHitBlock();
+        if (FloatingShopInteractionRules.isAimCell(aimed,
+                new BlockPos(hitBlock.getX(), hitBlock.getY(), hitBlock.getZ()))) {
+            return aimed;
+        }
+        final double cellDistance = FloatingShopInteractionRules.rayHitDistance(aimed,
+                eye.getX(), eye.getY(), eye.getZ(),
+                direction.getX(), direction.getY(), direction.getZ(), maxDistance);
+        final double blockDistance = blockHit.getHitPosition().distance(eye.toVector());
+        // The cells are air, so an earlier block hit means the column is behind
+        // a wall/occluder and must not be purchasable through it.
+        return cellDistance + 1.0e-4 < blockDistance ? aimed : null;
     }
 
     /**
@@ -1915,8 +2002,37 @@ public abstract class MapRuntime extends HudManager {
         if (wolves > 0) {
             plugin.getLogger().info("Arena decor cleanup: removed " + wolves + " stray wolf/wolves.");
         }
+        // 2026-12-22 user: "移除所有僵尸可能存在的原版特殊变种". Vanilla
+        // chicken-jockey chickens are persistent and stay behind when their
+        // baby zombie dies (live server check found four IsChickenJockey
+        // chickens in the arena). Remove them at every game start.
+        int jockeyChickens = 0;
+        for (final org.bukkit.entity.Entity entity : activeWorld.getEntities()) {
+            if (entity instanceof org.bukkit.entity.Chicken chicken && chicken.isChickenJockey()) {
+                chicken.eject();
+                entity.remove();
+                jockeyChickens++;
+            }
+        }
+        if (jockeyChickens > 0) {
+            plugin.getLogger().info("Arena decor cleanup: removed " + jockeyChickens
+                    + " leftover chicken-jockey chicken(s).");
+        }
         int removed = 0;
         for (final org.bukkit.entity.Entity entity : activeWorld.getEntities()) {
+            if (entity instanceof org.bukkit.entity.Zombie) {
+                // At game start no tracked session zombie exists yet: any
+                // Zombie-family body still in the arena is either an original
+                // practice dummy or a leftover vanilla special variant from a
+                // previous round/session (baby, chicken jockey, zombie villager,
+                // husk, drowned, zombified piglin, ...). The original arena had
+                // only the two "Practice" zombies; clearing the whole family is
+                // safe and prevents those variants from ever entering a game.
+                // Sweep the whole world, not just the 70-block decor radius.
+                entity.remove();
+                removed++;
+                continue;
+            }
             // Machine/shop floating icons are un-pickupable item entities; purge
             // icons left behind by a previous server session before spawning the
             // fresh set, so they cannot pile up at the same display spot.
@@ -1932,10 +2048,6 @@ public abstract class MapRuntime extends HudManager {
             }
             boolean remove = entity instanceof org.bukkit.entity.ArmorStand
                     || entity instanceof org.bukkit.entity.ItemFrame;
-            if (!remove && entity instanceof org.bukkit.entity.Zombie) {
-                final String cn = entity.getCustomName();
-                remove = cn != null && cn.contains("Practice");
-            }
             if (remove) {
                 entity.remove();
                 removed++;

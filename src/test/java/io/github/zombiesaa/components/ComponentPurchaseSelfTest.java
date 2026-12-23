@@ -112,7 +112,11 @@ public final class ComponentPurchaseSelfTest {
         eq(ArmorTier.GOLD_SET, ArmorTier.byId("gold_set"), "armor byId");
         eq(null, ArmorTier.byId("diamond"), "armor byId rejects unknown");
 
-        eq(5L, PerkType.values().length, "five AA vending-machine perks");
+        eq(6L, PerkType.values().length,
+                "five original AA vending-machine perks plus the custom ULTIMATE PERK");
+        eq(PerkType.ULTIMATE, PerkType.byId("ultimate"), "ULTIMATE perk is registered by id");
+        check(PerkType.ULTIMATE.isTiered() && PerkType.ULTIMATE.maxTier() == 5,
+                "ULTIMATE is a five-tier perk");
         eq(500L, PerkType.SPEED.costForNextTier(0), "Speed 500");
         eq(1_000L, PerkType.FROZEN_BULLETS.costForNextTier(0), "Frozen Bullets 1000");
         eq(1_000L, PerkType.QUICK_FIRE.costForNextTier(0), "Quick Fire 1000");
@@ -185,6 +189,12 @@ public final class ComponentPurchaseSelfTest {
         eq(500L, p.getFireIntervalMillis(WeaponType.KNIFE), "Quick Fire leaves Knife 500ms unchanged");
         check(p.grantPerk(PerkType.QUICK_REVIVE), "grant Quick Revive");
         eq(300L, p.getReviveDurationMillis(), "Quick Revive 300ms");
+        eq(GamePlayer.MAX_PERKS, p.getPerks().size(), "three distinct perks fill the 3-perk cap");
+        check(!p.grantPerk(PerkType.EXTRA_HEALTH),
+                "a fourth distinct perk is rejected while three are owned");
+        eq(20.0, p.getMaxHealth(), "rejected fourth perk leaves Extra Health tier 0");
+        check(p.removePerk(PerkType.QUICK_REVIVE), "remove Quick Revive to free a perk slot");
+        eq(1_500L, p.getReviveDurationMillis(), "removing Quick Revive restores the 1500ms timer");
 
         for (int i = 0; i < PerkType.MAX_EXTRA_HEALTH_TIER; i++) {
             check(p.grantPerk(PerkType.EXTRA_HEALTH), "grant Extra Health tier " + (i + 1));
@@ -212,11 +222,12 @@ public final class ComponentPurchaseSelfTest {
         // is only waiting for a revive); the wipe happens on DEAD (markDead),
         // the Team Machine Full Revive, or an explicit clearPerks().
         check(p.hasPerk(PerkType.SPEED) && p.hasPerk(PerkType.QUICK_FIRE)
-                && p.hasPerk(PerkType.QUICK_REVIVE), "going down keeps all perks");
+                && p.hasPerk(PerkType.EXTRA_HEALTH), "going down keeps all three perks");
+        check(!p.hasPerk(PerkType.QUICK_REVIVE), "Quick Revive stayed removed after the swap");
         eq(10, p.getExtraHealthTier(), "going down keeps Extra Health tier 10");
         eq(60.0, p.getMaxHealth(), "going down keeps max health 60");
         eq(400L, p.getFireIntervalMillis(WeaponType.PISTOL), "going down keeps Quick Fire (400ms)");
-        eq(300L, p.getReviveDurationMillis(), "going down keeps Quick Revive (300ms)");
+        eq(1_500L, p.getReviveDurationMillis(), "going down keeps the base revive timer (no Quick Revive)");
         eq(ArmorTier.DIAMOND_BOOTS, p.getArmorTier(), "going down keeps purchased armor");
         eq(SkillType.LIGHTNING_ROD, p.getSkill(), "going down keeps the skill (source notes pending)");
         check(p.revive(), "revive downed player");
@@ -230,6 +241,7 @@ public final class ComponentPurchaseSelfTest {
         eq(0, p.getExtraHealthTier(), "DEAD resets Extra Health tier");
         eq(20.0, p.getMaxHealth(), "DEAD returns max health to 20");
         eq(500L, p.getFireIntervalMillis(WeaponType.PISTOL), "DEAD removes Quick Fire");
+        eq(1_500L, p.getReviveDurationMillis(), "DEAD leaves the base revive timer at 1500ms");
         eq(ArmorTier.DIAMOND_BOOTS, p.getArmorTier(), "DEAD keeps purchased armor");
         eq(SkillType.LIGHTNING_ROD, p.getSkill(), "DEAD keeps the skill");
     }
@@ -290,16 +302,71 @@ public final class ComponentPurchaseSelfTest {
         eq(GameSession.PurchaseOutcome.ALREADY_OWNED, s.tryBuyPerk(p.getUuid(), PerkType.SPEED).outcome(),
                 "duplicate Speed rejected");
         eq(afterSpeed, p.getGold(), "duplicate Speed charges nothing");
-        eq(GameSession.PurchaseOutcome.PURCHASED, s.tryBuyPerk(p.getUuid(), PerkType.FROZEN_BULLETS).outcome(),
-                "buy Frozen Bullets");
-        eq(GameSession.PurchaseOutcome.PURCHASED, s.tryBuyPerk(p.getUuid(), PerkType.QUICK_FIRE).outcome(),
-                "buy Quick Fire");
-        eq(GameSession.PurchaseOutcome.PURCHASED, s.tryBuyPerk(p.getUuid(), PerkType.QUICK_REVIVE).outcome(),
-                "buy Quick Revive");
-        check(p.hasPerk(PerkType.FROZEN_BULLETS) && p.hasPerk(PerkType.QUICK_FIRE)
-                && p.hasPerk(PerkType.QUICK_REVIVE), "all non-tiered perks owned");
+        final GameSession.PerkPurchaseResult frozen = s.tryBuyPerk(p.getUuid(), PerkType.FROZEN_BULLETS);
+        eq(GameSession.PurchaseOutcome.PURCHASED, frozen.outcome(), "buy Frozen Bullets");
+        eq(1_000L, frozen.cost(), "Frozen Bullets costs 1000");
+        final GameSession.PerkPurchaseResult quickFire = s.tryBuyPerk(p.getUuid(), PerkType.QUICK_FIRE);
+        eq(GameSession.PurchaseOutcome.PURCHASED, quickFire.outcome(), "buy Quick Fire");
+        eq(1_000L, quickFire.cost(), "Quick Fire costs 1000");
+        eq(3, p.getPerks().size(), "three perks now owned");
+        check(p.hasPerk(PerkType.SPEED) && p.hasPerk(PerkType.FROZEN_BULLETS)
+                && p.hasPerk(PerkType.QUICK_FIRE), "three non-tiered perks owned");
 
-        for (int tier = 1; tier <= PerkType.MAX_EXTRA_HEALTH_TIER; tier++) {
+        // --- 3-perk cap: a fourth purchase is refused with SLOTS_FULL, costs nothing.
+        final long beforeFull = p.getGold();
+        final GameSession.PerkPurchaseResult full = s.tryBuyPerk(p.getUuid(), PerkType.QUICK_REVIVE);
+        eq(GameSession.PurchaseOutcome.SLOTS_FULL, full.outcome(), "fourth perk is SLOTS_FULL");
+        eq(500L, full.cost(), "SLOTS_FULL reports the new perk price");
+        eq(beforeFull, p.getGold(), "SLOTS_FULL charges nothing");
+        eq(beforeFull, full.remainingGold(), "SLOTS_FULL leaves gold intact");
+        check(!p.hasPerk(PerkType.QUICK_REVIVE), "SLOTS_FULL grants nothing");
+        eq(GameSession.PurchaseOutcome.INVALID,
+                s.tryBuyPerkReplacing(p.getUuid(), PerkType.QUICK_REVIVE, PerkType.QUICK_REVIVE).outcome(),
+                "replacing a perk with itself is invalid");
+        eq(GameSession.PurchaseOutcome.INVALID,
+                s.tryBuyPerkReplacing(p.getUuid(), PerkType.QUICK_REVIVE, PerkType.EXTRA_HEALTH).outcome(),
+                "replacement must be an owned perk");
+        eq(GameSession.PurchaseOutcome.ALREADY_OWNED,
+                s.tryBuyPerkReplacing(p.getUuid(), PerkType.SPEED, PerkType.FROZEN_BULLETS).outcome(),
+                "already owned new perk is still rejected before replacement validation");
+        eq(beforeFull, p.getGold(), "invalid replacement requests charge nothing");
+
+        // Choose Speed as the replaced perk: pay for Quick Revive, lose Speed.
+        final GameSession.PerkPurchaseResult replaced = s.tryBuyPerkReplacing(
+                p.getUuid(), PerkType.QUICK_REVIVE, PerkType.SPEED);
+        eq(GameSession.PurchaseOutcome.PURCHASED, replaced.outcome(), "replace Speed with Quick Revive");
+        eq(500L, replaced.cost(), "replacement charges the new perk's price");
+        eq(beforeFull - 500L, p.getGold(), "replacement charges exactly 500");
+        check(p.hasPerk(PerkType.QUICK_REVIVE) && !p.hasPerk(PerkType.SPEED),
+                "replacement swaps the owned perks");
+        eq(3, p.getPerks().size(), "replacement keeps the 3-perk cap");
+        check(p.hasPerk(PerkType.FROZEN_BULLETS) && p.hasPerk(PerkType.QUICK_FIRE),
+                "the other two perks survive the replacement");
+
+        // The fourth Extra Health purchase is also refused at the cap ...
+        final long beforeExtraHealth = p.getGold();
+        final GameSession.PerkPurchaseResult fullExtra = s.tryBuyPerk(p.getUuid(), PerkType.EXTRA_HEALTH);
+        eq(GameSession.PurchaseOutcome.SLOTS_FULL, fullExtra.outcome(), "fourth Extra Health is SLOTS_FULL");
+        eq(500L, fullExtra.cost(), "first Extra Health tier is 500");
+        eq(beforeExtraHealth, p.getGold(), "SLOTS_FULL Extra Health charges nothing");
+        eq(0, p.getExtraHealthTier(), "SLOTS_FULL Extra Health adds no tier");
+
+        // ... and choosing Quick Fire to replace buys Extra Health tier 1.
+        final GameSession.PerkPurchaseResult firstTier = s.tryBuyPerkReplacing(
+                p.getUuid(), PerkType.EXTRA_HEALTH, PerkType.QUICK_FIRE);
+        eq(GameSession.PurchaseOutcome.PURCHASED, firstTier.outcome(), "replace Quick Fire with Extra Health");
+        eq(1, firstTier.tier(), "Extra Health starts at tier 1");
+        eq(500L, firstTier.cost(), "Extra Health tier 1 costs 500");
+        eq(24.0, p.getMaxHealth(), "Extra Health tier 1 = 24 HP");
+        check(p.hasPerk(PerkType.EXTRA_HEALTH) && !p.hasPerk(PerkType.QUICK_FIRE),
+                "Extra Health replaced Quick Fire");
+        check(p.hasPerk(PerkType.FROZEN_BULLETS) && p.hasPerk(PerkType.QUICK_REVIVE),
+                "the other two perks survive the Extra Health replacement");
+        eq(3, p.getPerks().size(), "Extra Health fills the freed third slot");
+        eq(beforeExtraHealth - 500L, p.getGold(), "tier 1 charged exactly 500");
+
+        // Upgrading an already-owned Extra Health does not need a new slot.
+        for (int tier = 2; tier <= PerkType.MAX_EXTRA_HEALTH_TIER; tier++) {
             final GameSession.PerkPurchaseResult result = s.tryBuyPerk(p.getUuid(), PerkType.EXTRA_HEALTH);
             eq(GameSession.PurchaseOutcome.PURCHASED, result.outcome(), "buy Extra Health tier " + tier);
             eq(tier, result.tier(), "Extra Health result tier " + tier);
@@ -308,12 +375,52 @@ public final class ComponentPurchaseSelfTest {
                     "Extra Health purchase tier " + tier + " = " + (20 + 4 * tier) + " HP");
         }
         eq(60.0, p.getMaxHealth(), "Extra Health tier 10 max health 60 (20 + 10 x 4)");
-        final long afterAll = p.getGold();
+        eq(3, p.getPerks().size(), "tier upgrades never increase the perk count");
+        final long afterAllTiers = p.getGold();
         final GameSession.PerkPurchaseResult capped = s.tryBuyPerk(p.getUuid(), PerkType.EXTRA_HEALTH);
         eq(GameSession.PurchaseOutcome.MAX_TIER, capped.outcome(), "Extra Health tier 11 rejected");
         eq(0L, capped.cost(), "capped Extra Health costs nothing");
-        eq(afterAll, p.getGold(), "capped Extra Health charges nothing");
-        eq(1_000_000L - 3_000L - 388_500L, afterAll, "perk purchases charge exact AA prices");
+        eq(afterAllTiers, p.getGold(), "capped Extra Health charges nothing");
+
+        // Replacing a maxed Extra Health clears every tier (the new perk's slot
+        // replaces the whole Extra Health perk), then another perk swap works.
+        final long beforeTierReset = p.getGold();
+        final GameSession.PerkPurchaseResult resetExtra = s.tryBuyPerkReplacing(
+                p.getUuid(), PerkType.SPEED, PerkType.QUICK_REVIVE);
+        eq(GameSession.PurchaseOutcome.PURCHASED, resetExtra.outcome(),
+                "replace Quick Revive with Speed");
+        eq(500L, resetExtra.cost(), "Speed replacement costs 500");
+        eq(3, p.getPerks().size(), "count stays 3 after replacing Quick Revive");
+        check(p.hasPerk(PerkType.SPEED) && !p.hasPerk(PerkType.QUICK_REVIVE),
+                "Speed replaced Quick Revive");
+        eq(60.0, p.getMaxHealth(), "Extra Health survives the other swap");
+
+        final GameSession.PerkPurchaseResult dropExtra = s.tryBuyPerkReplacing(
+                p.getUuid(), PerkType.QUICK_FIRE, PerkType.EXTRA_HEALTH);
+        eq(GameSession.PurchaseOutcome.PURCHASED, dropExtra.outcome(),
+                "replace Extra Health with Quick Fire");
+        eq(1_000L, dropExtra.cost(), "Quick Fire replacement costs 1000");
+        check(p.hasPerk(PerkType.QUICK_FIRE) && !p.hasPerk(PerkType.EXTRA_HEALTH),
+                "Quick Fire replaced Extra Health");
+        eq(0, p.getExtraHealthTier(), "replacing Extra Health clears all ten tiers");
+        eq(20.0, p.getMaxHealth(), "replacing Extra Health restores 20 max HP");
+        eq(3, p.getPerks().size(), "count stays 3 after the Extra Health swap");
+        check(p.hasPerk(PerkType.SPEED) && p.hasPerk(PerkType.FROZEN_BULLETS),
+                "the other two perks survive the Extra Health swap");
+        eq(beforeTierReset - 500L - 1_000L, p.getGold(),
+                "the two swaps charge 500 + 1000");
+        eq(1_000_000L - 393_000L, p.getGold(),
+                "the whole perk purchase series charges exact AA prices (393000)");
+
+        // A replacement request without a full set is invalid (stale picker).
+        final GamePlayer fresh = new GamePlayer(id(30), "Fresh");
+        final GameSession freshSession = running(fresh);
+        fresh.addGold(10_000L);
+        eq(GameSession.PurchaseOutcome.INVALID,
+                freshSession.tryBuyPerkReplacing(fresh.getUuid(), PerkType.SPEED, PerkType.QUICK_FIRE).outcome(),
+                "replacement is invalid while a perk slot is still free");
+        check(fresh.getPerks().isEmpty() && fresh.getGold() == 10_000L,
+                "invalid replacement leaves a fresh player unchanged");
 
         final GameSession notRunning = new GameSession("aa", new GamePlayer(id(4), "Dee"));
         eq(GameSession.PurchaseOutcome.NOT_RUNNING,

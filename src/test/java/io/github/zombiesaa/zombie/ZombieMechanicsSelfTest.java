@@ -26,6 +26,7 @@ import io.github.zombiesaa.weapon.WeaponState;
 import io.github.zombiesaa.weapon.WeaponType;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.EnumSet;
@@ -34,6 +35,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import io.github.zombiesaa.game.*;
 
 /**
@@ -43,6 +45,30 @@ import io.github.zombiesaa.game.*;
 public final class ZombieMechanicsSelfTest {
 
     private static int passed = 0;
+    private static final Pattern WHITESPACE = Pattern.compile("\\s+");
+
+    private static String readSource(final String relative) {
+        final Path start = Paths.get("").toAbsolutePath();
+        Path dir = start;
+        while (dir != null) {
+            final Path[] candidates = {
+                    dir.resolve(relative),
+                    dir.resolve("plugin").resolve(relative),
+                    dir.resolve("09_AA复刻").resolve("plugin").resolve(relative)
+            };
+            for (final Path candidate : candidates) {
+                if (Files.isRegularFile(candidate)) {
+                    try {
+                        return WHITESPACE.matcher(Files.readString(candidate)).replaceAll(" ");
+                    } catch (final java.io.IOException ex) {
+                        throw new IllegalStateException("cannot read " + candidate, ex);
+                    }
+                }
+            }
+            dir = dir.getParent();
+        }
+        throw new IllegalStateException("cannot locate source '" + relative + "' from " + start);
+    }
 
     private static void check(final boolean ok, final String name) {
         if (!ok) {
@@ -86,6 +112,44 @@ public final class ZombieMechanicsSelfTest {
     private static int at(final MapDefinition map, final int round, final int waveIndex, final ZombieKind kind) {
         final RoundDefinition rd = map.round(round).orElseThrow();
         return rd.waves().get(waveIndex).zombies().getOrDefault(kind, 0);
+    }
+
+    /**
+     * 2026-12-23: Pig Zombies must be always angry in every difficulty so
+     * vanilla's target/melee goals run and they retaliate after being shot.
+     * The old anger suppression (PigZombieAngerEvent cancel + setAnger(0))
+     * was the root cause of "locks onto the player but never attacks".
+     */
+    private static void testPigZombieAlwaysAngryWiring() {
+        final String zm = readSource(
+                "src/main/java/io/github/zombiesaa/zombie/ZombieManager.java");
+        final String gm = readSource(
+                "src/main/java/io/github/zombiesaa/game/GameManager.java");
+        final String gl = readSource(
+                "src/main/java/io/github/zombiesaa/game/GameListener.java");
+        check(zm.contains("if (living instanceof PigZombie pig && kind == ZombieKind.PIG_ZOMBIE) {")
+                        && zm.contains("pig.setAngry(true);"),
+                "pig zombie: spawned angry (setAngry(true))");
+        check(!zm.contains("setAnger(0)"),
+                "pig zombie: no setAnger(0) anywhere in ZombieManager");
+        check(zm.contains("if (pig.getAnger() < 200) { pig.setAngry(true); }"),
+                "pig zombie: maintenance tops up anger before expiry in every difficulty");
+        check(zm.contains("pigZombieSpeedCompensationKey")
+                        && zm.contains("addTransientModifier(new AttributeModifier(")
+                        && zm.contains("-ZombieRoundStats.PIG_ZOMBIE_VANILLA_ANGRY_SPEED_MODIFIER")
+                        && zm.contains("AttributeModifier.Operation.ADD_NUMBER"),
+                "pig zombie: vanilla angry +0.05 is cancelled by a -0.05 compensation modifier");
+        check(!gm.contains("PigZombieAngerEvent") && !gl.contains("PigZombieAngerEvent")
+                        && !gm.contains("handlePigZombieAnger"),
+                "pig zombie: PigZombieAngerEvent is no longer cancelled (retaliation works)");
+        check(zm.contains("pigZombieBaseSpeed.put(living.getUniqueId(), spawnSpeed);"),
+                "pig zombie: spawn stores the CSV base speed");
+        check(zm.contains("PIG_ZOMBIE_RIP_ENRAGE_BASE_SPEED_BONUS")
+                        && zm.contains("pigSpeed.setBaseValue(targetBase);"),
+                "pig zombie: RIP-only half-health +0.05 base speed bonus wired");
+        check(zm.contains("final boolean ripEnraged = DifficultyRules.pigZombieEnragesAtHalfHealth( session.getDifficulty())")
+                        && zm.contains("&& pig.getHealth() <= pig.getMaxHealth() * 0.5;"),
+                "pig zombie: half-health bonus is gated by RIP + <= 50% health");
     }
 
     private static Map<String, Object> wave(final int at, final Map<String, Object> zombies) {
@@ -298,10 +362,10 @@ public final class ZombieMechanicsSelfTest {
         eq(900.0, EndgameRules.PAPER_OLD_ONE_HEALTH, "paper Old One 900 HP (archived)");
         check(EndgameRules.PAPER_OLD_ONE_HEALTH > ZombieKind.THE_OLD_ONE.maxHealth(),
                 "paper Old One is tankier than the normal 250 HP Old One");
-        check(EndgameRules.PAPER_OLD_ONE_ATTACK >= 0.0 && EndgameRules.PAPER_OLD_ONE_ATTACK <= 1.0,
-                "paper Old One attack is about 0-1 [remake]");
+        eq(3.0, EndgameRules.PAPER_OLD_ONE_ATTACK,
+                "paper Old One attack 1.0 x 3 = 3.0 (2026-12-22 balance)");
         check(EndgameRules.PAPER_OLD_ONE_ATTACK < ZombieKind.THE_OLD_ONE.attackDamage(),
-                "paper Old One hits softer than the normal 3.0 Old One");
+                "paper Old One still hits softer than the normal 9.0 Old One");
         eq("paper", EndgameRules.PAPER_OLD_ONE_HELD_ITEM, "paper Old One main-hand item id is paper");
 
         // ---- R102 ammo refill + R105 victory strings ----
@@ -312,14 +376,21 @@ public final class ZombieMechanicsSelfTest {
                 "R101/R103/R104/R105 are not ammo refill rounds");
         eq("Ammo refilled!", EndgameRules.AMMO_REFILL_MESSAGE, "R102 ammo refill chat line [remake]");
         eq("You Win!", EndgameRules.VICTORY_TITLE, "R105 victory title You Win! (archived)");
-        // 2026-12-21 20:1x user: victory subtitle is "&7You made it to Round 105!".
-        eq("You made it to Round 105!", EndgameRules.victorySubtitle(105),
-                "R105 victory subtitle = You made it to Round 105!");
-        eq("You made it to Round 60!", EndgameRules.victorySubtitle(60), "victory subtitle is dynamic");
-        eq("You made it to Round 105!", EndgameRules.victorySubtitle(105, "en"),
-                "localised victory subtitle (en) matches the user text");
-        eq("你打到了第 105 回合！", EndgameRules.victorySubtitle(105, "zh"),
+        // 2026-12-23 user: victory and defeat settlements both use "坚持到了第 N 回合";
+        // on defeat N = current display round - 1.
+        eq("You survived to round 105!", EndgameRules.victorySubtitle(105),
+                "R105 victory subtitle = You survived to round 105!");
+        eq("You survived to round 60!", EndgameRules.victorySubtitle(60), "victory subtitle is dynamic");
+        eq("You survived to round 105!", EndgameRules.victorySubtitle(105, "en"),
+                "localised victory subtitle (en)");
+        eq("你坚持到了第105回合！", EndgameRules.victorySubtitle(105, "zh"),
                 "localised victory subtitle (zh)");
+        eq("你坚持到了第105回合！", EndgameRules.settlementSubtitle(105, "zh"),
+                "victory and defeat settlements share the same wording");
+        eq(105, EndgameRules.settlementRounds(105, true), "victory counts the final round");
+        eq(6, EndgameRules.settlementRounds(7, false), "defeat counts current round - 1");
+        eq(0, EndgameRules.settlementRounds(1, false), "defeat on round 1 clamps to 0");
+        eq(0, EndgameRules.settlementRounds(0, false), "defeat on round 0 clamps to 0");
         // All settlement titles stay 4 s; game-over/victory phase outlasts the
         // Ender Dragon death sound (~7.5 s), both outcomes play it.
         eq(4_000L, EndgameRules.SETTLEMENT_TITLE_STAY_MILLIS,
@@ -634,6 +705,7 @@ public final class ZombieMechanicsSelfTest {
         testSpaceBlasterRules();
         testTask35RangedRules();
         testTask38HeavyMobRules();
+        testPigZombieAlwaysAngryWiring();
         System.out.println("ZOMBIE_MECHANICS_SELFTEST_PASS=" + passed);
     }
 }

@@ -468,7 +468,7 @@ public final class PowerUpComponentSelfTest {
     }
 
     /**
-     * task-41: pickup feedback table (per-type sound + bilingual subtitle).
+     * task-41: pickup feedback table (per-type sound + bilingual title).
      * Pure-JDK assertions so the values are locked without a running server.
      */
     private static void testPowerUpPickupFeedback() {
@@ -506,19 +506,28 @@ public final class PowerUpComponentSelfTest {
         eq("PLAYERS", bonus.category(), "bonus gold pickup category unchanged");
 
         eq(null, PowerUpPickupFeedback.soundFor(null), "null power-up has no pickup sound");
-        eq(250L, PowerUpPickupFeedback.SUBTITLE_FADE_IN_MILLIS, "subtitle fade-in 250ms");
-        eq(1_500L, PowerUpPickupFeedback.SUBTITLE_STAY_MILLIS, "subtitle stay 1500ms");
-        eq(250L, PowerUpPickupFeedback.SUBTITLE_FADE_OUT_MILLIS, "subtitle fade-out 250ms");
+        eq(250L, PowerUpPickupFeedback.TITLE_FADE_IN_MILLIS, "title fade-in 250ms");
+        eq(1_500L, PowerUpPickupFeedback.TITLE_STAY_MILLIS, "title stay 1500ms");
+        eq(250L, PowerUpPickupFeedback.TITLE_FADE_OUT_MILLIS, "title fade-out 250ms");
 
-        // Bilingual subtitle wording with the final Chinese name catalog.
-        eq("捡到了 瞬间击杀", PowerUpPickupFeedback.subtitle(PowerUpType.INSTA_KILL, TextLang.ZH),
-                "insta kill subtitle zh");
-        eq("Picked up Insta Kill", PowerUpPickupFeedback.subtitle(PowerUpType.INSTA_KILL, TextLang.EN),
-                "insta kill subtitle en");
-        eq("捡到了 额外金钱", PowerUpPickupFeedback.subtitle(PowerUpType.BONUS_GOLD, TextLang.ZH),
-                "bonus gold subtitle zh");
-        eq("捡到了 购物狂潮", PowerUpPickupFeedback.subtitle(PowerUpType.SHOPPING_SPREE, TextLang.ZH),
-                "shopping spree subtitle zh");
+        // 2026-12-23: the title is the power-up's name itself, no "Picked up"/"捡到了" prefix.
+        eq("瞬间击杀", PowerUpPickupFeedback.title(PowerUpType.INSTA_KILL, TextLang.ZH),
+                "insta kill title zh");
+        eq("Insta Kill", PowerUpPickupFeedback.title(PowerUpType.INSTA_KILL, TextLang.EN),
+                "insta kill title en");
+        eq("额外金钱", PowerUpPickupFeedback.title(PowerUpType.BONUS_GOLD, TextLang.ZH),
+                "bonus gold title zh");
+        eq("购物狂潮", PowerUpPickupFeedback.title(PowerUpType.SHOPPING_SPREE, TextLang.ZH),
+                "shopping spree title zh");
+        eq("", PowerUpPickupFeedback.title(null, TextLang.EN), "null power-up has no title");
+
+        // Theme colours used by the pickup title / drop label.
+        eq('c', PowerUpType.INSTA_KILL.themedColorCode(), "insta kill theme colour red");
+        eq('9', PowerUpType.MAX_AMMO.themedColorCode(), "max ammo theme colour blue");
+        eq('6', PowerUpType.DOUBLE_GOLD.themedColorCode(), "double gold theme colour gold");
+        eq('5', PowerUpType.SHOPPING_SPREE.themedColorCode(), "shopping spree theme colour dark purple");
+        eq('9', PowerUpType.CARPENTER.themedColorCode(), "carpenter theme colour blue");
+        eq('6', PowerUpType.BONUS_GOLD.themedColorCode(), "bonus gold theme colour gold");
     }
 
     public static void main(final String[] args) throws Exception {

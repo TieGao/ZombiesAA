@@ -1,8 +1,8 @@
 package io.github.zombiesaa.zombie;
 
+import io.github.zombiesaa.compat.CubeMobCompat;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
-import org.bukkit.entity.AbstractCubeMob;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Mob;
 import org.bukkit.util.Vector;
@@ -17,7 +17,8 @@ import java.util.function.Predicate;
  * MagmaCube body into a normal ground walker.
  *
  * <p><b>Why reflection is needed.</b> In Paper 26.2 every cube mob is an
- * {@code AbstractCubeMob}; its constructor hard-wires
+ * {@code AbstractCubeMob} (26.1.x has only the Slime/MagmaCube hierarchy —
+ * see {@link CubeMobCompat}); its constructor hard-wires
  * {@code AbstractCubeMob$CubeMobMoveControl}, whose {@code tick()} can only
  * hop (it calls {@code JumpControl#jump}). There is no Bukkit API to replace
  * that controller. The server's ordinary ground mobs (Zombie et al.) use the
@@ -69,11 +70,11 @@ public final class CubeGroundMovement {
 
     /**
      * Installs zombie-style ground movement on {@code entity}. The entity must
-     * be a Bukkit {@link AbstractCubeMob} and a {@link Mob}; every production
-     * cube kind is both.
+     * be a Slime/Magma Cube (see {@link CubeMobCompat}) and a {@link Mob};
+     * every production cube kind is both.
      */
     public static Result install(final LivingEntity entity) {
-        if (!(entity instanceof AbstractCubeMob) || !(entity instanceof Mob mob)) {
+        if (!CubeMobCompat.isCube(entity) || !(entity instanceof Mob mob)) {
             return Result.fail("not an AbstractCubeMob/Mob");
         }
         try {

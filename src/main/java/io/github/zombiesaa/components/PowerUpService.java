@@ -5,6 +5,7 @@ import com.destroystokyo.paper.profile.ProfileProperty;
 import io.github.zombiesaa.game.GameFeedbackText;
 import io.github.zombiesaa.game.GamePhase;
 import io.github.zombiesaa.game.GamePlayer;
+import io.github.zombiesaa.game.GameplayOptions;
 import io.github.zombiesaa.game.GameSession;
 import io.github.zombiesaa.game.ItemLore;
 import io.github.zombiesaa.i18n.LocalizedText;
@@ -194,6 +195,8 @@ public final class PowerUpService {
      * round start" behaviour; see {@link PowerUpDropAssignments}.
      */
     private final PowerUpDropAssignments dropAssignments = new PowerUpDropAssignments();
+    /** Per-round random-drop cap used when Enhanced repeat drops are off. */
+    private final PowerUpDropLimit randomDropLimit = new PowerUpDropLimit();
     /**
      * Wall-clock time of the last throttled per-kill prune
      * ({@link #trySpawnDropOnKill}); 0 means "never". Reset by
@@ -214,15 +217,18 @@ public final class PowerUpService {
         private final UUID titleId;
         /** task-49: display language chosen when the shared drop entity spawned. */
         private final String lang;
+        /** Final resting position (already relocated onto a window carpet if needed). */
+        private final Location anchor;
         private boolean whiteFlash;
 
         private DropState(final PowerUpType type, final long expiresAtMillis, final boolean whiteFlash,
-                          final UUID titleId, final String lang) {
+                          final UUID titleId, final String lang, final Location anchor) {
             this.type = type;
             this.expiresAtMillis = expiresAtMillis;
             this.whiteFlash = whiteFlash;
             this.titleId = titleId;
             this.lang = TextLang.normalize(lang);
+            this.anchor = anchor == null ? null : anchor.clone();
         }
     }
 
@@ -279,8 +285,8 @@ public final class PowerUpService {
                 }
                 if (source != null) {
                     playPickupSound(source, type);
-                    showPickupSubtitle(source, type);
                 }
+                showPickupTitle(type);
                 host.game.refreshHud();
                 return true;
             }
@@ -344,34 +350,43 @@ public final class PowerUpService {
     }
 
     /**
-     * Shows the pickup subtitle to the picker only: empty main title,
-     * {@code 捡到了 <name>} / {@code Picked up <name>} in the player's own
-     * language, 250 ms fade-in / 1.5 s stay / 250 ms fade-out
-     * ({@link PowerUpPickupFeedback} timing constants).
+     * Shows the pickup title to every online session player (2026-12-23 user
+     * ruling: "拾取 power up 的展示标题设置为所有人可见 且标题直接为 powerup
+     * 名字(以及对应颜色)"). The main title is just the power-up's localised name
+     * in its theme colour (bold, matching the ground drop label); the subtitle
+     * is empty. Each viewer gets their own client language. Timing stays
+     * 250 ms fade-in / 1.5 s stay / 250 ms fade-out
+     * ({@link PowerUpPickupFeedback} constants).
      *
      * <p>Trade-off: this is only reached from the {@code ACTIVATED} branch of
      * {@link #applyPowerUp}, and {@code GameSession.activatePowerUp} returns
      * {@code NOT_RUNNING} outside {@code GamePhase.RUNNING}, so it can never
      * stomp a lobby / end-game title. It may briefly replace a round banner
      * while the game is RUNNING; the short 1.5 s stay keeps that acceptable and
-     * keeps the pickup feedback immediate for the picker.</p>
+     * keeps the pickup feedback immediate for everyone.</p>
      */
-    private void showPickupSubtitle(final Player player, final PowerUpType type) {
-        if (player == null || type == null) {
+    private void showPickupTitle(final PowerUpType type) {
+        if (type == null) {
             return;
         }
         final GameSession session = host.game.currentSession();
         if (session == null || session.getPhase() != GamePhase.RUNNING) {
             return;
         }
-        final String lang = LocalizedText.lang(player);
-        final Component subtitle = Component.text(
-                PowerUpPickupFeedback.subtitle(type, lang), NamedTextColor.YELLOW);
         final Title.Times times = Title.Times.times(
-                Duration.ofMillis(PowerUpPickupFeedback.SUBTITLE_FADE_IN_MILLIS),
-                Duration.ofMillis(PowerUpPickupFeedback.SUBTITLE_STAY_MILLIS),
-                Duration.ofMillis(PowerUpPickupFeedback.SUBTITLE_FADE_OUT_MILLIS));
-        player.showTitle(Title.title(Component.empty(), subtitle, times));
+                Duration.ofMillis(PowerUpPickupFeedback.TITLE_FADE_IN_MILLIS),
+                Duration.ofMillis(PowerUpPickupFeedback.TITLE_STAY_MILLIS),
+                Duration.ofMillis(PowerUpPickupFeedback.TITLE_FADE_OUT_MILLIS));
+        for (final GamePlayer gp : session.getPlayers()) {
+            final Player viewer = Bukkit.getPlayer(gp.getUuid());
+            if (viewer == null || !viewer.isOnline()) {
+                continue;
+            }
+            final String lang = LocalizedText.lang(viewer);
+            final Component title = Component.text(PowerUpPickupFeedback.title(type, lang),
+                    themeColor(type), TextDecoration.BOLD);
+            viewer.showTitle(Title.title(title, Component.empty(), times));
+        }
     }
 
     /** Admin command hook: /zombies debug powerup <player> <id>. */
@@ -442,13 +457,16 @@ public final class PowerUpService {
     static Component pickupAnnouncement(final String lang, final String playerName,
                                         final PowerUpType type) {
         if (TextLang.isChinese(lang)) {
-            final Component zhLine = Component.text()
-                    .append(Component.text(playerName, NamedTextColor.AQUA))
+            // Append on a concrete TextComponent instead of
+            // Component.text().append(...).build(): Adventure 4.26 (Paper
+            // 26.1.x) declares ComponentBuilder#build() with a
+            // BuildableComponent return type, Adventure 5.2 (26.2+) with
+            // Component — the call site's interface-method descriptor differs.
+            final Component zhLine = Component.text(playerName, NamedTextColor.AQUA)
                     .append(Component.text(" 激活了", NamedTextColor.YELLOW))
                     .append(Component.text(TextNames.powerUp(type, lang), themeColor(type),
                             TextDecoration.BOLD))
-                    .append(pickupSuffix(lang, type))
-                    .build();
+                    .append(pickupSuffix(lang, type));
             if (type != PowerUpType.SHOPPING_SPREE) {
                 return zhLine;
             }
@@ -458,12 +476,10 @@ public final class PowerUpService {
                     .append(Component.text("幸运箱", NamedTextColor.DARK_PURPLE))
                     .append(Component.text("现在限时大降价，赶快购买吧！", NamedTextColor.YELLOW));
         }
-        final Component line = Component.text()
-                .append(Component.text(playerName, NamedTextColor.AQUA))
+        final Component line = Component.text(playerName, NamedTextColor.AQUA)
                 .append(Component.text(" activated ", NamedTextColor.YELLOW))
                 .append(Component.text(type.getDisplayName(), themeColor(type), TextDecoration.BOLD))
-                .append(pickupSuffix(lang, type))
-                .build();
+                .append(pickupSuffix(lang, type));
         if (type != PowerUpType.SHOPPING_SPREE) {
             return line;
         }
@@ -650,6 +666,8 @@ public final class PowerUpService {
                 || deathLocation.getWorld() == null || dropChance <= 0.0) {
             return;
         }
+        final GameplayOptions rules = session.getGameplayOptions();
+        randomDropLimit.sync(session.getId(), session.getRound());
         // Only a non-empty tracking map can hold stale entries, so an empty map
         // skips the prune entirely and falls through to the roll below (this is
         // what spawns a new drop when the floor is empty). A non-empty map is
@@ -679,13 +697,18 @@ public final class PowerUpService {
                     && (session.hasUsedBonusGold() || session.getRound() > 15)) {
                 continue;
             }
+            if (!randomDropLimit.allowsRandomDrop(type, rules)) {
+                continue;
+            }
             candidates.add(type);
         }
         if (candidates.isEmpty()) {
             return;
         }
         final PowerUpType chosen = candidates.get(ThreadLocalRandom.current().nextInt(candidates.size()));
-        spawnPowerUpDrop(deathLocation, chosen, lifetimeSeconds);
+        if (spawnPowerUpDrop(deathLocation, chosen, lifetimeSeconds)) {
+            randomDropLimit.recordRandomDrop(chosen, rules);
+        }
     }
 
     /**
@@ -710,9 +733,9 @@ public final class PowerUpService {
      * blinks white during the last 10 s of its lifetime. Both entities carry
      * the {@code m4_power_up} PDC tag for identity and sweep-based cleanup.
      */
-    void spawnPowerUpDrop(final Location location, final PowerUpType type, final int lifetimeSeconds) {
+    boolean spawnPowerUpDrop(final Location location, final PowerUpType type, final int lifetimeSeconds) {
         if (location == null || location.getWorld() == null || type == null) {
-            return;
+            return false;
         }
         final Location dropLoc = relocateDropOutOfWindow(location);
         // task-49: the display entity is shared by every nearby player, so its
@@ -727,11 +750,11 @@ public final class PowerUpService {
         final Component title = dropTitle(lang, type, startWhite);
         final ItemStack stack = createDropStack(type, title, lang);
         if (stack == null) {
-            return;
+            return false;
         }
         final World world = hoverLoc.getWorld();
         if (world == null) {
-            return;
+            return false;
         }
         Item drop = null;
         TextDisplay label = null;
@@ -786,12 +809,13 @@ public final class PowerUpService {
                 label.remove();
             }
             host.plugin.getLogger().warning("Could not spawn " + type.getId() + " power-up drop: " + ex);
-            return;
+            return false;
         }
         powerUpDrops.put(drop.getUniqueId(),
-                new DropState(type, expiresAt, startWhite, label.getUniqueId(), lang));
+                new DropState(type, expiresAt, startWhite, label.getUniqueId(), lang, hoverLoc.clone()));
         spawnDropParticles(hoverLoc);
         world.playSound(dropLoc, Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.9f, 1.3f);
+        return true;
     }
 
     /**
@@ -998,29 +1022,30 @@ public final class PowerUpService {
      * If a power-up would drop inside/next to a window (unreachable), move it to
      * the window's 3-wide wool-carpet repair strip so players can pick it up
      * (matches the original game, where drops fly out between the carpet).
+     *
+     * <p>2026-12-23: capture by the actual window board/sill footprint as well
+     * as the repair-carpet centre. The old trigger-only radius missed drops
+     * around the outer corners of the opening and a short distance beyond the
+     * wall, leaving power-ups visibly stuck in/at the window.</p>
      */
     private Location relocateDropOutOfWindow(final Location loc) {
         final MapDefinition map = host.game.currentMap();
         if (map == null || loc.getWorld() == null) {
             return loc;
         }
-        WindowDefinition best = null;
-        double bestD = 3.5 * 3.5;
-        for (final WindowDefinition window : map.windows()) {
-            final BlockPos t = window.trigger();
-            final double dx = loc.getX() - t.centerX();
-            final double dz = loc.getZ() - t.centerZ();
-            final double d = dx * dx + dz * dz;
-            if (d <= bestD) {
-                bestD = d;
-                best = window;
-            }
-        }
-        if (best == null) {
+        final PowerUpWindowRules.Relocation relocation = PowerUpWindowRules
+                .findRelocation(loc.getX(), loc.getY(), loc.getZ(), map.windows())
+                .orElse(null);
+        if (relocation == null) {
             return loc;
         }
-        final BlockPos t = best.trigger();
-        return new Location(loc.getWorld(), t.centerX(), t.y() + 0.5, t.centerZ());
+        final Location target = new Location(loc.getWorld(),
+                relocation.x(), relocation.y(), relocation.z());
+        if (loc.distanceSquared(target) > 1e-6) {
+            host.plugin.getLogger().info("[powerup] relocated drop from " + describe(loc)
+                    + " to " + relocation.windowId() + " carpet at " + describe(target));
+        }
+        return target;
     }
 
     /** Places a pending power-up drop at the player, for deterministic admin testing. */
@@ -1217,6 +1242,7 @@ public final class PowerUpService {
             schedulePattern = PowerUpScheduleRules.rollPattern(ThreadLocalRandom.current());
             lastScheduledRound = -1;
             dropAssignments.reset();
+            randomDropLimit.reset();
             host.plugin.getLogger().info("[powerup] schedule locked for session " + sessionId
                     + ": instaKillPattern=" + schedulePattern.instaKillPattern()
                     + " maxAmmoPattern=" + schedulePattern.maxAmmoPattern()
@@ -1468,6 +1494,19 @@ public final class PowerUpService {
                 iterator.remove();
                 continue;
             }
+            // Keep the drop on its computed resting anchor. Explosions, water
+            // or another plugin can move a dropped Item even with gravity off;
+            // re-asserting the anchor guarantees a power-up can never be pushed
+            // back into the window after spawn.
+            if (state.anchor != null && movedOffAnchor(drop, state.anchor)) {
+                drop.teleport(state.anchor);
+                drop.setVelocity(new Vector(0.0, 0.0, 0.0));
+                final org.bukkit.entity.Entity titleEntity = Bukkit.getEntity(state.titleId);
+                if (titleEntity instanceof TextDisplay titleDisplay && titleDisplay.isValid()) {
+                    titleDisplay.teleport(state.anchor.clone()
+                            .add(0.0, PowerUpDisplayRules.TITLE_ABOVE_ITEM, 0.0));
+                }
+            }
             final boolean whiteFlash = isWhiteFlashPhase(now, state.expiresAtMillis);
             if (whiteFlash != state.whiteFlash) {
                 state.whiteFlash = whiteFlash;
@@ -1478,6 +1517,13 @@ public final class PowerUpService {
             }
         }
         checkProximityPickups();
+    }
+
+    /** True when a tracked drop is no longer at its stored resting anchor. */
+    private static boolean movedOffAnchor(final Item drop, final Location anchor) {
+        final Location current = drop.getLocation();
+        return anchor.getWorld() == null || current.getWorld() != anchor.getWorld()
+                || current.distanceSquared(anchor) > 0.01;
     }
 
     /**
@@ -1567,6 +1613,7 @@ public final class PowerUpService {
         scheduleSessionId = null;
         schedulePattern = null;
         lastScheduledRound = -1;
+        randomDropLimit.reset();
         // task-52: a session end / skip / clear must never leave a designated
         // monster assignment behind for the next session.
         dropAssignments.reset();

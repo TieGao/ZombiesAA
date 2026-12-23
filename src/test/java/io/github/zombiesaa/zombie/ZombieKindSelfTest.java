@@ -160,7 +160,7 @@ public final class ZombieKindSelfTest {
                 ZombieKind.GHAST, 0.0, ZombieKind.CHAGLUGLU, 3.0, ZombieKind.IRON_GOLEM, 0.0,
                 ZombieKind.GIANT, 50.0, ZombieKind.GIANT_IRON, 50.0,
                 ZombieKind.GIANT_DIAMOND, 50.0, ZombieKind.RAINBOW_GIANT, 50.0,
-                ZombieKind.MAGMA_BLOB, 0.0, ZombieKind.THE_OLD_ONE, 3.0,
+                ZombieKind.MAGMA_BLOB, 0.0, ZombieKind.THE_OLD_ONE, 9.0,
                 ZombieKind.MEGA_BLOB, 0.0, ZombieKind.MEGA_MAGMA, 0.0,
                 ZombieKind.MINI_SPACE_BLASTER, 3.0, ZombieKind.CHARGED_CREEPER, 2.0,
                 ZombieKind.ZOMBIE_WOLF, 4.0, ZombieKind.BLAZE, 6.0,
@@ -185,6 +185,36 @@ public final class ZombieKindSelfTest {
         eq(0.465, ZombieKind.EARTHWORM.movementSpeed(),
                 "Earthworm enum fallback 0.465 (live spawn speed is ZombieRoundStats 0.345)");
         check(ZombieKind.RAINBOW_GIANT.movementSpeed() > 0.0, "Rainbow Giant has positive speed");
+        // 2026-12-23 split collision teams: cubes share aa_slime, Giants alone
+        // in aa_giant (which keeps the default ALWAYS collision rule).
+        check(ZombieCollisionTeams.SLIME_TEAM_NAME.length() <= 16
+                        && ZombieCollisionTeams.GIANT_TEAM_NAME.length() <= 16,
+                "both collision team names fit the scoreboard 16-character limit");
+        check(!ZombieCollisionTeams.SLIME_TEAM_NAME.equals(ZombieCollisionTeams.GIANT_TEAM_NAME),
+                "slime and Giant collision teams are separate");
+        for (final ZombieKind k : new ZombieKind[] {ZombieKind.BLOB, ZombieKind.MAGMA_BLOB,
+                ZombieKind.MEGA_BLOB, ZombieKind.MEGA_MAGMA}) {
+            check(ZombieCollisionTeams.usesSlimeTeam(k),
+                    k.id() + " belongs to the slime/Magma Cube collision team");
+            check(!ZombieCollisionTeams.usesGiantTeam(k),
+                    k.id() + " is not in the Giant-only collision team");
+        }
+        for (final ZombieKind k : new ZombieKind[] {ZombieKind.GIANT, ZombieKind.GIANT_IRON,
+                ZombieKind.GIANT_DIAMOND, ZombieKind.RAINBOW_GIANT}) {
+            check(ZombieCollisionTeams.usesGiantTeam(k),
+                    k.id() + " belongs to the Giant-only collision team");
+            check(!ZombieCollisionTeams.usesSlimeTeam(k),
+                    k.id() + " is not in the slime/Magma Cube collision team");
+        }
+        for (final ZombieKind k : new ZombieKind[] {ZombieKind.ALIEN, ZombieKind.CLOWN,
+                ZombieKind.BLAZE, ZombieKind.CHARGED_CREEPER, ZombieKind.IRON_GOLEM}) {
+            check(!ZombieCollisionTeams.usesSlimeTeam(k)
+                            && !ZombieCollisionTeams.usesGiantTeam(k),
+                    k.id() + " does not join either collision team");
+        }
+        check(!ZombieCollisionTeams.usesSlimeTeam(null)
+                        && !ZombieCollisionTeams.usesGiantTeam(null),
+                "null kind is rejected by both collision-team predicates");
     }
 
     public static void main(final String[] args) throws Exception {

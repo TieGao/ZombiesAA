@@ -474,9 +474,7 @@ public abstract class WeaponEffects extends ZombieManager {
             }
         }
         final RayTraceResult entityHit = activeWorld.rayTraceEntities(eye, direction, range,
-                hitbox, entity -> entity.isValid() && !entity.isDead()
-                        && entity instanceof LivingEntity living && living.getHealth() > 0.0
-                        && zombies.containsKey(entity.getUniqueId()));
+                hitbox, this::isHitscanTarget);
         Location endpoint = eye.clone().add(direction.clone().multiply(range));
         if (entityHit != null && entityHit.getHitPosition() != null) {
             endpoint = entityHit.getHitPosition().toLocation(activeWorld);
@@ -484,6 +482,17 @@ public abstract class WeaponEffects extends ZombieManager {
             endpoint = blockHit.getHitPosition().toLocation(activeWorld);
         }
         return new PelletTrace(entityHit, blockHit, blockDistance, endpoint);
+    }
+
+    /**
+     * Hitscan target predicate: live tracked session zombies, plus any extra
+     * targets supplied by a subclass (the pre-game Practice Dummies in
+     * {@code GameManager}). Other live mobs in the world are never shot.
+     */
+    protected boolean isHitscanTarget(final Entity entity) {
+        return entity != null && entity.isValid() && !entity.isDead()
+                && entity instanceof LivingEntity living && living.getHealth() > 0.0
+                && zombies.containsKey(entity.getUniqueId());
     }
 
     /**

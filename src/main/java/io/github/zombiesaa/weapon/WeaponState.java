@@ -290,6 +290,36 @@ public final class WeaponState {
     }
 
     /**
+     * Replaces the ammo state with an explicit loadout (used by the separate
+     * preparation-phase Pistol: 10 in the magazine, 999 in reserve). Clamps the
+     * magazine to the weapon's capacity, cancels reloads and clears the shot
+     * cooldown so the pre-game gun starts ready to fire.
+     */
+    public void setAmmoForLoadout(final int magazine, final int reserve) {
+        if (type.isInfiniteAmmo()) {
+            return;
+        }
+        this.ammoInMagazine = Math.max(0, Math.min(type.getMagazineSize(), magazine));
+        this.reserveAmmo = Math.max(0, reserve);
+        this.reloading = false;
+        this.reloadCompleteAtMillis = 0L;
+        this.nextFireAtMillis = NOT_FIRED_YET;
+    }
+
+    /**
+     * Restores the weapon's published defaults (ammo, no reload, no shot
+     * cooldown). Used when leaving the preparation phase for round 1 so the
+     * temporary pre-game Pistol ammo never leaks into the real game.
+     */
+    public void resetToTypeDefaults() {
+        this.ammoInMagazine = type.isInfiniteAmmo() ? 0 : type.getMagazineSize();
+        this.reserveAmmo = type.isInfiniteAmmo() ? 0 : type.getReserveAmmo();
+        this.reloading = false;
+        this.reloadCompleteAtMillis = 0L;
+        this.nextFireAtMillis = NOT_FIRED_YET;
+    }
+
+    /**
      * Settles the reload when due. Returns true only when this call ended an
      * active reload by moving rounds; a second call at the same time returns
      * false.

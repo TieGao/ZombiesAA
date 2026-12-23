@@ -26,6 +26,11 @@ public final class HotbarLayout {
     public static final int LAST_GUN_SLOT = 3;
     /** Original slot 5: active skill. */
     public static final int SKILL_SLOT = 4;
+    /**
+     * Centre of the nine-slot hotbar. The preparation phase uses it for the
+     * Settings item; once RUNNING begins it is the active-skill slot.
+     */
+    public static final int CENTER_SLOT = SKILL_SLOT;
     /** Original slot 6: intentionally unused. */
     public static final int UNUSED_SLOT = 5;
     /** Original slots 7-9: Perk display icons. */

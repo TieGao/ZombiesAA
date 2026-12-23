@@ -11,6 +11,7 @@ import io.github.zombiesaa.game.ItemLore;
 import io.github.zombiesaa.components.PerkType;
 import io.github.zombiesaa.components.SkillItemFactory;
 import io.github.zombiesaa.components.SkillType;
+import io.github.zombiesaa.components.UltimatePerkRules;
 import io.github.zombiesaa.i18n.LocalizedText;
 import io.github.zombiesaa.i18n.TextLang;
 import io.github.zombiesaa.i18n.TextNames;
@@ -53,7 +54,9 @@ import java.util.UUID;
  * {@code /zombies debug ...} commands for testing:
  *
  * <ul>
- *   <li>Left-click a perk: grant it; Extra Health gains one tier (up to 10).</li>
+ *   <li>Left-click a perk: grant it; Extra Health gains one tier (up to 10).
+ *       A player may hold at most 3 distinct perks: choosing a 4th opens a
+ *       picker to select which owned perk to replace.</li>
  *   <li>Right-click a perk: remove that perk completely; Extra Health loses
  *       all tiers.</li>
  *   <li>Left-click a weapon: place that exact form into its weapon-slot rule
@@ -71,10 +74,12 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
     private static final int MENU_SIZE = 45;
     private static final int PERKS_START = 1;
     private static final int PERKS_END = PERKS_START + PerkType.values().length;
-    private static final int SKILLS_LABEL_SLOT = 6;
-    private static final int SKILLS_START = 7;
-    private static final int WEAPONS_START = 9;
-    private static final int WEAPONS_LABEL_SLOT = 36;
+    // Six perks now occupy slots 1..6 (Extra Health + the custom ULTIMATE
+    // PERK); shift the skills/weapon blocks one slot to make room.
+    private static final int SKILLS_LABEL_SLOT = 7;
+    private static final int SKILLS_START = 8;
+    private static final int WEAPONS_START = 10;
+    private static final int WEAPONS_LABEL_SLOT = 37;
     private static final int REFILL_SLOT = 38;
     private static final int CLEAR_PERKS_SLOT = 40;
     private static final int CLOSE_SLOT = 44;
@@ -342,44 +347,83 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
 
     private void grantPerk(final Player player, final GamePlayer gp, final PerkType perk) {
         final String lang = LocalizedText.lang(player);
-        if (perk == PerkType.EXTRA_HEALTH) {
-            if (gp.getExtraHealthTier() >= PerkType.MAX_EXTRA_HEALTH_TIER) {
-                toast(player, NamedTextColor.YELLOW,
-                        "Extra Health is already at the maximum tier ("
-                                + PerkType.MAX_EXTRA_HEALTH_TIER + "/"
-                                + PerkType.MAX_EXTRA_HEALTH_TIER + ").",
-                        "额外生命已是最高阶（" + PerkType.MAX_EXTRA_HEALTH_TIER + "/"
-                                + PerkType.MAX_EXTRA_HEALTH_TIER + "）。");
-                player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.55f, 1.0f);
-                return;
-            }
-            gp.grantPerk(perk);
-            game.syncPerkEffects(player, gp);
-            player.playSound(player.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.65f, 1.5f);
-            toast(player, NamedTextColor.GREEN,
-                    "Obtained Extra Health tier " + gp.getExtraHealthTier() + " (max health "
-                            + Math.round(gp.getMaxHealth()) + ").",
-                    "已获得额外生命第 " + gp.getExtraHealthTier() + " 阶（最大生命 "
-                            + Math.round(gp.getMaxHealth()) + "）");
+        final GameSession session = game.currentSession();
+        if (perk == PerkType.ULTIMATE
+                && (session == null || !session.getGameplayOptions().ultimatePerk())) {
+            toast(player, NamedTextColor.RED,
+                    "The Ultimate Perk is disabled in the current game settings.",
+                    "当前游戏设置未启用终极增益。");
+            player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.55f, 1.0f);
             return;
         }
-        if (!gp.grantPerk(perk)) {
+        // 2026-12-22 user: at most 3 perks; a 4th must replace an owned perk.
+        // Tiered perks upgrade in their existing slot and never need a
+        // replacement. ULTIMATE still requires the full 4/4 diamond set.
+        if (perk == PerkType.ULTIMATE && !gp.hasPerk(perk) && !gp.hasFullDiamondArmor()) {
+            toast(player, NamedTextColor.YELLOW,
+                    "ULTIMATE PERK is locked — complete the 4/4 diamond armour set first.",
+                    "终极增益尚未解锁——请先集齐 4/4 钻石套。");
+            player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.55f, 1.0f);
+            return;
+        }
+        if (gp.hasPerk(perk)) {
+            if (perk.isTiered()) {
+                if (gp.getPerkTier(perk) >= perk.maxTier()) {
+                    toast(player, NamedTextColor.YELLOW,
+                            TextNames.perk(perk, TextLang.EN) + " is already at the maximum tier ("
+                                    + perk.maxTier() + "/" + perk.maxTier() + ").",
+                            TextNames.perk(perk, lang) + "已是最高阶（"
+                                    + perk.maxTier() + "/" + perk.maxTier() + "）。");
+                    player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.55f, 1.0f);
+                    return;
+                }
+                gp.grantPerk(perk);
+                game.syncPerkEffects(player, gp);
+                player.playSound(player.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.65f, 1.5f);
+                toast(player, NamedTextColor.GREEN,
+                        "Obtained " + TextNames.perk(perk, TextLang.EN) + " tier "
+                                + gp.getPerkTier(perk) + "/" + perk.maxTier() + ".",
+                        "已获得" + TextNames.perk(perk, lang) + "第 "
+                                + gp.getPerkTier(perk) + "/" + perk.maxTier() + " 阶。");
+                return;
+            }
             toast(player, NamedTextColor.YELLOW,
                     "Already owns perk: " + TextNames.perk(perk, TextLang.EN),
                     "已经拥有增益：" + TextNames.perk(perk, lang));
             player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.55f, 1.0f);
             return;
         }
+        if (!gp.hasPerkSlotFor(perk)) {
+            // The Quick Menu is free/admin, but it still enforces the same
+            // 3-perk cap: choose one of the currently owned perks to replace.
+            game.m4Runtime().openFreePerkReplacementMenu(player, gp, perk,
+                    () -> open(player, null));
+            return;
+        }
+        if (!gp.grantPerk(perk)) {
+            toast(player, NamedTextColor.YELLOW,
+                    "Could not obtain perk: " + TextNames.perk(perk, TextLang.EN),
+                    "无法获得增益：" + TextNames.perk(perk, lang));
+            player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.55f, 1.0f);
+            return;
+        }
         game.syncPerkEffects(player, gp);
         player.playSound(player.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.65f, 1.5f);
-        toast(player, NamedTextColor.GREEN,
-                "Obtained perk: " + TextNames.perk(perk, TextLang.EN),
-                "已获得增益：" + TextNames.perk(perk, lang));
+        if (perk.isTiered()) {
+            toast(player, NamedTextColor.GREEN,
+                    "Obtained " + TextNames.perk(perk, TextLang.EN) + " tier 1/"
+                            + perk.maxTier() + ".",
+                    "已获得" + TextNames.perk(perk, lang) + "第 1/" + perk.maxTier() + " 阶。");
+        } else {
+            toast(player, NamedTextColor.GREEN,
+                    "Obtained perk: " + TextNames.perk(perk, TextLang.EN),
+                    "已获得增益：" + TextNames.perk(perk, lang));
+        }
     }
 
     private void removePerk(final Player player, final GamePlayer gp, final PerkType perk) {
         final String lang = LocalizedText.lang(player);
-        final int oldTier = gp.getExtraHealthTier();
+        final int oldTier = gp.getPerkTier(perk);
         if (!gp.removePerk(perk)) {
             toast(player, NamedTextColor.YELLOW,
                     "Does not own perk: " + TextNames.perk(perk, TextLang.EN),
@@ -388,10 +432,11 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
         }
         game.syncPerkEffects(player, gp);
         player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 0.65f, 0.65f);
-        if (perk == PerkType.EXTRA_HEALTH) {
+        if (perk.isTiered()) {
             toast(player, NamedTextColor.YELLOW,
-                    "Removed perk: Extra Health (cleared " + oldTier + " tier(s)).",
-                    "已移除增益：额外生命（清空 " + oldTier + " 阶）");
+                    "Removed perk: " + TextNames.perk(perk, TextLang.EN)
+                            + " (cleared " + oldTier + " tier(s)).",
+                    "已移除增益：" + TextNames.perk(perk, lang) + "（清空 " + oldTier + " 阶）");
         } else {
             toast(player, NamedTextColor.YELLOW,
                     "Removed perk: " + TextNames.perk(perk, TextLang.EN),
@@ -409,8 +454,8 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
         game.syncPerkEffects(player, gp);
         player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 0.65f, 0.55f);
         toast(player, NamedTextColor.YELLOW,
-                "Cleared all perks (Extra Health reset to 0).",
-                "已清除全部增益（额外生命已清零）。");
+                "Cleared all perks (tiered perks reset to 0).",
+                "已清除全部增益（分阶增益已清零）。");
     }
 
     private void equipSkill(final Player player, final GamePlayer gp, final SkillType skill) {
@@ -482,7 +527,9 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
                                 "Free, instant, no Gold cost.",
                                 "免费、立即生效，不消耗金币。"), NamedTextColor.DARK_GRAY))));
         for (int i = 0; i < PerkType.values().length; i++) {
-            menu.setItem(PERKS_START + i, perkItem(gp, PerkType.values()[i], lang));
+            final GameSession current = game.currentSession();
+            menu.setItem(PERKS_START + i, perkItem(gp, PerkType.values()[i],
+                    current == null ? 1 : current.getEffectivePlayerCount(), lang));
         }
         menu.setItem(SKILLS_LABEL_SLOT, menuItem(Material.NETHER_STAR,
                 Component.text(TextLang.pick(lang, "Skills · Left-click to equip", "技能 · 左键装备"),
@@ -538,30 +585,40 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
                         "左键：关闭快速获取菜单。"), NamedTextColor.GRAY))));
     }
 
-    private static ItemStack perkItem(final GamePlayer gp, final PerkType perk, final String lang) {
+    private static ItemStack perkItem(final GamePlayer gp, final PerkType perk,
+                                      final int playerCount, final String lang) {
         final boolean zh = TextLang.isChinese(lang);
-        final int tier = perk == PerkType.EXTRA_HEALTH ? gp.getExtraHealthTier() : 0;
+        final int tier = gp.getPerkTier(perk);
         final boolean owned = gp.hasPerk(perk);
-        final boolean maxed = perk == PerkType.EXTRA_HEALTH && tier >= PerkType.MAX_EXTRA_HEALTH_TIER;
-        final String status = perk == PerkType.EXTRA_HEALTH
+        final boolean maxed = perk.isTiered() && tier >= perk.maxTier();
+        final String status = perk.isTiered()
                 ? (zh
-                        ? (owned ? "已拥有 · " + tier + "/" + PerkType.MAX_EXTRA_HEALTH_TIER + " 阶"
-                                : "未拥有 · 0/" + PerkType.MAX_EXTRA_HEALTH_TIER + " 阶")
-                        : (owned ? "Owned · " + tier + "/" + PerkType.MAX_EXTRA_HEALTH_TIER + " tiers"
-                                : "Not owned · 0/" + PerkType.MAX_EXTRA_HEALTH_TIER + " tiers"))
+                        ? (owned ? "已拥有 · " + tier + "/" + perk.maxTier() + " 阶"
+                                : "未拥有 · 0/" + perk.maxTier() + " 阶")
+                        : (owned ? "Owned · " + tier + "/" + perk.maxTier() + " tiers"
+                                : "Not owned · 0/" + perk.maxTier() + " tiers"))
                 : (zh ? (owned ? "已拥有" : "未拥有") : (owned ? "Owned" : "Not owned"));
         final NamedTextColor statusColor = owned ? NamedTextColor.GREEN : NamedTextColor.GRAY;
         final List<Component> lore = new ArrayList<>();
         lore.add(Component.text(TextLang.pick(lang, "Status: ", "状态："), NamedTextColor.GRAY)
                 .append(Component.text(status, statusColor)));
         lore.add(Component.text(TextNames.perkDescription(perk, lang), NamedTextColor.GRAY));
+        if (perk == PerkType.ULTIMATE) {
+            lore.add(Component.text(TextLang.isChinese(lang)
+                    ? "当前 " + UltimatePerkRules.playerCount(playerCount) + " 人：+"
+                            + UltimatePerkRules.bonusPercent(playerCount, tier) + "% 全局伤害"
+                    : UltimatePerkRules.playerCount(playerCount) + " player(s): +"
+                            + UltimatePerkRules.bonusPercent(playerCount, tier) + "% global damage",
+                    NamedTextColor.AQUA));
+        }
         lore.add(Component.empty());
-        if (perk == PerkType.EXTRA_HEALTH) {
+        if (perk.isTiered()) {
             lore.add(Component.text(TextLang.pick(lang, "Left-click: ", "左键："), NamedTextColor.GREEN)
                     .append(Component.text(zh
-                                    ? (maxed ? "已满阶（10/10）" : "获取 / +1 阶 → " + (tier + 1) + "/10")
-                                    : (maxed ? "Max tier (10/10)"
-                                            : "Obtain / +1 tier → " + (tier + 1) + "/10"),
+                                    ? (maxed ? "已满阶（" + perk.maxTier() + "/" + perk.maxTier() + "）"
+                                            : "获取 / +1 阶 → " + (tier + 1) + "/" + perk.maxTier())
+                                    : (maxed ? "Max tier (" + perk.maxTier() + "/" + perk.maxTier() + ")"
+                                            : "Obtain / +1 tier → " + (tier + 1) + "/" + perk.maxTier()),
                             maxed ? NamedTextColor.YELLOW : NamedTextColor.GREEN)));
             lore.add(Component.text(TextLang.pick(lang, "Right-click: ", "右键："), NamedTextColor.RED)
                     .append(Component.text(TextLang.pick(lang,
@@ -590,6 +647,7 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
             case QUICK_FIRE -> Material.REDSTONE;
             case QUICK_REVIVE -> Material.COOKIE;
             case EXTRA_HEALTH -> Material.GOLD_NUGGET;
+            case ULTIMATE -> Material.NETHER_STAR;
         };
     }
 

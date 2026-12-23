@@ -31,11 +31,13 @@ import java.util.UUID;
 
 /**
  * Perk Vending Machine (AA Bumper Cars, {@code perk_vending}): one machine
- * sells all five AA vending-machine perks through a 27-slot inventory menu
- * instead of one perk per machine. The five perk slots are Speed (500 G),
+ * sells all five original AA vending-machine perks plus the custom ULTIMATE
+ * PERK through a 27-slot inventory menu instead of one perk per machine.
+ * The six perk slots are Speed (500 G),
  * Frozen Bullets (1000 G), Quick Fire (1000 G), Fast Revive (500 G, id
- * {@code quick_revive}) and Extra Health (next tier of its ten-tier ladder,
- * 500 G up to 100000 G); prices are read from {@link PerkType}.
+ * {@code quick_revive}), Extra Health (next tier of its ten-tier ladder,
+ * 500 G up to 100000 G) and ULTIMATE (five tiers, priced and powered by the
+ * live non-quit participant count); prices are read from {@link PerkType}.
  *
  * <p>Purchases go through the same pure {@link GameSession#tryBuyPerk} path as
  * the single-perk {@link PerkMachine}, including the power gate (when the
@@ -55,7 +57,8 @@ public final class PerkVendingMachine implements MachineHandler {
             PerkType.FROZEN_BULLETS,
             PerkType.QUICK_FIRE,
             PerkType.QUICK_REVIVE,
-            PerkType.EXTRA_HEALTH
+            PerkType.EXTRA_HEALTH,
+            PerkType.ULTIMATE
     };
 
     record VendingMenu(ComponentDefinition definition, Inventory inventory) {
@@ -76,7 +79,7 @@ public final class PerkVendingMachine implements MachineHandler {
                 Component.text(TextLang.pick(lang, "Perk Vending Machine", "增益自动售货机"),
                         NamedTextColor.GOLD));
         final VendingMenu menu = new VendingMenu(definition, inventory);
-        updateVendingMenu(menu, gp, lang);
+        updateVendingMenu(menu, gp, session, lang);
         openMenus.put(player.getUniqueId(), menu);
         player.openInventory(inventory);
         player.playSound(player.getLocation(), Sound.BLOCK_CHEST_OPEN, 0.6f, 1.0f);
@@ -84,44 +87,54 @@ public final class PerkVendingMachine implements MachineHandler {
 
     // ------------------------------------------------------------------ menu
 
-    private void updateVendingMenu(final VendingMenu menu, final GamePlayer gp, final String lang) {
+    private void updateVendingMenu(final VendingMenu menu, final GamePlayer gp,
+                                    final GameSession session, final String lang) {
         final Inventory inv = menu.inventory();
         for (int i = 0; i < MENU_PERKS.length; i++) {
-            inv.setItem(FIRST_PERK_SLOT + i, perkItem(MENU_PERKS[i], gp, lang));
+            inv.setItem(FIRST_PERK_SLOT + i, perkItem(MENU_PERKS[i], gp, session, lang));
         }
         inv.setItem(INFO_SLOT, infoItem(menu.definition(), lang));
     }
 
-    private static ItemStack perkItem(final PerkType perk, final GamePlayer gp, final String lang) {
+    private static ItemStack perkItem(final PerkType perk, final GamePlayer gp,
+                                      final GameSession session, final String lang) {
+        if (perk == PerkType.ULTIMATE
+                && !session.getGameplayOptions().ultimatePerk()) {
+            return menuItem(Material.BARRIER,
+                    TextLang.pick(lang, "Ultimate Perk — Disabled", "终极增益 — 未启用"),
+                    List.of(
+                            Component.text(TextLang.pick(lang,
+                                    "The Ultimate Perk is disabled in the current game settings.",
+                                    "当前游戏设置未启用终极增益。"), NamedTextColor.RED),
+                            Component.text(TextLang.pick(lang,
+                                    "Switch to the Enhanced preset during preparation to enable it.",
+                                    "可在准备阶段切换为 Enhanced 预设启用。"),
+                                    NamedTextColor.GRAY)));
+        }
+        final int playerCount = session.getEffectivePlayerCount();
         final boolean zh = TextLang.isChinese(lang);
         final String perkName = TextNames.perk(perk, lang);
-        final int extraHealthTier = gp == null ? 0 : gp.getExtraHealthTier();
-        final boolean owned = perk != PerkType.EXTRA_HEALTH && gp != null && gp.hasPerk(perk);
-        final boolean extraHealthMaxed = perk == PerkType.EXTRA_HEALTH
-                && extraHealthTier >= PerkType.MAX_EXTRA_HEALTH_TIER;
-        final long price = perk == PerkType.EXTRA_HEALTH
-                ? perk.costForNextTier(extraHealthTier)
-                : perk.getBaseCost();
+        final int tier = gp == null ? 0 : gp.getPerkTier(perk);
+        final boolean owned = gp != null && gp.hasPerk(perk);
+        final boolean tiered = perk.isTiered();
+        final boolean maxed = tiered && tier >= perk.maxTier();
+        final boolean locked = perk == PerkType.ULTIMATE
+                && (gp == null || !gp.hasFullDiamondArmor());
+        final long price = perk.costForNextTier(tier, playerCount);
 
-        final Material material = switch (perk) {
-            case SPEED -> Material.SUGAR;
-            // 2026-12-22 user: original perk-item mapping.
-            case FROZEN_BULLETS -> Material.GHAST_TEAR;
-            case QUICK_FIRE -> Material.REDSTONE;
-            case QUICK_REVIVE -> Material.COOKIE;
-            case EXTRA_HEALTH -> Material.GOLD_NUGGET;
-        };
+        final Material material = displayedMaterial(perk, session);
+        final boolean atCap = gp != null && gp.getPerks().size() >= GamePlayer.MAX_PERKS;
         final String title;
-        if (owned) {
-            title = zh ? perkName + " — 已拥有" : perk.getDisplayName() + " — Owned";
-        } else if (extraHealthMaxed) {
+        if (maxed) {
             title = zh ? perkName + " — 已满级" : perk.getDisplayName() + " — MAX";
-        } else if (perk == PerkType.EXTRA_HEALTH) {
+        } else if (tiered) {
             title = zh
-                    ? perkName + " — 第 " + (extraHealthTier + 1) + "/"
-                            + PerkType.MAX_EXTRA_HEALTH_TIER + " 阶 — " + price + " 金币"
-                    : perk.getDisplayName() + " — Tier " + (extraHealthTier + 1) + "/"
-                            + PerkType.MAX_EXTRA_HEALTH_TIER + " — " + price + " G";
+                    ? perkName + " — 第 " + (tier + 1) + "/" + perk.maxTier()
+                            + " 阶 — " + price + " 金币"
+                    : perk.getDisplayName() + " — Tier " + (tier + 1) + "/"
+                            + perk.maxTier() + " — " + price + " G";
+        } else if (owned) {
+            title = zh ? perkName + " — 已拥有" : perk.getDisplayName() + " — Owned";
         } else {
             title = zh
                     ? perkName + " — " + price + " 金币"
@@ -130,23 +143,51 @@ public final class PerkVendingMachine implements MachineHandler {
 
         final List<Component> lore = new ArrayList<>();
         lore.add(Component.text(TextNames.perkDescription(perk, lang), NamedTextColor.GRAY));
-        if (perk == PerkType.EXTRA_HEALTH) {
+        if (perk == PerkType.ULTIMATE) {
+            final int currentBonus = UltimatePerkRules.bonusPercent(playerCount, tier);
+            final int nextBonus = UltimatePerkRules.bonusPercent(playerCount, Math.min(tier + 1, perk.maxTier()));
+            lore.add(Component.text(TextLang.isChinese(lang)
+                    ? "人数缩放：" + UltimatePerkRules.playerCount(playerCount) + " 人"
+                            + " · 当前 +" + currentBonus + "% 全局伤害"
+                    : "Party scaling: " + UltimatePerkRules.playerCount(playerCount) + " player(s)"
+                            + " · current +" + currentBonus + "% global damage",
+                    NamedTextColor.AQUA));
+            if (!maxed) {
+                lore.add(Component.text(TextLang.isChinese(lang)
+                        ? "下一阶：+" + nextBonus + "% 全局伤害"
+                        : "Next tier: +" + nextBonus + "% global damage",
+                        NamedTextColor.AQUA));
+            }
+        }
+        if (tiered) {
             lore.add(Component.text(zh
-                    ? "已拥有第 " + extraHealthTier + "/" + PerkType.MAX_EXTRA_HEALTH_TIER + " 阶"
-                    : "Tier " + extraHealthTier + "/" + PerkType.MAX_EXTRA_HEALTH_TIER + " owned",
+                    ? "已拥有第 " + tier + "/" + perk.maxTier() + " 阶"
+                    : "Tier " + tier + "/" + perk.maxTier() + " owned",
                     NamedTextColor.GRAY));
-            if (extraHealthMaxed) {
+            if (maxed) {
                 lore.add(Component.text(TextLang.pick(lang, "Maximum tier reached.",
                         "已达到最高阶。"), NamedTextColor.YELLOW));
+            } else if (locked) {
+                lore.add(Component.text(TextLang.pick(lang,
+                        "Locked — complete the 4/4 diamond armour set first.",
+                        "未解锁——需先集齐 4/4 钻石套。"), NamedTextColor.YELLOW));
+            } else if (atCap && !gp.hasPerk(perk)) {
+                lore.add(Component.text(TextLang.pick(lang,
+                        "Perk slots full (3/3) — click to choose a perk to replace.",
+                        "增益已满（3/3）——点击选择要替换的增益。"), NamedTextColor.YELLOW));
             } else {
                 lore.add(Component.text(zh
-                        ? "点击购买第 " + (extraHealthTier + 1) + " 阶（" + price + " 金币）。"
-                        : "Click to buy tier " + (extraHealthTier + 1) + " for " + price + " G.",
+                        ? "点击购买第 " + (tier + 1) + " 阶（" + price + " 金币）。"
+                        : "Click to buy tier " + (tier + 1) + " for " + price + " G.",
                         NamedTextColor.YELLOW));
             }
         } else if (owned) {
             lore.add(Component.text(TextLang.pick(lang, "Status: OWNED", "状态：已拥有"),
                     NamedTextColor.GREEN));
+        } else if (atCap) {
+            lore.add(Component.text(TextLang.pick(lang,
+                    "Perk slots full (3/3) — click to choose a perk to replace.",
+                    "增益已满（3/3）——点击选择要替换的增益。"), NamedTextColor.YELLOW));
         } else {
             lore.add(Component.text(zh
                     ? "点击购买（" + price + " 金币）。"
@@ -162,8 +203,8 @@ public final class PerkVendingMachine implements MachineHandler {
                 : TextLang.pick(lang, "No power required.", "无需电源。");
         return menuItem(Material.BOOK, TextLang.pick(lang, "Perk Vending Machine", "增益自动售货机"), List.of(
                 Component.text(TextLang.pick(lang,
-                        "All five AA Bumper Cars perks in one machine.",
-                        "一台机器提供 AA 碰碰车的全部五种增益。"), NamedTextColor.GRAY),
+                        "All five AA Bumper Cars perks plus the five-tier ULTIMATE PERK in one machine.",
+                        "一台机器提供 AA 碰碰车的五种增益与新增终极增益。"), NamedTextColor.GRAY),
                 Component.text((zh ? "速度 " : "Speed ") + PerkType.SPEED.getBaseCost()
                         + (zh ? " · 冰冻子弹 " : " · Frozen Bullets ") + PerkType.FROZEN_BULLETS.getBaseCost()
                         + (zh ? " · 快速射击 " : " · Quick Fire ") + PerkType.QUICK_FIRE.getBaseCost(),
@@ -171,11 +212,40 @@ public final class PerkVendingMachine implements MachineHandler {
                 Component.text((zh ? "快速复活 500 · 额外生命各阶 500–100000"
                         : PerkType.QUICK_REVIVE.getDisplayName()
                                 + " 500 · Extra Health tiers 500–100000"), NamedTextColor.GRAY),
+                Component.text(TextLang.pick(lang,
+                        "Hold at most 3 perks — a 4th purchase lets you choose which to replace.",
+                        "最多同时拥有 3 个增益——购买第 4 个时可选择要替换的增益。"),
+                        NamedTextColor.GRAY),
                 Component.text(powerLine, NamedTextColor.GRAY)));
     }
 
-    private static ItemStack menuItem(final Material material, final String name,
-                                      final List<Component> lore) {
+    static Material iconMaterial(final PerkType perk) {
+        return switch (perk) {
+            case SPEED -> Material.SUGAR;
+            // 2026-12-22 user: original perk-item mapping.
+            case FROZEN_BULLETS -> Material.GHAST_TEAR;
+            case QUICK_FIRE -> Material.REDSTONE;
+            case QUICK_REVIVE -> Material.COOKIE;
+            case EXTRA_HEALTH -> Material.GOLD_NUGGET;
+            case ULTIMATE -> Material.NETHER_STAR;
+        };
+    }
+
+    /**
+     * Vending display material under the session rules. The ULTIMATE slot is
+     * still visible in Official mode, but deliberately renders as a barrier
+     * (and purchase returns DISABLED).
+     */
+    static Material displayedMaterial(final PerkType perk, final GameSession session) {
+        if (perk == PerkType.ULTIMATE && (session == null
+                || !session.getGameplayOptions().ultimatePerk())) {
+            return Material.BARRIER;
+        }
+        return iconMaterial(perk);
+    }
+
+    static ItemStack menuItem(final Material material, final String name,
+                              final List<Component> lore) {
         final ItemStack item = new ItemStack(material);
         final ItemMeta meta = item.getItemMeta();
         if (meta != null) {
@@ -231,13 +301,15 @@ public final class PerkVendingMachine implements MachineHandler {
             player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.7f, 1.0f);
             return;
         }
-        buy(player, gp, session, MENU_PERKS[index]);
+        final boolean replacementOpened = buy(player, gp, session, MENU_PERKS[index], menu.definition());
         // Keep the menu open and refresh owned/tier status after every click.
-        updateVendingMenu(menu, gp, LocalizedText.lang(player));
+        if (!replacementOpened) {
+            updateVendingMenu(menu, gp, session, LocalizedText.lang(player));
+        }
     }
 
-    private void buy(final Player player, final GamePlayer gp, final GameSession session,
-                     final PerkType perk) {
+    private boolean buy(final Player player, final GamePlayer gp, final GameSession session,
+                        final PerkType perk, final ComponentDefinition definition) {
         final GameSession.PerkPurchaseResult result = session.tryBuyPerk(gp.getUuid(), perk);
         switch (result.outcome()) {
             case PURCHASED -> {
@@ -256,19 +328,32 @@ public final class PerkVendingMachine implements MachineHandler {
                     "{0} is already owned.", "你已拥有{0}。", TextNames.perk(perk, lang)),
                     NamedTextColor.YELLOW));
             case MAX_TIER -> M4Runtime.message(player, lang -> Component.text(TextLang.isChinese(lang)
-                    ? "额外生命已达到第 " + PerkType.MAX_EXTRA_HEALTH_TIER + " 阶。"
-                    : "Extra Health is already at tier " + PerkType.MAX_EXTRA_HEALTH_TIER + ".",
+                    ? TextNames.perk(perk, lang) + "已达到第 " + perk.maxTier() + " 阶。"
+                    : TextNames.perk(perk, lang) + " is already at tier " + perk.maxTier() + ".",
                     NamedTextColor.YELLOW));
+            case LOCKED -> M4Runtime.message(player, lang -> Component.text(TextLang.pick(lang,
+                    "ULTIMATE PERK is locked — complete the 4/4 diamond armour set first.",
+                    "终极增益尚未解锁——请先集齐 4/4 钻石套。"), NamedTextColor.RED));
+            case DISABLED -> M4Runtime.message(player, lang -> Component.text(TextLang.pick(lang,
+                    "The Ultimate Perk is disabled in the current game settings.",
+                    "当前游戏设置未启用终极增益。"), NamedTextColor.RED));
             case INSUFFICIENT_GOLD -> {
                 // 2026-12-20 screenshot ④: generic insufficient-gold line.
                 M4Runtime.message(player, lang -> Component.text(GameFeedbackText.notEnoughGold(lang),
                         NamedTextColor.RED));
                 player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.7f, 1.0f);
             }
+            case SLOTS_FULL -> {
+                // 2026-12-22 user: max 3 perks; buying a 4th opens a picker
+                // where the player chooses one owned perk to replace.
+                host.openPaidPerkReplacementMenu(player, gp, session, perk, definition, this);
+                return true;
+            }
             default -> M4Runtime.message(player, lang -> Component.text(TextLang.pick(lang,
                     "You cannot buy that perk now.",
                     "你现在无法购买该增益。"), NamedTextColor.RED));
         }
+        return false;
     }
 
     void onInventoryDrag(final InventoryDragEvent event) {

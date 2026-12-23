@@ -25,13 +25,19 @@ import java.util.UUID;
  * Hypixel-style AA regeneration (2026-12-19 newest feedback):
  *
  * <ul>
- *   <li>Every in-game player permanently carries <b>Regeneration I</b> and
- *       <b>Mining Fatigue V</b> (the original server's passive effects).</li>
+ *   <li>Every in-game player permanently carries <b>Mining Fatigue V</b>
+ *       (the original server's passive effect) plus the session difficulty's
+ *       Regeneration floor. Normal/RIP use <b>Regeneration I</b> in combat;
+ *       EZ uses <b>Regeneration II</b> in combat and also grants permanent
+ *       <b>Resistance I</b> (20% damage reduction, 2026-12-23 combined
+ *       feedback). EZ's <b>Regeneration III</b> out-of-combat tier matches the
+ *       other modes.</li>
  *   <li>Out-of-combat rule: after the player takes no damage for <b>3 s</b>
  *       (and is not burning/poisoned/withered), the Regeneration effect is
  *       upgraded to <b>Regeneration III</b> (amplifier 2) for fast natural
- *       healing; the next damage reverts it to Regeneration I and restarts the
- *       3 s timer. This replaces the old "1 HP every 4 s" manual heal.</li>
+     *       healing; the next damage reverts it to that mode's combat floor
+     *       (Normal/RIP I, EZ II) and restarts the 3 s timer. This replaces the
+     *       old "1 HP every 4 s" manual heal.</li>
  *   <li>Damage downgrades <b>immediately</b> in the damage event itself, not on
  *       the next 1 s sweep (user report 2026-12-19: "生命恢复有bug，被打一下不会
  *       立马降级成生命恢复1"). Downgrading also needs an explicit
@@ -46,10 +52,6 @@ import java.util.UUID;
  * </ul>
  */
 public final class HealthRegenManager implements Listener {
-    /** Regeneration I (permanent baseline). */
-    private static final int REGEN_BASE_AMPLIFIER = 0;
-    /** Regeneration III once out of combat (original "fast" out-of-combat heal). */
-    private static final int REGEN_FAST_AMPLIFIER = 2;
     /** Mining Fatigue V (amplifier 4). */
     private static final int MINING_FATIGUE_AMPLIFIER = 4;
     /** No damage for this long (and no fire/poison/wither) upgrades the regen level. */
@@ -140,9 +142,19 @@ public final class HealthRegenManager implements Listener {
                     player.getFireTicks() > 0,
                     player.hasPotionEffect(PotionEffectType.POISON),
                     player.hasPotionEffect(PotionEffectType.WITHER));
+            final int combatAmplifier = DifficultyRules.regenerationAmplifierAfterDamage(
+                    session.getDifficulty());
             setInfiniteEffect(player, PotionEffectType.REGENERATION,
-                    outOfCombat ? REGEN_FAST_AMPLIFIER : REGEN_BASE_AMPLIFIER);
+                    outOfCombat ? DifficultyRules.regenerationAmplifierOutOfCombat()
+                            : combatAmplifier);
             setInfiniteEffect(player, PotionEffectType.MINING_FATIGUE, MINING_FATIGUE_AMPLIFIER);
+            final int resistanceAmplifier = DifficultyRules.permanentResistanceAmplifier(
+                    session.getDifficulty());
+            if (resistanceAmplifier >= 0) {
+                setInfiniteEffect(player, PotionEffectType.RESISTANCE, resistanceAmplifier);
+            } else {
+                clearInfiniteEffect(player, PotionEffectType.RESISTANCE);
+            }
         }
         // Forget players who left / stopped being participants, so a rejoin
         // starts again from Regeneration I.
@@ -188,6 +200,14 @@ public final class HealthRegenManager implements Listener {
                 amplifier, false, false, false));
     }
 
+    /** Removes a hidden infinite effect when the current mode no longer grants it. */
+    private static void clearInfiniteEffect(final Player player, final PotionEffectType type) {
+        final PotionEffect current = player.getPotionEffect(type);
+        if (current != null && current.getDuration() == PotionEffect.INFINITE_DURATION) {
+            player.removePotionEffect(type);
+        }
+    }
+
     /**
      * Records real damage so the next 3 s are "in combat" (Regeneration I only)
      * and downgrades Regeneration right here, without waiting for the next sweep.
@@ -207,10 +227,15 @@ public final class HealthRegenManager implements Listener {
         if (player.isDead() || player.getGameMode() != GameMode.ADVENTURE) {
             return;
         }
-        // Immediate downgrade (the 3 s timer is restarted above). The actual
-        // replace must remove the stronger infinite effect first; see
+        // Immediate downgrade (the 3 s timer is restarted above). Normal/RIP
+        // drop to Regeneration I, EZ to Regeneration II (Resistance I stays).
+        // The replace must remove the stronger infinite effect first; see
         // setInfiniteEffect for why a plain addPotionEffect would be ignored.
-        setInfiniteEffect(player, PotionEffectType.REGENERATION, REGEN_BASE_AMPLIFIER);
+        final GameSession session = gameManager.currentSession();
+        if (session != null) {
+            setInfiniteEffect(player, PotionEffectType.REGENERATION,
+                    DifficultyRules.regenerationAmplifierAfterDamage(session.getDifficulty()));
+        }
     }
 
     /**

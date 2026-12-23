@@ -68,6 +68,39 @@ public final class ZombieAppearanceSelfTest {
                         && mini.leggings() == Material.IRON_LEGGINGS
                         && mini.boots() == Material.IRON_BOOTS,
                 "Mini Space Blaster keeps its baby body + 3/4 iron armour");
+        final ZombieAppearance spaceBlaster = ZombieAppearance.byId("space_blaster");
+        check(spaceBlaster != null && !spaceBlaster.baby()
+                        && spaceBlaster.helmetMaterial() == null
+                        && spaceBlaster.chestplate() == Material.LEATHER_CHESTPLATE
+                        && spaceBlaster.leggings() == Material.LEATHER_LEGGINGS
+                        && spaceBlaster.boots() == Material.LEATHER_BOOTS
+                        && spaceBlaster.leatherColor() == 0xF2F2F2,
+                "regular Space Blaster wears the 3/4 white leather set (not Mini's iron set)");
+        final ZombieAppearance daBomb = ZombieAppearance.byId("da_bomb");
+        check(daBomb != null && daBomb.baby()
+                        && daBomb.chestplate() == Material.LEATHER_CHESTPLATE
+                        && daBomb.leggings() == Material.LEATHER_LEGGINGS
+                        && daBomb.boots() == Material.LEATHER_BOOTS
+                        && daBomb.leatherColor() == 0x000000
+                        && !daBomb.rainbowArmor(),
+                "Da Bomb wears a 3/4 jet-black leather armour set");
+        final ZombieAppearance fireLord = ZombieAppearance.byId("fire_lord");
+        check(fireLord != null
+                        && fireLord.chestplate() == Material.LEATHER_CHESTPLATE
+                        && fireLord.leggings() == Material.LEATHER_LEGGINGS
+                        && fireLord.boots() == Material.LEATHER_BOOTS
+                        && fireLord.leatherColor() == 0xFF8C00
+                        && fireLord.enchantedGear(),
+                "Fire Lord wears 3/4 orange leather armour and uses the enchantment glint override");
+        // 2026-12-22 user: Rainbow Giant also needs a color-changing hat
+        // (rainbow leather helmet, dyed with the same DYE_AURORA tick).
+        final ZombieAppearance rainbowGiant = ZombieAppearance.byId("rainbow_giant");
+        check(rainbowGiant != null && rainbowGiant.rainbowArmor()
+                        && rainbowGiant.helmetMaterial() == Material.LEATHER_HELMET
+                        && rainbowGiant.chestplate() == Material.LEATHER_CHESTPLATE
+                        && rainbowGiant.leggings() == Material.LEATHER_LEGGINGS
+                        && rainbowGiant.boots() == Material.LEATHER_BOOTS,
+                "Rainbow Giant wears the full 4-piece rainbow leather set including a leather hat");
 
         System.out.println("ZOMBIE_APPEARANCE_SELFTEST_PASS=" + passed);
     }

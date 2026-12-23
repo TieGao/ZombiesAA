@@ -1,5 +1,6 @@
 package io.github.zombiesaa.weapon;
 
+import io.github.zombiesaa.compat.SoundCompat;
 import io.github.zombiesaa.game.ItemLore;
 import io.github.zombiesaa.i18n.TextLang;
 import io.github.zombiesaa.i18n.TextNames;
@@ -15,7 +16,6 @@ import io.papermc.paper.registry.tag.TagKey;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
-import net.kyori.adventure.key.Key;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
@@ -175,13 +175,13 @@ public final class WeaponItemFactory {
         if (type.isFirearm()) {
             // Silent "using item" state for hold-to-fire. Data is set after
             // setItemMeta so the ItemMeta round-trip cannot drop it.
-            item.setData(DataComponentTypes.CONSUMABLE,
-                    Consumable.consumable()
-                            .consumeSeconds(HOLD_USE_SECONDS)
-                            .animation(ItemUseAnimation.NONE)
-                            .sound(Key.key("minecraft", "intentionally_empty"))
-                            .hasConsumeParticles(false)
-                            .build());
+            final Consumable.Builder consumable = Consumable.consumable()
+                    .consumeSeconds(HOLD_USE_SECONDS)
+                    .animation(ItemUseAnimation.NONE)
+                    .hasConsumeParticles(false);
+            // 26.1.x–26.3 take an Adventure Key, 26.4+ take org.bukkit.Sound.
+            SoundCompat.applySilentConsumeSound(consumable);
+            item.setData(DataComponentTypes.CONSUMABLE, consumable.build());
             item.setData(DataComponentTypes.USE_EFFECTS,
                     UseEffects.useEffects()
                             .speedMultiplier(1.0f)
@@ -199,8 +199,12 @@ public final class WeaponItemFactory {
 
     /**
      * Shield-style {@code minecraft:blocks_attacks} component for the Knife
-     * (the iron-sword melee weapon), user 2026-12-21 19:4x: hold right-click to
-     * block, taking <b>50 % less damage</b>.
+     * (the iron-sword melee weapon): hold right-click to block. The component
+     * itself always contributes a 50% blocking modifier. How that combines with
+     * the plugin's armor layer is selected per session in {@code GameManager}:
+     * Official applies armor to the post-block remainder (true 50% block),
+     * while Enhanced intentionally keeps the previous full-pre-block armor
+     * calculation (stacking to effective immunity at high armor).
      *
      * <p>The single damage reduction uses the shield's 90-degree horizontal
      * blocking angle with {@code base = 0.0} and {@code factor = 0.5}. Vanilla
@@ -217,7 +221,11 @@ public final class WeaponItemFactory {
     public static BlocksAttacks swordBlockComponent() {
         final BlocksAttacks.Builder builder = BlocksAttacks.blocksAttacks()
                 .blockDelaySeconds(0.0f)
-                .disableCooldownScale(1.0f)
+                // 2026-12-23 combined feedback: an axe must disable the Knife's
+                // block for 1.5 s in every mode, not the vanilla shield's 5 s.
+                // BlocksAttacks applies the scale to the damage type's 5 s
+                // disable duration (1.5 / 5 = 0.3).
+                .disableCooldownScale(KNIFE_AXE_DISABLE_COOLDOWN_SCALE)
                 .addDamageReduction(DamageReduction.damageReduction()
                         .horizontalBlockingAngle(90.0f)
                         .base(0.0f)
@@ -227,9 +235,9 @@ public final class WeaponItemFactory {
                         .threshold(3.0f)
                         .base(1.0f)
                         .factor(1.0f)
-                        .build())
-                .blockSound(Key.key("minecraft", "item.shield.block"))
-                .disableSound(Key.key("minecraft", "item.shield.break"));
+                        .build());
+        // 26.1.x–26.3 take Adventure Keys, 26.4+ take org.bukkit.Sound values.
+        SoundCompat.applyShieldSounds(builder);
         final TagKey<DamageType> bypassedTag =
                 TagKey.create(RegistryKey.DAMAGE_TYPE, "minecraft:bypasses_shield");
         if (Registry.DAMAGE_TYPE.hasTag(bypassedTag)) {
@@ -240,6 +248,14 @@ public final class WeaponItemFactory {
 
     /** Long enough that vanilla never reaches consumption during a session. */
     public static final float HOLD_USE_SECONDS = 86_400.0f;
+
+    /** Vanilla shield axe-disable duration in seconds. */
+    public static final float SHIELD_AXE_DISABLE_SECONDS = 5.0f;
+    /** Combined feedback: Knife block is disabled for 1.5 s in every mode. */
+    public static final float KNIFE_AXE_DISABLE_SECONDS = 1.5f;
+    /** {@code blocks_attacks.disable_cooldown_scale} = 1.5 / 5.0 = 0.3. */
+    public static final float KNIFE_AXE_DISABLE_COOLDOWN_SCALE =
+            KNIFE_AXE_DISABLE_SECONDS / SHIELD_AXE_DISABLE_SECONDS;
 
     /** Returns the tagged weapon type of an item, or {@code null} for non-weapons. */
     public WeaponType weaponOf(final ItemStack item) {

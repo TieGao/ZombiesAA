@@ -19,7 +19,15 @@ import java.util.List;
  *       deliberately stays at radius 0 (button only).</li>
  *   <li>{@link #extraTriggers()} — additional exact trigger blocks that route
  *       to the same component, e.g. both halves of the Lucky Chest's double
- *       chest. They never create a second display.</li>
+ *       chest. They never create a second display. They also take part in the
+ *       display-centroid calculation, so floating shops use the separate
+ *       {@link #interactionCells()} field instead.</li>
+ *   <li>{@link #interactionCells()} — optional explicit aim cells for floating
+ *       shops. A non-empty list switches that component from block/radius
+ *       lookup to a look-ray intersection with exactly these unit cells
+ *       (2026-12-23: the two air cells above the quartz stair). {@code radius}
+ *       must be zero for such a component, and the cells do not change the
+ *       hologram/display centroid.</li>
  *   <li>{@link #weaponId()} — the base firearm sold by a {@code weapon_shop}
  *       (empty for every other type).</li>
  *   <li>{@link #uses()} — per-session uses for a {@code lucky_chest};
@@ -30,7 +38,18 @@ import java.util.List;
 public record ComponentDefinition(String id, ComponentType type, String name, BlockPos trigger,
                                   String perkId, String weaponId, long cost, int uses,
                                   double radius, List<BlockPos> extraTriggers,
+                                  List<BlockPos> interactionCells,
                                   boolean requiresPower, boolean confirmed, String note) {
+    /** Backwards-compatible constructor for components without explicit aim cells. */
+    public ComponentDefinition(final String id, final ComponentType type, final String name,
+                               final BlockPos trigger, final String perkId, final String weaponId,
+                               final long cost, final int uses, final double radius,
+                               final List<BlockPos> extraTriggers, final boolean requiresPower,
+                               final boolean confirmed, final String note) {
+        this(id, type, name, trigger, perkId, weaponId, cost, uses, radius, extraTriggers,
+                List.of(), requiresPower, confirmed, note);
+    }
+
     public ComponentDefinition {
         if (id == null || id.isBlank()) {
             throw new IllegalArgumentException("component id must not be blank");
@@ -63,6 +82,23 @@ public record ComponentDefinition(String id, ComponentType type, String name, Bl
                 }
             }
             extraTriggers = List.copyOf(extraTriggers);
+        }
+        if (interactionCells == null) {
+            interactionCells = List.of();
+        } else {
+            final java.util.LinkedHashSet<BlockPos> unique = new java.util.LinkedHashSet<>();
+            for (final BlockPos cell : interactionCells) {
+                if (cell == null) {
+                    throw new IllegalArgumentException("component interaction cell must not be null");
+                }
+                if (!unique.add(cell)) {
+                    throw new IllegalArgumentException("duplicate component interaction cell " + cell);
+                }
+            }
+            interactionCells = List.copyOf(unique);
+        }
+        if (!interactionCells.isEmpty() && radius != 0.0) {
+            throw new IllegalArgumentException("component interaction-cells require radius 0");
         }
     }
 

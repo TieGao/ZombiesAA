@@ -1,5 +1,7 @@
 package io.github.zombiesaa.selftest.runtime;
 
+import io.github.zombiesaa.compat.CubeMobCompat;
+import io.github.zombiesaa.compat.SoundCompat;
 import io.github.zombiesaa.game.*;
 import io.github.zombiesaa.map.BlockPos;
 import io.github.zombiesaa.map.ComponentDefinition;
@@ -13,6 +15,8 @@ import io.github.zombiesaa.map.WindowDefinition;
 import io.github.zombiesaa.components.ComponentHologramText;
 import io.github.zombiesaa.components.ComponentType;
 import io.github.zombiesaa.components.PowerUpDisplayRules;
+import io.github.zombiesaa.components.PowerUpWindowRules;
+import io.github.zombiesaa.components.ReviveHologramRules;
 import io.github.zombiesaa.components.ReviveService;
 import io.github.zombiesaa.weapon.WeaponItemFactory;
 import io.github.zombiesaa.weapon.WeaponCombat;
@@ -24,12 +28,14 @@ import io.github.zombiesaa.zombie.CubeGroundMovement;
 import io.github.zombiesaa.zombie.CubeGroundRules;
 import io.github.zombiesaa.zombie.DamageReductionRules;
 import io.github.zombiesaa.zombie.ElderGuardianWarningSequence;
+import io.github.zombiesaa.zombie.ZombieCollisionTeams;
 import io.github.zombiesaa.zombie.GiantWarningSequence;
 import io.github.zombiesaa.zombie.HiddenNameTagTeams;
 import io.github.zombiesaa.zombie.InstaKillRules;
 import io.github.zombiesaa.zombie.UfoDropRules;
 import io.github.zombiesaa.zombie.UfoOpeningAnimation;
 import io.github.zombiesaa.zombie.UfoVisualRules;
+import io.github.zombiesaa.zombie.VanillaMobVariants;
 import io.github.zombiesaa.zombie.ZombieAppearance;
 import io.github.zombiesaa.zombie.ZombieHead;
 import io.github.zombiesaa.zombie.ZombieKind;
@@ -43,6 +49,7 @@ import io.papermc.paper.datacomponent.item.consumable.ItemUseAnimation;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import net.kyori.adventure.title.Title;
 import org.bukkit.Bukkit;
 import org.bukkit.FluidCollisionMode;
@@ -54,7 +61,6 @@ import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.block.Block;
 import org.bukkit.block.data.BlockData;
-import org.bukkit.entity.AbstractCubeMob;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.LivingEntity;
@@ -349,6 +355,43 @@ public final class RuntimeSelfTest {
         for (final WindowDefinition window : map.windows()) {
             check(lines, counts, "window." + window.id() + ".trigger_not_in_blocks",
                     !window.blocks().contains(window.trigger()), "trigger=" + window.trigger());
+            final BlockPos triggerPos = window.trigger();
+            final Material triggerMaterial = world.getBlockAt(
+                    triggerPos.x(), triggerPos.y(), triggerPos.z()).getType();
+            check(lines, counts, "window." + window.id() + ".trigger_is_repair_carpet",
+                    triggerMaterial == Material.LIGHT_GRAY_CARPET,
+                    "trigger=" + triggerPos + " block=" + triggerMaterial);
+            final java.util.Optional<PowerUpWindowRules.Relocation> triggerRelocation =
+                    PowerUpWindowRules.findRelocation(triggerPos.centerX(), triggerPos.y() + 0.6,
+                            triggerPos.centerZ(), map.windows());
+            final boolean triggerRelocationOk = triggerRelocation.isPresent()
+                    && window.id().equals(triggerRelocation.get().windowId())
+                    && Math.abs(triggerRelocation.get().x() - triggerPos.centerX()) < 1e-9
+                    && Math.abs(triggerRelocation.get().y() - (triggerPos.y() + 0.5)) < 1e-9
+                    && Math.abs(triggerRelocation.get().z() - triggerPos.centerZ()) < 1e-9;
+            check(lines, counts, "powerup.window." + window.id() + ".relocation_targets_carpet",
+                    triggerRelocationOk, "relocation=" + triggerRelocation);
+            double minBoardX = Double.POSITIVE_INFINITY;
+            double maxBoardX = Double.NEGATIVE_INFINITY;
+            double minBoardY = Double.POSITIVE_INFINITY;
+            double minBoardZ = Double.POSITIVE_INFINITY;
+            double maxBoardZ = Double.NEGATIVE_INFINITY;
+            for (final BlockPos board : window.blocks()) {
+                minBoardX = Math.min(minBoardX, board.x());
+                maxBoardX = Math.max(maxBoardX, board.x() + 1.0);
+                minBoardY = Math.min(minBoardY, board.y());
+                minBoardZ = Math.min(minBoardZ, board.z());
+                maxBoardZ = Math.max(maxBoardZ, board.z() + 1.0);
+            }
+            final double openingCenterX = (minBoardX + maxBoardX) / 2.0;
+            final double openingCenterZ = (minBoardZ + maxBoardZ) / 2.0;
+            final java.util.Optional<PowerUpWindowRules.Relocation> openingRelocation =
+                    PowerUpWindowRules.findRelocation(openingCenterX, minBoardY + 0.5,
+                            openingCenterZ, map.windows());
+            check(lines, counts, "powerup.window." + window.id() + ".opening_center_relocates",
+                    openingRelocation.isPresent() && window.id().equals(openingRelocation.get().windowId()),
+                    "openingCenter=(" + openingCenterX + "," + (minBoardY + 0.5) + "," + openingCenterZ
+                            + ") relocation=" + openingRelocation);
             // 2026-12-19 20:0x: zombies could not break the other windows' bottom
             // board row when it was modelled as a decorative sill. Every normal
             // window is back to 6 breakable boards (no sill); only the player-
@@ -547,17 +590,77 @@ public final class RuntimeSelfTest {
             swordFactor = reduction.factor();
             swordAngle = reduction.horizontalBlockingAngle();
             swordBlockOk = Math.abs(swordBase) < 1.0e-6f && Math.abs(swordFactor - 0.5f) < 1.0e-6f
-                    && Math.abs(swordAngle - 90.0f) < 1.0e-6f;
+                    && Math.abs(swordAngle - 90.0f) < 1.0e-6f
+                    && Math.abs(swordBlock.disableCooldownScale() - 0.3f) < 1.0e-6f;
         }
         check(lines, counts, "item.knife.sword_block", swordBlockOk,
                 "blocks_attacks=" + (swordBlock != null)
                         + " reductions=" + (swordBlock == null ? 0 : swordBlock.damageReductions().size())
                         + " base=" + swordBase + " factor=" + swordFactor + " angle=" + swordAngle
-                        + " (blocked=clamp(base+factor*damage,0,damage) => 50%)");
+                        + " disableScale=" + (swordBlock == null ? Float.NaN
+                                : swordBlock.disableCooldownScale())
+                        + " (blocked=clamp(base+factor*damage,0,damage) => 50%; axe disable 1.5 s)");
         final boolean swordOnly = !weapons.create(WeaponType.PISTOL).hasData(DataComponentTypes.BLOCKS_ATTACKS)
                 && !weapons.create(WeaponType.PUNCHER).hasData(DataComponentTypes.BLOCKS_ATTACKS);
         check(lines, counts, "item.sword_block.only_knife", swordOnly,
                 "pistol/puncher have BLOCKS_ATTACKS=false");
+        // Preparation-phase Guide + role tags must construct on the real Paper
+        // item stack implementation (not just compile in the pure test suite).
+        final ItemStack guideBook = io.github.zombiesaa.hud.HotbarPlaceholders.guide("zh");
+        final boolean guideMetaOk = guideBook.getType() == Material.WRITTEN_BOOK
+                && guideBook.getItemMeta() instanceof org.bukkit.inventory.meta.BookMeta bookMeta
+                && bookMeta.pages().size() == 2
+                && bookMeta.title() != null
+                && io.github.zombiesaa.hud.HotbarPlaceholders.tagOf(guideBook)
+                        == io.github.zombiesaa.hud.HotbarPlaceholders.Tag.GUIDE;
+        check(lines, counts, "item.pregame.guide_book", guideMetaOk,
+                "type=" + guideBook.getType() + " tag="
+                        + io.github.zombiesaa.hud.HotbarPlaceholders.tagOf(guideBook));
+        // Sound API bridge: the silent equip sound must survive the real
+        // ItemMeta/DataComponent round-trip on both API families. 26.1.x–26.3
+        // use Sound.INTENTIONALLY_EMPTY with Adventure-Key data-component
+        // fields; 26.4+ use an inlined Sound.create(Key, 0.0f) Sound object.
+        final ItemStack silentEquip = new ItemStack(Material.LEATHER_HELMET);
+        final ItemMeta silentEquipMeta = silentEquip.getItemMeta();
+        boolean silentEquipOk = false;
+        String silentEquipDetail = "meta=null";
+        if (silentEquipMeta != null) {
+            // hasEquippable() is only true for an explicitly set component;
+            // getEquippable() on fresh armour returns the default helmet
+            // component, which becomes explicit via setEquippable below.
+            final org.bukkit.inventory.meta.components.EquippableComponent equippable =
+                    silentEquipMeta.getEquippable();
+            SoundCompat.muteEquipSound(equippable);
+            silentEquipMeta.setEquippable(equippable);
+            silentEquip.setItemMeta(silentEquipMeta);
+            final ItemMeta readBack = silentEquip.getItemMeta();
+            final org.bukkit.Sound readSound = readBack == null || !readBack.hasEquippable()
+                    ? null : readBack.getEquippable().getEquipSound();
+            silentEquipOk = readSound != null
+                    && readSound.key().equals(SoundCompat.silentSound().key());
+            silentEquipDetail = "sound=" + (readSound == null ? "null" : readSound.key().asString())
+                    + " expected=" + SoundCompat.silentSound().key().asString()
+                    + " keyFields=" + SoundCompat.usesKeySoundFields();
+        }
+        check(lines, counts, "compat.equip_sound_mute", silentEquipOk, silentEquipDetail);
+        final ItemStack returnBed = io.github.zombiesaa.hud.HotbarPlaceholders.lobbyBed("zh");
+        check(lines, counts, "item.pregame.return_bed",
+                returnBed.getType() == Material.RED_BED
+                        && io.github.zombiesaa.hud.HotbarPlaceholders.tagOf(returnBed)
+                                == io.github.zombiesaa.hud.HotbarPlaceholders.Tag.BED,
+                "type=" + returnBed.getType() + " tag="
+                        + io.github.zombiesaa.hud.HotbarPlaceholders.tagOf(returnBed));
+        final ItemStack gunPlaceholder = io.github.zombiesaa.hud.HotbarPlaceholders.gunSlot(2, "zh");
+        final ItemStack skillPlaceholder = io.github.zombiesaa.hud.HotbarPlaceholders.skillSlot("zh");
+        final ItemStack perkPlaceholder = io.github.zombiesaa.hud.HotbarPlaceholders.perkSlot(1, "zh");
+        check(lines, counts, "item.hotbar.role_tags",
+                io.github.zombiesaa.hud.HotbarPlaceholders.tagOf(gunPlaceholder)
+                        == io.github.zombiesaa.hud.HotbarPlaceholders.Tag.GUN
+                        && io.github.zombiesaa.hud.HotbarPlaceholders.tagOf(skillPlaceholder)
+                                == io.github.zombiesaa.hud.HotbarPlaceholders.Tag.SKILL
+                        && io.github.zombiesaa.hud.HotbarPlaceholders.tagOf(perkPlaceholder)
+                                == io.github.zombiesaa.hud.HotbarPlaceholders.Tag.PERK,
+                "gun/skill/perk placeholder role tags present");
         // Explicit family→material lock so a future refactor cannot silently
         // revert the user's visual corrections (especially Gold Digger, which
         // was a golden hoe placeholder until 2026-12-18 23:41).
@@ -827,7 +930,8 @@ public final class RuntimeSelfTest {
             try {
                 world.getChunkAt(megaProbeLoc);
                 final ZombieAppearance mSkin = ZombieAppearance.of(megaKind);
-                final Entity created = world.spawnEntity(megaProbeLoc, mSkin.entityType());
+                final Entity created = VanillaMobVariants.spawnUnrandomized(
+                        world, megaProbeLoc, mSkin.entityType());
                 if (!(created instanceof LivingEntity living)) {
                     created.remove();
                     megaOk = false;
@@ -853,18 +957,20 @@ public final class RuntimeSelfTest {
                 if (megaKind == ZombieKind.MEGA_MAGMA && armor != null) {
                     armor.setBaseValue(expectedMegaArmor);
                 }
-                final boolean sizeOk = living instanceof AbstractCubeMob cube
-                        && cube.getSize() == CubeSplitRules.apiSize(23)
-                        && CubeSplitRules.nbtSize(cube.getSize()) == 23;
+                final int megaApiSize = CubeMobCompat.isCube(living)
+                        ? CubeMobCompat.getApiSize(living) : -1;
+                final boolean sizeOk = megaApiSize >= 0
+                        && megaApiSize == CubeSplitRules.apiSize(23)
+                        && CubeSplitRules.nbtSize(megaApiSize) == 23;
                 final boolean hpOk = Math.abs(living.getHealth() - 900.0) < 0.01;
                 final boolean armorOk = megaKind != ZombieKind.MEGA_MAGMA
                         || (armor != null && Math.abs(armor.getValue() - expectedMegaArmor) < 0.01);
                 if (!(sizeOk && hpOk && armorOk)) {
                     megaOk = false;
                     megaProblems.append(megaKind.id())
-                            .append("(apiSize=").append(living instanceof AbstractCubeMob c2 ? c2.getSize() : -1)
-                            .append(",nbtSize=").append(living instanceof AbstractCubeMob c2
-                                    ? CubeSplitRules.nbtSize(c2.getSize()) : -1)
+                            .append("(apiSize=").append(megaApiSize)
+                            .append(",nbtSize=").append(megaApiSize >= 0
+                                    ? CubeSplitRules.nbtSize(megaApiSize) : -1)
                             .append(",hp=").append(living.getHealth())
                             .append(",armor=").append(armor == null ? "null" : armor.getValue()).append(") ");
                 }
@@ -893,28 +999,28 @@ public final class RuntimeSelfTest {
             LivingEntity sizeProbe = null;
             try {
                 world.getChunkAt(sizeProbeLoc);
-                final Entity created = world.spawnEntity(sizeProbeLoc,
+                final Entity created = VanillaMobVariants.spawnUnrandomized(world, sizeProbeLoc,
                         ZombieAppearance.of(cubeKind).entityType());
-                if (!(created instanceof LivingEntity living) || !(living instanceof AbstractCubeMob cube)) {
+                if (!(created instanceof LivingEntity living) || !CubeMobCompat.isCube(living)) {
                     created.remove();
                     sizeMappingOk = false;
                     sizeProblems.append(cubeKind.id()).append(":not_cube ");
                     continue;
                 }
                 sizeProbe = living;
-                cube.setSize(CubeSplitRules.apiSize(0));
-                final int terminalApiSize = cube.getSize();
+                CubeMobCompat.setApiSize(living, CubeSplitRules.apiSize(0));
+                final int terminalApiSize = CubeMobCompat.getApiSize(living);
                 final int terminalNbtSize = CubeSplitRules.nbtSize(terminalApiSize);
                 final boolean terminalOk = terminalApiSize == CubeSplitRules.MIN_API_SIZE
                         && terminalNbtSize == CubeSplitRules.TERMINAL_SIZE
                         && CubeSplitRules.nextSplitSize(terminalNbtSize) == -1
                         && !CubeSplitRules.splits(terminalNbtSize);
-                cube.setSize(CubeSplitRules.apiSize(CubeSplitRules.KING_SIZE));
-                final int kingApiSize = cube.getSize();
+                CubeMobCompat.setApiSize(living, CubeSplitRules.apiSize(CubeSplitRules.KING_SIZE));
+                final int kingApiSize = CubeMobCompat.getApiSize(living);
                 final boolean kingOk = kingApiSize == 24
                         && CubeSplitRules.nbtSize(kingApiSize) == CubeSplitRules.KING_SIZE;
-                cube.setSize(0);
-                final int clampedApiSize = cube.getSize();
+                CubeMobCompat.setApiSize(living, 0);
+                final int clampedApiSize = CubeMobCompat.getApiSize(living);
                 final boolean clampOk = clampedApiSize == CubeSplitRules.MIN_API_SIZE;
                 if (!(terminalOk && kingOk && clampOk)) {
                     sizeMappingOk = false;
@@ -961,8 +1067,8 @@ public final class RuntimeSelfTest {
         LivingEntity refZombie = null;
         try {
             world.getChunkAt(groundProbeLoc);
-            final Entity created = world.spawnEntity(groundProbeLoc.clone().add(0.0, 0.0, 2.0),
-                    EntityType.ZOMBIE);
+            final Entity created = VanillaMobVariants.spawnUnrandomized(world,
+                    groundProbeLoc.clone().add(0.0, 0.0, 2.0), EntityType.ZOMBIE);
             if (created instanceof LivingEntity livingZombie) {
                 refZombie = livingZombie;
                 final AttributeInstance zs = livingZombie.getAttribute(Attribute.STEP_HEIGHT);
@@ -993,8 +1099,9 @@ public final class RuntimeSelfTest {
             LivingEntity probe = null;
             try {
                 world.getChunkAt(groundProbeLoc);
-                final Entity created = world.spawnEntity(groundProbeLoc, ZombieAppearance.of(cubeKind).entityType());
-                if (!(created instanceof LivingEntity living) || !(living instanceof AbstractCubeMob cube)
+                final Entity created = VanillaMobVariants.spawnUnrandomized(world, groundProbeLoc,
+                        ZombieAppearance.of(cubeKind).entityType());
+                if (!(created instanceof LivingEntity living) || !CubeMobCompat.isCube(living)
                         || !(living instanceof org.bukkit.entity.Mob mob)) {
                     created.remove();
                     groundOk = false;
@@ -1002,7 +1109,7 @@ public final class RuntimeSelfTest {
                     continue;
                 }
                 probe = living;
-                cube.setSize(CubeSplitRules.apiSize(0));
+                CubeMobCompat.setApiSize(living, CubeSplitRules.apiSize(0));
                 final CubeGroundMovement.Result installed = CubeGroundMovement.install(living);
                 final AttributeInstance step = living.getAttribute(Attribute.STEP_HEIGHT);
                 final boolean stepOk = step != null
@@ -1224,7 +1331,7 @@ public final class RuntimeSelfTest {
                 && ZombieKind.WORM_ZOMBIE.movementSpeed() == 0.36
                 && ZombieKind.EARTHWORM.movementSpeed() == 0.465
                 && ZombieKind.PIG_ZOMBIE.attackDamage() == 5.0
-                && ZombieKind.THE_OLD_ONE.attackDamage() == 3.0
+                && ZombieKind.THE_OLD_ONE.attackDamage() == 9.0
                 && ZombieKind.BLAZE.attackDamage() == 6.0
                 && ZombieKind.GIANT.attackDamage() == 50.0
                 && Math.abs(ZombieRoundStats.effectiveAttackDamage(ZombieKind.GIANT) - 18.0) < 1e-9
@@ -1238,7 +1345,8 @@ public final class RuntimeSelfTest {
         check(lines, counts, "xalign.stats", xalignStatsOk,
                 "EyeHunter 100/130, Pig 30, Worm 100/130, Sentinel 40/120, Clown 115, Ghast 170/210, "
                 + "Golem 400@R68/400@R78 (W-aware R41 W1 150/W2 200, R47/R52 W3 200), OldOne 650/900, Wolf 250, DaBomb 100, WorldEnder 500; "
-                        + "speed 0.38/0.36/0.465; attack 5/3/6; Giant 50 base -> 18 effective (Weakness 8)");
+                        + "speed 0.38/0.36/0.465; attack Pig 5 / Old One 9 (x3) / Blaze 6; "
+                        + "Giant 50 base -> 18 effective (Weakness 8)");
 
         // 2026-12-20 10:42 task-40: critical hit = 1.5x base damage that
         // ignores armor (the full 1.5x lands) + 1.5x gold. Pure assertions only
@@ -1264,7 +1372,7 @@ public final class RuntimeSelfTest {
         Zombie spawned = null;
         try {
             world.getChunkAt(location);
-            final Entity created = world.spawnEntity(location, EntityType.ZOMBIE);
+            final Entity created = VanillaMobVariants.spawnUnrandomized(world, location, EntityType.ZOMBIE);
             check(lines, counts, "zombie.spawn_entity", created instanceof Zombie,
                     "created=" + (created == null ? "null" : created.getType()));
             if (created instanceof Zombie zombie) {
@@ -1328,7 +1436,8 @@ public final class RuntimeSelfTest {
         LivingEntity bypassProbe = null;
         try {
             world.getChunkAt(location);
-            final Entity probeEntity = world.spawnEntity(location, EntityType.ZOMBIE);
+            final Entity probeEntity = VanillaMobVariants.spawnUnrandomized(
+                    world, location, EntityType.ZOMBIE);
             if (probeEntity instanceof LivingEntity probe) {
                 bypassProbe = probe;
                 probe.setNoDamageTicks(0);
@@ -1379,6 +1488,8 @@ public final class RuntimeSelfTest {
         // Paper 26.2 (slime, magma cube, ghast, squid, iron golem and giant
         // included). Every probe entity is removed immediately afterwards.
         int spawnedKinds = 0;
+        boolean giantTeamOk = true;
+        boolean slimeTeamOk = true;
         final StringBuilder spawnProblems = new StringBuilder();
         for (final ZombieKind kind : ZombieKind.values()) {
             final ZombieAppearance skin = ZombieAppearance.of(kind);
@@ -1394,7 +1505,7 @@ public final class RuntimeSelfTest {
                 final Location probeLoc = skin.slimeSize() >= 8
                         ? new Location(world, 0.5, 95.0, 12.5) : location;
                 world.getChunkAt(probeLoc);
-                final Entity created = world.spawnEntity(probeLoc, skin.entityType());
+                final Entity created = VanillaMobVariants.spawnUnrandomized(world, probeLoc, skin.entityType());
                 if (!(created instanceof LivingEntity living)) {
                     created.remove();
                     spawnProblems.append(kind.id()).append(":not_living ");
@@ -1402,6 +1513,11 @@ public final class RuntimeSelfTest {
                 }
                 probe = living;
                 skin.applyBody(living);
+                // Production spawn order: apply appearance, then sanitize.
+                // Running the real sanitizer here makes the runtime selftest
+                // catch Paper API incompatibilities (e.g. 26.2's unsupported
+                // CraftZombie#setVillager) instead of only spawning raw bodies.
+                VanillaMobVariants.sanitize(living);
                 if (living instanceof Squid squid) {
                     squid.setGravity(false);
                 }
@@ -1446,13 +1562,52 @@ public final class RuntimeSelfTest {
                             && sm.getPlayerProfile().getProperties().stream().anyMatch(pr ->
                             "textures".equals(pr.getName()) && skin.head().textureValue().equals(pr.getValue()));
                 }
+                if (ZombieCollisionTeams.usesGiantTeam(kind)
+                        || ZombieCollisionTeams.usesSlimeTeam(kind)) {
+                    // 2026-12-23: split teams. Cubes are alone in aa_slime with
+                    // FOR_OTHER_TEAMS (MC-87984 => same-team-only collisions);
+                    // Giants are alone in aa_giant with the default ALWAYS rule.
+                    // No noPhysics/gravity-removal trick is used by either.
+                    ZombieCollisionTeams.join(living, kind);
+                    final org.bukkit.scoreboard.Scoreboard board =
+                            Bukkit.getScoreboardManager().getMainScoreboard();
+                    final String entry = living.getScoreboardEntryName();
+                    final Team collisionTeam = board.getEntryTeam(entry);
+                    final Team slimeTeam = board.getTeam(ZombieCollisionTeams.SLIME_TEAM_NAME);
+                    final Team giantTeam = board.getTeam(ZombieCollisionTeams.GIANT_TEAM_NAME);
+                    if (ZombieCollisionTeams.usesGiantTeam(kind)) {
+                        giantTeamOk &= collisionTeam != null
+                                && ZombieCollisionTeams.GIANT_TEAM_NAME.equals(collisionTeam.getName())
+                                && giantTeam != null
+                                && ZombieCollisionTeams.GIANT_TEAM_NAME.equals(giantTeam.getName())
+                                && collisionTeam.getOption(Team.Option.COLLISION_RULE)
+                                        == Team.OptionStatus.ALWAYS
+                                && (slimeTeam == null || !slimeTeam.hasEntry(entry))
+                                && board.getTeam(ZombieCollisionTeams.LEGACY_TEAM_NAME) == null
+                                && !living.hasNoPhysics() && living.hasGravity();
+                    } else {
+                        slimeTeamOk &= collisionTeam != null
+                                && ZombieCollisionTeams.SLIME_TEAM_NAME.equals(collisionTeam.getName())
+                                && slimeTeam != null
+                                && ZombieCollisionTeams.SLIME_TEAM_NAME.equals(slimeTeam.getName())
+                                && collisionTeam.getOption(Team.Option.COLLISION_RULE)
+                                        == Team.OptionStatus.FOR_OTHER_TEAMS
+                                && (giantTeam == null || !giantTeam.hasEntry(entry))
+                                && board.getTeam(ZombieCollisionTeams.LEGACY_TEAM_NAME) == null
+                                && !living.hasNoPhysics() && living.hasGravity();
+                    }
+                }
                 if (ZombieRoundStats.isGiantKind(kind)) {
                     // 2026-12-20 task-29 Giant armour (authoritative table):
                     // gold = chest+legs+boots with NO helmet; iron / diamond =
-                    // a full set including the helmet.
+                    // a full set including the helmet; 2026-12-22 user add:
+                    // Rainbow Giant gets a color-changing LEATHER_HELMET hat.
+                    // 2026-12-22 user correction: Giants keep ordinary block
+                    // physics (checked in the split-team block above).
                     final ItemStack helmet = eq == null ? null : eq.getHelmet();
                     final Material expectedHelmet = kind == ZombieKind.GIANT_IRON ? Material.IRON_HELMET
-                            : kind == ZombieKind.GIANT_DIAMOND ? Material.DIAMOND_HELMET : null;
+                            : kind == ZombieKind.GIANT_DIAMOND ? Material.DIAMOND_HELMET
+                            : kind == ZombieKind.RAINBOW_GIANT ? Material.LEATHER_HELMET : null;
                     ok &= expectedHelmet == null
                             ? (helmet == null || helmet.getType().isAir())
                             : (helmet != null && helmet.getType() == expectedHelmet);
@@ -1465,14 +1620,16 @@ public final class RuntimeSelfTest {
                     // applyBody (Paper 26.2: MagmaCube is NOT a Slime — both
                     // implement AbstractCubeMob; an instanceof Slime check
                     // here silently left magma cubes at a random vanilla size).
-                    ok &= living instanceof AbstractCubeMob cube
-                            && cube.getSize() == CubeSplitRules.apiSize(skin.slimeSize())
-                            && CubeSplitRules.nbtSize(cube.getSize()) == skin.slimeSize();
-                    if (living instanceof AbstractCubeMob cube
-                            && (cube.getSize() != CubeSplitRules.apiSize(skin.slimeSize())
-                            || CubeSplitRules.nbtSize(cube.getSize()) != skin.slimeSize())) {
-                        spawnProblems.append(kind.id()).append(":cubeApiSize=").append(cube.getSize())
-                                .append(",nbtSize=").append(CubeSplitRules.nbtSize(cube.getSize()))
+                    final boolean cube = CubeMobCompat.isCube(living);
+                    final int cubeApiSize = cube ? CubeMobCompat.getApiSize(living) : -1;
+                    ok &= cube
+                            && cubeApiSize == CubeSplitRules.apiSize(skin.slimeSize())
+                            && CubeSplitRules.nbtSize(cubeApiSize) == skin.slimeSize();
+                    if (cube
+                            && (cubeApiSize != CubeSplitRules.apiSize(skin.slimeSize())
+                            || CubeSplitRules.nbtSize(cubeApiSize) != skin.slimeSize())) {
+                        spawnProblems.append(kind.id()).append(":cubeApiSize=").append(cubeApiSize)
+                                .append(",nbtSize=").append(CubeSplitRules.nbtSize(cubeApiSize))
                                 .append("(want api=").append(CubeSplitRules.apiSize(skin.slimeSize()))
                                 .append(",nbt=").append(skin.slimeSize()).append(") ");
                     }
@@ -1493,6 +1650,7 @@ public final class RuntimeSelfTest {
                         .append(ex.getMessage()).append(' ');
             } finally {
                 if (probe != null && probe.isValid()) {
+                    ZombieCollisionTeams.leave(probe);
                     probe.remove();
                 }
             }
@@ -1500,6 +1658,10 @@ public final class RuntimeSelfTest {
         check(lines, counts, "kinds.spawn.all", spawnedKinds == ZombieKind.values().length,
                 "spawned=" + spawnedKinds + "/" + ZombieKind.values().length
                         + (spawnProblems.length() == 0 ? "" : " problems=" + spawnProblems));
+        check(lines, counts, "giant.team_collision", giantTeamOk,
+                "4 Giant kinds: aa_giant only, default ALWAYS collision, noPhysics=false, gravity=true");
+        check(lines, counts, "slime.team_collision", slimeTeamOk,
+                "4 cube kinds: aa_slime only, FOR_OTHER_TEAMS (same-team collision under MC-87984)");
 
         // 2026-12-19 15:04 head update: five appearance entries gained a player
         // head — Da Bomb → Bob-Omb (replacing TNT), Fire Lord → Surtur (keeps
@@ -1527,7 +1689,7 @@ public final class RuntimeSelfTest {
             LivingEntity probe = null;
             try {
                 world.getChunkAt(location);
-                final Entity created = world.spawnEntity(location, skin.entityType());
+                final Entity created = VanillaMobVariants.spawnUnrandomized(world, location, skin.entityType());
                 if (!(created instanceof LivingEntity living)) {
                     created.remove();
                     newHeadsOk = false;
@@ -1617,6 +1779,23 @@ public final class RuntimeSelfTest {
             final Block block = world.getBlockAt(trigger.x(), trigger.y(), trigger.z());
             boolean triggerOk = !block.getType().isAir();
             String triggerNote = "";
+            if (!triggerOk && component.interactionCells().size() == 2) {
+                // 2026-12-23 floating shops: the trigger is intentionally air.
+                // Require exactly the two vertically stacked air cells above a
+                // quartz stair. This validates the real world, not just YAML.
+                final BlockPos first = component.interactionCells().get(0);
+                final BlockPos second = component.interactionCells().get(1);
+                final BlockPos lower = first.y() <= second.y() ? first : second;
+                final BlockPos upper = lower == first ? second : first;
+                final boolean stacked = lower.x() == upper.x() && lower.z() == upper.z()
+                        && upper.y() == lower.y() + 1;
+                final boolean air = world.getBlockAt(lower.x(), lower.y(), lower.z()).getType().isAir()
+                        && world.getBlockAt(upper.x(), upper.y(), upper.z()).getType().isAir();
+                final Block below = world.getBlockAt(lower.x(), lower.y() - 1, lower.z());
+                triggerOk = stacked && air && below.getType() == Material.QUARTZ_STAIRS;
+                triggerNote = " aimCells=[" + lower + "," + upper + "] air=" + air
+                        + " below=" + below.getType();
+            }
             if (!triggerOk && component.radius() > 0.0) {
                 // Area-trigger shop point (player-marked): the centre block may
                 // be air (they marked a position in front of the wall); what
@@ -2715,6 +2894,40 @@ public final class RuntimeSelfTest {
                 "reviverEn=" + reviveBarEn + " reviverZh=" + reviveBarZh
                         + " downedEn=" + downedBarEn + " downedZh=" + downedBarZh);
 
+        // ---- 2026-12-23 downed-corpse revive hologram ----
+        // Four centered lines anchored at death spot + 2.0: yellow 15-square
+        // emphasis row, yellow "蹲下以救援" (EN: HOLD SNEAK TO REVIVE!), yellow
+        // 15-square emphasis row, red remaining-window countdown (7.4s sample).
+        final String holoRow = ReviveHologramRules.emphasisRow();
+        final Component zhHolo = ReviveService.reviveHologramText("zh", 7400L);
+        final String zhHoloPlain = PlainTextComponentSerializer.plainText().serialize(zhHolo);
+        final List<Component> zhHoloChildren = zhHolo.children();
+        final var holoPlainSerializer = PlainTextComponentSerializer.plainText();
+        final boolean holoColorsOk = zhHoloChildren.size() == 7
+                && NamedTextColor.YELLOW.equals(zhHoloChildren.get(0).color())
+                && holoPlainSerializer.serialize(zhHoloChildren.get(1)).equals("\n")
+                && NamedTextColor.YELLOW.equals(zhHoloChildren.get(2).color())
+                && holoPlainSerializer.serialize(zhHoloChildren.get(3)).equals("\n")
+                && NamedTextColor.YELLOW.equals(zhHoloChildren.get(4).color())
+                && holoPlainSerializer.serialize(zhHoloChildren.get(5)).equals("\n")
+                && NamedTextColor.RED.equals(zhHoloChildren.get(6).color());
+        check(lines, counts, "revive.hologram.zh_text",
+                zhHoloPlain.equals(holoRow + "\n蹲下以救援\n" + holoRow + "\n7.4s"),
+                "plain=" + zhHoloPlain.replace("\n", "\\n"));
+        check(lines, counts, "revive.hologram.colors", holoColorsOk,
+                "children=" + zhHoloChildren.size() + " colors="
+                        + zhHoloChildren.stream().map(Component::color).toList());
+        final String enHoloPlain = PlainTextComponentSerializer.plainText()
+                .serialize(ReviveService.reviveHologramText("en", 25000L));
+        check(lines, counts, "revive.hologram.en_text",
+                enHoloPlain.equals(holoRow + "\nHOLD SNEAK TO REVIVE!\n" + holoRow + "\n25.0s"),
+                "plain=" + enHoloPlain.replace("\n", "\\n"));
+        check(lines, counts, "revive.hologram.layout",
+                ReviveHologramRules.EMPHASIS_BLOCKS == 15
+                        && ReviveHologramRules.anchorY(72.0) == 74.0,
+                "blocks=" + ReviveHologramRules.EMPHASIS_BLOCKS
+                        + " anchorY(72)=" + ReviveHologramRules.anchorY(72.0));
+
         // ---- 2026-12-21 task-26: R10-only UFO opening + real decoded dome ----
         // Decoded data is frozen in UfoOpeningAnimation (see tools/parse_r10_ufo_schem.py):
         // three poses (deep → middle → shallow) of lime glass panes under the
@@ -3228,7 +3441,27 @@ public final class RuntimeSelfTest {
     private static int nmsGoalCount(final LivingEntity entity) {
         try {
             final Object handle = entity.getClass().getMethod("getHandle").invoke(entity);
-            final Object selector = handle.getClass().getMethod("getGoalSelector").invoke(handle);
+            // 26.2 added Mob#getGoalSelector(); 26.1.x only has the
+            // goalSelector field (public there, protected in 26.2+).
+            Object selector = null;
+            try {
+                selector = handle.getClass().getMethod("getGoalSelector").invoke(handle);
+            } catch (final NoSuchMethodException olderApi) {
+                for (Class<?> current = handle.getClass(); current != null;
+                        current = current.getSuperclass()) {
+                    try {
+                        final java.lang.reflect.Field field = current.getDeclaredField("goalSelector");
+                        field.setAccessible(true);
+                        selector = field.get(handle);
+                        break;
+                    } catch (final NoSuchFieldException ignored) {
+                        // keep walking up to Mob
+                    }
+                }
+            }
+            if (selector == null) {
+                return -1;
+            }
             final Object goals = selector.getClass().getMethod("getAvailableGoals").invoke(selector);
             return goals instanceof Set<?> set ? set.size() : -1;
         } catch (final ReflectiveOperationException | RuntimeException ex) {

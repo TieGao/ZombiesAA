@@ -48,14 +48,26 @@ public final class PerkMachine implements MachineHandler {
                     "{0} is already owned.", "你已拥有{0}。", TextNames.perk(perk, lang)),
                     NamedTextColor.YELLOW));
             case MAX_TIER -> M4Runtime.message(player, lang -> Component.text(TextLang.isChinese(lang)
-                    ? "额外生命已达到第 " + PerkType.MAX_EXTRA_HEALTH_TIER + " 阶。"
-                    : "Extra Health is already at tier " + PerkType.MAX_EXTRA_HEALTH_TIER + ".",
+                    ? TextNames.perk(perk, lang) + "已达到第 " + perk.maxTier() + " 阶。"
+                    : TextNames.perk(perk, lang) + " is already at tier " + perk.maxTier() + ".",
                     NamedTextColor.YELLOW));
+            case LOCKED -> M4Runtime.message(player, lang -> Component.text(TextLang.pick(lang,
+                    "ULTIMATE PERK is locked — complete the 4/4 diamond armour set first.",
+                    "终极增益尚未解锁——请先集齐 4/4 钻石套。"), NamedTextColor.RED));
+            case DISABLED -> M4Runtime.message(player, lang -> Component.text(TextLang.pick(lang,
+                    "The Ultimate Perk is disabled in the current game settings.",
+                    "当前游戏设置未启用终极增益。"), NamedTextColor.RED));
             case INSUFFICIENT_GOLD -> {
                 // 2026-12-20 screenshot ④: generic insufficient-gold line.
                 M4Runtime.message(player, lang -> Component.text(GameFeedbackText.notEnoughGold(lang),
                         NamedTextColor.RED));
                 player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.7f, 1.0f);
+            }
+            case SLOTS_FULL -> {
+                // Single-perk machines have no persistent menu to reopen: the
+                // picker closes back to the game after replacement/cancel
+                // (handle() would otherwise try to buy the same perk again).
+                host.openPaidPerkReplacementMenu(player, gp, session, perk, null, null);
             }
             default -> M4Runtime.message(player, lang -> Component.text(TextLang.pick(lang,
                     "You cannot buy that perk now.",
@@ -98,11 +110,11 @@ public final class PerkMachine implements MachineHandler {
         }
         final String lang = LocalizedText.lang(player);
         player.sendMessage(activatedMessage(perk, lang));
-        if (perk == PerkType.EXTRA_HEALTH && tier > 0) {
+        if (perk.isTiered() && tier > 0) {
             player.sendMessage(Component.text(TextLang.isChinese(lang)
-                    ? "额外生命现在为第 " + tier + "/" + PerkType.MAX_EXTRA_HEALTH_TIER + " 阶。"
-                    : "Extra Health is now tier " + tier + "/"
-                            + PerkType.MAX_EXTRA_HEALTH_TIER + ".", NamedTextColor.GRAY));
+                    ? TextNames.perk(perk, lang) + "现在为第 " + tier + "/" + perk.maxTier() + " 阶。"
+                    : TextNames.perk(perk, lang) + " is now tier " + tier + "/"
+                            + perk.maxTier() + ".", NamedTextColor.GRAY));
         }
     }
 }

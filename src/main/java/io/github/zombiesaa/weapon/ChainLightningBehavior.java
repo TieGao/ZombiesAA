@@ -3,8 +3,11 @@ package io.github.zombiesaa.weapon;
 import io.github.zombiesaa.game.CombatRules;
 import io.github.zombiesaa.game.GamePhase;
 import io.github.zombiesaa.game.GamePlayer;
+import io.github.zombiesaa.game.GameplayOptions;
+import io.github.zombiesaa.game.GameRuntimeBase;
 import io.github.zombiesaa.game.GameRuntimeBase.HitAccumulator;
 import io.github.zombiesaa.game.GameRuntimeBase.PelletTrace;
+import io.github.zombiesaa.game.GameRuntimeBase.ShotgunTarget;
 import io.github.zombiesaa.game.GameRuntimeBase.TrackedZombie;
 import org.bukkit.Location;
 import org.bukkit.Particle;
@@ -67,6 +70,7 @@ public final class ChainLightningBehavior implements WeaponBehavior {
     public void fire(final WeaponContext ctx, final Player player, final GamePlayer gp,
                      final WeaponType type, final Location eye, final Vector aim,
                      final Location muzzle, final long now, final int firedRounds) {
+        final GameplayOptions rules = ctx.gameplayOptions();
         final PelletTrace primaryTrace = ctx.tracePellet(eye, aim);
         LivingEntity primary = null;
         final Entity hitEntity = primaryTrace.entityHit() == null ? null : primaryTrace.entityHit().getHitEntity();
@@ -74,9 +78,27 @@ public final class ChainLightningBehavior implements WeaponBehavior {
                 && !living.isDead() && living.getHealth() > 0.0) {
             primary = living;
         }
+        if (primary == null && rules.zapperAutoAim()) {
+            // Optional legacy fallback (off in both presets): if the crosshair
+            // ray misses, lock the nearest visible zombie inside a 25-degree
+            // frontal cone. findConeTargets sorts by angle, so pick nearest by
+            // its returned eye-to-hit distance explicitly.
+            ShotgunTarget nearest = null;
+            final List<ShotgunTarget> candidates = ctx.findConeTargets(eye, aim,
+                    ChainLightningRules.AUTO_AIM_HALF_ANGLE_DEGREES,
+                    GameRuntimeBase.WEAPON_RANGE, false);
+            for (final ShotgunTarget candidate : candidates) {
+                if (candidate != null && (nearest == null || candidate.distance() < nearest.distance())) {
+                    nearest = candidate;
+                }
+            }
+            if (nearest != null) {
+                primary = nearest.entity();
+            }
+        }
         if (primary == null || !primary.isValid() || primary.isDead() || primary.getHealth() <= 0.0) {
-            // No zombie under the crosshair: no auto-lock, no damage/gold/chain --
-            // only the aim ray's tracer is drawn.
+            // No zombie under the crosshair and auto-aim is off (or found
+            // nothing): no damage/gold/chain, only the aim ray's tracer.
             ctx.drawWeaponTracer(type, muzzle, primaryTrace.endpoint(), 0.65);
             return;
         }
@@ -115,7 +137,8 @@ public final class ChainLightningBehavior implements WeaponBehavior {
         // 2026-12-20 10:42 task-40: critical = 1.5x base damage, and that full
         // 1.5x damage ignores armor for every chained target; non-critical =
         // base damage with flat 1.8 armor. Gold is 1.5x too.
-        final double damage = critical ? CombatRules.criticalDamage(type.getDamage()) : type.getDamage();
+        final double damage = critical
+                ? CombatRules.criticalDamage(type.getDamage(), rules) : type.getDamage();
         final long perGold = CombatRules.hitGold(type.getHitGold(), critical, false);
         final Map<UUID, HitAccumulator> hits = new LinkedHashMap<>();
         // 2026-12-20 task-47: round-robin rotation over the living candidates
@@ -126,7 +149,7 @@ public final class ChainLightningBehavior implements WeaponBehavior {
         // is unchanged for multi-target volleys; with too few targets the
         // rotation simply runs dry once each survivor is capped.
         final ChainLightningRules.BounceRotation rotation = new ChainLightningRules.BounceRotation(
-                pool.size(), ChainLightningRules.maxHitsPerTarget(type));
+                pool.size(), ChainLightningRules.maxHitsPerTarget(type, rules.zapperRepeatHits()));
         final ChainLightningRules.KillLedger kills = new ChainLightningRules.KillLedger();
         long totalGold = 0L;
         boolean anyInstaKill = false;
@@ -180,7 +203,7 @@ public final class ChainLightningBehavior implements WeaponBehavior {
             // is what the invulnerability-modelling M3 fake test pins down.
             target.setNoDamageTicks(0);
             ctx.damageZombieFromSession(target, player, damage,
-                    CombatRules.armorBypassDamage(damage, critical));
+                    CombatRules.armorBypassDamage(damage, critical, rules));
             final boolean killed = !target.isValid() || target.isDead() || target.getHealth() <= 0.0;
             if (killed) {
                 // Dead targets leave the rotation immediately: later bounces go

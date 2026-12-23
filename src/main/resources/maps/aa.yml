@@ -28,8 +28,8 @@ giant-spawn-points:
 - x: 0
   y: 71
   z: -10
-- x: 10
-  y: 71
+- x: 8
+  y: 72
   z: 12
 - x: 0
   y: 72
@@ -3930,9 +3930,12 @@ components:
     x: 6
     y: 72
     z: 27
+  interaction-cells:
+  - [6, 72, 27]
+  - [6, 73, 27]
   confirmed: true
-  note: Quartz-pillar machine x5..7,y72..75,z28 at the Park Entrance; area trigger radius 3.0 around (6,72,27). The temporary anchor pillar placed there on 2026-12-19 19:32 was removed per player request at 19:38.
-  radius: 3.0
+  note: Park Entrance armor shop. 2026-12-23 user ruling - only the two vertically stacked air cells directly above the quartz stair at (6,72,27)/(6,73,27) trigger the shop; the old radius-3 platform area is retired. Right-clicking the visible mini armor stand still buys through the same throttled entry.
+  radius: 0.0
 - id: real_lucky_chest_coaster
   type: lucky_chest
   name: Lucky Chest (Roller Coaster)
@@ -4051,9 +4054,12 @@ components:
     x: -6
     y: 72
     z: 27
-  radius: 3.5
+  interaction-cells:
+  - [-6, 72, 27]
+  - [-6, 73, 27]
+  radius: 0.0
   confirmed: true
-  note: Park Entrance Ammo Refill point marked by the player; hold the firearm you want to refill (any family/upgrade) and pay the round price per held gun (400 G for R1-20, 500 G for R21-40, 600 G for R41+), flat across weapons. Area trigger radius 3.5; the trigger block is still pending in the world.
+  note: Park Entrance Ammo Refill point. Hold the firearm you want to refill (any family/upgrade) and pay the round price per held gun (400 G for R1-20, 500 G for R21-40, 600 G for R41+). 2026-12-23 user ruling - only the two vertically stacked air cells directly above the quartz stair at (-6,72,27)/(-6,73,27) are purchasable; the old radius-3.5 area is retired.
 - id: real_rifle_shop_parkentrance
   type: weapon_shop
   name: Rifle
@@ -4062,10 +4068,13 @@ components:
     x: -14
     y: 72
     z: 12
-  radius: 3.5
+  interaction-cells:
+  - [-14, 72, 12]
+  - [-14, 73, 12]
+  radius: 0.0
   cost: 500
   confirmed: true
-  note: Park Entrance Rifle shop marked by the player; sells the base Rifle for 500 G per player (purchase state is individual, not shared), then refills the held Rifle-family weapon for a flat 400 G. Area trigger radius 3.5; the trigger block is still pending in the world.
+  note: Park Entrance Rifle shop. Sells the base Rifle for 500 G per player (individual purchase state), then refills the held Rifle-family weapon for a flat 400 G. 2026-12-23 user ruling - only the two vertically stacked air cells directly above the quartz stair at (-14,72,12)/(-14,73,12) are purchasable; the old radius-3.5 area is retired.
 - id: real_shotgun_shop_parkentrance
   type: weapon_shop
   name: Shotgun
@@ -4074,10 +4083,13 @@ components:
     x: 6
     y: 72
     z: -3
-  radius: 3.5
+  interaction-cells:
+  - [6, 72, -3]
+  - [6, 73, -3]
+  radius: 0.0
   cost: 500
   confirmed: true
-  note: Park Entrance Shotgun shop marked by the player; sells the base Shotgun for 500 G per player (purchase state is individual, not shared), then refills the held Shotgun-family weapon for a flat 400 G. Area trigger radius 3.5; the trigger block is still pending in the world.
+  note: Park Entrance Shotgun shop. Sells the base Shotgun for 500 G per player (individual purchase state), then refills the held Shotgun-family weapon for a flat 400 G. 2026-12-23 user ruling - only the two vertically stacked air cells directly above the quartz stair at (6,72,-3)/(6,73,-3) are purchasable; the old radius-3.5 area is retired.
 lucky-chest-pool:
 - skill:heal
 - skill:lightning_rod

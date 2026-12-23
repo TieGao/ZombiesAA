@@ -5,10 +5,13 @@ import io.github.zombiesaa.components.PowerUpDropAssignments;
 import io.github.zombiesaa.components.PowerUpHoverRules;
 import io.github.zombiesaa.components.PowerUpScheduleRules;
 import io.github.zombiesaa.components.PowerUpType;
+import io.github.zombiesaa.map.BlockPos;
+import io.github.zombiesaa.map.WindowDefinition;
 
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -57,6 +60,13 @@ public final class PowerUpDropSelfTest {
         passed++;
     }
 
+    private static void near(final double expected, final double actual, final String name) {
+        if (Math.abs(expected - actual) > 1e-9) {
+            throw new AssertionError("FAIL: " + name + " (expected=" + expected + ", actual=" + actual + ")");
+        }
+        passed++;
+    }
+
     private static UUID id(final int n) {
         return new UUID(0L, n);
     }
@@ -71,6 +81,7 @@ public final class PowerUpDropSelfTest {
         testScheduleSetsPreserved();
         testHoverRules();
         testItemDropEntityRules();
+        testWindowRelocation();
 
         System.out.println("POWERUP_DROP_SELFTEST_PASS=" + passed);
     }
@@ -644,5 +655,122 @@ public final class PowerUpDropSelfTest {
                 "task-23: the manual proximity pickup radius is unchanged (1.75)");
         eq(2.4, PowerUpDisplayRules.PICKUP_RANGE_ABOVE,
                 "task-23: the manual pickup upward reach is unchanged (2.4: 2-block-high Item pickable)");
+    }
+
+    // ------------------------------------------------------------------
+    // 10. 2026-12-23: drops near windows always land on the repair carpet
+    // ------------------------------------------------------------------
+
+    private static void testWindowRelocation() {
+        final WindowDefinition w2 = new WindowDefinition(
+                "win_parkentrance_w2", "park_entrance",
+                new BlockPos(-14, 71, 17),
+                List.of(
+                        new BlockPos(-15, 73, 16), new BlockPos(-15, 74, 16),
+                        new BlockPos(-15, 73, 17), new BlockPos(-15, 74, 17),
+                        new BlockPos(-15, 73, 18), new BlockPos(-15, 74, 18)),
+                List.of(), "", true, "test");
+        final WindowDefinition w1 = new WindowDefinition(
+                "win_parkentrance_w1", "park_entrance",
+                new BlockPos(-14, 71, 7),
+                List.of(
+                        new BlockPos(-15, 73, 6), new BlockPos(-15, 74, 6),
+                        new BlockPos(-15, 73, 7), new BlockPos(-15, 74, 7),
+                        new BlockPos(-15, 73, 8), new BlockPos(-15, 74, 8)),
+                List.of(), "", true, "test");
+        final WindowDefinition bumper = new WindowDefinition(
+                "win_bumper_n1", "bumper_cars",
+                new BlockPos(25, 72, -9),
+                List.of(
+                        new BlockPos(24, 74, -10), new BlockPos(24, 75, -10),
+                        new BlockPos(25, 74, -10), new BlockPos(25, 75, -10),
+                        new BlockPos(26, 74, -10), new BlockPos(26, 75, -10)),
+                List.of(), "", true, "test");
+        final WindowDefinition withSill = new WindowDefinition(
+                "win_parkentrance_n1", "park_entrance",
+                new BlockPos(-6, 71, -3),
+                List.of(
+                        new BlockPos(-7, 73, -4), new BlockPos(-7, 74, -4),
+                        new BlockPos(-7, 73, -3), new BlockPos(-7, 74, -3),
+                        new BlockPos(-7, 73, -2), new BlockPos(-7, 74, -2)),
+                List.of(new BlockPos(-7, 72, -4), new BlockPos(-7, 72, -3), new BlockPos(-7, 72, -2)),
+                "", true, "test");
+        final List<WindowDefinition> windows = List.of(w1, w2, bumper, withSill);
+
+        // Drop physically inside the window opening (logged 00:58:12 example).
+        final PowerUpWindowRules.Relocation inside = PowerUpWindowRules
+                .findRelocation(-15.45, 72.0, 16.5, windows).orElseThrow();
+        eq("win_parkentrance_w2", inside.windowId(), "inside w2 opening selects w2");
+        near(-13.5, inside.x(), "w2 relocation lands on the repair carpet centre X");
+        near(71.5, inside.y(), "w2 relocation uses the carpet block Y + 0.5");
+        near(17.5, inside.z(), "w2 relocation lands on the repair carpet centre Z");
+
+        // Outer corner/ledge case the old 3.5-trigger-radius rule missed:
+        // distance from the trigger centre is ~3.81, but it is only 2 blocks
+        // from the board footprint.
+        final Optional<PowerUpWindowRules.Relocation> outerCorner =
+                PowerUpWindowRules.findRelocation(-17.0, 72.0, 16.0, windows);
+        check(outerCorner.isPresent(), "drop at the outer window corner is captured by opening footprint");
+        eq("win_parkentrance_w2", outerCorner.get().windowId(), "outer corner relocates to w2 carpet");
+
+        // Outside the window along its width (z below the board span).
+        final Optional<PowerUpWindowRules.Relocation> outsideWidth =
+                PowerUpWindowRules.findRelocation(-16.5, 72.0, 15.2, windows);
+        check(outsideWidth.isPresent(), "drop just outside the window width is relocated");
+        eq("win_parkentrance_w2", outsideWidth.get().windowId(), "outside-width drop uses w2 carpet");
+
+        // Same opening at the second row / different drop Y still hits.
+        check(PowerUpWindowRules.findRelocation(-15.0, 74.2, 18.4, windows).isPresent(),
+                "drop on the upper row of the opening still relocates");
+
+        // Three blocks from the footprint is inclusive; 3.2 is outside.
+        check(PowerUpWindowRules.findRelocation(-18.0, 72.0, 17.5, windows).isPresent(),
+                "opening margin 3.0 is inclusive");
+        check(PowerUpWindowRules.findRelocation(-18.2, 72.0, 17.5, windows).isEmpty(),
+                "drop 3.2 blocks from the opening stays where it fell");
+
+        // Far inside the room / other floors are not pulled onto the carpet.
+        check(PowerUpWindowRules.findRelocation(-9.0, 72.0, 17.5, windows).isEmpty(),
+                "drop well inside the room is not relocated");
+        check(PowerUpWindowRules.findRelocation(-16.0, 85.0, 17.5, windows).isEmpty(),
+                "drop far above the window is not relocated to the floor below");
+
+        // Trigger centre maps to itself (no-op).
+        final PowerUpWindowRules.Relocation atTrigger = PowerUpWindowRules
+                .findRelocation(-13.5, 72.0, 17.5, windows).orElseThrow();
+        eq("win_parkentrance_w2", atTrigger.windowId(), "drop on the carpet keeps w2");
+        near(-13.5, atTrigger.x(), "trigger centre X unchanged");
+        near(17.5, atTrigger.z(), "trigger centre Z unchanged");
+
+        // Multiple windows: the closest opening/carpet wins.
+        final PowerUpWindowRules.Relocation nearW1 = PowerUpWindowRules
+                .findRelocation(-15.45, 72.0, 8.2, windows).orElseThrow();
+        eq("win_parkentrance_w1", nearW1.windowId(), "drop near w1 selects w1, not w2");
+        near(-13.5, nearW1.x(), "w1 target X");
+        near(7.5, nearW1.z(), "w1 target Z");
+
+        // Bumper Cars window is one block higher: target Y follows its trigger.
+        final PowerUpWindowRules.Relocation bumperDrop = PowerUpWindowRules
+                .findRelocation(24.0, 74.0, -10.5, windows).orElseThrow();
+        eq("win_bumper_n1", bumperDrop.windowId(), "bumper window selects win_bumper_n1");
+        near(25.5, bumperDrop.x(), "bumper target X");
+        near(72.5, bumperDrop.y(), "bumper target uses trigger y=72 + 0.5");
+        near(-8.5, bumperDrop.z(), "bumper target Z");
+
+        // Sill blocks are part of the opening footprint/vertical band.
+        check(PowerUpWindowRules.findRelocation(-7.2, 72.5, -3.0, windows).isPresent(),
+                "special n1 window with a sill is captured");
+
+        // Defensive inputs.
+        check(PowerUpWindowRules.findRelocation(Double.NaN, 72.0, 17.5, windows).isEmpty(),
+                "NaN drop coordinates are rejected");
+        check(PowerUpWindowRules.findRelocation(-15.45, 72.0, 16.5, List.of()).isEmpty(),
+                "empty window list returns no relocation");
+        check(PowerUpWindowRules.findRelocation(-15.45, 72.0, 16.5, null).isEmpty(),
+                "null window list returns no relocation");
+        near(0.0, PowerUpWindowRules.horizontalDistanceToOpening(-15.0, 17.0, -15.0, -14.0, 16.0, 19.0),
+                "point over the opening footprint has zero horizontal distance");
+        near(2.0, PowerUpWindowRules.horizontalDistanceToOpening(-17.0, 17.0, -15.0, -14.0, 16.0, 19.0),
+                "point two blocks outside the opening footprint has distance 2");
     }
 }

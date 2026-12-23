@@ -3,6 +3,7 @@ package io.github.zombiesaa.game;
 import io.github.zombiesaa.components.ArmorTier;
 import io.github.zombiesaa.components.PerkType;
 import io.github.zombiesaa.components.SkillType;
+import io.github.zombiesaa.components.UltimatePerkRules;
 import io.github.zombiesaa.weapon.WeaponState;
 import io.github.zombiesaa.weapon.WeaponType;
 
@@ -28,6 +29,9 @@ import java.util.UUID;
  * cannot afford changes nothing and returns {@code false}.</p>
  */
 public final class GamePlayer {
+    /** Most distinct perks a player may own at once (the 3 hotbar perk slots). */
+    public static final int MAX_PERKS = 3;
+
     private final UUID uuid;
     private final String name;
     private final WeaponState knife;
@@ -67,6 +71,13 @@ public final class GamePlayer {
     private final EnumSet<PerkType> perks = EnumSet.noneOf(PerkType.class);
     /** Extra Health tiers bought (0..10). */
     private int extraHealthTier;
+    /**
+     * ULTIMATE PERK owned tier (0..5) for the CURRENT game only. It lives on the
+     * per-session GamePlayer instance: a new game constructs fresh players
+     * (tier 0), while downed/DEAD/full-revive/quit-rejoin within this game keep
+     * the tier just like retained weapons and skills.
+     */
+    private int ultimatePerkTier;
     /** Skill in hotbar slot 5 (inventory index 4), or null. */
     private SkillType skill;
     /** Monotonic millisecond deadline for the next skill use. */
@@ -189,9 +200,11 @@ public final class GamePlayer {
      * player stays downed (spectator + corpse) but can no longer be revived
      * by a teammate or the Team Machine; only the next round brings them back.
      *
-     * <p><b>task-41:</b> the downed -> DEAD transition wipes all perks and
-     * Extra Health tiers (the bleed-out cost). Weapons, skill, upgrades and
-     * armor are still kept, even though the player is dead for this round.</p>
+     * <p><b>task-41:</b> the downed -> DEAD transition wipes ordinary perks
+     * and Extra Health tiers (the bleed-out cost), while the ULTIMATE PERK
+     * and its owned tier survive (2026-12-22 user rule). Weapons, skill,
+     * upgrades and armor are still kept, even though the player is dead for
+     * this round.</p>
      *
      * @return {@code true} only on the transition downed -> dead
      */
@@ -200,7 +213,7 @@ public final class GamePlayer {
             return false;
         }
         dead = true;
-        clearPerks();
+        clearPerksOnDeath();
         return true;
     }
 
@@ -307,6 +320,53 @@ public final class GamePlayer {
     }
 
     /**
+     * Whether {@code perk} could be granted right now without removing another
+     * perk. Owning the perk already (including an Extra Health tier upgrade)
+     * needs no new slot.
+     */
+    public boolean hasPerkSlotFor(final PerkType perk) {
+        return perk != null && (perks.contains(perk) || perks.size() < MAX_PERKS);
+    }
+
+    /**
+     * Owned tier of {@code perk}: 0 when not owned, the bought tier for the
+     * two tiered perks, or 1 for a normal owned perk.
+     */
+    public int getPerkTier(final PerkType perk) {
+        if (perk == null || !hasPerk(perk)) {
+            return 0;
+        }
+        if (perk == PerkType.EXTRA_HEALTH) {
+            return extraHealthTier;
+        }
+        if (perk == PerkType.ULTIMATE) {
+            return ultimatePerkTier;
+        }
+        return 1;
+    }
+
+    /** ULTIMATE PERK owned tier: 0 = not owned, 1..5 = I..V. */
+    public int getUltimatePerkTier() {
+        return ultimatePerkTier;
+    }
+
+    /** True when the sequential armour ladder has reached the complete 4/4 diamond set. */
+    public boolean hasFullDiamondArmor() {
+        return armorTier == ArmorTier.DIAMOND_CHESTPLATE;
+    }
+
+    /**
+     * Current global outgoing-damage multiplier from the neutral baseline
+     * ({@link CombatRules#BASE_PLAYER_DAMAGE_MULTIPLIER}) and this player's
+     * ULTIMATE PERK tier. The participant count is supplied live so a team
+     * shrinking from 4 to 1 immediately gives the solo-scaled bonus. Session
+     * callers must still gate this through the per-session ULTIMATE option.
+     */
+    public double getOutgoingDamageMultiplier(final int playerCount) {
+        return CombatRules.playerDamageMultiplier(playerCount, ultimatePerkTier);
+    }
+
+    /**
      * Unmodifiable live view of owned perks. Useful for HUD/status; callers
      * must not cast it back to the mutable set.
      */
@@ -329,11 +389,59 @@ public final class GamePlayer {
             if (extraHealthTier >= PerkType.MAX_EXTRA_HEALTH_TIER) {
                 return false;
             }
+            if (!perks.contains(perk) && perks.size() >= MAX_PERKS) {
+                return false;
+            }
             extraHealthTier++;
             perks.add(perk);
             return true;
         }
+        if (perk == PerkType.ULTIMATE) {
+            if (ultimatePerkTier >= UltimatePerkRules.MAX_TIER) {
+                return false;
+            }
+            if (!perks.contains(perk) && perks.size() >= MAX_PERKS) {
+                return false;
+            }
+            ultimatePerkTier++;
+            perks.add(perk);
+            return true;
+        }
+        if (perks.size() >= MAX_PERKS) {
+            return false;
+        }
         return perks.add(perk);
+    }
+
+    /**
+     * Replaces one owned perk with another in the same slot. Used by the
+     * 3-perk-cap replacement flow: the removed perk is lost completely (an
+     * Extra Health removal clears all its tiers) and Extra Health starts at
+     * tier 1 when it is the new perk.
+     *
+     * @return {@code true} if the replacement happened; validation failures
+     *         change nothing
+     */
+    public boolean replacePerk(final PerkType removedPerk, final PerkType newPerk) {
+        if (removedPerk == null || newPerk == null || removedPerk == newPerk) {
+            return false;
+        }
+        if (!hasPerk(removedPerk) || hasPerk(newPerk)) {
+            return false;
+        }
+        if (newPerk == PerkType.EXTRA_HEALTH
+                && extraHealthTier >= PerkType.MAX_EXTRA_HEALTH_TIER) {
+            return false;
+        }
+        if (newPerk == PerkType.ULTIMATE && ultimatePerkTier >= UltimatePerkRules.MAX_TIER) {
+            return false;
+        }
+        if (!removePerk(removedPerk)) {
+            return false;
+        }
+        // After removing one owned perk there is a free slot and the max-tier
+        // guard above already passed, so this grant cannot fail.
+        return grantPerk(newPerk);
     }
 
     /**
@@ -352,20 +460,54 @@ public final class GamePlayer {
             extraHealthTier = 0;
             return changed;
         }
+        if (perk == PerkType.ULTIMATE) {
+            final boolean changed = perks.remove(perk) || ultimatePerkTier > 0;
+            ultimatePerkTier = 0;
+            return changed;
+        }
         return perks.remove(perk);
     }
 
     /**
-     * Removes every perk and resets Extra Health to tier zero.
+     * Removes every perk and resets both Extra Health and the ULTIMATE PERK
+     * to tier zero. Explicit admin/full-clears use this; death uses
+     * {@link #clearPerksOnDeath()} so the ULTIMATE PERK survives.
      *
      * @return {@code true} if any perk state was removed
      */
     public boolean clearPerks() {
-        if (perks.isEmpty() && extraHealthTier == 0) {
+        if (perks.isEmpty() && extraHealthTier == 0 && ultimatePerkTier == 0) {
             return false;
         }
         perks.clear();
         extraHealthTier = 0;
+        ultimatePerkTier = 0;
+        return true;
+    }
+
+    /**
+     * Bleed-out / clean-revive wipe: ordinary perks and Extra Health are
+     * removed, but the ULTIMATE PERK and its whole tier survive. Its set
+     * membership is restored defensively from {@link #ultimatePerkTier}.
+     *
+     * @return {@code true} if any perk state was removed
+     */
+    public boolean clearPerksOnDeath() {
+        boolean changed = extraHealthTier > 0;
+        for (final PerkType perk : perks) {
+            if (perk != PerkType.ULTIMATE) {
+                changed = true;
+                break;
+            }
+        }
+        if (!changed) {
+            return false;
+        }
+        perks.removeIf(perk -> perk != PerkType.ULTIMATE);
+        extraHealthTier = 0;
+        if (ultimatePerkTier > 0) {
+            perks.add(PerkType.ULTIMATE);
+        }
         return true;
     }
 
@@ -526,6 +668,19 @@ public final class GamePlayer {
 
     public WeaponState getPistol() {
         return pistol;
+    }
+
+    /** Applies the separate preparation-phase Pistol magazine/reserve (10 / 999). */
+    public void prepareForCountdown() {
+        pistol.setAmmoForLoadout(PreGameRules.PISTOL_MAGAZINE, PreGameRules.PISTOL_RESERVE);
+    }
+
+    /**
+     * Drops any temporary COUNTDOWN Pistol ammo/cooldown state at round-1
+     * start and restores the published in-game Pistol defaults (10 / 300).
+     */
+    public void resetPistolForGameStart() {
+        pistol.resetToTypeDefaults();
     }
 
     public WeaponState getRifle() {

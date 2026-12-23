@@ -2,13 +2,17 @@ package io.github.zombiesaa.weapon;
 
 import io.github.zombiesaa.game.CombatRules;
 import io.github.zombiesaa.game.GamePlayer;
+import io.github.zombiesaa.game.GameplayOptions;
+import io.github.zombiesaa.game.GameRuntimeBase.PelletTrace;
 import io.github.zombiesaa.game.GameRuntimeBase.ShotgunTarget;
+import io.github.zombiesaa.game.GameRuntimeBase.TrackedZombie;
 import io.github.zombiesaa.game.ShotgunPelletLedger;
 import io.github.zombiesaa.game.ShotgunPelletLedger.TargetHit;
 import org.bukkit.FluidCollisionMode;
 import org.bukkit.Location;
 import org.bukkit.Particle;
 import org.bukkit.Sound;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.util.RayTraceResult;
@@ -20,6 +24,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import static io.github.zombiesaa.game.GameRuntimeBase.SHOTGUN_RANGE;
+import static io.github.zombiesaa.game.GameRuntimeBase.SHOTGUN_PELLET_HITBOX;
 
 /**
  * SHOTGUN_PELLETS: Shotgun / Ultimate Shotgun / Double Barrel Shotgun.
@@ -75,6 +80,11 @@ public final class ShotgunBehavior implements WeaponBehavior {
     public void fire(final WeaponContext ctx, final Player player, final GamePlayer gp,
                      final WeaponType type, final Location eye, final Vector aim,
                      final Location muzzle, final long now, final int firedRounds) {
+        final GameplayOptions rules = ctx.gameplayOptions();
+        if (!rules.shotgunAutoAim()) {
+            fireOfficialPelletRays(ctx, player, gp, type, eye, aim, muzzle, now, rules);
+            return;
+        }
         final List<ShotgunTarget> targets = ctx.findConeTargets(eye, aim, type.getSpreadDegrees(),
                 SHOTGUN_RANGE, true);
         final int pellets = type.getPellets();
@@ -105,17 +115,23 @@ public final class ShotgunBehavior implements WeaponBehavior {
 
         final int basePellets = pellets / usedTargets;
         final int extraPellets = pellets % usedTargets;
+        // The runtime applies the neutral base multiplier and, when enabled,
+        // the player's ULTIMATE PERK when damage is actually settled. The
+        // pellet ledger has to project the same amplified damage or it would
+        // count pellets that land after the target would already be dead. Keep
+        // raw totals in parallel: damageZombieFromSession scales those once.
+        final double outgoingDamageScale = gp == null || ctx.session() == null
+                ? 1.0 : ctx.session().getOutgoingDamageMultiplier(gp.getUuid());
         final ShotgunPelletLedger ledger = new ShotgunPelletLedger();
         final Map<UUID, LivingEntity> hitEntities = new LinkedHashMap<>();
         // 2026-12-20 task-44: actual hit point per target (ShotgunTarget.center()),
         // used for tracers and for the impact particles/smoke after settlement.
         final Map<UUID, Location> hitPoints = new LinkedHashMap<>();
-        // 2026-12-20 10:42 task-40: armor-bypassing (critical) share per target:
-        // the sum of LANDED critical pellets' 1.5x damage (Shotgun 6.75 / DBSG
-        // 10.5 each). Passed to damageZombieFromSession in the settlement loop
-        // so that share ignores the flat 1.8 armor / Mega Magma 90 armor;
-        // non-critical pellets keep flat armor.
-        final Map<UUID, Double> critBypassByTarget = new LinkedHashMap<>();
+        // Raw (pre-multiplier) landed totals. The critical share passed to
+        // damageZombieFromSession must be in the same pre-multiplier unit as
+        // its damage argument; that method amplifies both by the same factor.
+        final Map<UUID, Double> rawDamageByTarget = new LinkedHashMap<>();
+        final Map<UUID, Double> rawCritBypassByTarget = new LinkedHashMap<>();
         // Any LANDED critical pellet in this trigger pull: only used as the
         // critical flag of the final hit sound (played when a target survived).
         boolean anyCrit = false;
@@ -142,6 +158,7 @@ public final class ShotgunBehavior implements WeaponBehavior {
                         instaKillDamage, 0L)) {
                     continue; // already settled for this trigger pull
                 }
+                rawDamageByTarget.merge(zombie.getUniqueId(), instaKillDamage, Double::sum);
                 hitEntities.putIfAbsent(zombie.getUniqueId(), zombie);
                 hitPoints.putIfAbsent(zombie.getUniqueId(), hitPoint);
                 // A single jittered tracer for the pellet that landed the kill.
@@ -158,20 +175,23 @@ public final class ShotgunBehavior implements WeaponBehavior {
                 final Vector direction = ctx.coneDirection(aim, coneRadians);
                 final double directionY = direction.getY();
                 final boolean pelletCritical = CombatRules.isCriticalShot(directionY);
-                final double pelletDamage = CombatRules.pelletDamageFor(type.getDamage(), directionY);
+                final double pelletDamage = CombatRules.pelletDamageFor(
+                        type.getDamage(), directionY, rules);
                 final long pelletGold = CombatRules.pelletHitGoldFor(type.getHitGold(), directionY);
+                final double pelletBypass = CombatRules.armorBypassDamage(
+                        pelletDamage, pelletCritical, rules);
                 if (!ledger.recordHit(zombie.getUniqueId(), target.name(), zombie.getHealth(),
-                        pelletDamage, pelletGold)) {
+                        pelletDamage * outgoingDamageScale, pelletGold)) {
                     break; // this trigger pull already killed the target: later pellets are void
                 }
+                rawDamageByTarget.merge(zombie.getUniqueId(), pelletDamage, Double::sum);
                 hitEntities.putIfAbsent(zombie.getUniqueId(), zombie);
                 hitPoints.putIfAbsent(zombie.getUniqueId(), hitPoint);
                 anyCrit |= pelletCritical;
-                if (pelletCritical) {
+                if (pelletBypass > 0.0) {
                     // Only LANDED (recordHit == true) critical pellets add to the
-                    // armor-bypassing share — their full 1.5x pelletDamage;
-                    // voided pellets contribute nothing.
-                    critBypassByTarget.merge(zombie.getUniqueId(), pelletDamage, Double::sum);
+                    // raw armor-bypassing share; settlement amplifies it once.
+                    rawCritBypassByTarget.merge(zombie.getUniqueId(), pelletBypass, Double::sum);
                 }
                 // 2026-12-19 feedback: every landed pellet pays its own hit gold
                 // and posts its own tellraw "+8 Gold" / "+12 Gold (Critical Hit)"
@@ -204,8 +224,9 @@ public final class ShotgunBehavior implements WeaponBehavior {
             // alongside the ledger's total damage. Critical pellets ignore
             // armor; normal pellets keep the flat 1.8 armor reduction; the
             // 90-armor Mega Magma layer uses the same split.
-            ctx.damageZombieFromSession(zombie, player, hit.damage(),
-                    critBypassByTarget.getOrDefault(hit.id(), 0.0));
+            ctx.damageZombieFromSession(zombie, player,
+                    rawDamageByTarget.getOrDefault(hit.id(), 0.0),
+                    rawCritBypassByTarget.getOrDefault(hit.id(), 0.0));
             final boolean dead = !zombie.isValid() || zombie.isDead() || zombie.getHealth() <= 0.0;
             if (!dead) {
                 ctx.applyBulletEffects(zombie, gp, type, now);
@@ -226,6 +247,108 @@ public final class ShotgunBehavior implements WeaponBehavior {
         if (anySurvivor) {
             // Critical hit sound only when at least one LANDED pellet was
             // critical (and at least one target survived, as before).
+            ctx.playHitSound(player, type, anyCrit);
+        }
+    }
+
+    /**
+     * Official/non-auto-targeting path: every pellet is an independent ray
+     * inside the weapon's spread cone. Only pellets whose ray hits a live
+     * zombie settle damage/gold; the pellet ledger still voids hits after the
+     * target would already have died from this trigger pull.
+     */
+    private void fireOfficialPelletRays(final WeaponContext ctx, final Player player,
+                                        final GamePlayer gp, final WeaponType type,
+                                        final Location eye, final Vector aim,
+                                        final Location muzzle, final long now,
+                                        final GameplayOptions rules) {
+        final int pellets = type.getPellets();
+        final double coneRadians = Math.toRadians(type.getSpreadDegrees());
+        final double outgoingDamageScale = gp == null || ctx.session() == null
+                ? 1.0 : ctx.session().getOutgoingDamageMultiplier(gp.getUuid());
+        final ShotgunPelletLedger ledger = new ShotgunPelletLedger();
+        final Map<UUID, LivingEntity> hitEntities = new LinkedHashMap<>();
+        final Map<UUID, Location> hitPoints = new LinkedHashMap<>();
+        final Map<UUID, Double> rawDamageByTarget = new LinkedHashMap<>();
+        final Map<UUID, Double> rawCritBypassByTarget = new LinkedHashMap<>();
+        boolean anyCrit = false;
+        boolean blockSoundPlayed = false;
+
+        for (int pellet = 0; pellet < pellets; pellet++) {
+            final Vector direction = ctx.coneDirection(aim, coneRadians);
+            final PelletTrace trace = ctx.tracePellet(
+                    eye, direction, SHOTGUN_RANGE, SHOTGUN_PELLET_HITBOX);
+            final Entity entityHit = trace.entityHit() == null ? null : trace.entityHit().getHitEntity();
+            if (entityHit instanceof LivingEntity target && target.isValid()
+                    && !target.isDead() && target.getHealth() > 0.0) {
+                final TrackedZombie tracked = ctx.zombies().get(target.getUniqueId());
+                final String targetName = tracked == null ? target.getName() : tracked.kind().displayName();
+                final Location hitPoint = trace.endpoint() == null
+                        ? target.getLocation().clone().add(0.0, target.getHeight() * 0.55, 0.0)
+                        : trace.endpoint().clone();
+                if (ctx.instaKillActiveFor(target, now)) {
+                    final double instaKillDamage = target.getHealth() + 1_000.0;
+                    if (ledger.recordHit(target.getUniqueId(), targetName, target.getHealth(),
+                            instaKillDamage, 0L)) {
+                        rawDamageByTarget.merge(target.getUniqueId(), instaKillDamage, Double::sum);
+                        hitEntities.putIfAbsent(target.getUniqueId(), target);
+                        hitPoints.putIfAbsent(target.getUniqueId(), hitPoint);
+                    }
+                } else {
+                    final double directionY = direction.getY();
+                    final boolean pelletCritical = CombatRules.isCriticalShot(directionY);
+                    final double pelletDamage = CombatRules.pelletDamageFor(
+                            type.getDamage(), directionY, rules);
+                    final long pelletGold = CombatRules.pelletHitGoldFor(type.getHitGold(), directionY);
+                    if (ledger.recordHit(target.getUniqueId(), targetName, target.getHealth(),
+                            pelletDamage * outgoingDamageScale, pelletGold)) {
+                        rawDamageByTarget.merge(target.getUniqueId(), pelletDamage, Double::sum);
+                        hitEntities.putIfAbsent(target.getUniqueId(), target);
+                        hitPoints.putIfAbsent(target.getUniqueId(), hitPoint);
+                        anyCrit |= pelletCritical;
+                        final double pelletBypass = CombatRules.armorBypassDamage(
+                                pelletDamage, pelletCritical, rules);
+                        if (pelletBypass > 0.0) {
+                            rawCritBypassByTarget.merge(target.getUniqueId(), pelletBypass, Double::sum);
+                        }
+                        final long gold = ctx.awardHitGold(player, target, pelletGold, now);
+                        ctx.goldFeedback(player, gold, pelletCritical);
+                    }
+                }
+            } else if (!blockSoundPlayed && trace.blockHit() != null
+                    && trace.blockDistance() > 0.3) {
+                player.playSound(trace.endpoint(), Sound.BLOCK_STONE_HIT, 0.4f, 1.8f);
+                blockSoundPlayed = true;
+            }
+            ctx.drawWeaponTracer(type, muzzle, trace.endpoint(), 1.5);
+        }
+        if (ledger.isEmpty()) {
+            return;
+        }
+        boolean anySurvivor = false;
+        for (final TargetHit hit : ledger.targets()) {
+            final LivingEntity zombie = hitEntities.get(hit.id());
+            if (zombie == null) {
+                continue;
+            }
+            ctx.damageZombieFromSession(zombie, player,
+                    rawDamageByTarget.getOrDefault(hit.id(), 0.0),
+                    rawCritBypassByTarget.getOrDefault(hit.id(), 0.0));
+            final boolean dead = !zombie.isValid() || zombie.isDead() || zombie.getHealth() <= 0.0;
+            if (!dead) {
+                ctx.applyBulletEffects(zombie, gp, type, now);
+                anySurvivor = true;
+            }
+            Location impact = hitPoints.get(hit.id());
+            if (impact == null) {
+                impact = zombie.getLocation().clone()
+                        .add(0.0, zombie.getHeight() * 0.55, 0.0);
+            }
+            impact = impact.clone();
+            ctx.spawnImpactParticles(type, impact, true);
+            ctx.activeWorld().spawnParticle(Particle.SMOKE, impact, 6, 0.22, 0.28, 0.22, 0.02);
+        }
+        if (anySurvivor) {
             ctx.playHitSound(player, type, anyCrit);
         }
     }

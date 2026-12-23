@@ -130,6 +130,7 @@ public final class TextNames {
             case "quick_fire" -> "快速射击";
             case "quick_revive" -> "快速复活";
             case "extra_health" -> "额外生命";
+            case "ultimate" -> "终极";
             default -> perk.getDisplayName();
         };
     }
@@ -146,6 +147,7 @@ public final class TextNames {
                 case QUICK_FIRE -> "Fire 25% faster with every firearm.";
                 case QUICK_REVIVE -> "Revive in 0.3 s instead of 1.5 s.";
                 case EXTRA_HEALTH -> "+4 max HP (2 hearts) per tier (10 tiers).";
+                case ULTIMATE -> "Upgrade for a team-size-scaled global damage bonus. Requires full 4/4 diamond armour; survives death.";
             };
         }
         return switch (perk) {
@@ -154,6 +156,7 @@ public final class TextNames {
             case QUICK_FIRE -> "所有枪械射速提升 25%。";
             case QUICK_REVIVE -> "复活时间从 1.5 秒缩短至 0.3 秒。";
             case EXTRA_HEALTH -> "每阶最大生命 +4（2 颗心），共 10 阶。";
+            case ULTIMATE -> "升级获得随当前玩家人数缩放的全局伤害加成；需集齐 4/4 钻石套解锁，死亡后保留。";
         };
     }
 

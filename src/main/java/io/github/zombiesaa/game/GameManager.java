@@ -1,5 +1,6 @@
 package io.github.zombiesaa.game;
 
+import io.github.zombiesaa.compat.CubeMobCompat;
 import io.github.zombiesaa.game.CombatRules;
 import io.github.zombiesaa.game.GamePhase;
 import io.github.zombiesaa.game.GamePlayer;
@@ -46,6 +47,7 @@ import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.title.Title;
 import org.bukkit.Bukkit;
 import org.bukkit.Color;
+import org.bukkit.Difficulty;
 import org.bukkit.FluidCollisionMode;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
@@ -60,7 +62,6 @@ import org.bukkit.block.Block;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.AbstractSkeleton;
-import org.bukkit.entity.AbstractCubeMob;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Fireball;
@@ -139,6 +140,27 @@ public final class GameManager extends DebugCommands {
      * language; re-rolled each time {@link #beginCountdown()} runs.
      */
     private int introQuoteIndex;
+    /** Preparation-phase rules menu; also owns the transient centre-slot entry item. */
+    private final GameSettingsMenu settingsMenu;
+    /** Inventory move/drop/offhand protection for the session loadout. */
+    private final LoadoutProtectionListener loadoutProtection;
+    /** Two waiting-hall target zombies + prompt holograms (COUNTDOWN only). */
+    private final PracticeDummyManager practiceDummies;
+    /** Pending 3-second "Return to Lobby" bed actions, keyed by participant. */
+    private final Map<UUID, BukkitTask> lobbyReturnTasks = new HashMap<>();
+    /** Players who used the Guide's captured "/hidetutorials" link (in-memory preference). */
+    private final Set<UUID> hiddenGuides = new HashSet<>();
+    /** Party leader/host allowed to change map difficulty (official rule). */
+    private UUID difficultyLeaderId;
+    /** Starting group size; Normal/RIP require at least three. */
+    private int initialPartySize = 1;
+    /**
+     * World difficulty before this session applied its game difficulty. The
+     * EZ/Normal/RIP mapping sets the active game world to EASY/NORMAL/HARD
+     * (vanilla then supplies the 1.5x HARD monster damage); cleanup restores
+     * this original value.
+     */
+    private Difficulty worldDifficultyBeforeSession;
 
     /**
      * In-game state of a participant who quit during RUNNING, keyed by UUID,
@@ -157,11 +179,15 @@ public final class GameManager extends DebugCommands {
      * perk state at the moment of quitting (task-41 keeps perks on the
      * downed/dead state, so the saved copy is simply restored exactly).
      */
-    private record RejoinState(ItemStack[] contents, int heldSlot, Set<PerkType> perks, int extraHealthTier) {
+    private record RejoinState(ItemStack[] contents, int heldSlot, Set<PerkType> perks,
+                               int extraHealthTier, int ultimatePerkTier) {
     }
 
     public GameManager(final ZombiesAAPlugin plugin, final WorldManager worldManager) {
         super(plugin, worldManager);
+        this.settingsMenu = new GameSettingsMenu(this, plugin);
+        this.loadoutProtection = new LoadoutProtectionListener(this, weaponItems, skillItems, settingsMenu);
+        this.practiceDummies = new PracticeDummyManager(this, plugin);
     }
 
     // ------------------------------------------------- task-49 i18n helpers
@@ -186,6 +212,218 @@ public final class GameManager extends DebugCommands {
     @Override
     public void syncPerkEffects(final Player player, final GamePlayer gp) {
         super.syncPerkEffects(player, gp);
+    }
+
+    /** Settings-item interaction runs before the normal COUNTDOWN right-click gate. */
+    @Override
+    public void handleInteract(final PlayerInteractEvent event) {
+        if (tryUseLobbyBed(event)) {
+            return;
+        }
+        if (settingsMenu.handleInteract(event)) {
+            return;
+        }
+        super.handleInteract(event);
+    }
+
+    public GameSettingsMenu settingsMenu() {
+        return settingsMenu;
+    }
+
+    public LoadoutProtectionListener loadoutProtection() {
+        return loadoutProtection;
+    }
+
+    public PracticeDummyManager practiceDummies() {
+        return practiceDummies;
+    }
+
+    public UUID difficultyLeaderId() {
+        return difficultyLeaderId;
+    }
+
+    public int initialPartySize() {
+        return initialPartySize;
+    }
+
+    /**
+     * Applies the session's EZ/Normal/RIP world difficulty to the active game
+     * world. The vanilla HARD difficulty supplies the requested 1.5x monster
+     * damage for non-player mob attacks/projectiles; no additional global
+     * player-damage multiplier is layered on top.
+     */
+    public void applySessionWorldDifficulty() {
+        if (activeWorld == null || session == null) {
+            return;
+        }
+        activeWorld.setDifficulty(switch (session.getDifficulty()) {
+            case EZ -> Difficulty.EASY;
+            case NORMAL -> Difficulty.NORMAL;
+            case RIP -> Difficulty.HARD;
+        });
+    }
+
+    /** Restores the difficulty captured before the session (if we changed it). */
+    private void restoreWorldDifficulty() {
+        if (activeWorld != null && worldDifficultyBeforeSession != null) {
+            activeWorld.setDifficulty(worldDifficultyBeforeSession);
+        }
+        worldDifficultyBeforeSession = null;
+    }
+
+    /** Map-specific difficulty gate shared by the settings menu and click handler. */
+    public boolean canChooseDifficulty(final Player player, final GameDifficulty target) {
+        return player != null && session != null && MapDifficultyRules.canSelect(
+                session.getMapId(), target, player.getUniqueId(), difficultyLeaderId,
+                initialPartySize, session.getPlayers().size(), session.getDifficulty(),
+                session.isDifficultyLocked());
+    }
+
+    /** Hitscan may hit tracked session zombies and the two COUNTDOWN practice dummies. */
+    @Override
+    protected boolean isHitscanTarget(final org.bukkit.entity.Entity entity) {
+        return super.isHitscanTarget(entity)
+                || (practiceDummies != null && practiceDummies.isDummy(entity));
+    }
+
+    /**
+     * Implements the captured Guide link {@code /hidetutorials}: toggles the
+     * preparation Guide in slot 1 and remembers the choice for this server run.
+     */
+    public boolean toggleGuideHidden(final Player player) {
+        if (player == null) {
+            return false;
+        }
+        final UUID id = player.getUniqueId();
+        if (hiddenGuides.remove(id)) {
+            if (session != null && session.getPhase() == GamePhase.COUNTDOWN
+                    && session.getPlayer(id) != null
+                    && (player.getInventory().getItem(HotbarLayout.MELEE_SLOT) == null
+                    || player.getInventory().getItem(HotbarLayout.MELEE_SLOT).getType().isAir())) {
+                player.getInventory().setItem(HotbarLayout.MELEE_SLOT,
+                        HotbarPlaceholders.guide(LocalizedText.lang(player)));
+            }
+            player.sendMessage(Component.text(TextLang.pick(LocalizedText.lang(player),
+                    "The Guide book will appear again during preparation.",
+                    "指南书将重新在准备阶段出现。"), NamedTextColor.GREEN));
+            return false;
+        }
+        hiddenGuides.add(id);
+        if (session != null && session.getPhase() == GamePhase.COUNTDOWN
+                && session.getPlayer(id) != null
+                && HotbarPlaceholders.tagOf(player.getInventory().getItem(HotbarLayout.MELEE_SLOT))
+                        == HotbarPlaceholders.Tag.GUIDE) {
+            player.getInventory().setItem(HotbarLayout.MELEE_SLOT, null);
+        }
+        player.sendMessage(Component.text(TextLang.pick(LocalizedText.lang(player),
+                "The Guide book is hidden.",
+                "已隐藏指南书。"), NamedTextColor.YELLOW));
+        return true;
+    }
+
+    // ------------------------------------------------- pre-game return bed
+
+    /** Intercepts right-click on the COUNTDOWN-only "Return to Lobby" bed. */
+    private boolean tryUseLobbyBed(final PlayerInteractEvent event) {
+        if (event == null || event.getHand() != EquipmentSlot.HAND) {
+            return false;
+        }
+        final Action action = event.getAction();
+        if (action != Action.RIGHT_CLICK_AIR && action != Action.RIGHT_CLICK_BLOCK) {
+            return false;
+        }
+        if (HotbarPlaceholders.tagOf(event.getItem()) != HotbarPlaceholders.Tag.BED) {
+            return false;
+        }
+        event.setCancelled(true);
+        event.setUseInteractedBlock(Event.Result.DENY);
+        event.setUseItemInHand(Event.Result.DENY);
+        final Player player = event.getPlayer();
+        if (session == null || session.getPhase() != GamePhase.COUNTDOWN
+                || session.getPlayer(player.getUniqueId()) == null) {
+            return true;
+        }
+        requestReturnToLobby(player);
+        return true;
+    }
+
+    /** Starts the fixed 3-second countdown before the player is sent to the lobby. */
+    private void requestReturnToLobby(final Player player) {
+        final UUID id = player.getUniqueId();
+        if (lobbyReturnTasks.containsKey(id)) {
+            player.sendActionBar(Component.text(TextLang.pick(LocalizedText.lang(player),
+                    "Returning to the lobby in 3 seconds...",
+                    "将在 3 秒后返回大厅……"), NamedTextColor.YELLOW));
+            return;
+        }
+        player.sendMessage(Component.text(TextLang.pick(LocalizedText.lang(player),
+                "Returning to the lobby in 3 seconds.",
+                "将在 3 秒后返回大厅。"), NamedTextColor.YELLOW));
+        player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 0.65f, 1.2f);
+        lobbyReturnTasks.put(id, Bukkit.getScheduler().runTaskLater(plugin,
+                () -> finishReturnToLobby(player), PreGameRules.RETURN_TO_LOBBY_DELAY_TICKS));
+    }
+
+    private void finishReturnToLobby(final Player player) {
+        final UUID id = player.getUniqueId();
+        lobbyReturnTasks.remove(id);
+        if (session == null || session.getPhase() != GamePhase.COUNTDOWN
+                || session.getPlayer(id) == null) {
+            return;
+        }
+        leaveCountdownToLobby(player);
+    }
+
+    /**
+     * Removes one COUNTDOWN participant from the active session, restores their
+     * pre-join snapshot (inventory/stats/scoreboard) and sends them to the
+     * configured lobby spawn. Remaining participants keep their preparation
+     * countdown; if nobody is left, the whole session is cleaned up.
+     */
+    private void leaveCountdownToLobby(final Player player) {
+        final UUID id = player.getUniqueId();
+        if (session == null || session.getPhase() != GamePhase.COUNTDOWN) {
+            return;
+        }
+        settingsMenu.releaseFor(player);
+        if (session.removePlayer(id) == null) {
+            return;
+        }
+        settingsMenu.refreshOpenMenus();
+        final PlayerSnapshot snapshot = snapshots.remove(id);
+        huds.remove(id);
+        clearPowerUpBars(id);
+        restoreTabNames();
+        final Location lobby = worldManager.getSpawn("lobby");
+        if (snapshot != null) {
+            snapshot.restore(player, lobby);
+        } else if (lobby != null) {
+            player.teleport(lobby);
+        }
+        player.sendMessage(Component.text(TextLang.pick(LocalizedText.lang(player),
+                "Returned to the lobby.", "已返回大厅。"), NamedTextColor.GREEN));
+        if (session.getPlayers().isEmpty()) {
+            cleanupSession("all players returned to lobby during preparation");
+            return;
+        }
+        broadcast(lang -> Component.text(TextLang.fmt(lang,
+                "{0} returned to the lobby during preparation.",
+                "{0} 在准备阶段返回了大厅。", player.getName()), NamedTextColor.YELLOW));
+        updateHud();
+    }
+
+    private void cancelLobbyReturnTasks() {
+        for (final BukkitTask task : lobbyReturnTasks.values()) {
+            cancelTask(task);
+        }
+        lobbyReturnTasks.clear();
+    }
+
+    private void cancelLobbyReturnTask(final UUID id) {
+        final BukkitTask task = lobbyReturnTasks.remove(id);
+        if (task != null) {
+            cancelTask(task);
+        }
     }
 
     /** Loads the bundled map config; called on enable and by /zombies reload. */
@@ -262,6 +500,23 @@ public final class GameManager extends DebugCommands {
         updateHud();
     }
 
+    /**
+     * Loadout guard hook: a blocked gun drop / off-hand swap triggers the
+     * weapon's normal reload flow (reload time + reserve ammo) instead of an
+     * instant full refill. Delegates to the same {@code handleReload} path a
+     * left-click reload uses, so a full magazine stays silent and no ammo can
+     * be created.
+     */
+    public void triggerLoadoutReload(final Player player, final GamePlayer gp, final WeaponType type) {
+        if (player == null || gp == null || type == null || !type.isFirearm()) {
+            return;
+        }
+        if (gp.getWeapon(type) == null) {
+            return;
+        }
+        handleReload(player, gp, type);
+    }
+
     // ----------------------------------------------------------- start/stop
 
     /**
@@ -273,7 +528,7 @@ public final class GameManager extends DebugCommands {
             replyf(sender, NamedTextColor.RED,
                     "A game is already running ({0}, round {1}). Use /zombies stop first.",
                     "已有对局正在进行（{0}，第 {1} 回合）。请先使用 /zombies stop。",
-                    session.getMapId(), session.getRound());
+                    session.getMapId(), session.getDisplayRound());
             return false;
         }
         final String key = rawKey == null ? "" : rawKey.trim().toLowerCase(Locale.ROOT);
@@ -314,6 +569,11 @@ public final class GameManager extends DebugCommands {
                     "玩家过多：{0} > 上限 {1}。", players.size(), definition.maxPlayers());
             return false;
         }
+        initialPartySize = players.size();
+        difficultyLeaderId = sender instanceof Player host
+                && players.stream().anyMatch(candidate ->
+                        candidate.getUniqueId().equals(host.getUniqueId()))
+                ? host.getUniqueId() : null;
         if (definition.spawnPoints().isEmpty()) {
             replyf(sender, NamedTextColor.RED,
                     "Map '{0}' has no zombie spawn points configured; refusing to start.",
@@ -327,6 +587,7 @@ public final class GameManager extends DebugCommands {
                     "地图“{0}”的世界未加载：{1}", key, definition.world());
             return false;
         }
+        final Difficulty previousWorldDifficulty = world.getDifficulty();
         final SpawnPos spawnPos = definition.spawn();
         final Location spawn = new Location(world, spawnPos.x(), spawnPos.y(), spawnPos.z(),
                 spawnPos.yaw(), spawnPos.pitch());
@@ -353,6 +614,16 @@ public final class GameManager extends DebugCommands {
             restoreDoorBlocks();
             activeSpawn = spawn.clone();
             session = new GameSession(key, corePlayers);
+            worldDifficultyBeforeSession = previousWorldDifficulty;
+            applySessionWorldDifficulty();
+            if (countdownSeconds > 0) {
+                // Preparation uses its own loadout, not the in-game preset:
+                // slot 1 Guide (blank), slot 2 Pistol (10/999, usable), centre
+                // slot Settings (added by beginCountdown below).
+                for (final Player player : players) {
+                    applyPreGameLoadout(player, session.getPlayer(player.getUniqueId()));
+                }
+            }
             windowRuntimes.clear();
             nextWindowBreak.clear();
             burnUntil.clear();
@@ -403,6 +674,8 @@ public final class GameManager extends DebugCommands {
 
     /** Called from onDisable: restore blocks/inventories, cancel tasks, remove zombies. */
     public void shutdown() {
+        cancelLobbyReturnTasks();
+        practiceDummies.removeAll();
         if (session != null) {
             cleanupSession("plugin disable");
         } else {
@@ -436,7 +709,13 @@ public final class GameManager extends DebugCommands {
      */
     @Override
     protected void cleanupSession(final String reason) {
+        restoreWorldDifficulty();
         rejoinInventories.clear();
+        difficultyLeaderId = null;
+        initialPartySize = 1;
+        cancelLobbyReturnTasks();
+        practiceDummies.removeAll();
+        settingsMenu.closeAll();
         // task-42: give every participant their plain Tab name back before the
         // superclass restores snapshots and drops the session (covers game
         // over end, /zombies stop, plugin disable, last-player quit and the
@@ -448,7 +727,13 @@ public final class GameManager extends DebugCommands {
     /** Failed start rollback: nothing saved for /rejoin may outlive the attempt. */
     @Override
     protected void abortSetup() {
+        restoreWorldDifficulty();
         rejoinInventories.clear();
+        difficultyLeaderId = null;
+        initialPartySize = 1;
+        cancelLobbyReturnTasks();
+        practiceDummies.removeAll();
+        settingsMenu.closeAll();
         // task-42: also undo any Tab names written before the rollback.
         restoreTabNames();
         super.abortSetup();
@@ -468,11 +753,27 @@ public final class GameManager extends DebugCommands {
             return lines;
         }
         lines.add("GAME_STATUS=" + session.getPhase() + " MAP=" + session.getMapId()
-                + " ROUND=" + session.getRound() + " ZOMBIES_LEFT=" + session.getRemainingZombies()
+                + " ROUND=" + session.getDisplayRound()
+                + " ROUND_TABLE=" + session.getRound()
+                + " ZOMBIES_LEFT=" + session.getRemainingZombies()
                 + " VICTORY=" + session.isVictory());
         lines.add("GAME_TIMING countdown=" + countdownSeconds + " round_gap=" + roundGapSeconds
                 + " game_over_delay=" + gameOverDelaySeconds
                 + " round_transition_pending=" + roundTransitionPending);
+        final GameplayPreset preset = session.getRuleSet().preset();
+        final StringBuilder enabledOptions = new StringBuilder();
+        for (final GameplayOption option : GameplayOption.values()) {
+            if (!session.getGameplayOptions().isEnabled(option)) {
+                continue;
+            }
+            if (enabledOptions.length() > 0) {
+                enabledOptions.append(',');
+            }
+            enabledOptions.append(option.getId());
+        }
+        lines.add("GAME_RULES preset=" + (preset == null ? "custom" : preset.getId())
+                + " difficulty=" + session.getDifficulty().getId()
+                + " enabled=" + enabledOptions);
         for (final GamePlayer gp : session.getPlayers()) {
             final Player online = Bukkit.getPlayer(gp.getUuid());
             final long now = System.currentTimeMillis();
@@ -492,6 +793,7 @@ public final class GameManager extends DebugCommands {
                     + " perks=" + perkSummary(gp)
                     + " armor=" + (gp.getArmorTier() == null ? "none" : gp.getArmorTier().getId())
                     + " extra_health_tier=" + gp.getExtraHealthTier()
+                    + " ultimate_perk_tier=" + gp.getUltimatePerkTier()
                     + " max_health=" + formatDamage(gp.getMaxHealth())
                     + " skill=" + (gp.getSkill() == null ? "none" : gp.getSkill().getId())
                     + " skill_cooldown_ms=" + gp.getSkillCooldownRemainingMillis(now));
@@ -628,6 +930,8 @@ public final class GameManager extends DebugCommands {
 
     private void beginCountdown() {
         countdownLeft = countdownSeconds;
+        settingsMenu.giveHotbarItems();
+        practiceDummies.spawnAll();
         // 2026-12-20 feedback ("游戏开始 intro 准备阶段(30s)", English + Chinese
         // client screenshots): the whole intro is shown once per game —
         //   • ONE title: red Zombies / 僵尸末日 + one gray quote (per-game pick),
@@ -746,7 +1050,22 @@ public final class GameManager extends DebugCommands {
         if (!session.markRunning()) {
             return;
         }
+        cancelLobbyReturnTasks();
+        practiceDummies.removeAll();
+        settingsMenu.closeAll();
+        // The preparation phase uses a separate Guide + Pistol(10/999) hotbar.
+        // Round 1 swaps in the real AA loadout and resets any pre-game shot
+        // cooldown/reload so the temporary ammo cannot leak into the match.
+        for (final GamePlayer gp : session.getPlayers()) {
+            final Player online = Bukkit.getPlayer(gp.getUuid());
+            if (online != null && online.isOnline()) {
+                gp.resetPistolForGameStart();
+                applyInGameLoadout(online);
+            }
+        }
+        updateHud();
         roundTransitionPending = false;
+        applySessionWorldDifficulty();
         // 2026-12-20: the PINK waiting-lobby intro bossbar belongs to COUNTDOWN
         // only; hide it immediately. The red "ROUND 1" title is now shown by
         // ZombieManager.spawnRound for every round (including round 1), so the
@@ -965,6 +1284,10 @@ public final class GameManager extends DebugCommands {
             return false;
         }
         syncPerkEffects(target, joined);
+        if (session.getPhase() == GamePhase.COUNTDOWN) {
+            applyPreGameLoadout(target, joined);
+            settingsMenu.giveHotbarItem(target);
+        }
         updateHud();
         broadcast(lang -> Component.text(TextLang.fmt(lang,
                 "{0} joined the game!", "{0} 加入了游戏！", joined.getName()), NamedTextColor.GOLD));
@@ -993,7 +1316,7 @@ public final class GameManager extends DebugCommands {
             copy[i] = raw[i] == null ? null : raw[i].clone();
         }
         rejoinInventories.put(id, new RejoinState(copy, player.getInventory().getHeldItemSlot(),
-                new LinkedHashSet<>(gp.getPerks()), gp.getExtraHealthTier()));
+                new LinkedHashSet<>(gp.getPerks()), gp.getExtraHealthTier(), gp.getUltimatePerkTier()));
     }
 
     /**
@@ -1025,12 +1348,15 @@ public final class GameManager extends DebugCommands {
             // the retained ones and double the quitter's max health.
             gp.clearPerks();
             for (final PerkType perk : saved.perks()) {
-                if (perk != PerkType.EXTRA_HEALTH) {
+                if (perk != PerkType.EXTRA_HEALTH && perk != PerkType.ULTIMATE) {
                     gp.grantPerk(perk);
                 }
             }
             for (int i = 0; i < saved.extraHealthTier(); i++) {
                 gp.grantPerk(PerkType.EXTRA_HEALTH);
+            }
+            for (int i = 0; i < saved.ultimatePerkTier(); i++) {
+                gp.grantPerk(PerkType.ULTIMATE);
             }
         }
         preparePlayer(player, activeSpawn);
@@ -1063,8 +1389,10 @@ public final class GameManager extends DebugCommands {
      * wave-scheduler path used by {@code /zombies debug round}.
      *
      * <p>With {@code targetRound == null} the current round is skipped and the
-     * next one ({@code session.getRound() + 1}) starts. A round number in
-     * {@code 1..maxRound} jumps straight to that round, forward or backward;
+     * next displayed one starts. In EZ/Alien Arcadium the displayed range is
+     * 1..75 and displayed 71-75 map to source rounds 101-105 (source 71-100
+     * are removed). A displayed round number in the current mode's valid range
+     * jumps straight to that round, forward or backward;
      * naming the round the game is already on is a no-op with a yellow hint.
      * Only a RUNNING session can be skipped. A player sender must be a
      * participant of the current game ({@code session.getPlayer(uuid) != null}),
@@ -1095,42 +1423,53 @@ public final class GameManager extends DebugCommands {
                     "只有当前对局中的玩家可以跳过回合。");
             return;
         }
-        final int current = session.getRound();
+        final int currentSource = session.getRound();
+        final int current = session.getDisplayRound();
         final int max = activeMap == null ? 0 : activeMap.maxRound();
-        final int target;
+        final int maxDisplay = DifficultyRoundRules.maxDisplayRound(
+                session.getMapId(), session.getDifficulty(), max);
+        final int targetSource;
+        final int targetDisplay;
         if (targetRound == null) {
-            // No argument: skip the current round -> the next round.
-            target = current + 1;
-            if (activeMap == null || activeMap.round(target).isEmpty()) {
-                if (activeMap != null && current >= activeMap.maxRound()) {
+            // No argument: skip the current round -> the next displayed round.
+            // EZ/Alien Arcadium jumps from source 70 to source 101 (display 71).
+            targetSource = activeMap == null ? -1
+                    : DifficultyRoundRules.nextSourceRound(session.getMapId(),
+                            session.getDifficulty(), currentSource, max);
+            if (targetSource < 0 || activeMap == null || activeMap.round(targetSource).isEmpty()) {
+                if (activeMap != null && currentSource >= max) {
                     replyf(sender, NamedTextColor.RED,
                             "Round {0} is the last round; there is no round to skip to.",
                             "第 {0} 回合已是最后一回合，没有可跳过的后续回合。", current);
                 } else {
                     replyf(sender, NamedTextColor.RED,
                             "No such round: {0} (configured 1..{1}).",
-                            "不存在该回合：{0}（已配置 1..{1}）。", target, max);
+                            "不存在该回合：{0}（已配置 1..{1}）。", current + 1, maxDisplay);
                 }
                 return;
             }
+            targetDisplay = DifficultyRoundRules.displayRound(session.getMapId(),
+                    session.getDifficulty(), targetSource);
         } else {
-            target = targetRound;
-            if (activeMap == null || activeMap.round(target).isEmpty()) {
+            targetDisplay = targetRound;
+            targetSource = DifficultyRoundRules.sourceRoundForDisplay(session.getMapId(),
+                    session.getDifficulty(), targetRound, max);
+            if (targetSource < 0 || activeMap == null || activeMap.round(targetSource).isEmpty()) {
                 replyf(sender, NamedTextColor.RED,
                         "No such round: {0} (configured 1..{1}).",
-                        "不存在该回合：{0}（已配置 1..{1}）。", target, max);
+                        "不存在该回合：{0}（已配置 1..{1}）。", targetRound, maxDisplay);
                 return;
             }
-            if (target == current) {
+            if (targetSource == currentSource) {
                 replyf(sender, NamedTextColor.YELLOW,
                         "Already on round {0}; nothing to skip.",
                         "当前已经是第 {0} 回合，无需跳过。", current);
                 return;
             }
         }
-        if (!jumpToRound(target)) {
+        if (!jumpToRound(targetSource)) {
             replyf(sender, NamedTextColor.RED,
-                    "Could not skip to round {0}.", "无法跳过至第 {0} 回合。", target);
+                    "Could not skip to round {0}.", "无法跳过至第 {0} 回合。", targetDisplay);
             return;
         }
         // spawnRound inside jumpToRound has already shown the normal red ROUND
@@ -1138,8 +1477,8 @@ public final class GameManager extends DebugCommands {
         for (final Player player : onlineParticipants()) {
             final String language = GameIntroText.languageFor(player.locale());
             final String message = GameIntroText.isChinese(language)
-                    ? "已跳过至第 " + target + " 回合！"
-                    : "Skipped to round " + target + "!";
+                    ? "已跳过至第 " + targetDisplay + " 回合！"
+                    : "Skipped to round " + targetDisplay + "!";
             player.sendMessage(Component.text(message, NamedTextColor.GOLD));
         }
         // Participants already got the broadcast above; console / non-playing
@@ -1149,7 +1488,7 @@ public final class GameManager extends DebugCommands {
         if (!senderIsParticipant) {
             replyf(sender, NamedTextColor.GREEN,
                     "Skipped from round {0} to round {1}.",
-                    "已从第 {0} 回合跳过至第 {1} 回合。", current, target);
+                    "已从第 {0} 回合跳过至第 {1} 回合。", current, targetDisplay);
         }
     }
 
@@ -1257,7 +1596,11 @@ public final class GameManager extends DebugCommands {
                 && isPlayerCausedDamage(event)
                 && isTrackedChargedCreeper(living)) {
             event.setCancelled(true);
-            detonateChargedCreeperOnPlayerHit(living);
+            if (event.getDamager() instanceof Player attacker) {
+                detonateChargedCreeperOnPlayerHit(attacker, living);
+            } else {
+                detonateChargedCreeperOnPlayerHit(living);
+            }
         }
     }
 
@@ -1329,7 +1672,15 @@ public final class GameManager extends DebugCommands {
                 && isPlayerCausedDamage(event)
                 && isTrackedChargedCreeper(living)) {
             event.setCancelled(true);
-            detonateChargedCreeperOnPlayerHit(living);
+            final Entity causing = event.getDamageSource().getCausingEntity();
+            final Entity direct = event.getDamageSource().getDirectEntity();
+            final Player sourcePlayer = causing instanceof Player p ? p
+                    : (direct instanceof Player d ? d : null);
+            if (sourcePlayer != null) {
+                detonateChargedCreeperOnPlayerHit(sourcePlayer, living);
+            } else {
+                detonateChargedCreeperOnPlayerHit(living);
+            }
             return;
         }
         if (handleSessionMonsterDamage(event)) {
@@ -1598,9 +1949,18 @@ public final class GameManager extends DebugCommands {
             final double armorPoints = armorAttr == null ? 0.0 : Math.max(0.0, armorAttr.getValue());
             final AttributeInstance toughnessAttr = player.getAttribute(Attribute.ARMOR_TOUGHNESS);
             final double toughness = toughnessAttr == null ? 0.0 : Math.max(0.0, toughnessAttr.getValue());
+            // Official blocking reduces damage before armor. The previous
+            // local behavior (Enhanced) intentionally kept applying the armor
+            // modifier to the full pre-block base, which stacks with 0.5
+            // blocking to effective full immunity at high armor.
+            final double blockingModifier = event.isApplicable(
+                    EntityDamageEvent.DamageModifier.BLOCKING)
+                    ? event.getDamage(EntityDamageEvent.DamageModifier.BLOCKING) : 0.0;
+            final double armorBase = CombatRules.playerArmorDamageBase(base, blockingModifier,
+                    session.getGameplayOptions().enhancedSwordBlock());
             // Flat rule: damage and toughness do not change the factor.
-            final double factor = DamageReductionRules.armorReductionFactor(armorPoints, base, toughness);
-            event.setDamage(EntityDamageEvent.DamageModifier.ARMOR, -base * factor);
+            final double factor = DamageReductionRules.armorReductionFactor(armorPoints, armorBase, toughness);
+            event.setDamage(EntityDamageEvent.DamageModifier.ARMOR, -armorBase * factor);
             return;
         }
         // ---- 2) Tracked session zombies.
@@ -1619,12 +1979,14 @@ public final class GameManager extends DebugCommands {
         final boolean magmaChain = kind == ZombieKind.MEGA_MAGMA
                 || (kind == ZombieKind.MAGMA_BLOB && megaChainCubes.contains(victimId));
         if (magmaChain) {
-            if (!(living instanceof AbstractCubeMob cube)) {
+            if (!CubeMobCompat.isCube(living)) {
                 return;
             }
-            // CubeSplitRules tables use NBT Size; Paper 26.2 getSize() returns
-            // internal size (NBT Size + 1, minimum 1).
-            final double armor = CubeSplitRules.megaMagmaArmor(CubeSplitRules.nbtSize(cube.getSize()));
+            // CubeSplitRules tables use NBT Size; cube getSize() returns
+            // internal size (NBT Size + 1, minimum 1) on 26.2+ and on 26.1.x
+            // too (Slime#getSize); CubeMobCompat hides the API difference.
+            final double armor = CubeSplitRules.megaMagmaArmor(
+                    CubeSplitRules.nbtSize(CubeMobCompat.getApiSize(living)));
             if (armor <= 0.0) {
                 return;
             }
@@ -1745,6 +2107,7 @@ public final class GameManager extends DebugCommands {
             return;
         }
         final UUID id = player.getUniqueId();
+        cancelLobbyReturnTask(id);
         final GamePlayer gp = session.getPlayer(id);
         if (gp == null) {
             return;
@@ -1824,29 +2187,54 @@ public final class GameManager extends DebugCommands {
         player.setLevel(0);
         player.setFireTicks(0);
         player.setFallDistance(0.0f);
-        // 2026-12-19 feedback ("玩家物品栏布局 至今未还原原版"): original AA
-        // starts with the Knife + Pistol only; the remaining gun slots show the
-        // captured "Gun #2" placeholder (bought at the Park Entrance shops) and
-        // the last three slots are the Perk #1-3 display placeholders.
+        applyInGameLoadout(player);
+    }
+
+    /**
+     * In-game AA hotbar: Knife in slot 1, Pistol in slot 2, two gun-slot
+     * placeholders, the skill placeholder in the centre slot and three perk
+     * display placeholders. The HUD later replaces placeholders/icons as items
+     * are bought.
+     */
+    private void applyInGameLoadout(final Player player) {
         final String language = LocalizedText.lang(player);
+        player.getInventory().clear();
         player.getInventory().setItem(HotbarLayout.MELEE_SLOT,
                 weaponItems.create(WeaponType.KNIFE, language));
         player.getInventory().setItem(HotbarLayout.FIRST_GUN_SLOT,
                 weaponItems.create(WeaponType.PISTOL, language));
-        // AA starts with THREE gun slots: the Pistol plus two empty slots that
-        // show the "Gun #2" / "Gun #3" placeholders until bought.
         player.getInventory().setItem(HotbarLayout.FIRST_GUN_SLOT + 1,
                 HotbarPlaceholders.gunSlot(2, language));
         player.getInventory().setItem(HotbarLayout.FIRST_GUN_SLOT + 2,
                 HotbarPlaceholders.gunSlot(3, language));
-        // Slot 5 is the skill slot; its placeholder uses the same gray dye as
-        // the perk placeholders (2026-12-19 feedback: the skill slot was missing).
         player.getInventory().setItem(HotbarLayout.SKILL_SLOT,
                 HotbarPlaceholders.skillSlot(language));
         for (int i = 0; i < HotbarLayout.PERK_DISPLAY_SLOT_COUNT; i++) {
             player.getInventory().setItem(HotbarLayout.FIRST_PERK_SLOT + i,
                     HotbarPlaceholders.perkSlot(i + 1, language));
         }
+        player.getInventory().setHeldItemSlot(HotbarLayout.FIRST_GUN_SLOT);
+    }
+
+    /**
+     * Preparation-phase hotbar: blank Guide in slot 1, usable Pistol in the
+     * normal gun slot with 10 in the magazine and 999 reserve, and no in-game
+     * placeholders. Settings is added at the centre slot by GameSettingsMenu.
+     */
+    private void applyPreGameLoadout(final Player player, final GamePlayer gp) {
+        if (player == null || gp == null) {
+            return;
+        }
+        final String language = LocalizedText.lang(player);
+        player.getInventory().clear();
+        gp.prepareForCountdown();
+        if (!hiddenGuides.contains(player.getUniqueId())) {
+            player.getInventory().setItem(HotbarLayout.MELEE_SLOT, HotbarPlaceholders.guide(language));
+        }
+        player.getInventory().setItem(HotbarLayout.FIRST_GUN_SLOT,
+                weaponItems.create(WeaponType.PISTOL, language));
+        player.getInventory().setItem(HotbarLayout.LAST_PERK_SLOT,
+                HotbarPlaceholders.lobbyBed(language));
         player.getInventory().setHeldItemSlot(HotbarLayout.FIRST_GUN_SLOT);
     }
 

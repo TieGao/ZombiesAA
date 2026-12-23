@@ -543,6 +543,8 @@ public abstract class GameRuntimeBase {
             builder.append(perk.getId());
             if (perk == PerkType.EXTRA_HEALTH) {
                 builder.append(':').append(gp.getExtraHealthTier());
+            } else if (perk == PerkType.ULTIMATE) {
+                builder.append(':').append(gp.getUltimatePerkTier());
             }
         }
         return builder.toString();
@@ -788,6 +790,16 @@ public abstract class GameRuntimeBase {
      */
     public void damageZombieFromSession(final LivingEntity target, final Player attacker,
                                         final double amount, final double armorBypassAmount) {
+        // Every player weapon/skill direct hit is scaled once here by the
+        // neutral base multiplier (1.0) and, when enabled for this session, the
+        // live player-count-scaled ULTIMATE PERK. Scale the critical
+        // (armor-bypass) share by the same factor so a critical hit still
+        // ignores armor on its full amplified amount. Gold and critical
+        // detection are untouched.
+        final double outgoingMultiplier = attacker != null && session != null
+                ? session.getOutgoingDamageMultiplier(attacker.getUniqueId()) : 1.0;
+        final double scaledAmount = Math.max(0.0, amount) * outgoingMultiplier;
+        final double scaledArmorBypass = Math.max(0.0, armorBypassAmount) * outgoingMultiplier;
         final UUID victimId = target.getUniqueId();
         final long now = System.currentTimeMillis();
         final boolean instaKill = isInstaKillActiveFor(target, now);
@@ -798,7 +810,7 @@ public abstract class GameRuntimeBase {
         // Under Insta Kill the boosted amount (health + 1000) is applied by
         // withInstaKill below, but the bypass stays the ORIGINAL critical
         // damage (not amplified).
-        final double bypass = Math.max(0.0, Math.min(armorBypassAmount, Math.max(0.0, amount)));
+        final double bypass = Math.max(0.0, Math.min(scaledArmorBypass, Math.max(0.0, scaledAmount)));
         // 2026-12-20 task-29 + task-38: Giants and The Old One are immune to
         // gun / skill / Puncher knockback. For Giants, KNOCKBACK_RESISTANCE =
         // 1.0 (set at spawn) should already turn the vanilla knockback of
@@ -827,10 +839,10 @@ public abstract class GameRuntimeBase {
             final DamageSource weaponSource =
                     attacker == null ? null : WeaponDamageSource.create(attacker);
             if (weaponSource != null) {
-                target.damage(withInstaKill(target, amount, now), weaponSource);
+                target.damage(withInstaKill(target, scaledAmount, now), weaponSource);
             } else {
                 target.setNoDamageTicks(0);
-                target.damage(withInstaKill(target, amount, now), attacker);
+                target.damage(withInstaKill(target, scaledAmount, now), attacker);
             }
             if (knockbackImmune) {
                 if (target.isValid()) {

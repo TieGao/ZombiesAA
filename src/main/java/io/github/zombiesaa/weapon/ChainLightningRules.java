@@ -38,6 +38,9 @@ import java.util.UUID;
  * by the dependency-free weapon self-test.</p>
  */
 public final class ChainLightningRules {
+    /** Legacy optional auto-lock fallback: frontal cone half-angle in degrees. */
+    public static final double AUTO_AIM_HALF_ANGLE_DEGREES = 25.0;
+
     private ChainLightningRules() {
     }
 
@@ -51,6 +54,18 @@ public final class ChainLightningRules {
      * base Zapper 2, Ultimate Zapper 3 (2026-12-22 user rule).
      */
     public static int maxHitsPerTarget(final WeaponType type) {
+        return maxHitsPerTarget(type, true);
+    }
+
+    /**
+     * Maximum hits the same unit may receive from one Zapper trigger pull for
+     * the active gameplay mode. Official stops at one hit per target; Enhanced
+     * allows 2 (base) / 3 (Ultimate) hits, as in the previous local behavior.
+     */
+    public static int maxHitsPerTarget(final WeaponType type, final boolean enhancedRepeatHits) {
+        if (!enhancedRepeatHits) {
+            return 1;
+        }
         return type != null && type.getUpgradeLevel() > 0 ? 3 : 2;
     }
 

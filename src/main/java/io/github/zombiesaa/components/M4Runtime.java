@@ -63,20 +63,21 @@ public final class M4Runtime implements Listener {
     private final Map<ComponentType, MachineHandler> handlers = new EnumMap<>(ComponentType.class);
     final TeamMachine teamMachine;
     final PerkVendingMachine perkVending;
+    final PerkReplacementMenu perkReplacement;
     final PowerUpService powerUps;
     final ReviveService revives;
     final LuckyChestClaimService luckyClaims;
 
     /**
-     * Per-player "last armor purchase from a mini stand" timestamp (ms since
-     * epoch). One right-click on an armor stand is delivered as both a
-     * {@link PlayerInteractEntityEvent} (and its interact-at subtype) and a
-     * {@link PlayerArmorStandManipulateEvent}; this 200 ms throttle collapses
-     * all of them into a single purchase so a click can never charge twice
-     * (2026-12-20).
+     * Per-player last floating-shop use timestamp (epoch ms). One physical
+     * right-click can arrive through a block/air interact, a display-entity
+     * interact, the armor-stand manipulate subtype, and/or both the shared
+     * aim-cell ray and the entity hit. This 200 ms throttle collapses them
+     * into one purchase so armor, ammo and weapon shops can never charge
+     * twice (2026-12-23, generalizing the armor-only 2026-12-20 throttle).
      */
-    private static final long ARMOR_BUY_THROTTLE_MILLIS = 200L;
-    private final Map<UUID, Long> lastArmorBuyAt = new HashMap<>();
+    private static final long FLOATING_SHOP_THROTTLE_MILLIS = 200L;
+    private final Map<UUID, Long> lastFloatingShopAt = new HashMap<>();
 
     public M4Runtime(final GameManager game, final ZombiesAAPlugin plugin,
                      final WeaponItemFactory weaponItems, final SkillItemFactory skillItems) {
@@ -89,6 +90,7 @@ public final class M4Runtime implements Listener {
         this.luckyClaims = new LuckyChestClaimService(this);
         this.teamMachine = new TeamMachine(this);
         this.perkVending = new PerkVendingMachine(this);
+        this.perkReplacement = new PerkReplacementMenu(this);
         handlers.put(ComponentType.POWER_SWITCH, new PowerSwitchMachine());
         handlers.put(ComponentType.ARMOR_SHOP, new ArmorShopMachine());
         handlers.put(ComponentType.PERK_MACHINE, new PerkMachine());
@@ -125,6 +127,23 @@ public final class M4Runtime implements Listener {
         }
     }
 
+    /** Opens the "replace a perk" picker for a paid vending/perk-machine purchase. */
+    void openPaidPerkReplacementMenu(final Player player, final GamePlayer gp,
+                                     final GameSession session, final PerkType newPerk,
+                                     final ComponentDefinition returnDefinition,
+                                     final MachineHandler returnHandler) {
+        perkReplacement.openPaid(player, gp, session, newPerk, returnDefinition, returnHandler);
+    }
+
+    /**
+     * Opens the same picker in free mode for the admin Quick Menu (no gold
+     * charge); {@code onReturn} reopens the quick menu when replacing/cancelling.
+     */
+    public void openFreePerkReplacementMenu(final Player player, final GamePlayer gp,
+                                            final PerkType newPerk, final Runnable onReturn) {
+        perkReplacement.openFree(player, gp, newPerk, onReturn);
+    }
+
     // ------------------------------------------------------------------
     // Event forwarding
     // ------------------------------------------------------------------
@@ -133,18 +152,21 @@ public final class M4Runtime implements Listener {
     public void onInventoryClick(final InventoryClickEvent event) {
         teamMachine.onInventoryClick(event);
         perkVending.onInventoryClick(event);
+        perkReplacement.onInventoryClick(event);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onInventoryDrag(final InventoryDragEvent event) {
         teamMachine.onInventoryDrag(event);
         perkVending.onInventoryDrag(event);
+        perkReplacement.onInventoryDrag(event);
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onInventoryClose(final InventoryCloseEvent event) {
         teamMachine.onInventoryClose(event);
         perkVending.onInventoryClose(event);
+        perkReplacement.onInventoryClose(event);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)
@@ -203,31 +225,57 @@ public final class M4Runtime implements Listener {
         if (armorShop != null) {
             event.setCancelled(true);
             buyArmorFromStand(event.getPlayer(), armorShop, event.getHand());
+            return;
+        }
+        // Visible floating drop icon of an aim-cell shop (Ammo Refill / Rifle /
+        // Shotgun): a right-click aimed directly at the icon produces an entity
+        // interact, not a block/air interact. Route it through the same
+        // throttled shop entry as the shared two-cell ray.
+        final ComponentDefinition floatingShop =
+                game.floatingShopForEntity(event.getRightClicked().getUniqueId());
+        if (floatingShop != null) {
+            event.setCancelled(true);
+            if (event.getHand() == EquipmentSlot.HAND) {
+                useFloatingShop(event.getPlayer(), floatingShop);
+            }
         }
     }
 
     /**
      * Buys the next armor tier when {@code player} clicks an armor-shop mini
-     * stand. Gated on the main hand and throttled per player so the several
-     * Bukkit events one physical click produces charge at most once
-     * ({@link #ARMOR_BUY_THROTTLE_MILLIS}).
+     * stand. Gated on the main hand; throttling is handled by the shared
+     * floating-shop entry below.
      */
     private void buyArmorFromStand(final Player player, final ComponentDefinition armorShop,
                                    final EquipmentSlot hand) {
         if (player == null || armorShop == null || hand != EquipmentSlot.HAND) {
             return;
         }
-        final long now = System.currentTimeMillis();
-        final Long last = lastArmorBuyAt.get(player.getUniqueId());
-        if (last != null && now - last < ARMOR_BUY_THROTTLE_MILLIS) {
+        useFloatingShop(player, armorShop);
+    }
+
+    /**
+     * Single throttled entry for the Armor Shop, Ammo Refill and both weapon
+     * shops. Called by the shared look-ray gate, the visible mini-armor-stand
+     * entity click, and a visible floating-icon entity click. The session,
+     * phase and downed checks remain inside {@link #handleComponentClick}.
+     */
+    public void useFloatingShop(final Player player, final ComponentDefinition definition) {
+        if (player == null || definition == null) {
             return;
         }
-        lastArmorBuyAt.put(player.getUniqueId(), now);
         final GameSession session = game.currentSession();
         final GamePlayer gp = session == null ? null : session.getPlayer(player.getUniqueId());
-        if (gp != null) {
-            handleComponentClick(player, gp, armorShop);
+        if (session == null || gp == null || session.getPhase() != GamePhase.RUNNING || gp.isDowned()) {
+            return;
         }
+        final long now = System.currentTimeMillis();
+        final Long last = lastFloatingShopAt.get(player.getUniqueId());
+        if (last != null && now - last < FLOATING_SHOP_THROTTLE_MILLIS) {
+            return;
+        }
+        lastFloatingShopAt.put(player.getUniqueId(), now);
+        handleComponentClick(player, gp, definition);
     }
 
     // ------------------------------------------------------------------
@@ -536,19 +584,21 @@ public final class M4Runtime implements Listener {
 
     /** Called on quit: cancel pending revives, remove target marker, close menu. */
     public void onPlayerQuit(final UUID playerId) {
-        lastArmorBuyAt.remove(playerId);
+        lastFloatingShopAt.remove(playerId);
         luckyClaims.onPlayerQuit(playerId);
         teamMachine.onPlayerQuit(playerId);
         perkVending.onPlayerQuit(playerId);
+        perkReplacement.onPlayerQuit(playerId);
         revives.onPlayerQuit(playerId);
     }
 
     /** Cancels every M4 task, marker, drop and open menu when a session ends. */
     public void onSessionEnd() {
-        lastArmorBuyAt.clear();
+        lastFloatingShopAt.clear();
         luckyClaims.onSessionEnd();
         teamMachine.onSessionEnd();
         perkVending.onSessionEnd();
+        perkReplacement.onSessionEnd();
         powerUps.onSessionEnd();
         revives.onSessionEnd();
     }

@@ -89,7 +89,8 @@ public final class EndgameRules {
     /** Archived: the R102-R105 paper Old One has 900 HP. */
     public static final double PAPER_OLD_ONE_HEALTH = 900.0;
     /** [remake] "几乎无攻击力 / 无威胁": attack 1.0 (≈0..1) instead of the normal Old One's 8.0. */
-    public static final double PAPER_OLD_ONE_ATTACK = 1.0;
+    /** Paper Old One attack after the 2026-12-22 user x3 balance (old 1.0 -> 3.0). */
+    public static final double PAPER_OLD_ONE_ATTACK = 3.0;
     /** [remake] main-hand item id of the paper variant (runtime uses Material.PAPER). */
     public static final String PAPER_OLD_ONE_HELD_ITEM = "paper";
 
@@ -180,9 +181,12 @@ public final class EndgameRules {
     /**
      * R105 victory banner subtitle (user 2026-12-21 20:1x: "&amp;7You made it to
      * Round 105!"): {@code You made it to Round N!} / {@code 你打到了第 N 回合！}.
+     *
+     * <p>2026-12-23 user: settlement wording is unified to "坚持到了" for both
+     * victory and defeat, so this now returns {@link #settlementSubtitle(int, String)}.</p>
      */
     public static String victorySubtitle(final int rounds, final String lang) {
-        return TextLang.pick(lang, victorySubtitle(rounds), "你打到了第 " + rounds + " 回合！");
+        return settlementSubtitle(rounds, lang);
     }
 
     /** R105 victory chat broadcast in {@code lang}. */
@@ -200,6 +204,24 @@ public final class EndgameRules {
                 "游戏结束！你坚持到了第 {0} 回合！", reached);
     }
 
+    /**
+     * 2026-12-23 user: both victory and defeat settlements say "坚持到了第 N 回合"
+     * ({@code You survived to round N!} in English). On defeat N is the current
+     * round minus one (only completed rounds count); on victory N is the final
+     * displayed round. Clamped at 0.
+     */
+    public static int settlementRounds(final int currentRound, final boolean victory) {
+        return Math.max(0, currentRound - (victory ? 0 : 1));
+    }
+
+    /** Shared settlement banner subtitle for victory and defeat. */
+    public static String settlementSubtitle(final int rounds, final String lang) {
+        final int reached = Math.max(0, rounds);
+        return TextLang.pick(lang,
+                "You survived to round " + reached + "!",
+                "你坚持到了第" + reached + "回合！");
+    }
+
     /** Round self-revive chat line at round start in {@code lang}. */
     public static String roundAutoRevivedBroadcast(final int round, final int revivedCount,
                                                    final String lang) {
@@ -215,12 +237,11 @@ public final class EndgameRules {
     }
 
     /**
-     * Victory subtitle (user 2026-12-21 20:1x): {@code "You made it to Round
-     * <rounds>!"} (e.g. "You made it to Round 105!"). Kept English here; the
-     * localised overload provides Chinese.
+     * Legacy English-only settlement subtitle (kept as the English contract);
+     * matches {@link #settlementSubtitle(int, String)} for {@code "en"}.
      */
     public static String victorySubtitle(final int rounds) {
-        return "You made it to Round " + rounds + "!";
+        return settlementSubtitle(rounds, "en");
     }
 
     /**

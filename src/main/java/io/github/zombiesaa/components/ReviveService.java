@@ -12,18 +12,22 @@ import io.github.zombiesaa.map.AARegions;
 import io.github.zombiesaa.zombie.ZombieKind;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.title.Title;
 import io.papermc.paper.datacomponent.item.ResolvableProfile;
 import org.bukkit.Bukkit;
+import org.bukkit.Color;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Sound;
 import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
+import org.bukkit.entity.Display;
 import org.bukkit.entity.Mannequin;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Pose;
+import org.bukkit.entity.TextDisplay;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
@@ -35,7 +39,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
@@ -60,6 +63,19 @@ import java.util.UUID;
  * {@code 正在被 <name> 救援... 0.8s}. The 0.x second countdown is refreshed
  * every tick and cleared when the revive finishes or is interrupted; it
  * replaces the old {@code "Reviving ... — keep holding Shift..."} chat line.</p>
+ *
+ * <p><b>Corpse hologram</b> (2026-12-23 feedback with screenshot): a shared
+ * {@link TextDisplay} floats at the death spot + 2.0 blocks while the player
+ * is downed and still revivable. It renders four centered lines: a yellow
+ * 15-square emphasis row, yellow {@code 蹲下以救援} (EN: {@code HOLD SNEAK TO
+ * REVIVE!} for the downed player's client language), the same yellow emphasis
+ * row, and the red remaining revivable seconds (for example {@code 7.4s}).
+ * The entity is billboarded, transparent-backed, shadowed and refreshed every
+ * tick (one-decimal seconds only change every 100 ms). It is removed when the
+ * player is revived, quits, the session ends, or the 25 s window expires
+ * (DEAD); the lying corpse remains after expiry without a misleading prompt.
+ * The old Mannequin below-name description prompt is cleared so there is only
+ * one revive prompt.</p>
  *
  * <p><b>25 s revive window → DEAD → next round:</b> a downed player has
  * {@link #REVIVE_WINDOW_SECONDS} seconds to be revived. When the window runs
@@ -91,6 +107,7 @@ public final class ReviveService {
      */
     public static final long REVIVE_WINDOW_SECONDS = 25L;
     private static final long REVIVE_WINDOW_TICKS = REVIVE_WINDOW_SECONDS * 20L;
+    private static final long REVIVE_WINDOW_MILLIS = REVIVE_WINDOW_SECONDS * 1000L;
     /** Max distance (blocks) between reviver and corpse while holding Shift. */
     public static final double REVIVE_RADIUS = 3.0;
     /** How often the hold-Shift revive progress is checked (1 tick = 50 ms). */
@@ -113,10 +130,19 @@ public final class ReviveService {
 
     private final M4Runtime host;
     private final NamespacedKey markerKey;
+    private final NamespacedKey hologramKey;
     /** corpse entity UUID -> downed player UUID (reverse lookup for cleanup). */
     private final Map<UUID, UUID> markerToDowned = new HashMap<>();
     /** downed player UUID -> lying Mannequin corpse. */
     private final Map<UUID, Mannequin> downedMarkers = new HashMap<>();
+    /** downed player UUID -> shared floating revive hologram. */
+    private final Map<UUID, TextDisplay> downedHolograms = new HashMap<>();
+    /** downed player UUID -> server-tick deadline of the 25 s revive window. */
+    private final Map<UUID, Long> downExpiresAtTicks = new HashMap<>();
+    /** downed player UUID -> language chosen once for its shared hologram. */
+    private final Map<UUID, String> hologramLang = new HashMap<>();
+    /** downed player UUID -> last formatted countdown (avoids 20 identical updates/s). */
+    private final Map<UUID, String> hologramLastCountdown = new HashMap<>();
     /** downed player UUID -> 25 s revive-window expiry task. */
     private final Map<UUID, BukkitTask> downDeadlines = new HashMap<>();
     /** reviver UUID -> hold-Shift revive in progress. */
@@ -126,6 +152,7 @@ public final class ReviveService {
     ReviveService(final M4Runtime host) {
         this.host = host;
         this.markerKey = new NamespacedKey(host.plugin, "m4_revive_marker");
+        this.hologramKey = new NamespacedKey(host.plugin, "m4_revive_holo");
     }
 
     // ------------------------------------------------------------------
@@ -176,8 +203,11 @@ public final class ReviveService {
         removeMarker(targetId);
         cancelDeadline(targetId);
         cancelProgressForTarget(targetId);
-        spawnCorpse(player, gp);
+        spawnCorpse(player);
         if (phase == GamePhase.RUNNING) {
+            final long expiresAtTick = Bukkit.getCurrentTick() + REVIVE_WINDOW_TICKS;
+            spawnHologram(player.getLocation().clone(), targetId, LocalizedText.lang(player),
+                    expiresAtTick, REVIVE_WINDOW_MILLIS);
             scheduleDeadline(targetId);
             ensureTickTask();
         }
@@ -278,9 +308,8 @@ public final class ReviveService {
     }
 
     /** Spawns the lying Mannequin corpse at the player's current (death) spot. */
-    private void spawnCorpse(final Player player, final GamePlayer gp) {
+    private void spawnCorpse(final Player player) {
         final Location deathSpot = player.getLocation().clone();
-        final String corpseLang = LocalizedText.lang(player);
         final Mannequin corpse;
         try {
             corpse = player.getWorld().spawn(deathSpot, Mannequin.class, m -> {
@@ -311,8 +340,10 @@ public final class ReviveService {
                             + player.getName() + ": " + ex);
                 }
                 try {
-                    m.setDescription(Component.text(descriptionFor(gp.getName(), false, corpseLang),
-                            NamedTextColor.RED));
+                    // The four-line TextDisplay hologram is now the only revive
+                    // prompt; an empty description hides the default Mannequin
+                    // below-name text so it cannot duplicate/contradict it.
+                    m.setDescription(Component.empty());
                 } catch (final RuntimeException ex) {
                     host.plugin.getLogger().warning("Could not set description on revive corpse for "
                             + player.getName() + ": " + ex);
@@ -343,15 +374,6 @@ public final class ReviveService {
         host.plugin.getLogger().info("[revive] corpse spawned for " + player.getName() + " at "
                 + deathSpot.getBlockX() + "," + deathSpot.getBlockY() + "," + deathSpot.getBlockZ()
                 + " (pose=SLEEPING)");
-    }
-
-    private static String descriptionFor(final String name, final boolean dead, final String lang) {
-        if (TextLang.isChinese(lang)) {
-            return dead ? name + " — 已死亡（下回合返回）"
-                    : name + " — 按住 SHIFT 救援";
-        }
-        return dead ? name + " — DEAD (returns next round)"
-                : name + " — HOLD SHIFT to revive";
     }
 
     /**
@@ -412,19 +434,10 @@ public final class ReviveService {
         if (!session.markPlayerDead(targetId)) {
             return;
         }
+        removeHologram(targetId);
         cancelProgressForTarget(targetId);
         final Player player = Bukkit.getPlayer(targetId);
         final String deadLang = player == null ? TextLang.EN : LocalizedText.lang(player);
-        final Mannequin marker = downedMarkers.get(targetId);
-        if (marker != null && marker.isValid()) {
-            try {
-                marker.setDescription(Component.text(descriptionFor(gp.getName(), true, deadLang),
-                        NamedTextColor.DARK_RED));
-            } catch (final RuntimeException ex) {
-                host.plugin.getLogger().warning("Could not update DEAD corpse label for "
-                        + gp.getName() + ": " + ex);
-            }
-        }
         if (player != null && player.isOnline()) {
             // task-41: downed -> DEAD wipes the player's perks / Extra Health
             // tiers. Push that into the live player right away: drops the
@@ -478,12 +491,14 @@ public final class ReviveService {
             // No hold-Shift revive can progress outside RUNNING (GAME_OVER
             // keeps the corpses for the pause only). Stop the 1-tick loop; a
             // later onDown() in a new RUNNING round starts it again.
+            removeAllHolograms();
             clearAllReviveActionBars();
             reviveProgress.clear();
             stopTickTask();
             return;
         }
         final long now = System.currentTimeMillis();
+        updateReviveHolograms(session, Bukkit.getCurrentTick());
         final Iterator<Map.Entry<UUID, ReviveProgress>> iterator = reviveProgress.entrySet().iterator();
         final List<Map.Entry<UUID, ReviveProgress>> completed = new ArrayList<>();
         while (iterator.hasNext()) {
@@ -563,12 +578,20 @@ public final class ReviveService {
         }
     }
 
-    /** True while at least one downed, not-DEAD participant has a valid corpse. */
+    /** True while at least one downed, not-DEAD participant has a valid corpse or hologram. */
     private boolean hasRevivableCorpse(final GameSession session) {
         for (final Map.Entry<UUID, Mannequin> entry : downedMarkers.entrySet()) {
             final GamePlayer gp = session.getPlayer(entry.getKey());
             final Mannequin marker = entry.getValue();
             if (gp != null && gp.isDowned() && !gp.isDead() && marker != null && marker.isValid()) {
+                return true;
+            }
+        }
+        for (final Map.Entry<UUID, TextDisplay> entry : downedHolograms.entrySet()) {
+            final GamePlayer gp = session.getPlayer(entry.getKey());
+            final TextDisplay hologram = entry.getValue();
+            if (gp != null && gp.isDowned() && !gp.isDead() && hologram != null
+                    && hologram.isValid()) {
                 return true;
             }
         }
@@ -608,7 +631,123 @@ public final class ReviveService {
      * countdown text.
      */
     public static String formatRemainingSeconds(final long remainingMillis) {
-        return String.format(Locale.ROOT, "%.1fs", Math.max(0L, remainingMillis) / 1000.0);
+        return ReviveHologramRules.formatRemainingSeconds(remainingMillis);
+    }
+
+    // ------------------------------------------------------------------
+    // Corpse hologram: four centered lines at death spot + 2.0 blocks
+    // ------------------------------------------------------------------
+
+    /**
+     * Builds the four centered Adventure lines for the corpse hologram:
+     * yellow emphasis row, yellow prompt, yellow emphasis row, red countdown.
+     * Public and Bukkit-free so the deployed runtime self-test can pin the
+     * exact wording/colours without needing a connected player.
+     */
+    public static Component reviveHologramText(final String lang, final long remainingMillis) {
+        final List<ReviveHologramRules.Line> lines =
+                ReviveHologramRules.lines(lang, remainingMillis);
+        Component result = Component.empty();
+        for (int i = 0; i < lines.size(); i++) {
+            if (i > 0) {
+                result = result.append(Component.newline());
+            }
+            final ReviveHologramRules.Line line = lines.get(i);
+            final NamedTextColor color = line.color() == ReviveHologramRules.LineColor.RED
+                    ? NamedTextColor.RED : NamedTextColor.YELLOW;
+            result = result.append(Component.text(line.text(), color)
+                    .decoration(TextDecoration.ITALIC, false));
+        }
+        return result;
+    }
+
+    /**
+     * Spawns the shared billboard above {@code deathSpot}. The entity itself
+     * carries {@link #hologramKey} so the stale-marker sweep can clean it up
+     * after a crash; the service tracks it by downed player UUID for per-tick
+     * countdown updates and immediate removal.
+     */
+    private void spawnHologram(final Location deathSpot, final UUID targetId,
+                               final String lang, final long expiresAtTick,
+                               final long initialRemainingMillis) {
+        if (deathSpot == null || deathSpot.getWorld() == null) {
+            return;
+        }
+        final Location anchor = deathSpot.clone();
+        anchor.setY(ReviveHologramRules.anchorY(deathSpot.getY()));
+        final String langKey = TextLang.normalize(lang);
+        downExpiresAtTicks.put(targetId, expiresAtTick);
+        hologramLang.put(targetId, langKey);
+        hologramLastCountdown.put(targetId,
+                ReviveHologramRules.formatRemainingSeconds(initialRemainingMillis));
+        try {
+            final TextDisplay hologram = deathSpot.getWorld().spawn(anchor, TextDisplay.class, t -> {
+                t.text(reviveHologramText(langKey, initialRemainingMillis));
+                t.setBillboard(Display.Billboard.CENTER);
+                t.setAlignment(TextDisplay.TextAlignment.CENTER);
+                t.setSeeThrough(false);
+                t.setShadowed(true);
+                t.setDefaultBackground(false);
+                t.setBackgroundColor(Color.fromARGB(0));
+                t.setLineWidth(ReviveHologramRules.LINE_WIDTH);
+                t.setGravity(false);
+                t.setPersistent(true);
+                t.setInvulnerable(true);
+                t.setSilent(true);
+                t.getPersistentDataContainer().set(hologramKey, PersistentDataType.STRING,
+                        targetId.toString());
+            });
+            downedHolograms.put(targetId, hologram);
+        } catch (final RuntimeException ex) {
+            downExpiresAtTicks.remove(targetId);
+            hologramLang.remove(targetId);
+            hologramLastCountdown.remove(targetId);
+            host.plugin.getLogger().log(java.util.logging.Level.WARNING,
+                    "Could not create revive hologram for " + targetId, ex);
+        }
+    }
+
+    /**
+     * Refreshes every live revivable corpse hologram. Only a changed one-decimal
+     * countdown calls {@code TextDisplay#text}, so the 1-tick revive loop emits
+     * about ten text updates per second per downed player rather than twenty.
+     */
+    private void updateReviveHolograms(final GameSession session, final long nowTick) {
+        final List<UUID> stale = new ArrayList<>();
+        for (final Map.Entry<UUID, TextDisplay> entry : downedHolograms.entrySet()) {
+            final UUID targetId = entry.getKey();
+            final TextDisplay hologram = entry.getValue();
+            final GamePlayer gp = session.getPlayer(targetId);
+            if (gp == null || !gp.isDowned() || gp.isDead() || hologram == null
+                    || !hologram.isValid()) {
+                stale.add(targetId);
+                continue;
+            }
+            final Long expiresAtTick = downExpiresAtTicks.get(targetId);
+            if (expiresAtTick == null) {
+                continue;
+            }
+            // Tick-clock countdown stays aligned with scheduleDeadline's 500-tick
+            // task even if the server TPS drops (wall-clock would hit 0.0s while
+            // the scheduled DEAD task is still pending).
+            final long remainingMillis = Math.max(0L, expiresAtTick - nowTick) * 50L;
+            final String countdown =
+                    ReviveHologramRules.formatRemainingSeconds(remainingMillis);
+            if (countdown.equals(hologramLastCountdown.get(targetId))) {
+                continue;
+            }
+            final String lang = hologramLang.getOrDefault(targetId, TextLang.EN);
+            try {
+                hologram.text(reviveHologramText(lang, remainingMillis));
+                hologramLastCountdown.put(targetId, countdown);
+            } catch (final RuntimeException ex) {
+                host.plugin.getLogger().log(java.util.logging.Level.WARNING,
+                        "Could not update revive hologram for " + targetId, ex);
+            }
+        }
+        for (final UUID targetId : stale) {
+            removeHologram(targetId);
+        }
     }
 
     /**
@@ -835,7 +974,9 @@ public final class ReviveService {
     void sweepStaleMarkers() {
         for (final World world : Bukkit.getWorlds()) {
             for (final org.bukkit.entity.Entity entity : world.getEntities()) {
-                if (entity.getPersistentDataContainer().has(markerKey, PersistentDataType.BYTE)) {
+                final var pdc = entity.getPersistentDataContainer();
+                if (pdc.has(markerKey, PersistentDataType.BYTE)
+                        || pdc.has(hologramKey, PersistentDataType.STRING)) {
                     entity.remove();
                 }
             }
@@ -843,6 +984,7 @@ public final class ReviveService {
     }
 
     private void removeMarker(final UUID targetId) {
+        removeHologram(targetId);
         final Mannequin marker = downedMarkers.remove(targetId);
         if (marker != null) {
             markerToDowned.remove(marker.getUniqueId());
@@ -850,6 +992,30 @@ public final class ReviveService {
                 marker.remove();
             }
         }
+    }
+
+    /** Removes only the floating prompt, keeping the lying corpse for DEAD. */
+    private void removeHologram(final UUID targetId) {
+        final TextDisplay hologram = downedHolograms.remove(targetId);
+        downExpiresAtTicks.remove(targetId);
+        hologramLang.remove(targetId);
+        hologramLastCountdown.remove(targetId);
+        if (hologram != null && hologram.isValid()) {
+            hologram.remove();
+        }
+    }
+
+    /** Removes every floating prompt but keeps the lying corpses (GAME_OVER / session end). */
+    private void removeAllHolograms() {
+        for (final TextDisplay hologram : downedHolograms.values()) {
+            if (hologram != null && hologram.isValid()) {
+                hologram.remove();
+            }
+        }
+        downedHolograms.clear();
+        downExpiresAtTicks.clear();
+        hologramLang.clear();
+        hologramLastCountdown.clear();
     }
 
     void onPlayerQuit(final UUID playerId) {
@@ -882,6 +1048,7 @@ public final class ReviveService {
                 marker.remove();
             }
         }
+        removeAllHolograms();
         downedMarkers.clear();
         markerToDowned.clear();
     }

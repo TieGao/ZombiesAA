@@ -3,6 +3,8 @@ package io.github.zombiesaa.components;
 import io.github.zombiesaa.game.GamePhase;
 import io.github.zombiesaa.game.GamePlayer;
 import io.github.zombiesaa.game.GameSession;
+import io.github.zombiesaa.game.GameplayOption;
+import io.github.zombiesaa.game.GameplayOptions;
 import io.github.zombiesaa.game.HotbarLayout;
 import io.github.zombiesaa.i18n.LocalizedText;
 import io.github.zombiesaa.i18n.TextLang;
@@ -121,10 +123,13 @@ import java.util.UUID;
  * displayToPlayer, 10 s window) appears; every teardown path removes the roll
  * and revealed entities too.
  *
- * <h2>Cleanup</h2>
- * A pending claim is discarded on: successful claim, 10 s timeout, player
- * death/quit, round change (tick detects the round counter advancing), session
- * end, and {@code /zombies stop} (which routes through {@link #onSessionEnd}).
+ * <h2>Cleanup (once opened, a chest is never interrupted)</h2>
+ * The roll rate is frozen at {@link #begin} even if Shopping Spree is picked up
+ * mid-roll, and a round transition, down, or quit never releases the chest.
+ * Only a successful claim after the reveal or the 10 s expiry unlocks the
+ * chest again (session end / {@code /zombies stop} tears everything down).
+ * Each chest also has at most one active opener at a time (see
+ * {@link #pendingByChest} / {@link #isChestBusy(String)}).
  */
 final class LuckyChestClaimService {
     /** 10 s claim window, in server ticks. */
@@ -133,11 +138,12 @@ final class LuckyChestClaimService {
     private final M4Runtime host;
     private final NamespacedKey displayKey;
     private final Map<UUID, Pending> pendingByPlayer = new HashMap<>();
+    /** Exclusive lock per chest id while that chest is rolling or awaiting claim. */
+    private final Map<String, Pending> pendingByChest = new HashMap<>();
     private final Map<UUID, UUID> displayToPlayer = new HashMap<>();
     /** MapRuntime static price lines currently repurposed as roll status (ref-counted). */
     private final Map<UUID, RepurposedPriceLine> repurposedPriceLines = new HashMap<>();
     private UUID lastSessionId;
-    private int lastRound = -1;
 
     /** One rolled, not-yet-claimed reward. */
     private static final class Pending {
@@ -226,6 +232,11 @@ final class LuckyChestClaimService {
         return playerId != null && pendingByPlayer.containsKey(playerId);
     }
 
+    /** Whether {@code chestId} is currently being opened by another player. */
+    boolean isChestBusy(final String chestId) {
+        return chestId != null && pendingByChest.containsKey(chestId);
+    }
+
     /**
      * Whether {@code chestId} is currently in its roll animation (from the
      * chest open until the reward is revealed). MapRuntime can use this to
@@ -285,6 +296,12 @@ final class LuckyChestClaimService {
         if (player == null || reward == null || definition == null) {
             return;
         }
+        // One chest, one active opener: both halves of a double chest share the
+        // definition id, so a second player cannot start a roll while the first
+        // player's roll or 10 s claim window is still in progress.
+        if (pendingByChest.containsKey(definition.id())) {
+            return;
+        }
         final Pending existing = pendingByPlayer.get(player.getUniqueId());
         if (existing != null) {
             discard(existing);
@@ -300,6 +317,7 @@ final class LuckyChestClaimService {
         pending.centerZ = LuckyChestDisplayRules.averageCenterZ(triggers);
         pending.chestBlockY = LuckyChestDisplayRules.averageBlockY(triggers);
         pendingByPlayer.put(pending.playerId, pending);
+        pendingByChest.put(pending.chestId, pending);
         // A-level capture: block.chest.open at t=0, vol 1.0 / pitch 1.0, played
         // at the chest block centre (source block, non-relative).
         playAt(player, pending.soundOrigin, Sound.BLOCK_CHEST_OPEN,
@@ -313,6 +331,8 @@ final class LuckyChestClaimService {
         spawnRollStage(pending);
         final boolean spree = session != null
                 && session.isPowerUpActive(PowerUpType.SHOPPING_SPREE, System.currentTimeMillis());
+        // Frozen at open time: picking up Shopping Spree mid-roll must NOT
+        // speed up or restart this roll; it finishes at the original rate.
         final long duration = LuckyChestClaimRules.rollDurationTicks(spree);
         final float[] jinglePitches = LuckyChestClaimRules.rollJinglePitches(spree);
         final long[] noteOffsets = new long[jinglePitches.length];
@@ -368,8 +388,10 @@ final class LuckyChestClaimService {
         }
         final GameSession session = host.game.currentSession();
         final Player player = Bukkit.getPlayer(playerId);
-        if (session == null || session.getPhase() != GamePhase.RUNNING
-                || player == null || !player.isOnline()) {
+        // The roll always finishes and its 10 s claim window still runs even
+        // if the opener went offline or was downed mid-roll; only a real
+        // session end can cancel an already-opened chest.
+        if (session == null || session.getPhase() != GamePhase.RUNNING) {
             discard(pending);
             return;
         }
@@ -384,13 +406,15 @@ final class LuckyChestClaimService {
         spawnDisplay(pending);
         pending.expiryTask = Bukkit.getScheduler().runTaskLater(host.plugin,
                 () -> expire(playerId), CLAIM_WINDOW_TICKS);
-        // Reveal fanfare [remake]: level-up jingle + bell over the chest.
-        player.playSound(player.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.9f, 1.2f);
-        player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_BELL, 1.0f, 1.8f);
-        // Original-style reveal text (2026-12-20 user feedback): the opener
-        // gets the "You found ... you have 10s" line, every other online
-        // participant in the session gets "<opener> found ...!".
-        player.sendMessage(revealMessageForOpener(pending.reward, LocalizedText.lang(player)));
+        if (player != null && player.isOnline()) {
+            // Reveal fanfare [remake]: level-up jingle + bell over the chest.
+            player.playSound(player.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.9f, 1.2f);
+            player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_BELL, 1.0f, 1.8f);
+            // Original-style reveal text (2026-12-20 user feedback): the opener
+            // gets the "You found ... you have 10s" line, every other online
+            // participant in the session gets "<opener> found ...!".
+            player.sendMessage(revealMessageForOpener(pending.reward, LocalizedText.lang(player)));
+        }
         for (final GamePlayer other : session.getPlayers()) {
             if (other == null || pending.playerId.equals(other.getUuid())) {
                 continue;
@@ -513,9 +537,13 @@ final class LuckyChestClaimService {
             return;
         }
         final GameSession session = host.game.currentSession();
-        if (session == null || session.getPhase() != GamePhase.RUNNING
-                || player == null || !player.isOnline() || gp == null || gp.isDowned()) {
+        if (session == null || session.getPhase() != GamePhase.RUNNING) {
             discard(pending);
+            return;
+        }
+        // A downed/offline player simply cannot claim yet; do NOT discard the
+        // reward or unlock the chest before the 10 s expiry runs out.
+        if (player == null || !player.isOnline() || gp == null || gp.isDowned()) {
             return;
         }
         final long now = System.currentTimeMillis();
@@ -539,9 +567,12 @@ final class LuckyChestClaimService {
                 final String lang = LocalizedText.lang(player);
                 final String granted = grant(player, gp, pending.reward, decision, lang);
                 finishClaim(pending);
-                M4Runtime.message(player, l -> Component.text(TextLang.isChinese(l)
-                        ? "幸运箱：" + granted + usesText(pending, l)
-                        : "Lucky Chest: " + granted + usesText(pending, l), NamedTextColor.GOLD));
+                final GameplayOptions options = session == null
+                        ? GameplayOptions.OFFICIAL : session.getGameplayOptions();
+                M4Runtime.message(player, l -> Component.text((TextLang.isChinese(l)
+                        ? "你领取了 " + granted
+                        : "You claimed " + granted) + usesText(pending, l, options),
+                        NamedTextColor.GOLD));
                 host.game.refreshHud();
             }
         }
@@ -570,8 +601,8 @@ final class LuckyChestClaimService {
                 player.getInventory().setItem(HotbarLayout.SKILL_SLOT,
                         host.skillItems.create(skill, lang));
                 gp.setSkill(skill);
-                return zh ? "抽到了" + TextNames.skill(skill, lang) + "技能"
-                        : "rolled " + skill.getDisplayName() + " skill";
+                return zh ? TextNames.skill(skill, lang) + "技能"
+                        : skill.getDisplayName() + " Skill";
             }
             case CLAIM_MELEE -> {
                 final WeaponType type = WeaponType.byId(reward.id());
@@ -583,9 +614,9 @@ final class LuckyChestClaimService {
                 gp.getWeapon(type);
                 final WeaponType oldType = host.weaponItems.weaponOf(oldMelee);
                 return zh
-                        ? "抽到了" + TextNames.weapon(type, lang)
+                        ? TextNames.weapon(type, lang)
                                 + (oldType == null ? "" : "（替换了" + TextNames.weapon(oldType, lang) + "）")
-                        : "rolled " + type.getDisplayName()
+                        : type.getDisplayName()
                                 + (oldType == null ? "" : " (replaced " + oldType.getDisplayName() + ")");
             }
             case CLAIM_EMPTY_SLOT, CLAIM_REPLACE_HELD -> {
@@ -601,11 +632,11 @@ final class LuckyChestClaimService {
                 }
                 gp.getWeapon(type);
                 if (zh) {
-                    return "抽到了" + TextNames.weapon(type, lang)
+                    return TextNames.weapon(type, lang)
                             + (replaced != null ? "（在栏位 " + (slot + 1) + " 替换了"
                                     + TextNames.weapon(replaced, lang) + "）" : "");
                 }
-                return "rolled " + type.getDisplayName()
+                return type.getDisplayName()
                         + (replaced != null ? " (replaced " + replaced.getDisplayName()
                                 + " in slot " + (slot + 1) + ")" : "");
             }
@@ -627,9 +658,9 @@ final class LuckyChestClaimService {
                     }
                 }
                 return zh
-                        ? "抽到了" + (rolled == null ? "一把武器" : TextNames.weapon(rolled, lang))
+                        ? (rolled == null ? "一把武器" : TextNames.weapon(rolled, lang))
                                 + " — 已拥有，弹药已补满"
-                        : "rolled " + (rolled == null ? "a weapon" : rolled.getDisplayName())
+                        : (rolled == null ? "a weapon" : rolled.getDisplayName())
                                 + " — already owned, ammo refilled";
             }
             default -> {
@@ -1224,30 +1255,45 @@ final class LuckyChestClaimService {
                 .append(Component.text("!", NamedTextColor.GRAY));
     }
 
-    private static String usesText(final Pending pending) {
-        return usesText(pending, TextLang.EN);
+    /**
+     * Helper-mod-only remaining-draws suffix. Hidden in Official mode (including
+     * AA's unlimited chest on any map) and never shows an "[无限抽取]" tag;
+     * only finite chests in Enhanced mode / with the option manually on get it.
+     */
+    private static String usesText(final Pending pending, final String lang,
+                                   final GameplayOptions options) {
+        if (options == null || !options.isEnabled(GameplayOption.LUCKY_CHEST_USES_HINT)
+                || pending.usesRemaining == GameSession.LUCKY_CHEST_UNLIMITED_USES) {
+            return "";
+        }
+        return TextLang.isChinese(lang)
+                ? "  [剩余 " + pending.usesRemaining + " 次]"
+                : "  [" + pending.usesRemaining + " use(s) left]";
     }
 
-    /** task-49: localised remaining-draws suffix for the lucky chest success line. */
-    private static String usesText(final Pending pending, final String lang) {
-        if (TextLang.isChinese(lang)) {
-            return pending.usesRemaining == GameSession.LUCKY_CHEST_UNLIMITED_USES
-                    ? "  [无限抽取]"
-                    : "  [剩余 " + pending.usesRemaining + " 次]";
-        }
-        return pending.usesRemaining == GameSession.LUCKY_CHEST_UNLIMITED_USES
-                ? "  [unlimited draws]"
-                : "  [" + pending.usesRemaining + " use(s) left]";
+    /** Bilingual 10 s expiry line: {@code 你的<reward>消失了!} / {@code Your <reward> vanished!}. */
+    private static String expireMessage(final LuckyReward reward, final String lang) {
+        return TextLang.isChinese(lang)
+                ? "你的" + rewardName(reward, lang) + "消失了!"
+                : "Your " + rewardName(reward, lang) + " vanished!";
     }
 
     // ------------------------------------------------------------------
     // Teardown
     // ------------------------------------------------------------------
 
+    /** Removes one pending from both lookup maps (without touching entities/tasks). */
+    private void forget(final Pending pending) {
+        pendingByPlayer.remove(pending.playerId, pending);
+        if (pending.chestId != null) {
+            pendingByChest.remove(pending.chestId, pending);
+        }
+    }
+
     private void finishClaim(final Pending pending) {
         removeDisplay(pending);
         cancelTasks(pending);
-        pendingByPlayer.remove(pending.playerId);
+        forget(pending);
         final Player player = Bukkit.getPlayer(pending.playerId);
         if (player != null && player.isOnline()) {
             player.playSound(player.getLocation(), Sound.BLOCK_CHEST_CLOSE, 0.9f, 1.1f);
@@ -1267,9 +1313,8 @@ final class LuckyChestClaimService {
                 LuckyChestDisplayRules.EXPIRY_CLOSE_VOLUME, LuckyChestDisplayRules.EXPIRY_CLOSE_PITCH);
         discard(pending);
         if (player != null && player.isOnline()) {
-            M4Runtime.message(player, lang -> Component.text(TextLang.pick(lang,
-                    "The Lucky Chest reward vanished (10s).",
-                    "幸运箱奖励已消失（10s）。"), NamedTextColor.YELLOW));
+            M4Runtime.message(player, lang -> Component.text(
+                    expireMessage(pending.reward, lang), NamedTextColor.YELLOW));
         }
     }
 
@@ -1277,7 +1322,7 @@ final class LuckyChestClaimService {
     private void discard(final Pending pending) {
         removeDisplay(pending);
         cancelTasks(pending);
-        pendingByPlayer.remove(pending.playerId);
+        forget(pending);
     }
 
     /**
@@ -1320,37 +1365,28 @@ final class LuckyChestClaimService {
         }
     }
 
+    /**
+     * Opened chests are never interrupted by a quit: the roll finishes and the
+     * 10 s claim window still expires normally before the chest can be reused.
+     */
     void onPlayerQuit(final UUID playerId) {
-        final Pending pending = pendingByPlayer.get(playerId);
-        if (pending != null) {
-            discard(pending);
-        }
     }
 
+    /** Downing the opener does not interrupt the roll or release the chest. */
     void onPlayerDown(final UUID playerId) {
-        final Pending pending = pendingByPlayer.get(playerId);
-        if (pending != null) {
-            discard(pending);
-        }
     }
 
-    /** Called once per HUD tick: expires safely and clears on round/session change. */
+    /** Called once per HUD tick: expires safely and clears on session change/end. */
     void tick(final long now) {
         final GameSession session = host.game.currentSession();
         if (session == null) {
             clearAll();
             lastSessionId = null;
-            lastRound = -1;
             return;
         }
         if (!session.getId().equals(lastSessionId)) {
             clearAll();
             lastSessionId = session.getId();
-            lastRound = session.getRound();
-        } else if (session.getRound() != lastRound) {
-            // Round ended/changed: rewards belong to the previous round.
-            lastRound = session.getRound();
-            clearAll();
         }
         if (session.getPhase() != GamePhase.RUNNING) {
             clearAll();
@@ -1364,11 +1400,11 @@ final class LuckyChestClaimService {
                 removeDisplay(pending);
                 cancelTasks(pending);
                 iterator.remove();
+                pendingByChest.remove(pending.chestId, pending);
                 final Player player = Bukkit.getPlayer(pending.playerId);
                 if (player != null && player.isOnline()) {
-                    M4Runtime.message(player, lang -> Component.text(TextLang.pick(lang,
-                            "The Lucky Chest reward vanished (10s).",
-                            "幸运箱奖励已消失（10s）。"), NamedTextColor.YELLOW));
+                    M4Runtime.message(player, lang -> Component.text(
+                            expireMessage(pending.reward, lang), NamedTextColor.YELLOW));
                 }
             }
         }
@@ -1377,7 +1413,6 @@ final class LuckyChestClaimService {
     void onSessionEnd() {
         clearAll();
         lastSessionId = null;
-        lastRound = -1;
     }
 
     private void clearAll() {
@@ -1385,6 +1420,7 @@ final class LuckyChestClaimService {
             discard(pending);
         }
         pendingByPlayer.clear();
+        pendingByChest.clear();
         displayToPlayer.clear();
         repurposedPriceLines.clear();
     }

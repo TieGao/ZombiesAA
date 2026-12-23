@@ -1,6 +1,11 @@
 package io.github.zombiesaa.zombie;
 
+import io.github.zombiesaa.compat.CubeMobCompat;
+import io.github.zombiesaa.compat.SoundCompat;
 import io.github.zombiesaa.game.CombatRules;
+import io.github.zombiesaa.game.DifficultyRoundRules;
+import io.github.zombiesaa.game.DifficultyRules;
+import io.github.zombiesaa.game.GameDifficulty;
 import io.github.zombiesaa.game.GamePhase;
 import io.github.zombiesaa.game.GamePlayer;
 import io.github.zombiesaa.game.GameRules;
@@ -55,10 +60,12 @@ import org.bukkit.Sound;
 import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
+import org.bukkit.attribute.AttributeModifier;
 import org.bukkit.block.Block;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.AbstractSkeleton;
+import org.bukkit.entity.Chicken;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Fireball;
@@ -66,15 +73,19 @@ import org.bukkit.entity.LargeFireball;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Mob;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.PigZombie;
 import org.bukkit.entity.Projectile;
 import org.bukkit.entity.Zombie;
 import org.bukkit.event.Event;
 import org.bukkit.event.block.Action;
+import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.entity.EntityMountEvent;
 import org.bukkit.event.entity.EntityTargetEvent;
+import org.bukkit.event.entity.EntityTransformEvent;
 import org.bukkit.event.entity.ExplosionPrimeEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.entity.SlimeSplitEvent;
@@ -94,6 +105,7 @@ import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.projectiles.ProjectileSource;
 import org.bukkit.scheduler.BukkitTask;
+import org.bukkit.util.BoundingBox;
 import org.bukkit.util.RayTraceResult;
 import org.bukkit.util.Vector;
 
@@ -142,6 +154,10 @@ public abstract class ZombieManager extends MapRuntime {
         this.clownBallKey = new NamespacedKey(plugin, "aa_clown_ball");
         // 2026-12-21 task-39: ownership PDC beside the literal scoreboard tag "ufo_drop".
         this.ufoDropKey = new NamespacedKey(plugin, "aa_ufo_drop");
+        this.eyeHunterSpeedLockKey = new NamespacedKey(plugin, "aa_eye_hunter_speed_lock");
+        // 2026-12-23: cancels vanilla's +0.05 angry modifier (minecraft:attacking)
+        // on Pig Zombies so non-RIP / above-half RIP keep the CSV base speed.
+        this.pigZombieSpeedCompensationKey = new NamespacedKey(plugin, "aa_pig_zombie_angry_speed_compensation");
     }
     // ----------------------------------------------------------------- rounds
 
@@ -195,16 +211,6 @@ public abstract class ZombieManager extends MapRuntime {
      * them and tickSlimeWalking/melee uses the fixed Magma Cube stats.
      */
     protected final Set<UUID> fixedMagmaCubes = new HashSet<>();
-
-    /**
-     * Cube mobs that already got the one-time 2026-12-20 11:0x "ended up on the
-     * roof / outdoors" relocation, so the correction runs at most once per
-     * zombie instead of teleporting it every tick.
-     */
-    protected final Set<UUID> cubeRoofCorrected = new HashSet<>();
-
-    /** Feet Y above which a non-king cube is considered to have left the arena floor (roof). */
-    private static final int CUBE_ROOF_FEET_MAX_Y = 75;
 
     /**
      * 2026-12-20 15:2x user feedback: "巨型史莱姆没有刷在场地中心 刷错了 应当刷在这里
@@ -281,6 +287,8 @@ public abstract class ZombieManager extends MapRuntime {
 
     /** PDC owner key (String UUID) on Eye Hunter arrows. */
     private final NamespacedKey mobArrowKey;
+    /** Transient MOVEMENT_SPEED -100% ADD_MULTIPLIED_TOTAL key for Eye Hunter hold-still. */
+    private final NamespacedKey eyeHunterSpeedLockKey;
     /** PDC owner key (String UUID) on Blaze fireballs. */
     private final NamespacedKey blazeFireballKey;
     /** PDC owner key (String UUID) on Clown juggling balls. */
@@ -358,6 +366,15 @@ public abstract class ZombieManager extends MapRuntime {
     // the nearest living participant and drives the Giants' walk + melee.
     /** Giant-family zombie UUID -> epoch ms of its next manual melee hit (see tickHeavyChasers). */
     private final Map<UUID, Long> giantNextAttackAt = new HashMap<>();
+    /**
+     * Pig Zombie UUID -> CSV base MOVEMENT_SPEED chosen at spawn (before the
+     * RIP-only half-health +0.05 base bump). The vanilla angry modifier
+     * ({@code minecraft:attacking}, +0.05 ADD_VALUE) is applied by the server
+     * itself while the pig is angry.
+     */
+    private final Map<UUID, Double> pigZombieBaseSpeed = new HashMap<>();
+    /** Attribute modifier key for the -0.05 cancellation of vanilla's angry +0.05. */
+    private final NamespacedKey pigZombieSpeedCompensationKey;
 
     // ------------------------------------------ Chagluglu zombie carrier (task-25)
     /**
@@ -437,9 +454,7 @@ public abstract class ZombieManager extends MapRuntime {
     private static final double GIANT_ATTACK_RANGE = 4.5;
     /** [remake] ms between two manual Giant melee hits (same 1.0 s cadence as the vanilla 20-tick mob attack). */
     private static final long GIANT_ATTACK_COOLDOWN_MILLIS = 1_000L;
-    /** [remake] horizontal walk speed (blocks per tick) of the direct-drive fallback for a pathless Giant. */
-    private static final double GIANT_WALK_SPEED = 0.22;
-    /** Horizontal centre distance (blocks) at which a Giant stops walking into its target. */
+    /** Horizontal centre distance at which a Giant stops issuing paths and starts using manual melee. */
     private static final double GIANT_STOP_DISTANCE = 3.0;
     /** Height above the Giant's feet used as the melee line-of-sight origin (torso; the vanilla eye is ~8.7 blocks up). */
     private static final double GIANT_LOS_ORIGIN_HEIGHT = 2.5;
@@ -473,6 +488,15 @@ public abstract class ZombieManager extends MapRuntime {
      * the blast itself is still our player-only {@code detonateChargedCreeper}.
      */
     private static final int CHARGED_CREEPER_FUSE_TICKS = 30;
+    /** Horizontal velocity added per hit on an already-lit Charged Creeper (speed 0, knockback allowed). */
+    private static final double CHARGED_CREEPER_REPEL_STRENGTH = 0.35;
+    /**
+     * A Blaze keeps its break-board-and-exit state while it is anywhere on the
+     * exterior side of a known window. The search radius is intentionally
+     * generous so a knockback/random drift cannot make it "lose" the window and
+     * fall into the ordinary player-chase branch before it has walked inside.
+     */
+    private static final double BLAZE_WINDOW_EXIT_SEARCH_RADIUS = 64.0;
 
     /** Monotonic token source for {@link #rainbowVolleyTokens} (also guards round changes). */
     protected int rainbowVolleySequence;
@@ -570,7 +594,9 @@ public abstract class ZombieManager extends MapRuntime {
         // "ROUND <N>" / "第<N>回合" banner plus the Wither spawn roar for the
         // whole team. Round 1 now comes from here too (the old duplicate
         // "Alien + Eye Hunter are incoming" subtitle was removed).
-        showRoundBanner(round.number());
+        // EZ on AA displays the moved endgame source rounds 101-105 as 71-75.
+        showRoundBanner(DifficultyRoundRules.displayRound(activeMap.id(),
+                session.getDifficulty(), round.number()));
         // 2026-12-19 §26.3-A: the new round brings back everyone who was still
         // downed or DEAD (25 s revive window expired) from the previous round:
         // at activeSpawn, full health, ADVENTURE, armor restored, corpse removed.
@@ -893,10 +919,11 @@ public abstract class ZombieManager extends MapRuntime {
         }
         final SpawnPointDefinition point = points.get(index % points.size());
         Location location = new Location(activeWorld, point.x(), point.y(), point.z());
-        // 17:2x user POV observation + tofix3: Giant-type bosses do NOT spawn at
-        // the windows — they spawn at one of the three fixed "street" points
-        // (Park Entrance 0,71,-10 / plaza 10,71,12 / Mid 0,72,12), randomly
-        // chosen, with x/z jitter ±1.
+        // Giant-type bosses do NOT spawn at the windows — they spawn at one of
+        // the configured fixed "street" points (Park Entrance 0,71,-10 /
+        // plaza terrace 8,72,12 / Park centre 0,72,12), chosen at random. The
+        // configured point is used directly: no ±1 jitter, no y-lift, no
+        // clearance/neighbourhood scan (2026-12-22 user).
         //
         // 2026-12-20 11:1x user feedback: "ghast和giant是固定点位刷 golem，slime
         // 这些的只会刷街道" — Iron Golems and every cube mob (Slime/Magma Blob,
@@ -904,23 +931,16 @@ public abstract class ZombieManager extends MapRuntime {
         // window. That is also the real fix for the "slime on the roof" report:
         // a street spawn is open air and can never climb through a window roof.
         if (isGiantKind(kind) && !activeMap.giantSpawnPoints().isEmpty()) {
-            // Task-36: only the four Giant kinds need the 3.6 x 10.8 hitbox
-            // clearance. 2026-12-22: Giants are fixed-point only (no UFO
-            // airdrop); if the three fixed neighborhoods are all blocked we
-            // skip the spawn rather than wedging a Giant at a window point.
-            final Location giantLocation = pickGiantSpawnLocation(true);
-            if (giantLocation == null) {
-                plugin.getLogger().warning("[giant] fixed-point spawn unavailable; "
-                        + "discarding this " + kind.id() + " spawn instead of using a window");
-                session.discardRemainingZombie();
-                return;
-            }
-            location = giantLocation;
+            // 2026-12-22 user: Giants use the fixed points directly. In
+            // particular Park centre (0,72,12) is a light_gray_carpet block,
+            // so the old feet/head-air + solid-below check (and the 5x5
+            // neighbourhood clearance scan) rejected it every time.
+            location = pickFixedGiantSpawnLocation();
         } else if (isStreetSpawnKind(kind) && !activeMap.giantSpawnPoints().isEmpty()) {
-            // Iron Golem / cube street spawns keep the old column-only pick; the
-            // following cube-specific branch replaces it with a size-validated
-            // column.
-            final Location streetLocation = pickGiantSpawnLocation(false);
+            // Non-Giant street spawns (Iron Golem / cubes) keep their old
+            // column-only pick; the following cube-specific branch replaces
+            // it with a size-validated column.
+            final Location streetLocation = pickStreetSpawnLocation();
             if (streetLocation != null) {
                 location = streetLocation;
             }
@@ -1040,7 +1060,7 @@ public abstract class ZombieManager extends MapRuntime {
      */
     /**
      * Giant-family kind (gold/iron/diamond + R61+ dedicated rainbow giant):
-     * every Giant uses the same 3 street spawn points and 9 s warning.
+     * every Giant uses the same configured fixed spawn points and 9 s warning.
      */
     protected static boolean isGiantKind(final ZombieKind kind) {
         return kind == ZombieKind.GIANT || kind == ZombieKind.GIANT_IRON
@@ -1101,29 +1121,42 @@ public abstract class ZombieManager extends MapRuntime {
     }
 
     /**
-     * Picks a random Giant street spawn: one of the configured
-     * {@code giant-spawn-points} (Park Entrance 0,71,-10 / plaza 10,71,12 /
-     * Mid 0,72,12) with x/z jitter ±1, requiring air at feet+head and a solid
-     * block below (y is raised up to 3 blocks if the given cell is occupied,
-     * e.g. (0,72,12) in the local world → y=73). Returns null when no valid
-     * candidate exists (caller then falls back to the window point).
+     * Picks one of the configured fixed Giant spawn points directly.
+     *
+     * <p>2026-12-22 user: the Giant fixed points are the complete spawn rule.
+     * There is no ±1 jitter, no y-lift, no feet/head-air + solid-floor check
+     * and no 5x5 neighbourhood clearance scan. The configured integer x/z is
+     * a block column, so the entity is centred at {@code x+0.5}/{@code z+0.5};
+     * y is used as the feet height. Park centre (0,72,12) is carpet, which is
+     * exactly why the old air-only check could never spawn a Giant there.</p>
      */
-    private Location pickGiantSpawnLocation() {
-        return pickGiantSpawnLocation(false);
+    private Location pickFixedGiantSpawnLocation() {
+        final List<io.github.zombiesaa.map.SpawnPos> pts = activeMap.giantSpawnPoints();
+        if (pts == null || pts.isEmpty()) {
+            return null;
+        }
+        final io.github.zombiesaa.map.SpawnPos g =
+                pts.get(ThreadLocalRandom.current().nextInt(pts.size()));
+        return new Location(activeWorld,
+                (int) Math.floor(g.x()) + 0.5,
+                (int) Math.floor(g.y()),
+                (int) Math.floor(g.z()) + 0.5);
     }
 
-    private Location pickGiantSpawnLocation(final boolean requireGiantClearance) {
+    /**
+     * Picks a street spawn column for non-Giant street mobs (Iron Golem and
+     * cubes). This keeps the previous x/z ±1 jitter, feet/head-air check,
+     * solid-floor check and upward y retry (at most 3 blocks). Giants do not
+     * use this method; they use {@link #pickFixedGiantSpawnLocation()}.
+     * Returns null when no valid column exists.
+     */
+    private Location pickStreetSpawnLocation() {
         final List<io.github.zombiesaa.map.SpawnPos> pts = activeMap.giantSpawnPoints();
         if (pts == null || pts.isEmpty()) {
             return null;
         }
         final ThreadLocalRandom rnd = ThreadLocalRandom.current();
-        Location columnFallback = null;
-        // Try every configured fixed point exactly first, then a few jittered
-        // attempts around each. Giants MUST keep these three fixed street
-        // points (2026-12-22 user: no UFO airdrop); the wider retry below only
-        // searches the neighbourhood of those same points, it never invents a
-        // fourth spawn point.
+        // Exact configured points first, then jittered attempts around them.
         for (int attempt = 0; attempt < pts.size() * 8; attempt++) {
             final io.github.zombiesaa.map.SpawnPos g = pts.get(attempt % pts.size());
             final boolean exact = attempt < pts.size();
@@ -1138,79 +1171,11 @@ public abstract class ZombieManager extends MapRuntime {
                 final Block below = activeWorld.getBlockAt(x, y - 1, z);
                 if (feet.getType().isAir() && head.getType().isAir()
                         && !below.getType().isAir() && below.getType().isSolid()) {
-                    final Location candidate = new Location(activeWorld, x + 0.5, y, z + 0.5);
-                    if (!requireGiantClearance || giantSpawnColumnClear(x + 0.5, y, z + 0.5)) {
-                        return candidate;
-                    }
-                    if (!requireGiantClearance && columnFallback == null) {
-                        columnFallback = candidate;
-                    }
+                    return new Location(activeWorld, x + 0.5, y, z + 0.5);
                 }
             }
         }
-        if (!requireGiantClearance) {
-            return columnFallback;
-        }
-        // Last local-only search: a 5x5 footprint around each configured point,
-        // still "fixed point" spawning. This is the targeted fix for the one
-        // plaza point whose ±1 jitter columns sat against the east window
-        // barrier; never fall back to a column-only (wedge-prone) candidate.
-        for (final io.github.zombiesaa.map.SpawnPos g : pts) {
-            final int baseX = (int) Math.floor(g.x());
-            final int baseZ = (int) Math.floor(g.z());
-            final int baseY = (int) Math.floor(g.y());
-            for (int dx = -2; dx <= 2; dx++) {
-                for (int dz = -2; dz <= 2; dz++) {
-                    for (int dy = 0; dy < 4; dy++) {
-                        final int x = baseX + dx;
-                        final int z = baseZ + dz;
-                        final int y = baseY + dy;
-                        final Block feet = activeWorld.getBlockAt(x, y, z);
-                        final Block head = activeWorld.getBlockAt(x, y + 1, z);
-                        final Block below = activeWorld.getBlockAt(x, y - 1, z);
-                        if (feet.getType().isAir() && head.getType().isAir()
-                                && !below.getType().isAir() && below.getType().isSolid()
-                                && giantSpawnColumnClear(x + 0.5, y, z + 0.5)) {
-                            return new Location(activeWorld, x + 0.5, y, z + 0.5);
-                        }
-                    }
-                }
-            }
-        }
-        plugin.getLogger().warning("[giant] no 3.6x10.8-clear fixed-point column among the Giant "
-                + "spawn neighbourhoods; spawn skipped instead of wedging a Giant");
         return null;
-    }
-
-    /**
-     * Task-36: the Giant-sized spawn clearance check. A block blocks the
-     * column only when one of its collision boxes rises more than the Giant's
-     * 1.0 step height above the feet (see
-     * {@link HeavyMobRules#giantSpawnClear}); passable plants/air contribute
-     * nothing, carpets/slabs/stairs at feet level stay steppable and the
-     * 1-block terrace is allowed. Barrier and red blocks above the east
-     * window (y>=74 for feet y=71) are not.
-     */
-    private boolean giantSpawnColumnClear(final double centerX, final double feetY,
-                                          final double centerZ) {
-        if (activeWorld == null) {
-            return false;
-        }
-        return HeavyMobRules.giantSpawnClear((x, y, z) -> {
-            final Block block = activeWorld.getBlockAt(x, y, z);
-            if (block.isPassable()) {
-                return Double.NEGATIVE_INFINITY;
-            }
-            final org.bukkit.util.VoxelShape shape = block.getCollisionShape();
-            if (shape == null) {
-                return Double.NEGATIVE_INFINITY;
-            }
-            double top = Double.NEGATIVE_INFINITY;
-            for (final org.bukkit.util.BoundingBox box : shape.getBoundingBoxes()) {
-                top = Math.max(top, y + box.getMaxY());
-            }
-            return top;
-        }, centerX, feetY, centerZ);
     }
 
     // ---------------------------------------------------------- cube safety
@@ -1364,7 +1329,7 @@ public abstract class ZombieManager extends MapRuntime {
         // Try every other configured street point (a 12-block king needs one of
         // the open plaza points; small blobs usually fit the first one already).
         for (int attempt = 0; attempt < 8 && !activeMap.giantSpawnPoints().isEmpty(); attempt++) {
-            final Location street = pickGiantSpawnLocation();
+            final Location street = pickStreetSpawnLocation();
             if (street == null) {
                 continue;
             }
@@ -2089,7 +2054,13 @@ public abstract class ZombieManager extends MapRuntime {
                 : (kind == ZombieKind.ALIEN ? EntityType.ZOMBIE : EntityType.SKELETON);
         LivingEntity spawned = null;
         try {
-            final Entity created = activeWorld.spawnEntity(location, entityType);
+            // 2026-12-22 user: remove every vanilla special variant (chicken
+            // jockey, random baby, random equipment, random spawn / leader
+            // attribute bonuses, door breaking, reinforcements, drowned
+            // conversion, ...). World#spawnEntity() randomizes spawn data and
+            // calls Zombie#finalizeSpawn; use the randomizeData=false overload
+            // so finalizeSpawn never runs, then sanitize as a second line.
+            final Entity created = VanillaMobVariants.spawnUnrandomized(activeWorld, location, entityType);
             if (!(created instanceof LivingEntity living)) {
                 if (created != null) {
                     created.remove();
@@ -2107,17 +2078,28 @@ public abstract class ZombieManager extends MapRuntime {
             } else if (living instanceof AbstractSkeleton skeleton) {
                 skeleton.setShouldBurnInDay(false);
             }
+            // Belt-and-braces removal of any vanilla spawn randomness that
+            // could still have applied to the body (including a chicken mount
+            // spawned before Bukkit returned the entity to us).
+            VanillaMobVariants.sanitize(living);
+            if (living instanceof PigZombie pig && kind == ZombieKind.PIG_ZOMBIE) {
+                // 2026-12-23 user: Pig Zombies are always actively angry and
+                // attack players in every difficulty (EZ/Normal/RIP). Anger is
+                // NOT the RIP half-health special effect: that is only the
+                // extra +0.05 BASE speed applied in maintainZombies.
+                pig.setAngry(true);
+            }
             // Paper 26.2: Slime and MagmaCube are siblings, both extend
             // AbstractCubeMob (MagmaCube is NOT a Slime here) — use the common
             // cube type so magma blob children get their size too. Ordinary
             // growing blobs pass Size 0 here (task-37); Mega chain children pass
             // their explicit chain stage size (task-40: 23→15→11→7→3→1→0).
-            if (slimeSizeOverride >= 0 && living instanceof org.bukkit.entity.AbstractCubeMob cube) {
+            if (slimeSizeOverride >= 0 && CubeMobCompat.isCube(living)) {
                 // slimeSizeOverride is the NBT Size (0 = terminal, 23 = king).
-                // Paper 26.2's AbstractCubeMob#setSize expects internal size
-                // (NBT + 1, clamped 1..127); setSize also resets health /
-                // size-derived attributes, so the overrides below follow it.
-                cube.setSize(CubeSplitRules.apiSize(slimeSizeOverride));
+                // The cube setSize expects the internal size (NBT + 1,
+                // clamped 1..127); it also resets health / size-derived
+                // attributes, so the overrides below follow it.
+                CubeMobCompat.setApiSize(living, CubeSplitRules.apiSize(slimeSizeOverride));
             }
             final int finalCubeSize = slimeSizeOverride >= 0 ? slimeSizeOverride
                     : (appearance != null ? appearance.slimeSize() : 0);
@@ -2166,19 +2148,33 @@ public abstract class ZombieManager extends MapRuntime {
             }
             final AttributeInstance movementSpeed = living.getAttribute(Attribute.MOVEMENT_SPEED);
             if (movementSpeed != null) {
-                movementSpeed.setBaseValue(growingBlob
-                        ? CubeSplitRules.growthSpeed(kind, finalCubeSize)
-                        : ZombieRoundStats.movementSpeed(kind, round,
-                                spawningWaveIndex, spawningWaveAtSeconds));
-                // 2026-12-21 21:3x user CSV (movement speed final.csv): base
-                // set above for EARTHWORM is the Baby Worm Base_Movement_Speed
-                // 0.28 (R5-37) / 0.29 (R38-73) / 0.30 (R74-93) / 0.31 (R94+).
-                // applyBody() made the body a baby Zombie, so vanilla's
-                // `minecraft:baby` ADD_MULTIPLIED_BASE +0.5 modifier (x1.5;
-                // Paper baby-zombie-movement-modifier 0.5) stays in place and
-                // the final attribute is the CSV's Final_Movement_Speed: 0.42 /
-                // 0.435 / 0.45 / 0.465. Only the small worm uses this column —
-                // the adult Worm Zombie keeps its own table values.
+                if (isGiantKind(kind)) {
+                    // 2026-12-22 user: a Giant is not a Zombie (Giant extends
+                    // Monster) and must not inherit the zombie movement-speed
+                    // staircase. Its attribute stays at the Giant's own vanilla
+                    // base speed 0.5. Since 2026-12-23 chase movement is normal
+                    // ground PathNavigation (driven from maintainZombies), not
+                    // a manual velocity override.
+                    movementSpeed.setBaseValue(HeavyMobRules.GIANT_VANILLA_MOVEMENT_SPEED);
+                } else {
+                    final double spawnSpeed = growingBlob
+                            ? CubeSplitRules.growthSpeed(kind, finalCubeSize)
+                            : ZombieRoundStats.movementSpeed(kind, round,
+                                    spawningWaveIndex, spawningWaveAtSeconds);
+                    movementSpeed.setBaseValue(spawnSpeed);
+                    if (kind == ZombieKind.PIG_ZOMBIE) {
+                        pigZombieBaseSpeed.put(living.getUniqueId(), spawnSpeed);
+                    }
+                    // 2026-12-21 21:3x user CSV (movement speed final.csv): base
+                    // set above for EARTHWORM is the Baby Worm Base_Movement_Speed
+                    // 0.28 (R5-37) / 0.29 (R38-73) / 0.30 (R74-93) / 0.31 (R94+).
+                    // applyBody() made the body a baby Zombie, so vanilla's
+                    // `minecraft:baby` ADD_MULTIPLIED_BASE +0.5 modifier (x1.5;
+                    // Paper baby-zombie-movement-modifier 0.5) stays in place and
+                    // the final attribute is the CSV's Final_Movement_Speed: 0.42 /
+                    // 0.435 / 0.45 / 0.465. Only the small worm uses this column —
+                    // the adult Worm Zombie keeps its own table values.
+                }
             }
             if (kind == ZombieKind.IRON_GOLEM) {
                 // User-authoritative Iron Golem table (2026-12-21 18:30) is
@@ -2294,7 +2290,7 @@ public abstract class ZombieManager extends MapRuntime {
                 // up in maintainZombies().
                 squid.setGravity(false);
             }
-            if (living instanceof org.bukkit.entity.AbstractCubeMob cube) {
+            if (CubeMobCompat.isCube(living)) {
                 // 2026-12-22 user ("完全重写史莱姆和岩浆怪走路系统 应当类似僵尸
                 // 在xy移动 不可跳跃 可上一格台阶"): the vanilla cube controller
                 // (CubeMobMoveControl) can only hop. Install the ordinary ground
@@ -2306,19 +2302,19 @@ public abstract class ZombieManager extends MapRuntime {
                 // (maintainZombies -> getPathfinder().moveTo every 500 ms);
                 // a one-block ledge uses the zombie-style step-up hop from
                 // handleEntityJump.
-                cube.setGravity(true);
+                living.setGravity(true);
                 if (!CubeGroundRules.walksLikeZombie(kind)) {
                     // Mega Blob keeps its stationary arena-centre role; the
                     // generic stationary block below disables AI as well.
-                    cube.setAI(false);
+                    living.setAI(false);
                 } else {
-                    final CubeGroundMovement.Result groundMovement = CubeGroundMovement.install(cube);
+                    final CubeGroundMovement.Result groundMovement = CubeGroundMovement.install(living);
                     if (!groundMovement.success()) {
                         plugin.getLogger().warning("[cube] zombie-style ground movement install failed for "
                                 + kind.id() + ": " + groundMovement.detail());
                         // Never leave a half-configured cube hopping around:
                         // freeze it until the selftest/deployment issue is fixed.
-                        cube.setAI(false);
+                        living.setAI(false);
                     }
                 }
             }
@@ -2365,6 +2361,16 @@ public abstract class ZombieManager extends MapRuntime {
             // instead of the appearance's diamond sword (same head/armour/skin).
             if (equipment != null && paperOldOne) {
                 equipment.setItemInMainHand(new ItemStack(Material.PAPER));
+            }
+            // 2026-12-23 combined feedback: a RIP The Old One has a 6.66%
+            // chance to hold a diamond axe instead of its usual sword. The
+            // R102-R105 paper Old One keeps its PAPER override.
+            if (equipment != null && kind == ZombieKind.THE_OLD_ONE && !paperOldOne
+                    && session != null
+                    && DifficultyRules.oldOneDiamondAxeChance(session.getDifficulty()) > 0.0
+                    && ThreadLocalRandom.current().nextDouble()
+                            < DifficultyRules.oldOneDiamondAxeChance(session.getDifficulty())) {
+                equipment.setItemInMainHand(new ItemStack(Material.DIAMOND_AXE));
             }
             // 彩虹皮革盔甲: these leather pieces are re-dyed every 2 ticks, and
             // each slot change replays the item's vanilla
@@ -2433,17 +2439,37 @@ public abstract class ZombieManager extends MapRuntime {
                 }
             }
             if (living instanceof Mob mob && !ZombieRoundStats.isStationaryKind(kind)) {
-                mob.setAware(true);
-                if (RangedCombatRules.isRangedShooter(kind)) {
-                    // 2026-12-22 user: these ranged kinds must no longer acquire
-                    // melee targets. Keep their AI available for the plugin's
-                    // own Pathfinder chase, but never hand them a vanilla mob
-                    // target (which would start MeleeAttackGoal).
+                if (isGiantKind(kind)) {
+                    // 2026-12-23 user: restore normal ground pathfinding. Paper's
+                    // Giant registers no goalSelector/targetSelector goals, so
+                    // keeping AI + awareness on only ticks the PathNavigation
+                    // and its MoveControl; the plugin still owns target choice
+                    // (target stays null) and melee in tickHeavyChasers. Walls,
+                    // floors, gravity and players collide normally; only the
+                    // separate slime team refuses cross-team collisions.
+                    mob.setAI(true);
+                    mob.setAware(true);
                     mob.setTarget(null);
                 } else {
-                    final Player target = nearestAlivePlayer(location);
-                    if (target != null) {
-                        mob.setTarget(target);
+                    mob.setAware(true);
+                    if (RangedCombatRules.isRangedShooter(kind)) {
+                        // 2026-12-22 user: these ranged kinds must no longer acquire
+                        // melee targets. Keep their AI available for the plugin's
+                        // own Pathfinder chase, but never hand them a vanilla mob
+                        // target (which would start MeleeAttackGoal).
+                        mob.setTarget(null);
+                    } else if (kind == ZombieKind.BLAZE) {
+                        // 2026-12-22 user: a Blaze must break a window board,
+                        // walk out of the opening and only then resume normal
+                        // target/chase/fire behaviour. Do not hand it a target
+                        // at spawn; maintainZombies() supplies one once it is
+                        // on the interior side of the window.
+                        mob.setTarget(null);
+                    } else {
+                        final Player target = nearestAlivePlayer(location);
+                        if (target != null) {
+                            mob.setTarget(target);
+                        }
                     }
                 }
             }
@@ -2453,6 +2479,10 @@ public abstract class ZombieManager extends MapRuntime {
             }
             final UUID trackedId = living.getUniqueId();
             zombies.put(trackedId, new TrackedZombie(living, kind));
+            // Same-scoreboard-team soft collision: Giants ignore the hitboxes
+            // of Magma/Slime Blobs (and vice versa), but walls, floors and
+            // players still collide. No noPhysics/no-gravity is used.
+            ZombieCollisionTeams.join(living, kind);
             // Rainbow Zombie / Space Blaster family: first volley only after one
             // full interval, so a freshly spawned zombie does not instantly open
             // fire ("隔一段时间"). Both families share the deadline map.
@@ -2466,10 +2496,10 @@ public abstract class ZombieManager extends MapRuntime {
             // Task-37 ordinary growing blobs only: spawn at Size 0 and schedule
             // the first step toward that kind's cap (Slime 8 / Magma 9). Mega
             // chain children and fixed Magma Cubes never enter this branch.
-            final int initialCubeSize = living instanceof org.bukkit.entity.AbstractCubeMob cube
-                    ? CubeSplitRules.nbtSize(cube.getSize()) : -1;
+            final int initialCubeSize = CubeMobCompat.isCube(living)
+                    ? CubeSplitRules.nbtSize(CubeMobCompat.getApiSize(living)) : -1;
             if (growingBlob && CubeSplitRules.grows(kind)
-                    && living instanceof org.bukkit.entity.AbstractCubeMob
+                    && CubeMobCompat.isCube(living)
                     && CubeSplitRules.nextGrowthSize(kind, initialCubeSize) >= 0) {
                 cubeNextGrowAt.put(trackedId, System.currentTimeMillis()
                         + CubeSplitRules.growthDelayMillis(kind, initialCubeSize));
@@ -2495,6 +2525,7 @@ public abstract class ZombieManager extends MapRuntime {
             return living;
         } catch (final RuntimeException ex) {
             plugin.getLogger().log(Level.WARNING, "Failed to spawn zombie " + kind + " at " + location, ex);
+            ZombieCollisionTeams.leave(spawned);
             if (spawned != null && spawned.isValid() && !zombies.containsKey(spawned.getUniqueId())) {
                 // The entity exists but never made it into the tracked map.
                 // Remove it immediately so it cannot become an orphan zombie.
@@ -2530,7 +2561,10 @@ public abstract class ZombieManager extends MapRuntime {
         }
         Entity spawnedCarrier = null;
         try {
-            spawnedCarrier = world.spawnEntity(location, EntityType.ZOMBIE);
+            // Same randomizeData=false spawn as every tracked monster: a
+            // hidden carrier must never randomize into a baby / chicken jockey
+            // or receive random vanilla bonuses.
+            spawnedCarrier = VanillaMobVariants.spawnUnrandomized(world, location, EntityType.ZOMBIE);
             if (!(spawnedCarrier instanceof Zombie carrier)) {
                 if (spawnedCarrier != null) {
                     spawnedCarrier.remove();
@@ -2579,6 +2613,7 @@ public abstract class ZombieManager extends MapRuntime {
                         session == null ? 1 : session.getRound(),
                         spawningWaveIndex, spawningWaveAtSeconds));
             }
+            VanillaMobVariants.sanitize(carrier);
             carrier.getPersistentDataContainer().set(chaglugluCarrierKey,
                     PersistentDataType.STRING, squid.getUniqueId().toString());
             // The squid rides on the carrier's head; the zombie's pathfinder then
@@ -2779,7 +2814,14 @@ public abstract class ZombieManager extends MapRuntime {
             return;
         }
         roundTransitionPending = false;
-        final int next = session.getRound() + 1;
+        final int next = DifficultyRoundRules.nextSourceRound(activeMap.id(),
+                session.getDifficulty(), session.getRound(), activeMap.maxRound());
+        if (next < 1) {
+            if (session.markGameOver(true)) {
+                handleGameOverAfterState(true);
+            }
+            return;
+        }
         final RoundDefinition round = activeMap.round(next).orElse(null);
         if (round == null) {
             if (session.markGameOver(true)) {
@@ -2848,8 +2890,10 @@ public abstract class ZombieManager extends MapRuntime {
      * Game-over banner: {@code GAME OVER!} / {@code 游戏结束！} over
      * {@code You survived to round <N>!} / {@code 你坚持到了第<N>回合！}, plus
      * the Ender Dragon death sound (1.0 volume / 1.0 pitch) for the whole team.
+     * {@code reachedRounds} is the completed-round count (current round - 1 on
+     * defeat, 2026-12-23 user).
      */
-    private void showGameOverBanner(final int roundNumber) {
+    private void showGameOverBanner(final int reachedRounds) {
         // 2026-12-21 20:1x user: every settlement title stays 4 s.
         final Title.Times times = Title.Times.times(Duration.ofMillis(150),
                 Duration.ofMillis(EndgameRules.SETTLEMENT_TITLE_STAY_MILLIS), Duration.ofMillis(300));
@@ -2860,7 +2904,7 @@ public abstract class ZombieManager extends MapRuntime {
             final String language = GameIntroText.languageFor(player.locale());
             final Title title = Title.title(
                     Component.text(MapInterfaceText.gameOverTitle(language), NamedTextColor.RED),
-                    Component.text(MapInterfaceText.gameOverSubtitle(roundNumber, language),
+                    Component.text(MapInterfaceText.gameOverSubtitle(reachedRounds, language),
                             NamedTextColor.WHITE),
                     times);
             player.showTitle(title);
@@ -2881,7 +2925,9 @@ public abstract class ZombieManager extends MapRuntime {
         roundTransitionPending = false;
         clearZombies();
         if (victory) {
-            final int rounds = activeMap == null ? 0 : activeMap.maxRound();
+            final int rounds = activeMap == null ? 0
+                    : DifficultyRoundRules.maxDisplayRound(activeMap.id(),
+                            session.getDifficulty(), activeMap.maxRound());
             // 2026-12-20 endgame G-01 (R105): the final victory banner is
             // "You Win!" (gold bold) over the cleared-round subtitle; the
             // VICTORY sidebar status, chat broadcast, cleanup delay and lobby
@@ -2908,13 +2954,13 @@ public abstract class ZombieManager extends MapRuntime {
             broadcast(lang -> Component.text(EndgameRules.victoryBroadcast(rounds, lang),
                     NamedTextColor.GOLD));
         } else {
-            // 2026-12-20 screenshot 01_11.49.16: "游戏结束！" + "你坚持到了第6回合！"
-            // (English: GAME OVER! + You survived to round N!). The old
-            // "GAME OVER / All players are down" title is replaced; the cleanup
-            // delay and lobby-return flow are unchanged.
-            final int overRound = session.getRound();
-            showGameOverBanner(overRound);
-            broadcast(lang -> Component.text(EndgameRules.gameOverBroadcast(overRound, lang),
+            // 2026-12-23 user: both victory and defeat settlements use
+            // "坚持到了第 N 回合"; on defeat N = current display round - 1
+            // (only completed rounds count). Screenshot 01_11.49.16 showed
+            // "游戏结束！" + "你坚持到了第6回合！" (current round was 7).
+            final int reachedRounds = EndgameRules.settlementRounds(session.getDisplayRound(), false);
+            showGameOverBanner(reachedRounds);
+            broadcast(lang -> Component.text(EndgameRules.gameOverBroadcast(reachedRounds, lang),
                     NamedTextColor.RED));
         }
         updateHud();
@@ -2963,6 +3009,7 @@ public abstract class ZombieManager extends MapRuntime {
             if (!entity.isValid() || entity.isDead() || fallen || carrierLost) {
                 clearUfoDropState(entity);
                 releaseFloatingNameTag(entity);
+                ZombieCollisionTeams.leave(entity);
                 if ((fallen || carrierLost) && entity.isValid()) {
                     entity.remove();
                 }
@@ -2974,13 +3021,13 @@ public abstract class ZombieManager extends MapRuntime {
                 burnUntil.remove(id);
                 zombieNavNext.remove(id);
                 giantNextAttackAt.remove(id);
+                pigZombieBaseSpeed.remove(id);
                 spawnWaveContext.remove(id);
                 cubeNextGrowAt.remove(id);
                 cubeGrowAttempts.remove(id);
                 megaChainCubes.remove(id);
                 fixedMagmaCubes.remove(id);
                 chainLineageRoot.remove(id);
-                cubeRoofCorrected.remove(id);
                 clearRainbowVolleyState(id);
                 clearMobRangedState(id, entry.getValue().kind());
                 if (session.getPhase() == GamePhase.RUNNING && session.discardRemainingZombie()) {
@@ -2995,74 +3042,64 @@ public abstract class ZombieManager extends MapRuntime {
                     && squid.getVehicle() == null) {
                 final Entity carrier = chaglugluCarrierEntity(id);
                 if (carrier instanceof Mob carrierMob) {
+                    if (carrier instanceof Zombie carrierZombie) {
+                        VanillaMobVariants.stripIllegalMount(carrierZombie);
+                    }
                     carrierMob.addPassenger(squid);
                 }
             }
-            // 2026-12-20 11:0x user feedback ("仍然会出现史莱姆刷在房顶上的问题"):
-            // spawn-time validation alone cannot fix a cube that already climbed
-            // out (e.g. grown in a corner and pushed up, or a legacy spawn). Any
-            // normal-size cube that is above the arena floor band or standing in
-            // an open-sky column is teleported back inside ONCE. Kings on the
-            // street spawn points are legitimately outdoors and are skipped.
-            if (isCubeKind(entry.getValue().kind()) && !isLargeCube(entry.getValue().kind())
-                    && !cubeRoofCorrected.contains(id)) {
-                final Location cubeLoc = entity.getLocation();
-                final int cubeFeetY = (int) Math.floor(cubeLoc.getY());
-                // Task-37: growing blobs can now reach Size 8/9 from a Size-0
-                // spawn, so roof checks/relocation must use their current size,
-                // not the kind's initial spawn size.
-                final int roofCubeSize = entity instanceof org.bukkit.entity.AbstractCubeMob roofCube
-                        ? CubeSplitRules.nbtSize(roofCube.getSize()) : cubeSpawnSize(entry.getValue().kind());
-                // Only an unambiguous height signal triggers the relocation: the
-                // arena floor is y≈71-73, so y >= 75 means it is on the roof or
-                // above it. (An open-sky test alone would misfire in tall indoor
-                // rooms, so it only shows up in the log line.)
-                final int cubeHeight = CubeSpawnSafety.heightBlocks(roofCubeSize);
-                final boolean roofLevel = cubeFeetY >= CUBE_ROOF_FEET_MAX_Y;
-                final boolean openSky = !hasCeilingAbove((int) Math.floor(cubeLoc.getX()),
-                        cubeFeetY + cubeHeight, (int) Math.floor(cubeLoc.getZ()));
-                if (roofLevel && !isUfoDropEntity(entity)) {
-                    // Task-39: an ordinary cube airdropped from the UFO starts
-                    // at y=101; do not "correct" that intentional sky drop to
-                    // the street before it lands. After landing the ufo_drop
-                    // tag is cleared and the normal y>=75 roof guard applies.
-                    cubeRoofCorrected.add(id);
-                    // Street spawns are the only legitimate home for a cube, so
-                    // relocate it to a validated street column (never to a window
-                    // and never by lifting it further up).
-                    Location fixed = activeMap == null ? null : pickGiantSpawnLocation();
-                    if (fixed != null) {
-                        fixed = findCubeSpace(fixed, roofCubeSize, false);
-                    }
-                    if (fixed != null && fixed.getY() < cubeLoc.getY() - 0.5) {
-                        entity.teleport(fixed);
-                        plugin.getLogger().fine("[cube] corrected roof cube to the street "
-                                + entry.getValue().kind().id() + " from " + cubeLoc + " to " + fixed);
-                    } else {
-                        plugin.getLogger().fine("[cube] roof cube "
-                                + entry.getValue().kind().id() + " at " + cubeLoc
-                                + " (openSky=" + openSky + ") has no street fallback");
-                    }
+            // Belt-and-braces every maintenance pass: never let a tracked
+            // zombie keep a vanilla jockey mount (e.g. a chicken spawned by a
+            // legacy entity / external plugin while it was already alive).
+            if (entity instanceof Zombie trackedZombie) {
+                VanillaMobVariants.stripIllegalMount(trackedZombie);
+            }
+            // 2026-12-23 user ruling: anger/attack and movement speed are
+            // separate. Pig Zombies are always angry in every difficulty so
+            // vanilla's target/melee goals run and they retaliate when shot
+            // (no PigZombieAngerEvent suppression). The RIP-only half-health
+            // special effect is a +0.05 BASE speed bump; the vanilla angry
+            // modifier (minecraft:attacking +0.05) applies on its own.
+            if (entry.getValue().kind() == ZombieKind.PIG_ZOMBIE
+                    && entity instanceof PigZombie pig) {
+                // Top up before the 400-tick anger timer expires so the pig
+                // never loses vanilla's angry modifier (and our compensation
+                // never sits alone) between 500 ms maintenance passes.
+                if (pig.getAnger() < 200) {
+                    pig.setAngry(true);
                 }
-                // Task-21 "史莱姆卡住不会动" safety net: a cube that landed
-                // inside a solid block (e.g. the UFO glass curtain/dome) can
-                // never move. Relocate it once to a validated street column.
-                if (!cubeRoofCorrected.contains(id)
-                        && (entity.isOnGround() || isUfoDropEntity(entity))
-                        && !entity.getLocation().getBlock().getType().isAir()) {
-                    cubeRoofCorrected.add(id);
-                    Location rescued = activeMap == null ? null : pickGiantSpawnLocation();
-                    if (rescued != null) {
-                        rescued = findCubeSpace(rescued, roofCubeSize, false);
+                final boolean ripEnraged = DifficultyRules.pigZombieEnragesAtHalfHealth(
+                        session.getDifficulty())
+                        && pig.getHealth() <= pig.getMaxHealth() * 0.5;
+                final AttributeInstance pigSpeed = pig.getAttribute(Attribute.MOVEMENT_SPEED);
+                if (pigSpeed != null) {
+                    final double base = pigZombieBaseSpeed.getOrDefault(
+                            id, pigSpeed.getBaseValue());
+                    final double targetBase = base
+                            + (ripEnraged ? ZombieRoundStats.PIG_ZOMBIE_RIP_ENRAGE_BASE_SPEED_BONUS : 0.0);
+                    if (Math.abs(pigSpeed.getBaseValue() - targetBase) > 1e-9) {
+                        pigSpeed.setBaseValue(targetBase);
                     }
-                    if (rescued != null) {
-                        entity.teleport(rescued);
-                        plugin.getLogger().fine("[cube] rescued a stuck cube "
-                                + entry.getValue().kind().id() + " from inside a block at "
-                                + cubeLoc + " to " + rescued);
+                    // 2026-12-23 user: non-RIP must NOT carry the +0.05 angry
+                    // movement modifier. Anger is mandatory for attacking, so
+                    // cancel vanilla's minecraft:attacking +0.05 with our own
+                    // -0.05 ADD_VALUE modifier. Effective speed = CSV base in
+                    // EZ/Normal and RIP above half; RIP <= 50% = CSV base + 0.05.
+                    if (pigSpeed.getModifier(pigZombieSpeedCompensationKey) == null) {
+                        pigSpeed.addTransientModifier(new AttributeModifier(
+                                pigZombieSpeedCompensationKey,
+                                -ZombieRoundStats.PIG_ZOMBIE_VANILLA_ANGRY_SPEED_MODIFIER,
+                                AttributeModifier.Operation.ADD_NUMBER));
                     }
                 }
             }
+            // 2026-12-23 combined feedback: when a Magma Cube / Slime / Magma
+            // Blob splits, moves or steps up and ends up inside a block, the
+            // official server does NOT rescue or teleport it. Even if it
+            // suffocates in the wall, it must stay where it is. The old
+            // roof/stuck-in-block street relocation has therefore been removed;
+            // spawn-time placement validation (not a mid-life teleport) and
+            // the split bookkeeping above remain untouched.
             if (ZombieRoundStats.isFireImmune(entry.getValue().kind())) {
                 // Task-36: Pig Zombie and ordinary Magma Blob (incl. fixed
                 // Magma Cubes / chain children sharing kind MAGMA_BLOB) never
@@ -3166,20 +3203,46 @@ public abstract class ZombieManager extends MapRuntime {
             // 2026-12-20 15:5x "检查巨人 铁傀儡是否做好了索敌": the four Giant kinds
             // and the Iron Golem are street-only heavy chasers. They must never
             // break boards or walk to a window, so they skip the ENTIRE window
-            // block below (both the shared `nearest != null` board-breaking
-            // branch and the nearWin walk-to-board / interior branch) and go
-            // straight for the nearest living participant. The 1-tick
-            // tickHeavyChasers() task keeps the target pinned and gives the
-            // Giants their manual walk + melee; this 500 ms pass re-issues the
-            // navigation path (every 500 ms, same throttle as ordinary mobs).
+            // block below. Since 2026-12-23 Giants use the normal ground
+            // PathNavigation again (Paper's Giant has no vanilla goals): issue
+            // one ordinary path every 500 ms to the same nearest participant
+            // that tickHeavyChasers looks at. No direct velocity is written.
+            // Iron Golem keeps its vanilla nav lane here.
             final ZombieKind chaserKind = entry.getValue().kind();
-            if (isGiantKind(chaserKind) || chaserKind == ZombieKind.IRON_GOLEM) {
+            if (isGiantKind(chaserKind)) {
+                if (entity instanceof org.bukkit.entity.Mob mob) {
+                    if (mob.getTarget() != null) {
+                        mob.setTarget(null);
+                    }
+                    final Player chase = nearestAlivePlayerWithin(entity.getLocation(), HEAVY_CHASE_RANGE);
+                    if (chase == null) {
+                        if (mob.getPathfinder().hasPath()) {
+                            mob.getPathfinder().stopPathfinding();
+                        }
+                    } else if (now >= zombieNavNext.getOrDefault(id, 0L)) {
+                        final double horizontalSq = horizontalDistanceSquared(
+                                entity.getLocation(), chase.getLocation());
+                        if (horizontalSq <= GIANT_STOP_DISTANCE * GIANT_STOP_DISTANCE) {
+                            if (mob.getPathfinder().hasPath()) {
+                                mob.getPathfinder().stopPathfinding();
+                            }
+                        } else {
+                            // Normal block-aware ground path. If no route exists
+                            // the navigator leaves us pathless; we never fall
+                            // back to straight-line driving or teleporting.
+                            mob.getPathfinder().moveTo(chase.getLocation(), 1.0);
+                        }
+                        zombieNavNext.put(id, now + 500L);
+                    }
+                }
+                continue;
+            }
+            if (chaserKind == ZombieKind.IRON_GOLEM) {
                 if (entity instanceof org.bukkit.entity.Mob mob) {
                     final Location chaseLoc = entity.getLocation();
-                    final Player chase = nearestAlivePlayerWithin(chaseLoc,
-                            isGiantKind(chaserKind) ? HEAVY_CHASE_RANGE : IRON_GOLEM_FOLLOW_RANGE);
+                    final Player chase = nearestAlivePlayerWithin(chaseLoc, IRON_GOLEM_FOLLOW_RANGE);
                     if (chase == null) {
-                        // Nobody inside HEAVY_CHASE_RANGE: drop the target and hold.
+                        // Nobody inside the Golem's range: drop the target and hold.
                         if (mob.getTarget() != null) {
                             mob.setTarget(null);
                         }
@@ -3192,13 +3255,7 @@ public abstract class ZombieManager extends MapRuntime {
                             mob.setTarget(chase);
                         }
                         if (now >= zombieNavNext.getOrDefault(id, 0L)) {
-                            if (isGiantKind(chaserKind) && horizontalDistanceSquared(chaseLoc,
-                                    chase.getLocation()) <= GIANT_STOP_DISTANCE * GIANT_STOP_DISTANCE) {
-                                // Inside the Giant's stop band: stop walking into the player.
-                                mob.getPathfinder().stopPathfinding();
-                            } else {
-                                mob.getPathfinder().moveTo(chase.getLocation(), 1.0);
-                            }
+                            mob.getPathfinder().moveTo(chase.getLocation(), 1.0);
                             zombieNavNext.put(id, now + 500L);
                         }
                     }
@@ -3277,7 +3334,9 @@ public abstract class ZombieManager extends MapRuntime {
                 //               to the interior trigger (pathfinding only -- never
                 //               teleport the monster into the doorway);
                 //  * inside   -> hunt the nearest player.
-                final WindowRuntime nearWin = nearestWindowTo(navLoc, 16.0);
+                final WindowRuntime nearWin = nearestWindowTo(navLoc,
+                        entry.getValue().kind() == ZombieKind.BLAZE
+                                ? BLAZE_WINDOW_EXIT_SEARCH_RADIUS : 16.0);
                 if (nearWin != null && !isInteriorSide(nearWin, navLoc)) {
                     if (now >= zombieNavNext.getOrDefault(id, 0L)) {
                         if (nearWin.remainingIntact() == 0) {
@@ -3411,12 +3470,15 @@ public abstract class ZombieManager extends MapRuntime {
      * kinds (GIANT / GIANT_IRON / GIANT_DIAMOND / RAINBOW_GIANT) and IRON_GOLEM.
      *
      * <p>2026-12-20 15:5x user feedback "检查巨人 铁傀儡是否做好了索敌". Both
-     * families are spawned on the street, never at a window, and must always
-     * hunt the nearest living participant inside {@link #HEAVY_CHASE_RANGE}:
-     * {@code maintainZombies()} skips the whole window block for them and
-     * re-issues {@code getPathfinder().moveTo(player)} every 500 ms; this
-     * 1-tick pass keeps the mob target pinned to that player and gives the
-     * Giants their walk + melee.</p>
+     * families are spawned on the street, never at a window, and hunt the
+     * nearest living participant inside {@link #HEAVY_CHASE_RANGE}. Giant
+     * movement is normal ground PathNavigation issued from maintainZombies()
+     * (2026-12-23 user: restore pathfinding; no wall-ignoring direct drive);
+     * this 1-tick pass still owns looking at the player's eyes/head (not legs),
+     * stopping an in-progress path at the melee stop distance, and manual
+     * melee. Slimes/Magma Cubes are in their own team and do not collide with
+     * Giants; walls, floors, blocks and players still collide normally. Iron
+     * Golem keeps its vanilla pathfinding lane from maintainZombies().</p>
      *
      * <ul>
      *   <li><b>Iron Golem</b> — task-22: vanilla chase AI is kept (Follow Range
@@ -3432,14 +3494,17 @@ public abstract class ZombieManager extends MapRuntime {
      *       every tick because the vanilla
      *       {@code NearestAttackableTargetGoal<Mob>} would otherwise switch the
      *       target to a nearby hostile mob.</li>
-     *   <li><b>Giant</b> — vanilla {@code Giant} / {@code Monster} register no
-     *       goals at all, so {@code setTarget} alone never attacks. When the
-     *       navigation has a path (from {@code maintainZombies}'s 500 ms
-     *       {@code moveTo}) the Giant walks it; when there is no path (a
-     *       3.6 x 10.8 Giant often fails to path on the street / near walls)
-     *       it is direct-driven horizontally toward the player with
-     *       {@link #GIANT_WALK_SPEED} while keeping its current Y velocity so
-     *       gravity still applies. Inside {@link #GIANT_ATTACK_RANGE}
+     *   <li><b>Giant</b> — no vanilla target, but ground PathNavigation is
+     *       active again (Paper's Giant registers no goals). The navigator
+     *       follows walkable nodes around walls and other blocks; there is no
+     *       straight-line velocity override and no teleport fallback when no
+     *       path exists. Only collision with the separate slime/Magma Cube
+     *       team is removed via {@link ZombieCollisionTeams}; normal gravity
+     *       and block collision always apply. The Giant's own vanilla
+     *       MOVEMENT_SPEED attribute (0.5) is not inherited from the zombie
+     *       staircase. Its look yaw/pitch is set toward the player's
+     *       eye/head location every tick — never the feet/legs. Inside
+     *       {@link #GIANT_ATTACK_RANGE}
      *       (horizontal centre distance, 4.5 blocks) it lands a manual hit for
      *       {@link ZombieRoundStats#GIANT_MELEE_DAMAGE} (18.0 = 50.0 base
      *       Attack Power − 8 × 4.0 Weakness) once per
@@ -3454,9 +3519,9 @@ public abstract class ZombieManager extends MapRuntime {
      *       the players behind it.</li>
      * </ul>
      *
-     * <p>No player inside range: the target is dropped and the Giant / Golem
-     * stops pathing (stays where it is). Never touches Ghast, Chagluglu, cube
-     * mobs or ordinary zombies.</p>
+     * <p>No player inside range: the target is dropped and the Giant's path is
+     * stopped / Golem stops pathing (stays where it is). Never touches Ghast,
+     * Chagluglu, cube mobs or ordinary zombies.</p>
      */
     protected void tickHeavyChasers() {
         if (session == null || cleaningUp || session.getPhase() != GamePhase.RUNNING
@@ -3491,8 +3556,8 @@ public abstract class ZombieManager extends MapRuntime {
                     ? nearestAlivePlayerWithin(from, HEAVY_CHASE_RANGE)
                     : nearestIronGolemTarget(from);
             if (target == null) {
-                // No living participant within HEAVY_CHASE_RANGE: drop the target
-                // and hold position (no path, no direct drive).
+                // No living participant within HEAVY_CHASE_RANGE: drop the
+                // target and cancel any path. No manual velocity is written.
                 if (mob.getTarget() != null) {
                     mob.setTarget(null);
                 }
@@ -3501,14 +3566,14 @@ public abstract class ZombieManager extends MapRuntime {
                 }
                 continue;
             }
-            // Force the nearest living player every tick. The Iron Golem's vanilla
-            // targetSelector (NearestAttackableTargetGoal<Mob>) otherwise picks a
-            // nearby zombie, and a downed player is a spectator that the plain
-            // "is the current target an online player" check would keep.
-            if (!target.equals(mob.getTarget())) {
-                mob.setTarget(target);
-            }
             if (!giant) {
+                // Force the nearest living player every tick. The Iron Golem's vanilla
+                // targetSelector (NearestAttackableTargetGoal<Mob>) otherwise picks a
+                // nearby zombie, and a downed player is a spectator that the plain
+                // "is the current target an online player" check would keep.
+                if (!target.equals(mob.getTarget())) {
+                    mob.setTarget(target);
+                }
                 // ---- Task-22 Iron Golem manual melee ----
                 // Vanilla chase movement stays enabled (MeleeAttackGoal /
                 // MoveTowardsTargetGoal); the hit itself is manual so the real
@@ -3553,23 +3618,31 @@ public abstract class ZombieManager extends MapRuntime {
                 }
                 continue;
             }
-            // ---- Giant: manual horizontal drive when navigation has no path ----
-            final Vector velocity = entity.getVelocity();
+            // ---- Giant: plugin-owned target/melee, normal ground navigation ----
+            // Keep the vanilla target unset (the plugin chooses whom to chase
+            // and hit). Do NOT clear the PathNavigation here: maintainZombies
+            // issues an ordinary block-aware path twice a second.
+            if (mob.getTarget() != null) {
+                mob.setTarget(null);
+            }
+            // Look at the player's eyes/head, never the feet/legs. Applied
+            // every tick (even while standing still) so the Giant keeps facing
+            // the participant it hunts.
+            final Location eye = entity.getEyeLocation();
+            final Location lookTarget = target.getEyeLocation();
+            final HeavyMobRules.GiantLookAngles lookAngles = HeavyMobRules.giantLookAngles(
+                    lookTarget.getX() - eye.getX(),
+                    lookTarget.getY() - eye.getY(),
+                    lookTarget.getZ() - eye.getZ());
+            entity.setRotation(lookAngles.yaw(), lookAngles.pitch());
+            // Once inside the melee stop distance do not let an old path keep
+            // pushing the Giant into the player; the next maintainZombies pass
+            // also sees the distance and issues no replacement path. Outside
+            // that distance PathNavigation/MoveControl owns all movement.
             final double horizontalSq = horizontalDistanceSquared(from, target.getLocation());
-            if (horizontalSq > GIANT_STOP_DISTANCE * GIANT_STOP_DISTANCE
-                    && entity.isOnGround() && !entity.isInWater()
-                    && !mob.getPathfinder().hasPath()) {
-                // Pathless fallback: walk straight at the player on the ground.
-                // Y is the current velocity's Y (gravity), so the Giant never
-                // floats / is launched upward; it is never driven while falling
-                // (UFO airdrop) or swimming.
-                final Vector flat = new Vector(target.getX() - from.getX(), 0.0,
-                        target.getZ() - from.getZ());
-                if (flat.lengthSquared() > 1.0E-6) {
-                    final Vector step = flat.normalize().multiply(GIANT_WALK_SPEED);
-                    entity.setVelocity(new Vector(step.getX(), velocity.getY(), step.getZ()));
-                    entity.setRotation((float) Math.toDegrees(Math.atan2(-step.getX(), step.getZ())), 0.0f);
-                }
+            if (horizontalSq <= GIANT_STOP_DISTANCE * GIANT_STOP_DISTANCE
+                    && mob.getPathfinder().hasPath()) {
+                mob.getPathfinder().stopPathfinding();
             }
             // ---- Giant: manual melee (vanilla Giant has no attack goal) ----
             // Task-38: multi-target sweep. Every surviving participant inside
@@ -3577,12 +3650,12 @@ public abstract class ZombieManager extends MapRuntime {
             // same 18.0 hit once per swing (the old code damaged only the
             // nearest player). The candidate inputs are gathered up-front and
             // filtered by the pure HeavyMobRules.giantMeleeTargets(...) table.
-            if (!entity.isOnGround()) {
-                continue;
-            }
             // Cooldown check before the per-player ray traces: a Giant that is
             // still cooling down does no candidate work (same outcome as the
             // old order, where the checks only preceded the cooldown gate).
+            if (!entity.isOnGround()) {
+                continue;
+            }
             final long next = giantNextAttackAt.getOrDefault(entity.getUniqueId(), 0L);
             if (now < next) {
                 continue;
@@ -3660,11 +3733,27 @@ public abstract class ZombieManager extends MapRuntime {
     }
 
     /**
-     * 2026-12-20 15:5x: keeps the heavy chasers' target on a player. Any
-     * {@link EntityTargetEvent} that would give a tracked Giant / Iron Golem a
-     * non-player target is cancelled; the 1-tick {@link #tickHeavyChasers()}
-     * task itself sets the nearest living participant as target. Without this
-     * the Iron Golem's vanilla {@code NearestAttackableTargetGoal<Mob>}
+     * True while {@code where} is on the exterior side of any known window
+     * within the generous 64-block exit search radius. A Blaze is held in its
+     * board-breaking/walk-out phase until it has genuinely crossed into the
+     * building; once inside (or in a debug arena with no window nearby) its
+     * normal target, chase and fire behaviour runs.
+     */
+    private boolean isOutsideWindow(final Location where) {
+        if (where == null) {
+            return false;
+        }
+        final WindowRuntime window = nearestWindowTo(where, BLAZE_WINDOW_EXIT_SEARCH_RADIUS);
+        return window != null && !isInteriorSide(window, where);
+    }
+
+    /**
+     * 2026-12-20 15:5x: keeps the heavy chasers' target on a player. A tracked
+     * Giant never holds any vanilla target (plugin-owned target/melee), and an
+     * Iron Golem may not acquire a non-player target; the 1-tick
+     * {@link #tickHeavyChasers()} task finds the nearest participant itself and
+     * sets the Iron Golem target. Without this the Iron Golem's vanilla
+     * {@code NearestAttackableTargetGoal<Mob>}
      * (randomInterval 5, FOLLOW_RANGE 16) picks a nearby hostile mob and
      * {@code MeleeAttackGoal} briefly chases that mob instead of the player.
      * Stationary kinds (task-51: Ghast / Blaze / Mega Blob / World Ender) also
@@ -3696,11 +3785,94 @@ public abstract class ZombieManager extends MapRuntime {
             }
             return;
         }
-        if (!isGiantKind(kind) && kind != ZombieKind.IRON_GOLEM) {
+        if (kind == ZombieKind.BLAZE && isOutsideWindow(event.getEntity().getLocation())) {
+            // While still outside an intact/broken window, a Blaze may only
+            // finish breaking the board and walk out. No target/attack until
+            // it is on the interior side.
+            if (event.getTarget() != null) {
+                event.setCancelled(true);
+            }
+            return;
+        }
+        if (isGiantKind(kind)) {
+            // Giants use normal PathNavigation but never hold a vanilla mob
+            // target. tickHeavyChasers finds the nearest participant itself;
+            // target=null (forget) stays allowed so that clearing always works.
+            if (event.getTarget() != null) {
+                event.setCancelled(true);
+            }
+            return;
+        }
+        if (kind != ZombieKind.IRON_GOLEM) {
             return;
         }
         final Entity target = event.getTarget();
         if (target != null && !(target instanceof Player)) {
+            event.setCancelled(true);
+        }
+    }
+
+    /**
+     * 2026-12-22 user: remove all vanilla special zombie variants. This event
+     * bridge blocks the vanilla spawn reasons that create them while a game
+     * world is active: JOCKEY / MOUNT (the chicken a baby zombie mounts) and
+     * REINFORCEMENTS (a damaged zombie summoning another zombie). Our own
+     * monsters are all spawned with SpawnReason.CUSTOM and are not affected.
+     */
+    public void handleCreatureSpawn(final CreatureSpawnEvent event) {
+        if (event == null || activeWorld == null || event.getLocation() == null
+                || event.getLocation().getWorld() != activeWorld) {
+            return;
+        }
+        final CreatureSpawnEvent.SpawnReason reason = event.getSpawnReason();
+        final boolean jockeyChicken = event.getEntity() instanceof Chicken chicken
+                && chicken.isChickenJockey();
+        if (reason == CreatureSpawnEvent.SpawnReason.JOCKEY
+                || reason == CreatureSpawnEvent.SpawnReason.REINFORCEMENTS
+                || (reason == CreatureSpawnEvent.SpawnReason.MOUNT && jockeyChicken)) {
+            event.setCancelled(true);
+            plugin.getLogger().fine("[variants] blocked vanilla spawn "
+                    + event.getEntityType() + " reason=" + reason);
+        }
+    }
+
+    /**
+     * A zombie must never end up riding a chicken (including an already
+     * existing chicken picked by vanilla's jockey logic). Cancelling the mount
+     * event is the second layer behind never calling finalizeSpawn.
+     */
+    public void handleEntityMount(final EntityMountEvent event) {
+        if (event == null || activeWorld == null) {
+            return;
+        }
+        final Entity mount = event.getMount();
+        if (mount == null || mount.getWorld() != activeWorld) {
+            return;
+        }
+        if (mount instanceof Chicken chicken
+                && (chicken.isChickenJockey() || event.getEntity() instanceof Zombie)) {
+            event.setCancelled(true);
+        }
+    }
+
+    /**
+     * Keeps the plugin's intended monster bodies: a ZOMBIE must not convert
+     * into Drowned while in water and a Skeleton must not turn into a Stray.
+     * Those transformations are vanilla special variants not present in the
+     * round table.
+     */
+    public void handleEntityTransform(final EntityTransformEvent event) {
+        if (event == null || activeWorld == null) {
+            return;
+        }
+        final Entity entity = event.getEntity();
+        if (entity == null || entity.getWorld() != activeWorld) {
+            return;
+        }
+        final EntityTransformEvent.TransformReason reason = event.getTransformReason();
+        if ((entity instanceof Zombie && reason == EntityTransformEvent.TransformReason.DROWNED)
+                || (entity instanceof AbstractSkeleton
+                        && reason == EntityTransformEvent.TransformReason.FROZEN)) {
             event.setCancelled(true);
         }
     }
@@ -3747,7 +3919,7 @@ public abstract class ZombieManager extends MapRuntime {
             if (!CubeGroundRules.isCubeKind(tracked.kind())) {
                 return;
             }
-        } else if (!(jumper instanceof org.bukkit.entity.AbstractCubeMob)) {
+        } else if (!CubeMobCompat.isCube(jumper)) {
             return;
         }
         // Slime / MagmaCube: suppress the cube's own jumpFromGround (MagmaCube
@@ -3775,6 +3947,7 @@ public abstract class ZombieManager extends MapRuntime {
         pendingArmorBypass.clear();
         zombieNavNext.clear();
         giantNextAttackAt.clear();
+        pigZombieBaseSpeed.clear();
         spawnWaveContext.clear();
         cubeNextGrowAt.clear();
         cubeGrowAttempts.clear();
@@ -3782,7 +3955,6 @@ public abstract class ZombieManager extends MapRuntime {
         fixedMagmaCubes.clear();
         chainLineageRoot.clear();
         chainLineageSpawned.clear();
-        cubeRoofCorrected.clear();
         specialMobNextAt.clear();
         deathKillerNames.clear();
         // Task-52: removed zombies can no longer drop their scheduled power-up;
@@ -3798,6 +3970,7 @@ public abstract class ZombieManager extends MapRuntime {
                 tracked.entity().remove();
             }
         }
+        ZombieCollisionTeams.clearAll();
         // Safety net for a zombie that was spawned but failed before it was
         // registered in `zombies` (or survived a chunk boundary): sweep loaded
         // entities carrying this session's PDC tag.
@@ -3815,6 +3988,11 @@ public abstract class ZombieManager extends MapRuntime {
                     living.remove();
                 }
             }
+        }
+        // Any vanilla jockey chicken left behind by a zombie that died during
+        // this round/session must not survive the round cleanup either.
+        if (activeWorld != null) {
+            VanillaMobVariants.removeJockeyChickens(activeWorld);
         }
     }
 
@@ -3947,6 +4125,7 @@ public abstract class ZombieManager extends MapRuntime {
         }
         final UUID entityId = event.getEntity().getUniqueId();
         releaseFloatingNameTag(event.getEntity());
+        ZombieCollisionTeams.leave(event.getEntity());
         final TrackedZombie tracked = zombies.remove(entityId);
         if (tracked == null) {
             // 2026-12-20 task-25: hidden Chagluglu carrier zombies are not in
@@ -3962,6 +4141,7 @@ public abstract class ZombieManager extends MapRuntime {
         nextWindowBreak.remove(entityId);
         burnUntil.remove(entityId);
         giantNextAttackAt.remove(entityId);
+        pigZombieBaseSpeed.remove(entityId);
         spawnWaveContext.remove(entityId);
         cubeNextGrowAt.remove(entityId);
         cubeGrowAttempts.remove(entityId);
@@ -4028,8 +4208,9 @@ public abstract class ZombieManager extends MapRuntime {
     /**
      * 彩虹皮革盔甲 (DYE_AURORA, user attachment 16:59): advance one palette frame
      * (100 ms = 2 ticks) and re-dye the leather armour pieces of every tracked
-     * rainbow zombie / rainbow giant. Head (player head) and hand items are
-     * untouched; only LeatherArmor pieces get a new colour.
+     * rainbow zombie / rainbow giant. Rainbow Zombie's player head and all
+     * hand items are untouched; every LeatherArmor piece gets a new colour,
+     * including Rainbow Giant's helmet hat (2026-12-22 user).
      */
     protected void tickRainbowArmor() {
         if (session == null || zombies.isEmpty()) {
@@ -4468,10 +4649,10 @@ public abstract class ZombieManager extends MapRuntime {
         final long now = System.currentTimeMillis();
         for (final TrackedZombie tracked : zombies.values()) {
             final LivingEntity entity = tracked.entity();
-            if (!(entity instanceof org.bukkit.entity.AbstractCubeMob cube)
-                    || entity.isDead() || !entity.isValid()) {
+            if (!CubeMobCompat.isCube(entity) || entity.isDead() || !entity.isValid()) {
                 continue;
             }
+            final LivingEntity cube = entity;
             final ZombieKind kind = tracked.kind();
             if (!isCubeKind(kind)) {
                 continue;
@@ -4495,7 +4676,7 @@ public abstract class ZombieManager extends MapRuntime {
             final boolean magma = cube instanceof org.bukkit.entity.MagmaCube;
             final boolean growingSlime = !magma && !stationary && !chainCube
                     && kind == ZombieKind.BLOB;
-            final int cubeSize = CubeSplitRules.nbtSize(cube.getSize());
+            final int cubeSize = CubeSplitRules.nbtSize(CubeMobCompat.getApiSize(cube));
             final double attackRange = magma ? cubeAttackRange(cubeSize)
                     : growingSlime ? cubeAttackRange(cubeSize) : SLIME_ATTACK_RANGE;
             if (delta.lengthSquared() > attackRange * attackRange) {
@@ -4538,6 +4719,84 @@ public abstract class ZombieManager extends MapRuntime {
             }
         }
         slimeNextAttackAt.keySet().removeIf(id -> !zombies.containsKey(id));
+        // Team rule PUSH_OTHER_TEAMS (MC-87984: only same-team collisions)
+        // removed the cubes' native collision with players. Apply the bounded
+        // outward impulse after the manual melee/knockback above so a newly
+        // applied hit knockback is preserved rather than overwritten.
+        pushPlayersAwayFromCubes();
+    }
+
+    /**
+     * Restores the player-facing part of slime/Magma Cube collision that the
+     * team rule intentionally removes. Cube-vs-cube collision is native and
+     * Cube-vs-Giant is intentionally absent; neither is handled here. Every
+     * tick, each living participant overlapping any tracked cube receives a
+     * capped horizontal velocity nudge away from it (see
+     * {@link SlimePlayerPushRules}). Y velocity is never changed, no teleport
+     * or block bypass is used, and existing horizontal velocity (including
+     * hit knockback and player input) is kept except for raising its outward
+     * component to the small requested speed.
+     */
+    private void pushPlayersAwayFromCubes() {
+        if (session == null || cleaningUp || session.getPhase() != GamePhase.RUNNING
+                || zombies.isEmpty()) {
+            return;
+        }
+        final List<LivingEntity> cubes = new ArrayList<>();
+        for (final TrackedZombie tracked : zombies.values()) {
+            final LivingEntity entity = tracked.entity();
+            if (CubeMobCompat.isCube(entity)
+                    && CubeGroundRules.isCubeKind(tracked.kind())
+                    && entity.isValid() && !entity.isDead()) {
+                cubes.add(entity);
+            }
+        }
+        if (cubes.isEmpty()) {
+            return;
+        }
+        for (final GamePlayer gp : session.getPlayers()) {
+            if (gp == null || gp.isDowned()) {
+                continue;
+            }
+            final Player player = Bukkit.getPlayer(gp.getUuid());
+            if (player == null || !player.isOnline() || player.isDead()
+                    || !player.isValid()) {
+                continue;
+            }
+            final GameMode mode = player.getGameMode();
+            if (mode == GameMode.SPECTATOR || mode == GameMode.CREATIVE) {
+                continue;
+            }
+            final Vector current = player.getVelocity();
+            double vx = current.getX();
+            double vz = current.getZ();
+            boolean changed = false;
+            final BoundingBox playerBox = player.getBoundingBox();
+            for (final LivingEntity cube : cubes) {
+                if (!cube.isValid() || cube.isDead() || cube.getWorld() != player.getWorld()) {
+                    continue;
+                }
+                final SlimePlayerPushRules.Push push = SlimePlayerPushRules.outwardPush(
+                        toPushBox(cube.getBoundingBox()), toPushBox(playerBox));
+                if (!push.active()) {
+                    continue;
+                }
+                final double[] next = SlimePlayerPushRules.applyPush(vx, vz, push);
+                if (next[0] != vx || next[1] != vz) {
+                    vx = next[0];
+                    vz = next[1];
+                    changed = true;
+                }
+            }
+            if (changed) {
+                player.setVelocity(new Vector(vx, current.getY(), vz));
+            }
+        }
+    }
+
+    private static SlimePlayerPushRules.Box toPushBox(final BoundingBox box) {
+        return new SlimePlayerPushRules.Box(box.getMinX(), box.getMinY(), box.getMinZ(),
+                box.getMaxX(), box.getMaxY(), box.getMaxZ());
     }
 
     /**
@@ -4970,20 +5229,17 @@ public abstract class ZombieManager extends MapRuntime {
     }
 
     /**
-     * Silences an item's {@code equippable.equip_sound} by pointing it at the
-     * vanilla {@code minecraft:intentionally_empty} sound event. This keeps the
-     * item a normal, valid armour piece (slot / model / allowed entities stay
-     * untouched) while a slot change no longer plays the equip sound.
+     * Silences an item's {@code equippable.equip_sound} using the API-appropriate
+     * value from {@link SoundCompat} (intentionally_empty on 26.1.x–26.3, an
+     * inlined zombiesaa:silent sound on 26.4+). The item stays a normal, valid
+     * armour piece (slot / model / allowed entities untouched).
      */
     private static void muteEquipSound(final ItemMeta meta) {
         if (meta == null || !meta.hasEquippable()) {
             return;
         }
         final EquippableComponent equippable = meta.getEquippable();
-        if (equippable.getEquipSound() == Sound.INTENTIONALLY_EMPTY) {
-            return;
-        }
-        equippable.setEquipSound(Sound.INTENTIONALLY_EMPTY);
+        SoundCompat.muteEquipSound(equippable);
         meta.setEquippable(equippable);
     }
 
@@ -5044,14 +5300,15 @@ public abstract class ZombieManager extends MapRuntime {
                     + " died from " + deathCause + " (environmental); split skipped");
             return;
         }
-        if (!(dead instanceof org.bukkit.entity.AbstractCubeMob cube)) {
-            return; // covers both Slime and MagmaCube (siblings in Paper 26.2)
+        if (!CubeMobCompat.isCube(dead)) {
+            return; // covers both Slime and MagmaCube on every supported version
         }
-        // Paper 26.2's AbstractCubeMob#getSize() is internal (1..127), i.e.
-        // NBT Size + 1. Every CubeSplitRules table uses the NBT Size. In
+        // The cube getSize() is internal (1..127), i.e. NBT Size + 1 (on
+        // 26.1.x Slime#getSize, on 26.2+ AbstractCubeMob#getSize; the compat
+        // bridge hides that). Every CubeSplitRules table uses the NBT Size. In
         // particular an NBT Size-0 cube reads back as 1: without this conversion
         // nextSplitSize(1) returned 0 and re-created API-size-1 children forever.
-        final int parentSize = CubeSplitRules.nbtSize(cube.getSize());
+        final int parentSize = CubeSplitRules.nbtSize(CubeMobCompat.getApiSize(dead));
         if (parentSize <= CubeSplitRules.TERMINAL_SIZE) {
             return;
         }
@@ -5300,7 +5557,7 @@ public abstract class ZombieManager extends MapRuntime {
      */
     protected void growCube(final TrackedZombie tracked, final LivingEntity entity, final long now) {
         final UUID id = entity.getUniqueId();
-        if (!(entity instanceof org.bukkit.entity.AbstractCubeMob cube)) {
+        if (!CubeMobCompat.isCube(entity)) {
             cubeNextGrowAt.remove(id);
             return;
         }
@@ -5311,7 +5568,7 @@ public abstract class ZombieManager extends MapRuntime {
             cubeGrowAttempts.remove(id);
             return;
         }
-        final int currentSize = CubeSplitRules.nbtSize(cube.getSize());
+        final int currentSize = CubeSplitRules.nbtSize(CubeMobCompat.getApiSize(entity));
         final int next = CubeSplitRules.nextGrowthSize(kind, currentSize);
         if (next < 0) {
             cubeNextGrowAt.remove(id);
@@ -5328,7 +5585,7 @@ public abstract class ZombieManager extends MapRuntime {
                 ? oldMaxHealth.getBaseValue() : healthBefore;
         cubeGrowAttempts.remove(id);
         // setSize resets vanilla size-derived stats; apply our overrides after it.
-        cube.setSize(CubeSplitRules.apiSize(next));
+        CubeMobCompat.setApiSize(entity, CubeSplitRules.apiSize(next));
         final double maxHp = CubeSplitRules.growthHealth(kind, next);
         final AttributeInstance maxHealth = entity.getAttribute(Attribute.MAX_HEALTH);
         if (maxHealth != null) {
@@ -5411,7 +5668,10 @@ public abstract class ZombieManager extends MapRuntime {
      * are untouched.
      */
     public void handleSlimeSplit(final SlimeSplitEvent event) {
-        final LivingEntity entity = event.getEntity();
+        // Route through EntityEvent#getEntity(): SlimeSplitEvent's own
+        // covariant getter returns Slime on 26.1.x but AbstractCubeMob on
+        // 26.2+, so its descriptor must not be referenced statically.
+        final Entity entity = CubeMobCompat.slimeSplitEntity(event);
         if (entity == null) {
             return;
         }
@@ -5515,7 +5775,7 @@ public abstract class ZombieManager extends MapRuntime {
                                         final double amount) {
         if (attacker != null && session != null
                 && session.getPlayer(attacker.getUniqueId()) != null
-                && detonateChargedCreeperOnPlayerHit(target)) {
+                && detonateChargedCreeperOnPlayerHit(attacker, target)) {
             return;
         }
         super.damageZombieFromSession(target, attacker, amount);
@@ -5527,7 +5787,7 @@ public abstract class ZombieManager extends MapRuntime {
                                         final double amount, final double armorBypassAmount) {
         if (attacker != null && session != null
                 && session.getPlayer(attacker.getUniqueId()) != null
-                && detonateChargedCreeperOnPlayerHit(target)) {
+                && detonateChargedCreeperOnPlayerHit(attacker, target)) {
             return;
         }
         super.damageZombieFromSession(target, attacker, amount, armorBypassAmount);
@@ -5558,6 +5818,33 @@ public abstract class ZombieManager extends MapRuntime {
         }
         igniteChargedCreeper(target);
         return true;
+    }
+
+    /**
+     * Player-hit entry with the 2026-12-22 knockback rule: the fuse's damage
+     * remains swallowed (so killing it can never shorten/cancel the 1.5 s
+     * animation), but every subsequent hit while it is lit applies a horizontal
+     * push away from the attacker. Fast weapons can therefore kite it without
+     * resetting the fuse.
+     */
+    protected boolean detonateChargedCreeperOnPlayerHit(final Player attacker,
+                                                        final LivingEntity target) {
+        if (target == null) {
+            return false;
+        }
+        final TrackedZombie tracked = zombies.get(target.getUniqueId());
+        if (tracked == null || tracked.kind() != ZombieKind.CHARGED_CREEPER) {
+            return false;
+        }
+        if (attacker != null && isChargedCreeperFuseLit(target)) {
+            applyKnockback(attacker, target, CHARGED_CREEPER_REPEL_STRENGTH);
+        }
+        return detonateChargedCreeperOnPlayerHit(target);
+    }
+
+    private static boolean isChargedCreeperFuseLit(final LivingEntity target) {
+        return target instanceof org.bukkit.entity.Creeper creeper
+                && (creeper.isIgnited() || creeper.getFuseTicks() > 0);
     }
 
     /**
@@ -5596,6 +5883,17 @@ public abstract class ZombieManager extends MapRuntime {
         vanillaCreeper.setMaxFuseTicks(CHARGED_CREEPER_FUSE_TICKS);
         vanillaCreeper.setFuseTicks(0);
         vanillaCreeper.ignite();
+        // The swelling animation stays in place: zero its AI movement speed
+        // without touching KNOCKBACK_RESISTANCE. Hits while lit are swallowed
+        // as damage (uninterruptible fuse) but detonateChargedCreeperOnPlayerHit
+        // applies a manual horizontal push, so fast weapons can still move it.
+        final AttributeInstance speed = vanillaCreeper.getAttribute(Attribute.MOVEMENT_SPEED);
+        if (speed != null) {
+            speed.setBaseValue(0.0);
+        }
+        vanillaCreeper.getPathfinder().stopPathfinding();
+        final Vector current = vanillaCreeper.getVelocity();
+        vanillaCreeper.setVelocity(new Vector(0.0, current.getY(), 0.0));
     }
 
     /** True for a tagged Ghast fireball, a tracked zombie or a tracked-zombie-owned projectile. */
@@ -5882,8 +6180,11 @@ public abstract class ZombieManager extends MapRuntime {
         if (world == null) {
             return;
         }
-        final int hit = damagePlayersAround(center, FireballRules::creeperExplosionDamage, creeper);
+        final GameDifficulty difficulty = session.getDifficulty();
+        final int hit = damagePlayersAround(center,
+                distance -> FireballRules.creeperExplosionDamage(distance, difficulty), creeper);
         world.playSound(center, Sound.ENTITY_GENERIC_EXPLODE, 1.0f, 0.9f);
+        ZombieCollisionTeams.leave(creeper);
         creeper.remove();
         settleSelfDetonated(creeperId);
         plugin.getLogger().info("[creeper] Charged Creeper detonated at " + center.getBlockX() + ","
@@ -5906,6 +6207,18 @@ public abstract class ZombieManager extends MapRuntime {
      */
     private int damagePlayersAround(final Location center, final java.util.function.DoubleUnaryOperator damageAt,
                                     final Entity damager) {
+        return damagePlayersAround(center, damageAt, damager, true);
+    }
+
+    /**
+     * Shared player-only blast helper. When {@code resetHurtCooldown} is
+     * false the normal vanilla hurt-immunity window is respected (used by
+     * Clown, which must not bypass i-frames); no hit is forced through and
+     * vanilla's higher-hit-replaces-lower logic leaves only the highest blast
+     * of the window as the effective damage.
+     */
+    private int damagePlayersAround(final Location center, final java.util.function.DoubleUnaryOperator damageAt,
+                                    final Entity damager, final boolean resetHurtCooldown) {
         final World world = center.getWorld();
         if (world == null || session == null) {
             return 0;
@@ -5924,7 +6237,9 @@ public abstract class ZombieManager extends MapRuntime {
             if (damage <= 0.0) {
                 continue;
             }
-            player.setNoDamageTicks(0);
+            if (resetHurtCooldown) {
+                player.setNoDamageTicks(0);
+            }
             if (damager != null) {
                 player.damage(damage, damager);
             } else {
@@ -6246,6 +6561,13 @@ public abstract class ZombieManager extends MapRuntime {
                 continue;
             }
             final UUID id = blaze.getUniqueId();
+            if (isOutsideWindow(blaze.getLocation())) {
+                // Still outside a window: only finish breaking out. Cancel any
+                // in-flight volley state; once inside a new state starts after
+                // the normal short retry delay.
+                blazeVolleys.remove(id);
+                continue;
+            }
             final BlazeVolleyState state = blazeVolleys.computeIfAbsent(id,
                     ignored -> new BlazeVolleyState());
             if (state.shotsLeft > 0) {
@@ -6411,6 +6733,7 @@ public abstract class ZombieManager extends MapRuntime {
                     && RangedVolleyRules.eyeHunterInRange(distanceSq)
                     && shooter.hasLineOfSight(target);
             if (!sees) {
+                removeEyeHunterSpeedLock(shooter);
                 eyeHunterSeeTicks.put(id, 0);
                 eyeHunterNextShotAt.remove(id);
                 if (shooter instanceof Mob mob) {
@@ -6425,6 +6748,17 @@ public abstract class ZombieManager extends MapRuntime {
                 }
                 continue;
             }
+            // 2026-12-23 combined feedback: clear line of sight + ability to
+            // attack grants a -100% MOVEMENT_SPEED attribute modifier using
+            // add_multiplied_total (Bukkit's MULTIPLY_SCALAR_1), rooting the
+            // Eye Hunter in EZ/Normal. RIP ignores this rule and keeps the
+            // normal 1.9+ skeleton strafe/move-and-shoot AI (never rooted, no
+            // setAI(false) either).
+            if (DifficultyRules.eyeHunterHoldsStillWhenAbleToAttack(session.getDifficulty())) {
+                applyEyeHunterSpeedLock(shooter);
+            } else {
+                removeEyeHunterSpeedLock(shooter);
+            }
             final double distance = Math.sqrt(Math.max(0.0, distanceSq));
             if (!eyeHunterNextShotAt.containsKey(id)) {
                 // 1.8 EntityAIArrowAttack: rangedAttackTime < 0 -> initial
@@ -6438,12 +6772,11 @@ public abstract class ZombieManager extends MapRuntime {
                 if (!target.equals(mob.getTarget())) {
                     mob.setTarget(target);
                 }
-                if (seen >= RangedVolleyRules.EYE_HUNTER_SEE_TICKS) {
-                    if (mob.hasAI()) {
-                        mob.setAI(false);
-                    }
-                    mob.getPathfinder().stopPathfinding();
-                } else if (!mob.hasAI()) {
+                // The hold-still state is expressed by the speed attribute
+                // modifier above, not by disabling AI. Keep the AI available
+                // so RIP retains the mobile 1.9+ bow movement and EZ/Normal
+                // resumes walking immediately when line of sight is lost.
+                if (!mob.hasAI()) {
                     mob.setAI(true);
                     mob.setAware(true);
                 }
@@ -6456,6 +6789,35 @@ public abstract class ZombieManager extends MapRuntime {
             }
             fireEyeHunterArrow(shooter, target, distance);
             eyeHunterNextShotAt.put(id, now + RangedVolleyRules.eyeHunterCooldownMillis(distance));
+        }
+    }
+
+    /**
+     * Applies the Eye Hunter's -100% movement-speed modifier with
+     * {@code add_multiplied_total} semantics. In the Bukkit enum this is
+     * {@link AttributeModifier.Operation#MULTIPLY_SCALAR_1}; the total speed
+     * becomes {@code speed * (1 - 1.0) = 0}.
+     */
+    private void applyEyeHunterSpeedLock(final LivingEntity shooter) {
+        if (shooter == null) {
+            return;
+        }
+        final AttributeInstance speed = shooter.getAttribute(Attribute.MOVEMENT_SPEED);
+        if (speed == null || speed.getModifier(eyeHunterSpeedLockKey) != null) {
+            return;
+        }
+        speed.addTransientModifier(new AttributeModifier(eyeHunterSpeedLockKey, -1.0,
+                AttributeModifier.Operation.MULTIPLY_SCALAR_1));
+    }
+
+    /** Removes only the plugin's hold-still modifier, restoring normal movement. */
+    private void removeEyeHunterSpeedLock(final LivingEntity shooter) {
+        if (shooter == null) {
+            return;
+        }
+        final AttributeInstance speed = shooter.getAttribute(Attribute.MOVEMENT_SPEED);
+        if (speed != null && speed.getModifier(eyeHunterSpeedLockKey) != null) {
+            speed.removeModifier(eyeHunterSpeedLockKey);
         }
     }
 
@@ -6745,7 +7107,11 @@ public abstract class ZombieManager extends MapRuntime {
             return;
         }
         final int round = session.getRound();
-        damagePlayersAround(center, d -> StrengthRules.clownBallDamage(d, round), owner);
+        // 2026-12-22 user: Clown blasts no longer ignore invulnerability
+        // frames. Do NOT reset noDamageTicks here: vanilla then keeps the
+        // strongest blast inside the window and drops weaker/equal ones,
+        // while any unrelated damage source's i-frames also stay intact.
+        damagePlayersAround(center, d -> StrengthRules.clownBallDamage(d, round), owner, false);
         world.spawnParticle(Particle.EXPLOSION, center.clone().add(0.0, 0.3, 0.0), 1, 0.0, 0.0, 0.0, 0.0);
         world.spawnParticle(Particle.FLAME, center, 12, 1.0, 0.35, 1.0, 0.03);
         world.spawnParticle(Particle.LARGE_SMOKE, center, 8, 0.8, 0.35, 0.8, 0.025);
@@ -7491,6 +7857,7 @@ public abstract class ZombieManager extends MapRuntime {
             chainLineageRoot.clear();
             chainLineageSpawned.clear();
             giantNextAttackAt.clear();
+            pigZombieBaseSpeed.clear();
             spawnWaveContext.clear();
             removeAllChaglugluCarriers();
             recordedChanges.clear();

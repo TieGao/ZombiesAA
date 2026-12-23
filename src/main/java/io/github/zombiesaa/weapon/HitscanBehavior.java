@@ -2,6 +2,7 @@ package io.github.zombiesaa.weapon;
 
 import io.github.zombiesaa.game.CombatRules;
 import io.github.zombiesaa.game.GamePlayer;
+import io.github.zombiesaa.game.GameplayOptions;
 import io.github.zombiesaa.game.GameRuntimeBase.HitAccumulator;
 import io.github.zombiesaa.game.GameRuntimeBase.PelletTrace;
 import io.github.zombiesaa.game.GameRuntimeBase.TrackedZombie;
@@ -38,10 +39,12 @@ public final class HitscanBehavior implements WeaponBehavior {
         // vector, so aim.getY() IS the projectile direction's y (2026-12-20
         // critical follows the projectile's own launch direction).
         final boolean critical = CombatRules.isCriticalShot(aim.getY());
+        final GameplayOptions rules = ctx.gameplayOptions();
         // 2026-12-20 10:42 task-40: a critical hit deals 1.5x base damage and
         // that full 1.5x damage ignores armor; non-critical hits take the flat
         // 1.8 armor. Gold is 1.5x too.
-        final double damage = critical ? CombatRules.criticalDamage(type.getDamage()) : type.getDamage();
+        final double damage = critical
+                ? CombatRules.criticalDamage(type.getDamage(), rules) : type.getDamage();
         final long baseGold = CombatRules.hitGold(type.getHitGold(), critical, false);
         long shotGold = 0L;
         int killCount = 0;
@@ -62,7 +65,7 @@ public final class HitscanBehavior implements WeaponBehavior {
             // Critical: the full 1.5x critical damage bypasses armor (flat 1.8
             // armor + Mega Magma 90); non-critical: 0 bypass, flat armor applies.
             ctx.damageZombieFromSession(target, player, damage,
-                    CombatRules.armorBypassDamage(damage, critical));
+                    CombatRules.armorBypassDamage(damage, critical, rules));
             final boolean killed = !target.isValid() || target.isDead() || target.getHealth() <= 0.0;
             if (!killed) {
                 ctx.applyBulletEffects(target, gp, type, now);

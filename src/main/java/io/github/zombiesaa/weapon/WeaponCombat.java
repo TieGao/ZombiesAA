@@ -11,6 +11,7 @@ import io.github.zombiesaa.game.GameRuntimeBase.ShotgunTarget;
 import io.github.zombiesaa.game.GameRuntimeBase.TrackedZombie;
 import io.github.zombiesaa.game.GameSession;
 import io.github.zombiesaa.game.HotbarLayout;
+import io.github.zombiesaa.game.PreGameRules;
 import io.github.zombiesaa.i18n.LocalizedText;
 import io.github.zombiesaa.i18n.TextLang;
 import io.github.zombiesaa.components.M4Runtime;
@@ -27,6 +28,7 @@ import io.github.zombiesaa.components.SkillType;
 import io.github.zombiesaa.map.BlockPos;
 import io.github.zombiesaa.map.ComponentDefinition;
 import io.github.zombiesaa.map.DoorDefinition;
+import io.github.zombiesaa.map.FloatingShopInteractionRules;
 import io.github.zombiesaa.map.MapDefinition;
 import io.github.zombiesaa.map.MapLoader;
 import io.github.zombiesaa.map.RoundDefinition;
@@ -524,6 +526,10 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
         }
         plugin.getLogger().fine("[gun] interact " + player.getName() + " action=" + action
                 + " hand=" + event.getHand() + " held=" + weaponItems.weaponOf(event.getItem()));
+        if (session.getPhase() == GamePhase.COUNTDOWN) {
+            handleCountdownInteract(event, player, gp, action);
+            return;
+        }
         if (session.getPhase() != GamePhase.RUNNING) {
             if (rightClick) {
                 event.setCancelled(true);
@@ -536,6 +542,20 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
         }
         final Block clicked = event.getClickedBlock();
         if (rightClick) {
+            // Floating-item shops (Armor Shop, Ammo Refill, Rifle/Shotgun
+            // shops): the only purchasable space is the two vertically stacked
+            // air cells above their quartz stair. Intersect the look ray with
+            // those cells before any block/radius lookup — they are air, so
+            // the vanilla clicked-block field can never identify them. Other
+            // blocks on the platform no longer match via componentNear because
+            // those shops now have radius 0 and interaction cells.
+            final ComponentDefinition aimedShop = floatingShopLookingAt(
+                    player, FloatingShopInteractionRules.MAX_INTERACTION_REACH);
+            if (aimedShop != null) {
+                event.setCancelled(true);
+                m4Runtime.useFloatingShop(player, aimedShop);
+                return;
+            }
             if (clicked != null) {
                 final BlockPos pos = new BlockPos(clicked.getX(), clicked.getY(), clicked.getZ());
                 final Optional<ComponentDefinition> component = activeMap.componentAt(pos);
@@ -639,6 +659,55 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
     }
 
     /**
+     * Preparation-phase interaction: only the temporary Pistol is usable
+     * (fire/reload under the normal weapon rules), the blank Guide can open as
+     * a vanilla written book, and everything else is inert. The centre Settings
+     * item is handled by GameSettingsMenu before this method is reached.
+     */
+    private void handleCountdownInteract(final PlayerInteractEvent event, final Player player,
+                                         final GamePlayer gp, final Action action) {
+        final boolean rightClick = action == Action.RIGHT_CLICK_AIR
+                || action == Action.RIGHT_CLICK_BLOCK;
+        final boolean leftClick = action == Action.LEFT_CLICK_AIR
+                || action == Action.LEFT_CLICK_BLOCK;
+        if (!rightClick && !leftClick) {
+            return;
+        }
+        final ItemStack item = event.getItem();
+        final WeaponType held = weaponItems.weaponOf(item);
+        if (held != null && PreGameRules.isCountdownUsable(held)) {
+            if (rightClick) {
+                event.setUseInteractedBlock(Event.Result.DENY);
+                event.setUseItemInHand(Event.Result.ALLOW);
+                handleFire(player, gp, held);
+            } else {
+                event.setCancelled(true);
+                handleReload(player, gp, held);
+            }
+            return;
+        }
+        if (rightClick) {
+            // Written books open through the vanilla use path. No other
+            // COUNTDOWN item should open chests, press buttons, etc.
+            if (item == null || item.getType() != Material.WRITTEN_BOOK) {
+                event.setCancelled(true);
+            }
+        } else if (action == Action.LEFT_CLICK_BLOCK) {
+            event.setCancelled(true);
+        }
+    }
+
+    /** RUNNING allows every weapon; COUNTDOWN allows only the temporary Pistol. */
+    private boolean weaponUsableNow(final WeaponType type) {
+        if (session == null) {
+            return false;
+        }
+        return session.getPhase() == GamePhase.RUNNING
+                || (session.getPhase() == GamePhase.COUNTDOWN
+                        && PreGameRules.isCountdownUsable(type));
+    }
+
+    /**
      * Routes a confirmed door click to {@code MapRuntime.handleDoorClick}, but
      * collapses repeated "not enough gold" clicks by the same player on the
      * same door into one per {@link #DOOR_REFUSAL_THROTTLE_MILLIS}. Only the
@@ -696,7 +765,7 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
      */
     protected void handleFire(final Player player, final GamePlayer gp, final WeaponType type,
                             final long now) {
-        if (session == null || session.getPhase() != GamePhase.RUNNING || gp.isDowned()) {
+        if (session == null || !weaponUsableNow(type) || gp.isDowned()) {
             return;
         }
         final WeaponState state = gp.getWeapon(type);
@@ -895,7 +964,7 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
     }
 
     protected void handleReload(final Player player, final GamePlayer gp, final WeaponType type) {
-        if (session == null || session.getPhase() != GamePhase.RUNNING || gp.isDowned()) {
+        if (session == null || !weaponUsableNow(type) || gp.isDowned()) {
             return;
         }
         final WeaponState state = gp.getWeapon(type);
@@ -939,6 +1008,15 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
         }
         final Entity victim = event.getEntity();
         final Entity damager = event.getDamager();
+        // Participants must never be able to hit each other (Knife/Puncher or
+        // any other vanilla melee path). Cancel before the zombie-vs-zombie and
+        // weapon-specific logic so friendly fire never reaches the health pool.
+        if (victim instanceof Player victimPlayer && damager instanceof Player attacker
+                && session.getPlayer(victimPlayer.getUniqueId()) != null
+                && session.getPlayer(attacker.getUniqueId()) != null) {
+            event.setCancelled(true);
+            return;
+        }
         // Session zombies must never hurt each other. This happened in the
         // 12:38 live run: a Skeleton's stray arrow provoked an Alien, and the
         // Alien killed the R1 Eye Hunter ("Eye Hunter was slain by Alien").
@@ -989,7 +1067,13 @@ public abstract class WeaponCombat extends WeaponSkills implements WeaponContext
         }
         final LivingEntity primary = (LivingEntity) event.getEntity();
         final double baseMeleeDamage = held.getDamage();
-        final double damage = withInstaKill(primary, baseMeleeDamage, now);
+        // The primary melee hit is the one player-damage path that does not go
+        // through damageZombieFromSession. Apply the same balance + ULTIMATE
+        // PERK multiplier here. Puncher splash below still passes the RAW
+        // baseMeleeDamage to damageZombieFromSession, where it is scaled once.
+        final double scaledMeleeDamage = baseMeleeDamage
+                * session.getOutgoingDamageMultiplier(gp.getUuid());
+        final double damage = withInstaKill(primary, scaledMeleeDamage, now);
         event.setDamage(damage);
         final TrackedZombie tracked = zombies.get(primary.getUniqueId());
         final String targetName = tracked == null ? primary.getName() : tracked.kind().displayName();

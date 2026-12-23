@@ -392,17 +392,68 @@ public final class ZombieStatsSelfTest {
                 "Pig R16 waveAt 33s -> 0.32");
         eq(0.33, ZombieRoundStats.movementSpeed(ZombieKind.PIG_ZOMBIE, 16, -1, 38),
                 "Pig R16 waveAt 38s -> 0.33");
-        eq(0.33, ZombieRoundStats.movementSpeed(ZombieKind.PIG_ZOMBIE, 15),
-                "Pig Zombie R15 falls back to kind base 0.33 [remake/pending]");
+        eq(0.32, ZombieRoundStats.movementSpeed(ZombieKind.PIG_ZOMBIE, 15),
+                "Pig Zombie R15 holds R11 CSV speed 0.32");
 
-        // Giants (all four kinds): 0.41 -> 0.46; R50 step is [remake].
+        // 2026-12-23 user CSV (alien_arcadium_pig_zombie_speeds.csv): Pig Zombie
+        // speed is a step table, not the old flat kind base.
+        eq(0.31, ZombieRoundStats.movementSpeed(ZombieKind.PIG_ZOMBIE, 2), "Pig R2 speed 0.31 (CSV)");
+        eq(0.31, ZombieRoundStats.movementSpeed(ZombieKind.PIG_ZOMBIE, 6), "Pig R6 holds 0.31 (CSV step)");
+        eq(0.33, ZombieRoundStats.movementSpeed(ZombieKind.PIG_ZOMBIE, 7), "Pig R7 speed 0.33 (CSV)");
+        eq(0.33, ZombieRoundStats.movementSpeed(ZombieKind.PIG_ZOMBIE, 10), "Pig R10 holds 0.33 (CSV step)");
+        eq(0.32, ZombieRoundStats.movementSpeed(ZombieKind.PIG_ZOMBIE, 11), "Pig R11 speed 0.32 (CSV)");
+        eq(0.32, ZombieRoundStats.movementSpeed(ZombieKind.PIG_ZOMBIE, 13), "Pig R13 holds 0.32 (CSV step)");
+        eq(0.32, ZombieRoundStats.movementSpeed(ZombieKind.PIG_ZOMBIE, 17), "Pig R17 speed 0.32 (CSV)");
+        eq(0.32, ZombieRoundStats.movementSpeed(ZombieKind.PIG_ZOMBIE, 19), "Pig R19 holds 0.32 (CSV step)");
+        eq(0.35, ZombieRoundStats.movementSpeed(ZombieKind.PIG_ZOMBIE, 20), "Pig R20 speed 0.35 (CSV)");
+        eq(0.35, ZombieRoundStats.movementSpeed(ZombieKind.PIG_ZOMBIE, 31), "Pig R31 holds 0.35 (CSV step)");
+        eq(0.36, ZombieRoundStats.movementSpeed(ZombieKind.PIG_ZOMBIE, 32), "Pig R32 speed 0.36 (CSV)");
+        eq(0.36, ZombieRoundStats.movementSpeed(ZombieKind.PIG_ZOMBIE, 34), "Pig R34 speed 0.36 (CSV)");
+        eq(0.36, ZombieRoundStats.movementSpeed(ZombieKind.PIG_ZOMBIE, 38), "Pig R38 speed 0.36 (CSV)");
+        eq(0.36, ZombieRoundStats.movementSpeed(ZombieKind.PIG_ZOMBIE, 42), "Pig R42 speed 0.36 (CSV)");
+        eq(0.36, ZombieRoundStats.movementSpeed(ZombieKind.PIG_ZOMBIE, 105), "Pig R105 holds 0.36 (CSV)");
+
+        // Pig health: CSV step table (18/20/30/20/30 at R2/7/34/38/42).
+        eq(18.0, ZombieRoundStats.maxHealth(ZombieKind.PIG_ZOMBIE, 2), "Pig R2 HP 18 (CSV)");
+        eq(18.0, ZombieRoundStats.maxHealth(ZombieKind.PIG_ZOMBIE, 6), "Pig R6 holds HP 18");
+        eq(20.0, ZombieRoundStats.maxHealth(ZombieKind.PIG_ZOMBIE, 7), "Pig R7 HP 20 (CSV)");
+        eq(20.0, ZombieRoundStats.maxHealth(ZombieKind.PIG_ZOMBIE, 33), "Pig R33 holds HP 20");
+        eq(30.0, ZombieRoundStats.maxHealth(ZombieKind.PIG_ZOMBIE, 34), "Pig R34 HP 30 (CSV)");
+        eq(30.0, ZombieRoundStats.maxHealth(ZombieKind.PIG_ZOMBIE, 37), "Pig R37 holds HP 30");
+        eq(20.0, ZombieRoundStats.maxHealth(ZombieKind.PIG_ZOMBIE, 38), "Pig R38 HP 20 (CSV drop back)");
+        eq(20.0, ZombieRoundStats.maxHealth(ZombieKind.PIG_ZOMBIE, 41), "Pig R41 holds HP 20");
+        eq(30.0, ZombieRoundStats.maxHealth(ZombieKind.PIG_ZOMBIE, 42), "Pig R42 HP 30 (CSV)");
+        eq(30.0, ZombieRoundStats.maxHealth(ZombieKind.PIG_ZOMBIE, 105), "Pig R105 holds HP 30");
+
+        // Strength_Power is an AA-specific Strength level, not a potion buff:
+        // stored as a data accessor; melee damage stays Attack Power 5.0.
+        eq(0.0, ZombieRoundStats.pigZombieStrengthPower(ZombieKind.PIG_ZOMBIE, 2), "Pig R2 Strength 0");
+        eq(0.0, ZombieRoundStats.pigZombieStrengthPower(ZombieKind.PIG_ZOMBIE, 7), "Pig R7 Strength 0");
+        eq(2.0, ZombieRoundStats.pigZombieStrengthPower(ZombieKind.PIG_ZOMBIE, 11), "Pig R11 Strength 2");
+        eq(0.0, ZombieRoundStats.pigZombieStrengthPower(ZombieKind.PIG_ZOMBIE, 16), "Pig R16 Strength 0");
+        eq(2.0, ZombieRoundStats.pigZombieStrengthPower(ZombieKind.PIG_ZOMBIE, 17), "Pig R17 Strength 2");
+        eq(7.0, ZombieRoundStats.pigZombieStrengthPower(ZombieKind.PIG_ZOMBIE, 20), "Pig R20 Strength 7");
+        eq(9.0, ZombieRoundStats.pigZombieStrengthPower(ZombieKind.PIG_ZOMBIE, 32), "Pig R32 Strength 9");
+        eq(15.0, ZombieRoundStats.pigZombieStrengthPower(ZombieKind.PIG_ZOMBIE, 34), "Pig R34 Strength 15");
+        eq(9.0, ZombieRoundStats.pigZombieStrengthPower(ZombieKind.PIG_ZOMBIE, 38), "Pig R38 Strength 9");
+        eq(15.0, ZombieRoundStats.pigZombieStrengthPower(ZombieKind.PIG_ZOMBIE, 42), "Pig R42 Strength 15");
+        eq(0.0, ZombieRoundStats.pigZombieStrengthPower(ZombieKind.ALIEN, 42), "non-pig Strength accessor = 0");
+        eq(5.0, ZombieRoundStats.effectiveAttackDamage(ZombieKind.PIG_ZOMBIE),
+                "Pig melee stays Attack Power 5.0 (no vanilla Strength potion level applied)");
+        eq(0.05, ZombieRoundStats.PIG_ZOMBIE_RIP_ENRAGE_BASE_SPEED_BONUS,
+                "RIP half-health enrage base speed bonus +0.05");
+        eq(0.05, ZombieRoundStats.PIG_ZOMBIE_VANILLA_ANGRY_SPEED_MODIFIER,
+                "vanilla angry speed modifier is +0.05 (cancelled outside RIP half-health)");
+
+        // 2026-12-22 user: Giants do NOT inherit the zombie movement-speed
+        // staircase; all four use their own vanilla Giant base 0.5 at every
+        // round (no 0.41 -> 0.46 R50 step).
         for (final ZombieKind giant : new ZombieKind[] {ZombieKind.GIANT, ZombieKind.GIANT_IRON,
                 ZombieKind.GIANT_DIAMOND, ZombieKind.RAINBOW_GIANT}) {
-            eq(0.41, ZombieRoundStats.movementSpeed(giant, 15), giant.id() + " R15 speed 0.41");
-            eq(0.41, ZombieRoundStats.movementSpeed(giant, 49), giant.id() + " R49 holds 0.41");
-            eq(0.46, ZombieRoundStats.movementSpeed(giant, 50),
-                    giant.id() + " R50 steps to 0.46 [remake step]");
-            eq(0.46, ZombieRoundStats.movementSpeed(giant, 100), giant.id() + " R100 holds 0.46");
+            eq(0.5, ZombieRoundStats.movementSpeed(giant, 15), giant.id() + " R15 speed 0.5");
+            eq(0.5, ZombieRoundStats.movementSpeed(giant, 49), giant.id() + " R49 speed 0.5");
+            eq(0.5, ZombieRoundStats.movementSpeed(giant, 50), giant.id() + " R50 speed 0.5");
+            eq(0.5, ZombieRoundStats.movementSpeed(giant, 100), giant.id() + " R100 speed 0.5");
         }
 
         // Constant speed anchors.
@@ -507,16 +558,18 @@ public final class ZombieStatsSelfTest {
                     "Baby Worm R" + r + " final = 0.465 (table)");
         }
 
-        // Da Bomb: 0.45 -> 0.495; R86 step is [remake].
-        eq(0.45, ZombieRoundStats.movementSpeed(ZombieKind.DA_BOMB, 66), "Da Bomb R66 0.45");
-        eq(0.45, ZombieRoundStats.movementSpeed(ZombieKind.DA_BOMB, 85), "Da Bomb R85 holds 0.45");
-        eq(0.495, ZombieRoundStats.movementSpeed(ZombieKind.DA_BOMB, 86),
-                "Da Bomb R86 steps to 0.495 [remake step]");
-        eq(0.495, ZombieRoundStats.movementSpeed(ZombieKind.DA_BOMB, 96), "Da Bomb R96 holds 0.495");
+        // 2026-12-22 user: Da Bomb uses Earthworm's slower movement speed.
+        // Both are baby Zombies, so their base attributes and the resulting
+        // x1.5 final speed match exactly at every round.
+        for (final int r : new int[] {66, 85, 86, 96}) {
+            eq(ZombieRoundStats.movementSpeed(ZombieKind.EARTHWORM, r),
+                    ZombieRoundStats.movementSpeed(ZombieKind.DA_BOMB, r),
+                    "Da Bomb R" + r + " base speed equals Earthworm");
+        }
 
         // 2026-12-21 18:30 user-authoritative Iron Golem per-round / per-wave
         // speed table (carry-forward, no interpolation); Chagluglu
-        // 0.37→0.38→0.39, Clown 0.35→0.36, Blaze fixed 0.70.
+        // 0.37→0.38→0.39, Clown 0.35→0.36, Blaze uses vanilla 0.23.
         eq(0.36, ZombieRoundStats.movementSpeed(ZombieKind.IRON_GOLEM, 31, 1, 22),
                 "Iron Golem R31 W2 speed 0.36");
         eq(0.35, ZombieRoundStats.movementSpeed(ZombieKind.IRON_GOLEM, 41, 0, 10),
@@ -549,8 +602,8 @@ public final class ZombieStatsSelfTest {
                 "Clown R13 speed 0.35");
         eq(0.36, ZombieRoundStats.movementSpeed(ZombieKind.CLOWN, 45),
                 "Clown R45 speed 0.36");
-        eq(0.70, ZombieRoundStats.movementSpeed(ZombieKind.BLAZE, 64),
-                "Blaze speed 0.70 (vanilla-like, not stationary)");
+        eq(0.23, ZombieRoundStats.movementSpeed(ZombieKind.BLAZE, 64),
+                "Blaze speed is the vanilla MOVEMENT_SPEED 0.23 (not 0.70)");
 
         // Every unanchored kind keeps its current ZombieKind base speed.
         final EnumSet<ZombieKind> tabulated = EnumSet.of(ZombieKind.ALIEN, ZombieKind.EYE_HUNTER,
@@ -638,18 +691,18 @@ public final class ZombieStatsSelfTest {
         eq(60.0, StrengthRules.clownStrength(92), "Clown Strength R92 = 60");
         eq(10.0, StrengthRules.clownStrength(1), "Clown Strength clamps below R13");
         eq(60.0, StrengthRules.clownStrength(105), "Clown Strength clamps above R92");
-        eq(4.5, StrengthRules.clownBallMaxDamage(13), "Clown ball max damage R13 = 4.5");
-        eq(3.0 * (1.0 + 20.0 / 20.0), StrengthRules.clownBallMaxDamage(20),
-                "Clown ball max damage R20 = 6.0");
-        eq(3.0 * (1.0 + 35.0 / 20.0), StrengthRules.clownBallMaxDamage(29),
-                "Clown ball max damage R29 = 8.25");
-        eq(10.05, StrengthRules.clownBallMaxDamage(53), "Clown ball max damage R53 = 10.05");
-        eq(12.0, StrengthRules.clownBallMaxDamage(92), "Clown ball max damage R92 = 12.0");
-        eq(10.05, StrengthRules.clownBallDamage(0.0, 53),
-                "Clown ball centre damage = max (10.05 at R53)");
-        eq(10.05 * 0.5, StrengthRules.clownBallDamage(1.75, 53),
+        eq(3.0, StrengthRules.clownBallMaxDamage(13), "Clown ball max damage R13 = 3.0 after nerf");
+        eq(2.0 * (1.0 + 20.0 / 20.0), StrengthRules.clownBallMaxDamage(20),
+                "Clown ball max damage R20 = 4.0 after nerf");
+        eq(2.0 * (1.0 + 35.0 / 20.0), StrengthRules.clownBallMaxDamage(29),
+                "Clown ball max damage R29 = 5.5 after nerf");
+        eq(6.7, StrengthRules.clownBallMaxDamage(53), "Clown ball max damage R53 = 6.7 after nerf");
+        eq(8.0, StrengthRules.clownBallMaxDamage(92), "Clown ball max damage R92 = 8.0 after nerf");
+        eq(6.7, StrengthRules.clownBallDamage(0.0, 53),
+                "Clown ball centre damage = max (6.7 at R53)");
+        eq(6.7 * 0.5, StrengthRules.clownBallDamage(1.75, 53),
                 "Clown ball linear falloff midpoint = 50% of max");
-        eq(10.05 * 0.3, StrengthRules.clownBallDamage(3.5, 53),
+        eq(6.7 * 0.3, StrengthRules.clownBallDamage(3.5, 53),
                 "Clown ball edge damage keeps the 30% floor");
         eq(0.0, StrengthRules.clownBallDamage(3.5001, 53),
                 "Clown ball deals 0 just outside the 3.5 radius");
@@ -699,7 +752,7 @@ public final class ZombieStatsSelfTest {
                 "Ground fire damage footprint is the placed fire block radius");
         check(!ZombieRoundStats.isStationaryKind(ZombieKind.BLAZE),
                 "Blaze is not a stationary kind (task-21 vanilla-like behaviour)");
-        eq(0.70, ZombieKind.BLAZE.movementSpeed(), "Blaze kind speed 0.70");
+        eq(0.23, ZombieKind.BLAZE.movementSpeed(), "Blaze kind speed 0.23 (vanilla)");
 
         // ---- Iron Golem authoritative per-round / per-wave Strength / melee /
         // knockback (user 2026-12-21 18:30: 18-row carry-forward table, no
@@ -764,10 +817,10 @@ public final class ZombieStatsSelfTest {
 
         // ---- Charged Creeper: no chain reaction (task-21) ----
         eq(4.0, FireballRules.CREEPER_EXPLOSION_RADIUS, "Charged Creeper blast radius stays 4.0");
-        eq(18.0, FireballRules.creeperExplosionDamage(0.0),
-                "Charged Creeper centre damage stays 18.0 (high damage)");
-        eq(6.0, FireballRules.creeperExplosionDamage(4.0),
-                "Charged Creeper edge damage stays 6.0");
+        eq(54.0, FireballRules.creeperExplosionDamage(0.0),
+                "Charged Creeper centre damage is 18.0 x 3 = 54.0");
+        eq(18.0, FireballRules.creeperExplosionDamage(4.0),
+                "Charged Creeper edge damage is 6.0 x 3 = 18.0");
         check(UfoDropRules.isFixedSpawnKind(ZombieKind.BLAZE)
                         && UfoDropRules.isFixedSpawnKind(ZombieKind.GHAST)
                         && !UfoDropRules.isFixedSpawnKind(ZombieKind.ALIEN),

@@ -38,7 +38,8 @@ import java.util.Locale;
 public enum ZombieKind {
     ALIEN("alien", "Alien", 20.0, 3.0, 0.38, false),
     EYE_HUNTER("eye_hunter", "Eye Hunter", 20.0, 2.0, 0.37, true),
-    PIG_ZOMBIE("pig_zombie", "Pig Zombie", 20.0, 5.0, 0.33, false),
+    // 2026-12-23 CSV: late speed anchor 0.36 (R32+); per-round table in ZombieRoundStats.
+    PIG_ZOMBIE("pig_zombie", "Pig Zombie", 20.0, 5.0, 0.36, false),
     SPACE_GRUNT("space_grunt", "Space Grunt", 25.0, 4.0, 0.25, false),
     WORM_ZOMBIE("worm_zombie", "Worm Zombie", 20.0, 3.0, 0.36, false),
     SPACE_BLASTER("space_blaster", "Space Blaster", 28.0, 3.0, 0.22, true),
@@ -66,21 +67,23 @@ public enum ZombieKind {
      * 2026-12-20 15:2x authoritative Giant spec: base health 105, defence
      * points 9 (flat 1.8 rule → 36%), empty-handed. The value here is the
      * gold-Giant default; {@link ZombieRoundStats#maxHealth(ZombieKind, int)}
-     * is the per-round entry actually used at spawn.
+     * is the per-round entry actually used at spawn. Movement speed: the
+     * runtime uses the Giant's own vanilla base 0.5 (2026-12-22: Giants do not
+     * inherit ZombieRoundStats.movementSpeed / the zombie staircase).
      */
-    GIANT("giant", "Giant", 105.0, 50.0, 0.46, false),
+    GIANT("giant", "Giant", 105.0, 50.0, 0.5, false),
     /**
      * Giant (full iron armour; R22/R24). Base health 130, defence points 15
      * (flat 1.8 rule → 60%), empty-handed.
      */
-    GIANT_IRON("giant_iron", "Giant (Iron)", 130.0, 50.0, 0.46, false),
+    GIANT_IRON("giant_iron", "Giant (Iron)", 130.0, 50.0, 0.5, false),
     /**
      * Giant (full diamond armour; R30–53). Base health is per-round
      * (R30 170 / R36 210 / R38 260 / R42 400 / R47 420, see
      * {@link ZombieRoundStats#maxHealth(ZombieKind, int)}; 170 is the R30
      * default), defence points 20 (flat 1.8 rule → 80%), empty-handed.
      */
-    GIANT_DIAMOND("giant_diamond", "Giant (Diamond)", 170.0, 50.0, 0.46, false),
+    GIANT_DIAMOND("giant_diamond", "Giant (Diamond)", 170.0, 50.0, 0.5, false),
     /**
      * Magma Blob (WINDOW/SLIME spawn class, R26-97). Task-37 growth authority:
      * spawns at NBT Size 0 and grows through Size 9 within ~25 s; base HP 50
@@ -106,19 +109,22 @@ public enum ZombieKind {
     MEGA_BLOB("mega_blob", "Mega Blob", 900.0, 0.0, 0.70, false),
     /**
      * The Old One ("o1", OLD_ONE spawn class, R40+). HP 250 is the archived
-     * xAlign table: R40 250, R64 650, R102 900 (paper variant), attack 3.0.
+     * xAlign table: R40 250, R64 650, R102 900 (paper variant); the table's
+     * attack 3.0 was too low in play, so the user's 2026-12-22 balance rule
+     * triples it to 9.0 for normal rounds. The paper variant is 1.0 x 3 = 3.0.
      * Baby zombie + Plankton head + diamond sword.
      *
      * <p>2026-12-20 endgame G-01: in <b>R102-R105</b> the Old One is the
-     * "paper-holding o1" variant — 900 HP (archived), almost no attack
-     * ({@link EndgameRules#PAPER_OLD_ONE_ATTACK} 1.0 [remake]) and
+     * "paper-holding o1" variant — 900 HP (archived), low attack
+     * ({@link EndgameRules#PAPER_OLD_ONE_ATTACK} 3.0 after the 2026-12-22 x3)
+     * and
      * {@code Material.PAPER} in its main hand instead of the diamond sword
      * ({@link EndgameRules#isPaperOldOneRound(int)}; applied at spawn in
      * {@code ZombieManager.spawnZombieAt}). Every other round keeps this
-     * 250 HP / 3.0 attack normal kind. Movement speed is the constant
+     * 250 HP / 9.0 attack normal kind. Movement speed is the constant
      * task-51 xAlign value 0.495.</p>
      */
-    THE_OLD_ONE("the_old_one", "The Old One", 250.0, 3.0, 0.495, false),
+    THE_OLD_ONE("the_old_one", "The Old One", 250.0, 9.0, 0.495, false),
     /**
      * Mega Magma (BOSS of R35/R57, magma-cube king). Stage 1 of the archived
      * 7-stage split table ({@code docs/AA_MegaBlob分裂7阶段.md}): NBT Size 23 /
@@ -156,12 +162,14 @@ public enum ZombieKind {
      * Blaze (BLAZE spawn class, R64-95; 20+6 per cycle round). Task-21
      * authoritative (user 2026-12-21): behaves like a VANILLA Blaze — AI,
      * movement and hover are enabled, and a window spawn walks itself out;
-     * HP 80, Attack Power 6.0, fixed Strength 250, speed 0.7, defence 0.
+     * HP 80, Attack Power 6.0, fixed Strength 250, defence 0. Speed is the
+     * vanilla Blaze MOVEMENT_SPEED 0.23 (2026-12-22 correction: 0.70 was over
+     * 3x vanilla and made it rush players immediately after leaving a window).
      * Fireball: 18.0 direct hit, 3-shot volley 0.3 s apart, 5.0 s volley CD,
      * ±12° spread, 24-block range, 4.0 s ground fire. The kind is NOT in
      * {@code ZombieRoundStats.isStationaryKind}.
      */
-    BLAZE("blaze", "Blaze", 80.0, 6.0, 0.70, true),
+    BLAZE("blaze", "Blaze", 80.0, 6.0, 0.23, true),
     /**
      * Fire Lord (WINDOW spawn class, R65/75/85/95). Wiki: a fire zombie that
      * can melt players, deals high damage and produces magma cubes when it
@@ -193,21 +201,24 @@ public enum ZombieKind {
      * {@link ZombieRoundStats#mainHandForRound(ZombieKind, int, int, int)}):
      * golden sword by default; diamond sword for R85's last Giant (30 s),
      * R95's last two Giants (26 s, 30 s) and every R90 / R100 Rainbow Giant.
-     * Movement speed follows the Giant task-51 staircase 0.41 → 0.46
-     * ({@link ZombieRoundStats#movementSpeed(ZombieKind, int, int, int)};
-     * enum default 0.46). Included in {@code ZombieManager.isGiantKind} so it
-     * uses the Giant street points and the 9 s Giant warning.</p>
+     * Movement speed (2026-12-22): the runtime uses the Giant's own vanilla
+     * base 0.5 (the enum default) and does NOT inherit the zombie staircase
+     * ({@link ZombieRoundStats#movementSpeed} rows for Giants are legacy table
+     * values only and are not applied at spawn). Included in
+     * {@code ZombieManager.isGiantKind} so it uses the Giant street points and
+     * the 9 s Giant warning.</p>
      */
-    RAINBOW_GIANT("rainbow_giant", "Rainbow Giant", 650.0, 50.0, 0.46, false),
+    RAINBOW_GIANT("rainbow_giant", "Rainbow Giant", 650.0, 50.0, 0.5, false),
     /**
      * Da Bomb / Boom (WINDOW spawn class, R66-98). Wiki: a baby zombie with a
      * black bomb on its head that explodes on death; appearance da_bomb =
      * baby zombie + Bob-Omb player head. xAlign: R66 50 / R86 75 / R96 100 HP,
-     * attack 3.0; task-51 movement speed 0.45 → 0.495 (enum default 0.495;
-     * R86 step is [remake] pending the full table). The death explosion is
+     * attack 3.0; 2026-12-22 user: its movement speed is Earthworm's slower
+     * base speed (with the same baby-zombie modifier), replacing the old
+     * 0.45/0.495 values. The death explosion is
      * modelled in {@code SpecialMobRules}.
      */
-    DA_BOMB("da_bomb", "Da Bomb", 50.0, 3.0, 0.495, false),
+    DA_BOMB("da_bomb", "Da Bomb", 50.0, 3.0, 0.31, false),
     /**
      * Guardian Zombie (WINDOW spawn class, R89/99; replaces Eye Hunter in the
      * X9b variant). Wiki: the second most dangerous zombie, periodically fires

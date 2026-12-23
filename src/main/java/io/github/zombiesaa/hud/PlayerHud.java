@@ -11,6 +11,7 @@ import io.github.zombiesaa.components.M4Runtime;
 import io.github.zombiesaa.game.PlayerSnapshot;
 import io.github.zombiesaa.i18n.TextLang;
 import io.github.zombiesaa.zombie.HiddenNameTagTeams;
+import io.github.zombiesaa.zombie.ZombieCollisionTeams;
 
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -37,6 +38,9 @@ public final class PlayerHud {
         // player uses this private HUD board, so the team must be installed on
         // it too (and contain any Ghast already alive when this player joins).
         HiddenNameTagTeams.applyTo(this.board);
+        // Giant/cube team collision rule is also a scoreboard team; mirror it
+        // onto every new per-player HUD board too.
+        ZombieCollisionTeams.applyTo(this.board);
         // task-49: no hard-coded English "ALIEN ARCARIUM" flash before the
         // first HUD tick; the objective starts in the player's own language,
         // matching what HudManager.updateHud() then keeps in sync.

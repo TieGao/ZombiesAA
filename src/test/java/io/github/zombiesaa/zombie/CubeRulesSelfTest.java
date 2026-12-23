@@ -522,7 +522,20 @@ public final class CubeRulesSelfTest {
         final MapDefinition map = loadBundled();
         final var pts = map.ghastSpawnPoints();
         eq(8, pts.size(), "8 fixed ghast ring points");
-        eq(3, map.giantSpawnPoints().size(), "giant street points still 3");
+        final var giants = map.giantSpawnPoints();
+        eq(3, giants.size(), "giant fixed points still 3");
+        // 2026-12-22 user: Park centre is (0,72,12) (light_gray_carpet, still
+        // a valid fixed Giant spawn); the wedged plaza point moved from
+        // (10,71,12) to the raised terrace at (8,72,12).
+        eq(0.0, giants.get(0).x(), "giant fixed point 0 x = Park Entrance 0");
+        eq(71.0, giants.get(0).y(), "giant fixed point 0 y = 71");
+        eq(-10.0, giants.get(0).z(), "giant fixed point 0 z = -10");
+        eq(8.0, giants.get(1).x(), "giant fixed plaza point x moved from 10 to 8");
+        eq(72.0, giants.get(1).y(), "giant fixed plaza point y = 72 (raised terrace floor)");
+        eq(12.0, giants.get(1).z(), "giant fixed plaza point z = 12");
+        eq(0.0, giants.get(2).x(), "giant fixed Park-centre point x = 0");
+        eq(72.0, giants.get(2).y(), "giant fixed Park-centre point y = 72");
+        eq(12.0, giants.get(2).z(), "giant fixed Park-centre point z = 12");
         final java.util.Set<String> seen = new java.util.HashSet<>();
         for (final var p : pts) {
             eq(84.0, p.y(), "ghast spawn Y = 84 (ground 72 + giant height)");

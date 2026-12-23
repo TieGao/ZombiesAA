@@ -1,7 +1,9 @@
 name: ZombiesAA
 version: '0.1.0-SNAPSHOT'
 main: io.github.zombiesaa.ZombiesAAPlugin
-api-version: '26.2'
+# Lowest API version of the supported range (26.1.1 / 26.1.2 – 26.4.1).
+# Higher servers accept a lower api-version; 26.1.x would reject '26.2'.
+api-version: '26.1'
 author: HypixelZombies Archive
 description: Alien Arcadium remake - multi-world loader, party system and M2 minimal game loop.
 commands:
@@ -32,6 +34,10 @@ commands:
     usage: /zgui [player]
     aliases: [zg, zmenu]
     permission: zombies.admin
+  hidetutorials:
+    description: Toggle the preparation-phase Guide book
+    usage: /hidetutorials
+    permission: zombies.play
   party:
     description: Manage a Zombies party
     usage: /party <invite|accept|leave|kick|list|disband|join <map>>

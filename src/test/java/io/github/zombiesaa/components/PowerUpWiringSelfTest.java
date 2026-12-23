@@ -83,7 +83,7 @@ public final class PowerUpWiringSelfTest {
         check(beginRound >= 0, "ZombieManager.spawnRound still calls session.beginRound(round.number(), round.totalZombies())");
         check(roundStarted > beginRound,
                 "spawnRound: onRoundStartedPowerUps(...) is called after beginRound succeeds");
-        check(zm.indexOf("showRoundBanner(round.number());") > roundStarted,
+        check(zm.indexOf("showRoundBanner(DifficultyRoundRules.displayRound(", roundStarted) > roundStarted,
                 "spawnRound: the power-up table is prepared before the round banner / waves");
 
         check(zm.contains("m4Runtime.onZombieSpawned(trackedId, round); return living;"),
@@ -190,7 +190,7 @@ public final class PowerUpWiringSelfTest {
                         && pus.contains("d.getPersistentDataContainer().set(powerUpKey, PersistentDataType.STRING, type.getId());"),
                 "task-23: dropped Item keeps the type ItemStack (display name/lore/head) and the m4_power_up PDC tag");
         check(pus.contains("powerUpDrops.put(drop.getUniqueId(), new DropState(type, expiresAt, startWhite, "
-                        + "label.getUniqueId(), lang));"),
+                        + "label.getUniqueId(), lang, hoverLoc.clone()));"),
                 "task-23: tracking map is keyed by the dropped Item entity UUID (title UUID kept in DropState)");
         check(pus.contains("!(entity instanceof Item))")
                         && pus.contains("!(entity instanceof Item drop) || !drop.isValid()")
@@ -227,6 +227,22 @@ public final class PowerUpWiringSelfTest {
                 "i18n preserved: DropState.lang");
         check(pus.contains("dropLanguage(dropLoc)") && pus.contains("dropTitle(state.lang, state.type, whiteFlash)"),
                 "i18n preserved: spawn-time drop language + stored-language blink refresh");
+        // 2026-12-23: pickup title goes to every online session player and is
+        // just the power-up's name in its theme colour (no subtitle, no prefix).
+        check(pus.contains("showPickupTitle(type);"),
+                "pickup title: ACTIVATED branch calls showPickupTitle(type)");
+        check(!pus.contains("showPickupSubtitle"),
+                "pickup title: old picker-only showPickupSubtitle is gone");
+        check(pus.contains("private void showPickupTitle(final PowerUpType type) {")
+                        && pus.contains("for (final GamePlayer gp : session.getPlayers()) {")
+                        && pus.contains("viewer.showTitle(Title.title(title, Component.empty(), times));"),
+                "pickup title: broadcast to every online session player as the main title");
+        check(pus.contains("Component.text(PowerUpPickupFeedback.title(type, lang),")
+                        && pus.contains("themeColor(type), TextDecoration.BOLD);"),
+                "pickup title: main title is the power-up name in its theme colour");
+        check(pus.contains("showPickupTitle(type);")
+                        && pus.indexOf("showPickupTitle(type);") > pus.indexOf("if (source != null) {"),
+                "pickup title: shown even when source is null (not picker-gated)");
 
         System.out.println("POWERUP_WIRING_SELFTEST_PASS=" + passed);
     }

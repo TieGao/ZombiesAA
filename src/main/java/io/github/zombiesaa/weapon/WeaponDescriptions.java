@@ -89,7 +89,7 @@ public final class WeaponDescriptions {
         Objects.requireNonNull(type, "type");
         if (TextLang.isChinese(lang)) {
             final List<String> lines = new ArrayList<>(6);
-            lines.add("▪ 伤害：" + String.format(Locale.ROOT, "%.1f", type.getDamage()) + " HP");
+            lines.add("▪ 伤害：" + String.format(Locale.ROOT, "%.1f", displayedBaseDamage(type)) + " HP");
             if (!type.isInfiniteAmmo()) {
                 lines.add("▪ 弹药：" + type.getReserveAmmo());
                 lines.add("▪ 弹匣容量：" + type.getMagazineSize());
@@ -104,7 +104,7 @@ public final class WeaponDescriptions {
             return List.copyOf(lines);
         }
         final List<String> lines = new ArrayList<>(6);
-        lines.add("▪ Damage: " + String.format(Locale.ROOT, "%.1f", type.getDamage()) + " HP");
+        lines.add("▪ Damage: " + String.format(Locale.ROOT, "%.1f", displayedBaseDamage(type)) + " HP");
         if (!type.isInfiniteAmmo()) {
             lines.add("▪ Ammo: " + type.getReserveAmmo());
             lines.add("▪ Clip Ammo: " + type.getMagazineSize());
@@ -119,6 +119,15 @@ public final class WeaponDescriptions {
             lines.add("▪ Bullets Per Burst: " + type.getPellets());
         }
         return List.copyOf(lines);
+    }
+
+    /**
+     * The static item tooltip shows the published base hit. Dynamic gameplay
+     * switches (critical damage, ULTIMATE PERK) are session-dependent and are
+     * intentionally not baked into weapon items.
+     */
+    private static double displayedBaseDamage(final WeaponType type) {
+        return type.getDamage();
     }
 
     /** Control hints below the stat block (left reload / right shoot, left attack for melee). */

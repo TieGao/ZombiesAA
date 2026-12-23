@@ -2,6 +2,7 @@ package io.github.zombiesaa.map;
 
 import io.github.zombiesaa.components.ComponentType;
 import io.github.zombiesaa.i18n.TextLang;
+import io.github.zombiesaa.zombie.EndgameRules;
 
 /**
  * Pure, player-visible text used by the map layer (windows, doors, round and
@@ -126,13 +127,11 @@ public final class MapInterfaceText {
     /**
      * Game-over subtitle: {@code You survived to round <N>!} /
      * {@code 你坚持到了第<N>回合！} (screenshot 2026-12-20_11.49.16 shows
-     * {@code 你坚持到了第6回合！}).
+     * {@code 你坚持到了第6回合！}). Shared with the victory settlement since
+     * 2026-12-23; callers pass the reached round (current - 1 on defeat).
      */
     public static String gameOverSubtitle(final int round, final String language) {
-        final int reached = Math.max(0, round);
-        return isChinese(language)
-                ? "你坚持到了第" + reached + "回合！"
-                : "You survived to round " + reached + "!";
+        return EndgameRules.settlementSubtitle(round, language);
     }
 
     /** Whether an already-normalised language code is Simplified Chinese. */

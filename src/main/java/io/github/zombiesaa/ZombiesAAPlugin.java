@@ -19,6 +19,7 @@ import io.github.zombiesaa.party.PartyManager;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.command.PluginCommand;
+import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.List;
@@ -45,6 +46,9 @@ public final class ZombiesAAPlugin extends JavaPlugin {
         gameManager = new GameManager(this, worldManager);
         gameManager.loadMaps();
         getServer().getPluginManager().registerEvents(new GameListener(gameManager), this);
+        getServer().getPluginManager().registerEvents(gameManager.settingsMenu(), this);
+        getServer().getPluginManager().registerEvents(gameManager.loadoutProtection(), this);
+        getServer().getPluginManager().registerEvents(gameManager.practiceDummies(), this);
         // M4Runtime carries a handful of its own @EventHandler methods (lucky-chest
         // claim via right-clicking the floating reward, Team Machine / Perk Vending
         // menu clicks, power-up pickups, revive armor-stand interactions). It is
@@ -73,6 +77,17 @@ public final class ZombiesAAPlugin extends JavaPlugin {
                 quickMenu, partyManager);
         zombies.setExecutor(zombiesExecutor);
         zombies.setTabCompleter(new ZombiesAdminTabCompleter(this, zombiesExecutor));
+
+        final PluginCommand hideTutorials = requireCommand("hidetutorials");
+        hideTutorials.setExecutor((sender, command, label, args) -> {
+            if (sender instanceof Player player) {
+                gameManager.toggleGuideHidden(player);
+            } else {
+                sender.sendMessage(Component.text(
+                        "Only players can toggle the Guide.", NamedTextColor.RED));
+            }
+            return true;
+        });
 
         // 2026-12-20 feedback ("forcestart命令"): standalone /forcestart (alias
         // /fs) in addition to /zombies forcestart and /zb forcestart. Permission

@@ -1,17 +1,18 @@
 package io.github.zombiesaa.components;
 
-import io.github.zombiesaa.i18n.TextLang;
 import io.github.zombiesaa.i18n.TextNames;
 
 /**
  * Pure-JDK pickup-feedback table for a power-up (2026-12-21 20:3x user ruling:
  * "捡东西应当有一个子标题 展示你捡到了啥", plus the follow-up per-type pickup
- * sound list).
+ * sound list; 2026-12-23 user ruling: the pickup title is visible to everyone
+ * and is just the power-up's name in its theme colour).
  *
- * <p>This is the single source of truth for the two pieces of presentation a
- * picker gets on the shared pickup path
- * ({@code PowerUpService.applyPowerUp}): the per-type pickup <b>sound</b> and
- * the bilingual pickup <b>subtitle</b>. It deliberately references no Bukkit
+ * <p>This is the single source of truth for the two pieces of presentation
+ * shown on the shared pickup path
+ * ({@code PowerUpService.applyPowerUp}): the per-type pickup <b>sound</b> (for
+ * the picker) and the bilingual pickup <b>title</b> (for every online session
+ * player). It deliberately references no Bukkit
  * or Adventure types, so it is asserted by the dependency-free
  * {@code M4ComponentSelfTest} (run via {@code scripts/test-m4.ps1}) without the
  * Paper API on the classpath; {@code PowerUpService} maps the pure
@@ -35,12 +36,12 @@ import io.github.zombiesaa.i18n.TextNames;
 public final class PowerUpPickupFeedback {
     /** User-specified Insta Kill pickup pitch; Bukkit clamps the effective pitch to 0.5. */
     public static final float INSTA_KILL_PITCH = 0.0f;
-    /** Pickup subtitle fade-in (ms) — task-41 spec. */
-    public static final long SUBTITLE_FADE_IN_MILLIS = 250L;
-    /** Pickup subtitle stay (ms) — task-41 spec. */
-    public static final long SUBTITLE_STAY_MILLIS = 1_500L;
-    /** Pickup subtitle fade-out (ms) — task-41 spec. */
-    public static final long SUBTITLE_FADE_OUT_MILLIS = 250L;
+    /** Pickup title fade-in (ms) — task-41 spec. */
+    public static final long TITLE_FADE_IN_MILLIS = 250L;
+    /** Pickup title stay (ms) — task-41 spec. */
+    public static final long TITLE_STAY_MILLIS = 1_500L;
+    /** Pickup title fade-out (ms) — task-41 spec. */
+    public static final long TITLE_FADE_OUT_MILLIS = 250L;
 
     /**
      * Pure description of one power-up's pickup cue. {@code soundKey} is the
@@ -74,15 +75,14 @@ public final class PowerUpPickupFeedback {
     }
 
     /**
-     * Pickup subtitle text in {@code lang}: {@code "捡到了 <中文名>"} for Chinese
-     * and {@code "Picked up <English name>"} otherwise, using the localised
-     * display name from {@link TextNames#powerUp(PowerUpType, String)}.
+     * Pickup title text in {@code lang}: the power-up's localised name itself
+     * (no {@code "Picked up "} / {@code "捡到了 "} prefix), as ruled by the user
+     * on 2026-12-23. The caller colours it with the power-up's theme colour.
      */
-    public static String subtitle(final PowerUpType type, final String lang) {
+    public static String title(final PowerUpType type, final String lang) {
         if (type == null) {
             return "";
         }
-        final String name = TextNames.powerUp(type, lang);
-        return TextLang.isChinese(lang) ? "捡到了 " + name : "Picked up " + name;
+        return TextNames.powerUp(type, lang);
     }
 }

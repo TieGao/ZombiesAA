@@ -82,8 +82,8 @@ package io.github.zombiesaa.zombie;
  *   <li><b>Clown</b>: Attack Power 3.0, no melee; Strength anchors R13 10 /
  *       R20 20 / R29 35 / R45 45 / R53 47 / R69 53 / R82 56 / R92 60;
  *       defence 8.0; HP 40→45→55→75→83→105→110→115; speed 0.35→0.36.
- *       Juggling-ball centre damage = {@code 3.0 × (1 + Strength/20)}
- *       (4.5 / 8.25 / 10.05 / 12.0 HP), radius 3.5, falloff
+ *       Juggling-ball centre damage = {@code 2.0 × (1 + Strength/20)}
+ *       (3.0 / 5.5 / 6.7 / 8.0 HP; 2026-12-22 nerf from 3.0), radius 3.5, falloff
  *       {@code max × max(0.3, 1 − d/3.5)}, throw CD 3.5 s (0.5 s wind-up),
  *       range 14.0 / minimum 2.0.</li>
  *   <li><b>Blaze</b>: Attack Power 6.0, fixed Strength 250 (8-bit signed
@@ -116,7 +116,8 @@ public final class StrengthRules {
     public static final double BLAZE_STRENGTH_DIVISOR = 125.0;
     /** Attack Power values (all fixed across rounds). */
     public static final double CHAGLUGLU_ATTACK_POWER = 3.0;
-    public static final double CLOWN_ATTACK_POWER = 3.0;
+    /** Clown ball attack power (2026-12-22 reduced from 3.0 to 2.0: about -33% per blast). */
+    public static final double CLOWN_ATTACK_POWER = 2.0;
     public static final double BLAZE_ATTACK_POWER = 6.0;
     /** Iron Golem melee floor (Attack Power 0.0 + Strength scaling). */
     public static final double IRON_GOLEM_MIN_MELEE_DAMAGE = 1.0;
@@ -239,8 +240,8 @@ public final class StrengthRules {
 
     /**
      * Clown juggling-ball centre damage at {@code roundNumber}:
-     * {@code 3.0 × (1 + Strength/20)} — R13 4.5, R20 6.0, R29 8.25, R53 10.05,
-     * R92 12.0.
+     * {@code 2.0 × (1 + Strength/20)} — R13 3.0, R20 4.0, R29 5.5, R53 6.7,
+     * R92 8.0 (2026-12-22 nerf from the old attack power 3.0).
      */
     public static double clownBallMaxDamage(final int roundNumber) {
         return CLOWN_ATTACK_POWER * (1.0 + clownStrength(roundNumber) / CLOWN_STRENGTH_DIVISOR);

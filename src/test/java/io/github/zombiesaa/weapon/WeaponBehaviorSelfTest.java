@@ -144,7 +144,12 @@ public final class WeaponBehaviorSelfTest {
     }
 
     private static GameSession runningSession() {
-        final GameSession session = new GameSession("aa", List.of(new GamePlayer(UUID.randomUUID(), "Tester")));
+        return runningSession(GameplayOptions.ENHANCED);
+    }
+
+    private static GameSession runningSession(final GameplayOptions options) {
+        final GameSession session = new GameSession("aa",
+                List.of(new GamePlayer(UUID.randomUUID(), "Tester")), options);
         check(session.markRunning(), "fake session enters RUNNING for behaviour tests");
         return session;
     }
@@ -561,6 +566,107 @@ public final class WeaponBehaviorSelfTest {
         new ChainLightningBehavior().fire(ctx, fakePlayer(), null, type, eye, aim, muzzle, 1_000L, 0);
     }
 
+    private static void fireHitscan(final FakeWeaponContext ctx, final WeaponType type, final Vector aim) {
+        final Location eye = new Location(ctx.world, 0.0, 1.62, -2.0);
+        final Location muzzle = new Location(ctx.world, 0.0, 1.62, -1.25);
+        new HitscanBehavior().fire(ctx, fakePlayer(), null, type, eye, aim, muzzle, 1_000L, 0);
+    }
+
+    /**
+     * Official rule checks at the behavior boundary: one Zapper hit per target,
+     * independent shotgun pellet rays (no implicit cone target), and the
+     * default-1.5x / Enhanced-2.0x critical multipliers with the separate
+     * armor-bypass switch.
+     */
+    private static void testGameplayRuleVariants() {
+        final Vector levelAim = new Vector(0.0, 0.0, 1.0);
+        final Vector upAim = new Vector(0.0, 0.1, 1.0).normalize();
+        final GameplayOptions official = GameplayOptions.OFFICIAL;
+        final GameplayOptions enhanced = GameplayOptions.ENHANCED;
+
+        // Official Zapper: one hit on every available target, no repeated bounces.
+        final FakeWeaponContext zapOfficial = new FakeWeaponContext(fakeWorld(), runningSession(official));
+        final FakeZombie za = zapOfficial.spawn("A", 0.0, 0.0, 0.0, 0.6, 1.95, 100.0);
+        final FakeZombie zb = zapOfficial.spawn("B", 1.0, 0.0, 0.0, 0.6, 1.95, 100.0);
+        final FakeZombie zc = zapOfficial.spawn("C", 2.0, 0.0, 0.0, 0.6, 1.95, 100.0);
+        fireZapper(zapOfficial, WeaponType.ZAPPER, za, levelAim);
+        eq(3, zapOfficial.damageTargets.size(),
+                "Official Zapper spends one hit on each of the 3 available targets");
+        eq(1, hitsOn(zapOfficial, za), "Official Zapper hits primary once");
+        eq(1, hitsOn(zapOfficial, zb), "Official Zapper hits neighbour B once");
+        eq(1, hitsOn(zapOfficial, zc), "Official Zapper hits neighbour C once");
+        eq(List.of(45L), zapOfficial.feedbackGold, "Official 3-target volley pays 3 x 15 gold");
+        close(88.0, za.health, "Official primary takes only 12 damage");
+
+        // Optional Zapper auto-aim (custom only): miss ray -> nearest target
+        // in the 25-degree cone; findConeTargets is angle-sorted so the
+        // behavior must choose by distance itself.
+        final GameplayOptions zapperAuto = official.with(GameplayOption.ZAPPER_AUTO_AIM, true);
+        final FakeWeaponContext autoCtx = new FakeWeaponContext(fakeWorld(), runningSession(zapperAuto));
+        final FakeZombie near = autoCtx.spawn("Near", 0.0, 0.0, 0.0, 0.6, 1.95, 100.0);
+        final FakeZombie farther = autoCtx.spawn("Farther", 2.0, 0.0, 0.0, 0.6, 1.95, 100.0);
+        autoCtx.coneTargets = List.of(
+                new GameRuntimeBase.ShotgunTarget(farther.proxy, "Farther", 4.0, 2.0,
+                        new Location(autoCtx.world, 0.0, 1.0, 0.0)),
+                new GameRuntimeBase.ShotgunTarget(near.proxy, "Near", 1.0, 8.0,
+                        new Location(autoCtx.world, 0.0, 1.0, 0.0)));
+        fireZapper(autoCtx, WeaponType.ZAPPER, null, levelAim);
+        eq(2, autoCtx.damageTargets.size(),
+                "custom auto-aim locks primary and then one-hit chain reaches the second target");
+        check(autoCtx.damageTargets.get(0) == near.proxy,
+                "custom Zapper auto-aim selects the nearest cone candidate, not the first angle-sorted one");
+        check(autoCtx.damageTargets.get(1) == farther.proxy,
+                "custom auto-aim chain continues from the locked primary");
+
+        // Official Shotgun: coneTargets being empty must NOT cause a miss when
+        // real independent pellet rays hit a zombie (the reverse proves we
+        // are not using the old Enhanced cone-only branch).
+        final FakeWeaponContext shotgunOfficial = new FakeWeaponContext(fakeWorld(), runningSession(official));
+        final FakeZombie target = shotgunOfficial.spawn("Target", 0.0, 0.0, 5.0, 0.6, 1.95, 1000.0);
+        shotgunOfficial.coneTargets = List.of();
+        shotgunOfficial.pelletEntity = target.proxy;
+        shotgunOfficial.pelletEndpoint = new Location(shotgunOfficial.world, 0.0, 1.62, 5.0);
+        new ShotgunBehavior().fire(shotgunOfficial, fakePlayer(), null, WeaponType.SHOTGUN,
+                new Location(shotgunOfficial.world, 0.0, 1.62, -2.0), levelAim,
+                new Location(shotgunOfficial.world, 0.0, 1.62, -1.25), 1_000L, 0);
+        eq(1, shotgunOfficial.damageTargets.size(), "Official Shotgun settles the hit target once");
+        close(45.0, shotgunOfficial.damageAmounts.get(0),
+                "Official Shotgun 10 landing pellets x 4.5 = 45 damage");
+        close(0.0, shotgunOfficial.damageBypasses.get(0),
+                "Official Shotgun non-crit pellets bypass no armor");
+        eq(10, shotgunOfficial.goldBaseAmounts.size(),
+                "Official Shotgun pays each of the 10 landing pellets separately");
+        eq(10, shotgunOfficial.tracerTo.size(), "Official Shotgun draws one tracer per independent pellet");
+
+        // Hitscan critical boundary: official 1.5x, Enhanced 2.0x; bypass is
+        // separately switchable, and gold remains 1.5x in both presets.
+        final FakeWeaponContext hOfficial = new FakeWeaponContext(fakeWorld(), runningSession(official));
+        final FakeZombie ho = hOfficial.spawn("HO", 0.0, 0.0, 0.0, 0.6, 1.95, 100.0);
+        hOfficial.pelletEntity = ho.proxy;
+        fireHitscan(hOfficial, WeaponType.PISTOL, upAim);
+        close(9.0, hOfficial.damageAmounts.get(0), "Official critical Pistol 6 x 1.5 = 9");
+        close(9.0, hOfficial.damageBypasses.get(0), "Official critical Pistol bypasses its full 9");
+        eq(List.of(15L), hOfficial.feedbackGold, "Official critical hit pays 15 gold (10 x 1.5)");
+
+        final FakeWeaponContext hEnhanced = new FakeWeaponContext(fakeWorld(), runningSession(enhanced));
+        final FakeZombie he = hEnhanced.spawn("HE", 0.0, 0.0, 0.0, 0.6, 1.95, 100.0);
+        hEnhanced.pelletEntity = he.proxy;
+        fireHitscan(hEnhanced, WeaponType.PISTOL, upAim);
+        close(12.0, hEnhanced.damageAmounts.get(0), "Enhanced critical Pistol 6 x 2.0 = 12");
+        close(12.0, hEnhanced.damageBypasses.get(0), "Enhanced critical Pistol bypasses its full 12");
+        eq(List.of(15L), hEnhanced.feedbackGold, "Enhanced crit gold still uses the 1.5x gold multiplier");
+
+        final GameplayOptions enhancedNoBypass = enhanced.with(GameplayOption.CRIT_ARMOR_BYPASS, false);
+        final FakeWeaponContext hNoBypass = new FakeWeaponContext(fakeWorld(), runningSession(enhancedNoBypass));
+        final FakeZombie hn = hNoBypass.spawn("HN", 0.0, 0.0, 0.0, 0.6, 1.95, 100.0);
+        hNoBypass.pelletEntity = hn.proxy;
+        fireHitscan(hNoBypass, WeaponType.PISTOL, upAim);
+        close(12.0, hNoBypass.damageAmounts.get(0),
+                "Enhanced crit with bypass off still deals 2.0x base damage");
+        close(0.0, hNoBypass.damageBypasses.get(0),
+                "Enhanced crit with bypass off supplies zero armor-bypass share");
+    }
+
     /**
      * task-47 behaviour plus the 2026-12-22 per-target cap: the Zapper tries
      * to spend its specialTargets hit budget (4 / 5) bouncing round-robin over
@@ -756,7 +862,7 @@ public final class WeaponBehaviorSelfTest {
         eq(0, hitsOn(farCtx, far), "out-of-radius zombie is untouched");
         close(100.0, far.health, "out-of-radius zombie keeps its 100 HP");
 
-        // 8) Critical aim: each capped bounce deals 1.5x (18) bypassing armor and pays 1.5x gold (22).
+        // 8) Enhanced critical aim: each capped bounce deals 2.0x (24) bypassing armor and pays 1.5x gold (22).
         final FakeWeaponContext critCtx = new FakeWeaponContext(fakeWorld(), runningSession());
         final FakeZombie crit = critCtx.spawn("Crit", 0.0, 0.0, 0.0, 0.6, 1.95, 100.0);
         final Vector upAim = new Vector(0.0, 0.1, 1.0).normalize();
@@ -764,15 +870,15 @@ public final class WeaponBehaviorSelfTest {
         fireZapper(critCtx, WeaponType.ZAPPER, crit, upAim);
         eq(2, critCtx.damageTargets.size(), "critical Zapper is still capped at 2 hits on a lone survivor");
         for (int i = 0; i < 2; i++) {
-            close(18.0, critCtx.damageAmounts.get(i), "critical bounce " + i + " deals 1.5 x 12 = 18");
-            close(18.0, critCtx.damageBypasses.get(i), "critical bounce " + i + " bypasses armor with its full 18");
+            close(24.0, critCtx.damageAmounts.get(i), "critical bounce " + i + " deals 2.0 x 12 = 24");
+            close(24.0, critCtx.damageBypasses.get(i), "critical bounce " + i + " bypasses armor with its full 24");
         }
         for (final long base : critCtx.goldBaseAmounts) {
             eq(22L, base, "critical per-hit gold is 15 x 1.5 = 22");
         }
         eq(List.of(44L), critCtx.feedbackGold, "2 x 22 = 44 critical gold");
         eq(List.of(Boolean.TRUE), critCtx.feedbackCritical, "gold feedback carries the critical flag");
-        close(64.0, crit.health, "Crit: 100 - 2 x 18 = 64 HP");
+        close(52.0, crit.health, "Crit: 100 - 2 x 24 = 52 HP");
 
         // 9) No primary under the crosshair: unchanged -- only the aim tracer.
         final FakeWeaponContext missCtx = new FakeWeaponContext(fakeWorld(), runningSession());
@@ -788,6 +894,7 @@ public final class WeaponBehaviorSelfTest {
     public static void main(final String[] args) throws Exception {
         testShotgunBehaviorHitPoints();
         testZapperBounceBehavior();
+        testGameplayRuleVariants();
         System.out.println("WEAPON_BEHAVIOR_SELFTEST_PASS=" + passed);
     }
 }
