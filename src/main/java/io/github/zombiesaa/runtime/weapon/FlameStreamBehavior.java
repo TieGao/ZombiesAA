@@ -87,11 +87,11 @@ public final class FlameStreamBehavior implements WeaponBehavior {
         final Vector jetDirection = spreadRadians > 0.0
                 ? ctx.coneDirection(aim, spreadRadians) : aim;
         final double jetDirectionY = jetDirection.getY();
-        // 2026-12-24 low-target headshot fix: the sampled jet spray keeps its
-        // own launch-direction roll, and pointing the crosshair into a short
-        // target's head region also crits even while aiming downward.
+        // 2026-12-24 stacked crit: the sampled jet spray keeps its launch
+        // direction roll, and pointing the crosshair into the target's head
+        // region (any height) or slime above-center zone also crits.
         final boolean critical = CombatRules.isCriticalShot(jetDirectionY)
-                || CriticalHitResolver.isLowTargetHeadshot(target, eye, aim, targetPoint, range);
+                || CriticalHitResolver.isAreaCrit(target, eye, aim, targetPoint, range);
         final GameplayOptions rules = ctx.gameplayOptions();
         final double damage = critical
                 ? CombatRules.criticalDamage(type.getDamage(), rules) : type.getDamage();

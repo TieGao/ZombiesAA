@@ -174,6 +174,7 @@ public final class WeaponBehaviorSelfTest {
         final double z;
         final double width;
         final double height;
+        org.bukkit.entity.EntityType type = org.bukkit.entity.EntityType.ZOMBIE;
         double health;
         /**
          * Vanilla hurt-invulnerability model (2026-12-21 19:4x Zapper fix):
@@ -213,6 +214,8 @@ public final class WeaponBehaviorSelfTest {
                     return new org.bukkit.util.BoundingBox(
                             x - width * 0.5, y, z - width * 0.5,
                             x + width * 0.5, y + height, z + width * 0.5);
+                case "getType":
+                    return type;
                 case "getName":
                     return name;
                 case "isValid":
@@ -899,11 +902,13 @@ public final class WeaponBehaviorSelfTest {
     }
 
     /**
-     * 2026-12-24 low-target headshot fix ("目前低矮僵尸被打击是无法爆头的"):
-     * downward shots landing in a short mob's head region crit (1.5x damage +
-     * full armor bypass + 1.5x gold + crit sound in Official preset), while
-     * downward body shots on short mobs and downward head shots on standing
-     * zombies keep the non-crit direction rule.
+     * 2026-12-24 stacked critical model ("在原先...的基础上叠加新的爆头判定" +
+     * "为史莱姆新增规则: 大于中心0.5必定暴击"):
+     * (1) original directionY >= 0.03 upward rule unchanged;
+     * (2) head-region hit crits on ANY height (top 30% for <= 1.40 m, top 15% crown
+     *     for taller zombies, enabling high-ground downward headshots on normal
+     *     zombies while keeping downward body shots and level eye shots non-crit);
+     * (3) slimes / magma cubes crit guaranteed above centerY + 0.5.
      */
     private static void testLowTargetHeadshots() {
         final World world = fakeWorld();
@@ -915,7 +920,7 @@ public final class WeaponBehaviorSelfTest {
         check(babyHeadAim.getY() < 0.0 && babyBodyAim.getY() < 0.0,
                 "both baby head and body aims from eye 1.62 are downward");
         check(!CombatRules.isCriticalShot(babyHeadAim.getY()),
-                "baby head aim fails the old pure directionY >= 0.03 rule (root cause)");
+                "baby head aim fails the pure directionY >= 0.03 rule alone");
 
         // 1) Hitscan Pistol headshot on baby zombie -> critical + bypass + crit gold + crit sound.
         final FakeWeaponContext pistolHead = new FakeWeaponContext(world, runningSession(official));
@@ -944,18 +949,46 @@ public final class WeaponBehaviorSelfTest {
         eq(List.of(10L), pistolBody.feedbackGold, "Baby body shot pays base 10 gold");
         eq(List.of(Boolean.FALSE), pistolBody.feedbackCritical, "Baby body shot has no Critical Hit tag");
 
-        // 3) Standing zombie (1.95 m > 1.40 m) downward head hit keeps old rule (non-crit).
-        final FakeWeaponContext adultDown = new FakeWeaponContext(world, runningSession(official));
-        final FakeZombie adult = adultDown.spawn("Adult", 0.0, 0.0, 0.0, 0.6, 1.95, 100.0);
-        adultDown.pelletEntity = adult.proxy;
-        final Location highEye = new Location(world, 0.0, 3.0, -4.0);
-        final Vector downAtAdultHead = new Vector(0.0, 1.80 - 3.0, 4.0).normalize();
-        adultDown.pelletEndpoint = new Location(world, 0.0, 1.89, -0.3);
-        new HitscanBehavior().fire(adultDown, fakePlayer(), null, WeaponType.PISTOL,
+        // 3a) High-ground downward headshot on standing zombie (1.95 m) NOW CRITS (user's stacked rule).
+        // Aim passes exactly through front-face point (0, 1.85, -0.3) -> entryY = 1.85 in [1.6575, 1.95].
+        final FakeWeaponContext adultDownHead = new FakeWeaponContext(world, runningSession(official));
+        final FakeZombie adult = adultDownHead.spawn("Adult", 0.0, 0.0, 0.0, 0.6, 1.95, 100.0);
+        adultDownHead.pelletEntity = adult.proxy;
+        final Location highEye = new Location(world, 0.0, 5.0, -6.0);
+        final Vector downAtAdultHead = new Vector(0.0, 1.85 - 5.0, -0.3 - (-6.0)).normalize();
+        adultDownHead.pelletEndpoint = new Location(world, 0.0, 1.85, -0.3);
+        check(downAtAdultHead.getY() < 0.0, "high-ground aim at adult head is downward");
+        new HitscanBehavior().fire(adultDownHead, fakePlayer(), null, WeaponType.PISTOL,
                 highEye, downAtAdultHead, highEye, 1_000L, 0);
-        close(6.0, adultDown.damageAmounts.get(0),
-                "Downward shot at adult zombie head stays non-crit (tall target rule unchanged)");
-        close(0.0, adultDown.damageBypasses.get(0), "Downward adult head shot bypasses 0");
+        close(9.0, adultDownHead.damageAmounts.get(0),
+                "High-ground downward headshot on standing zombie crits (6 x 1.5 = 9)");
+        close(9.0, adultDownHead.damageBypasses.get(0), "High-ground adult headshot bypasses armor");
+        eq(List.of(15L), adultDownHead.feedbackGold, "High-ground adult headshot pays 15 crit gold");
+        eq(List.of(Boolean.TRUE), adultDownHead.feedbackCritical, "High-ground adult headshot tagged crit");
+
+        // 3b) High-ground downward shot at standing zombie BODY -> still non-crit.
+        final FakeWeaponContext adultDownBody = new FakeWeaponContext(world, runningSession(official));
+        final FakeZombie adultB = adultDownBody.spawn("Adult", 0.0, 0.0, 0.0, 0.6, 1.95, 100.0);
+        adultDownBody.pelletEntity = adultB.proxy;
+        final Vector downAtAdultBody = new Vector(0.0, 0.60 - 5.0, -0.3 - (-6.0)).normalize();
+        adultDownBody.pelletEndpoint = new Location(world, 0.0, 0.60, -0.3);
+        new HitscanBehavior().fire(adultDownBody, fakePlayer(), null, WeaponType.PISTOL,
+                highEye, downAtAdultBody, highEye, 1_000L, 0);
+        close(6.0, adultDownBody.damageAmounts.get(0),
+                "High-ground downward BODY shot on standing zombie stays base 6");
+        close(0.0, adultDownBody.damageBypasses.get(0), "High-ground body shot bypasses 0");
+
+        // 3c) Level ground eye-height shot on standing zombie -> still non-crit (original rule preserved).
+        final FakeWeaponContext adultLevel = new FakeWeaponContext(world, runningSession(official));
+        final FakeZombie adultL = adultLevel.spawn("Adult", 0.0, 0.0, 0.0, 0.6, 1.95, 100.0);
+        adultLevel.pelletEntity = adultL.proxy;
+        final Location levelEye = new Location(world, 0.0, 1.62, -6.0);
+        final Vector levelAim = new Vector(0.0, 0.0, 1.0);
+        adultLevel.pelletEndpoint = new Location(world, 0.0, 1.62, -0.3);
+        new HitscanBehavior().fire(adultLevel, fakePlayer(), null, WeaponType.PISTOL,
+                levelEye, levelAim, levelEye, 1_000L, 0);
+        close(6.0, adultLevel.damageAmounts.get(0), "Level eye-height shot on standing zombie stays non-crit");
+        eq(List.of(10L), adultLevel.feedbackGold, "Level eye-height shot pays base 10 gold");
 
         // 4) Zapper direct headshot on baby -> primary crit flag shared with chain as before.
         final FakeWeaponContext zapHead = new FakeWeaponContext(world, runningSession(official));
@@ -1008,10 +1041,10 @@ public final class WeaponBehaviorSelfTest {
                         overHeadAim.getX(), overHeadAim.getY(), overHeadAim.getZ(),
                         CriticalHitResolver.boundsOf(baby3.proxy), 32.0)),
                 "over-head graze ray misses unexpanded baby box");
-        check(CriticalHitResolver.isLowTargetHeadshot(baby3.proxy, eye, overHeadAim,
+        check(CriticalHitResolver.isAreaCrit(baby3.proxy, eye, overHeadAim,
                         new Location(world, 0.0, 0.96, -0.3), 32.0),
                 "trace endpoint at head height via 0.35 shell counts as headshot for direct hits");
-        check(!CriticalHitResolver.isLowTargetHeadshotAlongRay(baby3.proxy, eye, overHeadAim, 32.0),
+        check(!CriticalHitResolver.isCriticalAlongRay(baby3.proxy, eye, overHeadAim, 32.0),
                 "strict cone-pellet check ignores rays that miss the real head box (keeps pellet mix)");
 
         // 8) boundsOf fallback when getBoundingBox() is unavailable.
@@ -1025,8 +1058,81 @@ public final class WeaponBehaviorSelfTest {
                 });
         close(0.975, CriticalHitResolver.boundsOf(noBoxProxy).height(),
                 "boundsOf falls back to location/height/width when getBoundingBox is null");
-        check(CriticalHitResolver.isLowTargetHeadshot(noBoxProxy, eye, babyHeadAim, null, 32.0),
+        check(CriticalHitResolver.isAreaCrit(noBoxProxy, eye, babyHeadAim, null, 32.0),
                 "boundsOf fallback box still supports headshot geometry");
+
+        // 9) Slime rule ("大于中心0.5必定暴击") — big Slime 4.59 m tall:
+        // centerY = 2.295 -> threshold = 2.795; 15% head zone starts at 3.9015.
+        // Hit at 3.2 is BELOW head zone and on a downward ray, so ONLY the slime rule can crit it.
+        final Location slimeEye = new Location(world, 0.0, 6.0, -8.0);
+        final Vector slimeAboveAim = new Vector(0.0, 3.2 - 6.0, -2.295 - (-8.0)).normalize();
+        check(slimeAboveAim.getY() < 0.0, "downward ray used for slime above-center test");
+
+        final FakeWeaponContext slimeCritCtx = new FakeWeaponContext(world, runningSession(official));
+        final FakeZombie blob = slimeCritCtx.spawn("Blob", 0.0, 0.0, 0.0, 4.59, 4.59, 1_000.0);
+        blob.type = org.bukkit.entity.EntityType.SLIME;
+        slimeCritCtx.pelletEntity = blob.proxy;
+        slimeCritCtx.pelletEndpoint = new Location(world, 0.0, 3.2, -2.295);
+        check(CriticalHitResolver.isSlimeEntity(blob.proxy), "EntityType.SLIME recognized as slime");
+        new HitscanBehavior().fire(slimeCritCtx, fakePlayer(), null, WeaponType.PISTOL,
+                slimeEye, slimeAboveAim, slimeEye, 1_000L, 0);
+        close(9.0, slimeCritCtx.damageAmounts.get(0), "Slime above center+0.5 (at 3.2 < head zone) guaranteed crit");
+        close(9.0, slimeCritCtx.damageBypasses.get(0), "Slime above-center crit bypasses armor");
+        eq(List.of(15L), slimeCritCtx.feedbackGold, "Slime above-center crit pays 15 gold");
+
+        // Control A: identical box and downward ray on a non-slime -> NOT crit (head zone 3.9015 not met).
+        final FakeWeaponContext nonSlimeCtrl = new FakeWeaponContext(world, runningSession(official));
+        final FakeZombie nonSlimeBig = nonSlimeCtrl.spawn("TallCube", 0.0, 0.0, 0.0, 4.59, 4.59, 1_000.0);
+        nonSlimeBig.type = org.bukkit.entity.EntityType.IRON_GOLEM;
+        nonSlimeCtrl.pelletEntity = nonSlimeBig.proxy;
+        nonSlimeCtrl.pelletEndpoint = new Location(world, 0.0, 3.2, -2.295);
+        check(!CriticalHitResolver.isSlimeEntity(nonSlimeBig.proxy), "Iron Golem is not a slime");
+        new HitscanBehavior().fire(nonSlimeCtrl, fakePlayer(), null, WeaponType.PISTOL,
+                slimeEye, slimeAboveAim, slimeEye, 1_000L, 0);
+        close(6.0, nonSlimeCtrl.damageAmounts.get(0), "Same point on non-slime below head zone is non-crit");
+
+        // Control B: Slime below center+0.5 (hit at 2.4 <= 2.795, outside head zone) on downward ray -> non-crit.
+        final FakeWeaponContext slimeBelowCtx = new FakeWeaponContext(world, runningSession(official));
+        final FakeZombie blobLow = slimeBelowCtx.spawn("Blob", 0.0, 0.0, 0.0, 4.59, 4.59, 1_000.0);
+        blobLow.type = org.bukkit.entity.EntityType.SLIME;
+        slimeBelowCtx.pelletEntity = blobLow.proxy;
+        slimeBelowCtx.pelletEndpoint = new Location(world, 0.0, 2.4, -2.295);
+        final Vector slimeBelowAim = new Vector(0.0, 2.4 - 6.0, -2.295 - (-8.0)).normalize();
+        new HitscanBehavior().fire(slimeBelowCtx, fakePlayer(), null, WeaponType.PISTOL,
+                slimeEye, slimeBelowAim, slimeEye, 1_000L, 0);
+        close(6.0, slimeBelowCtx.damageAmounts.get(0), "Slime below center+0.5 on downward ray is non-crit");
+
+        // Magma Cube also counts: height 2.04 -> center 1.02, threshold 1.52, head zone starts 1.734.
+        // Hit at 1.62 is above 1.52 but below 1.734 -> crits only via magma-cube slime rule.
+        final FakeWeaponContext magmaCtx = new FakeWeaponContext(world, runningSession(official));
+        final FakeZombie magma = magmaCtx.spawn("MagmaBlob", 0.0, 0.0, 0.0, 2.04, 2.04, 1_000.0);
+        magma.type = org.bukkit.entity.EntityType.MAGMA_CUBE;
+        magmaCtx.pelletEntity = magma.proxy;
+        final Location magmaEye = new Location(world, 0.0, 4.0, -8.0);
+        final Vector magmaAim = new Vector(0.0, 1.62 - 4.0, -1.02 - (-8.0)).normalize();
+        magmaCtx.pelletEndpoint = new Location(world, 0.0, 1.62, -1.02);
+        new HitscanBehavior().fire(magmaCtx, fakePlayer(), null, WeaponType.PISTOL,
+                magmaEye, magmaAim, magmaEye, 1_000L, 0);
+        close(9.0, magmaCtx.damageAmounts.get(0), "Magma Cube above center+0.5 (1.62 in (1.52, 1.734)) crits");
+
+        // Zapper also honors the slime rule via the shared resolver.
+        final FakeWeaponContext zapSlimeCtx = new FakeWeaponContext(world, runningSession(official));
+        // Slime at z = 6 -> front face minZ = 6 - 2.295 = 3.705 in front of eye z = -2.
+        // Entry height 3.0 > centerY+0.5 = 2.795 and < head zone 3.9015 -> only slime rule triggers.
+        final FakeZombie farSlime = zapSlimeCtx.spawn("FarBlob", 0.0, 0.0, 6.0, 4.59, 4.59, 1_000.0);
+        farSlime.type = org.bukkit.entity.EntityType.SLIME;
+        final Location zapEye = new Location(world, 0.0, 4.0, -2.0);
+        final Vector zapSlimeAim = new Vector(0.0, 3.0 - 4.0, 3.705 - (-2.0)).normalize();
+        zapSlimeCtx.pelletEntity = farSlime.proxy;
+        zapSlimeCtx.pelletEndpoint = new Location(world, 0.0, 3.0, 3.705);
+        new ChainLightningBehavior().fire(zapSlimeCtx, fakePlayer(), null, WeaponType.ZAPPER,
+                zapEye, zapSlimeAim, zapEye, 1_000L, 0);
+        final double zapSlimeCritDmg = CombatRules.criticalDamage(WeaponType.ZAPPER.getDamage(), official);
+        check(zapSlimeCtx.damageAmounts.size() >= 1, "Zapper hits slime primary");
+        for (final double d : zapSlimeCtx.damageAmounts) {
+            close(zapSlimeCritDmg, d, "Zapper slime above-center primary applies crit damage to bounces");
+        }
+        eq(List.of(Boolean.TRUE), zapSlimeCtx.feedbackCritical, "Zapper slime above-center volley tagged crit");
     }
 
     public static void main(final String[] args) throws Exception {

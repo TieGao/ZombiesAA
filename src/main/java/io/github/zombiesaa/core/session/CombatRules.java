@@ -45,19 +45,26 @@ import io.github.zombiesaa.core.content.UltimatePerkRules;
  * Digger, Zombie Zapper) have {@code direction == aim}, so their direction's
  * y component equals the aim's y component.</p>
  *
- * <p><b>Low-target headshot rule (2026-12-24 user report: "目前低矮僵尸被打击是无法爆头的"):</b>
- * a pure {@code directionY >= 0.03} rule can <i>never</i> fire on a short mob such as a baby
- * zombie (hitbox height ~0.975 m): a standing player's eye is at 1.62 m, so every trajectory
- * that intersects the short mob travels <b>downward</b> ({@code directionY < 0}). To make
- * headshots on short mobs possible without changing the accepted direction rule on normal
- * mobs, a projectile that lands in the <b>head region</b> (top
- * {@link #HEADSHOT_HEAD_ZONE_FRACTION} of the bounding-box height) of a <b>short target</b>
- * (bounding-box height {@code <=} {@link #HEADSHOT_MAX_TARGET_HEIGHT}, i.e. 1.40 m) is also a
- * critical hit, even when its direction is downward. Body hits on short targets and any hit
- * on taller targets (standing zombies 1.95 m, creepers 1.7 m, Giants, etc.) keep the pure
+ * <p><b>Stacked headshot and slime rules (2026-12-24 user feedback, stacked on top of
+ * the unchanged upward-direction rule above):</b></p>
+ * <ul>
+ *   <li><b>Head region on any target height</b> ("目前低矮僵尸被打击是无法爆头的", then
+ *       "高打低的正常僵尸也无法暴击 …… 在原先……的基础上叠加新的爆头判定"): a hit whose
+ *       impact height on the target's unexpanded bounding box lies in its head region is
+ *       a critical hit even when the trajectory is horizontal or downward. Head region =
+ *       top {@link #LOW_HEADSHOT_ZONE_FRACTION} (30 %) of the box height for short targets
+ *       (height {@code <=} {@link #LOW_HEADSHOT_ZONE_MAX_HEIGHT} = 1.40 m, e.g. baby
+ *       zombies), or top {@link #HEADSHOT_ZONE_FRACTION} (15 %) for taller targets
+ *       (standing zombie 1.95 m -> y >= 1.6575, crown/forehead above the 1.62 m eye line,
+ *       so horizontal body/eye-level shots still follow the original rule while head hits
+ *       and high-ground downward headshots crit).</li>
+ *   <li><b>Slime / Magma Cube rule</b> ("为史莱姆新增规则: 大于中心0.5必定暴击"): on slimes
+ *       and magma cubes, a hit landing strictly above {@code centerY + 0.5}
+ *       ({@link #SLIME_CENTER_CRIT_OFFSET}) is always critical regardless of angle.</li>
+ * </ul>
+ * <p>Body hits outside these positional zones keep the original
  * {@code directionY >= 0.03} rule. Spread weapons (Shotgun per pellet, Rainbow per round)
- * still roll per projectile, so hitting a short target can still mix critical head hits and
- * non-critical body hits.</p>
+ * still roll per projectile, so one trigger pull can mix critical and non-critical hits.</p>
  */
 public final class CombatRules {
     /**
@@ -72,20 +79,30 @@ public final class CombatRules {
     public static final double CRIT_MIN_AIM_Y = 0.03;
 
     /**
-     * Bounding-box height (blocks) at or below which a target counts as a
-     * short / low mob for head-zone critical hits ({@code [remake]}). Covers
-     * baby zombies (~0.975), zombie wolves (~0.85) and small slimes / magma
-     * cubes (size 1 = 0.51, size 2 = 1.02), while standing zombies (1.95),
-     * creepers (1.7), iron golems (2.7) and Giants stay on the direction rule.
+     * Bounding-box height (blocks) up to which a target uses the deep
+     * {@link #LOW_HEADSHOT_ZONE_FRACTION} head region (baby zombies ~0.98 m,
+     * wolves ~0.85 m, small slimes). Taller targets use
+     * {@link #HEADSHOT_ZONE_FRACTION}.
      */
-    public static final double HEADSHOT_MAX_TARGET_HEIGHT = 1.40;
+    public static final double LOW_HEADSHOT_ZONE_MAX_HEIGHT = 1.40;
+
+    /** Top fraction of a short target's box used as its head region (0.30 = top 30%). */
+    public static final double LOW_HEADSHOT_ZONE_FRACTION = 0.30;
 
     /**
-     * Top fraction of a short target's bounding box that counts as its head
-     * region ({@code [remake]}). For a 0.975 m baby zombie 0.30 is the top
-     * 0.2925 m, covering its 0.25 m head cube plus a small margin.
+     * Top fraction of a taller target's box used as its head region (0.15 =
+     * top 15%; on a 1.95 m standing zombie that is y >= 1.6575, crown/forehead
+     * above the 1.62 m eye line so level body/eye shots keep the direction
+     * rule while downward high-ground headshots crit). {@code [remake]}.
      */
-    public static final double HEADSHOT_HEAD_ZONE_FRACTION = 0.30;
+    public static final double HEADSHOT_ZONE_FRACTION = 0.15;
+
+    /**
+     * Slime / Magma Cube positional crit offset: a hit strictly more than
+     * this many blocks above the box's vertical center is guaranteed critical
+     * (2026-12-24 user: "为史莱姆新增规则: 大于中心0.5必定暴击").
+     */
+    public static final double SLIME_CENTER_CRIT_OFFSET = 0.5;
 
     /**
      * Critical <b>gold</b> multiplier in percent (150 = 1.5x, floored). Gold
@@ -136,6 +153,10 @@ public final class CombatRules {
             return maxY - minY;
         }
 
+        public double centerY() {
+            return (minY + maxY) * 0.5;
+        }
+
         public boolean valid() {
             return Double.isFinite(minX) && Double.isFinite(maxX)
                     && Double.isFinite(minY) && Double.isFinite(maxY)
@@ -144,38 +165,59 @@ public final class CombatRules {
         }
     }
 
-    /** Whether a bounding-box height belongs to a short / low crit-eligible target. */
-    public static boolean isLowCritTarget(final double targetHeight) {
-        return Double.isFinite(targetHeight) && targetHeight > 0.0
-                && targetHeight <= HEADSHOT_MAX_TARGET_HEIGHT;
-    }
-
     /**
-     * Whether {@code hitY} lies inside the head region (top
-     * {@link #HEADSHOT_HEAD_ZONE_FRACTION} of the box height) of {@code box}.
-     * Points above the box top or below its bottom never count as head hits.
+     * Whether {@code hitY} lies inside the head region of {@code box}: top
+     * {@link #LOW_HEADSHOT_ZONE_FRACTION} (30 %) for short targets (height
+     * {@code <=} {@link #LOW_HEADSHOT_ZONE_MAX_HEIGHT}) or top
+     * {@link #HEADSHOT_ZONE_FRACTION} (15 %) for taller targets. Applies to
+     * every target height (stacked on the direction rule); points outside the
+     * box's vertical extent never count.
      */
     public static boolean isHeadshotZone(final double hitY, final BoxBounds box) {
         if (box == null || !box.valid() || !Double.isFinite(hitY) || box.height() <= 0.0) {
             return false;
         }
-        final double headMinY = box.maxY() - box.height() * HEADSHOT_HEAD_ZONE_FRACTION;
+        final double fraction = box.height() <= LOW_HEADSHOT_ZONE_MAX_HEIGHT
+                ? LOW_HEADSHOT_ZONE_FRACTION : HEADSHOT_ZONE_FRACTION;
+        final double headMinY = box.maxY() - box.height() * fraction;
         return hitY >= headMinY - 1.0e-6 && hitY <= box.maxY() + 1.0e-6
                 && hitY >= box.minY() - 1.0e-6;
     }
 
     /**
-     * Full critical decision for a projectile landing at height {@code hitY}
-     * on a target with bounding box {@code box}: true when the projectile's
-     * own direction is upward ({@link #isCriticalShot(double)}) OR the target
-     * is short and the hit lands in its head region.
+     * Slime / Magma Cube rule ("大于中心0.5必定暴击"): true when {@code hitY} is
+     * strictly above {@code centerY + SLIME_CENTER_CRIT_OFFSET} (and inside the
+     * box's vertical span).
+     */
+    public static boolean isSlimeAboveCenterCrit(final double hitY, final BoxBounds box) {
+        if (box == null || !box.valid() || !Double.isFinite(hitY)) {
+            return false;
+        }
+        return hitY > box.centerY() + SLIME_CENTER_CRIT_OFFSET
+                && hitY <= box.maxY() + 1.0e-6 && hitY >= box.minY() - 1.0e-6;
+    }
+
+    /**
+     * Full stacked critical decision for a projectile landing at height
+     * {@code hitY} on a target with bounding box {@code box}:
+     * <ol>
+     *   <li>original upward launch direction ({@link #isCriticalShot(double)}, {@code directionY >= 0.03});</li>
+     *   <li>head-region hit on any target height ({@link #isHeadshotZone});</li>
+     *   <li>slime / magma cube hit above {@code centerY + 0.5} when {@code slime} is true.</li>
+     * </ol>
      */
     public static boolean isCriticalShot(final double directionY, final double hitY,
-                                         final BoxBounds box) {
-        if (isCriticalShot(directionY)) {
+                                         final BoxBounds box, final boolean slime) {
+        if (isCriticalShot(directionY) || isHeadshotZone(hitY, box)) {
             return true;
         }
-        return box != null && isLowCritTarget(box.height()) && isHeadshotZone(hitY, box);
+        return slime && isSlimeAboveCenterCrit(hitY, box);
+    }
+
+    /** Non-slime overload of {@link #isCriticalShot(double, double, BoxBounds, boolean)}. */
+    public static boolean isCriticalShot(final double directionY, final double hitY,
+                                         final BoxBounds box) {
+        return isCriticalShot(directionY, hitY, box, false);
     }
 
     /**

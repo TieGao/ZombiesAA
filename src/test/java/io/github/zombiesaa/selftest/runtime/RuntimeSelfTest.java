@@ -1367,12 +1367,16 @@ public final class RuntimeSelfTest {
         boolean lowHeadshotOk = false;
         String lowHeadshotDetail = "not run";
         Zombie headProbeBaby = null;
+        LivingEntity headProbeSlime = null;
         try {
             final SpawnPointDefinition hsPoint = map.spawnPoints().get(0);
             final Location hsLoc = new Location(world, hsPoint.x(), hsPoint.y(), hsPoint.z());
             world.getChunkAt(hsLoc);
             final LivingEntity spawnedBaby = VanillaMobVariants.spawnUnrandomized(
                     world, hsLoc, EntityType.ZOMBIE, e -> ((Zombie) e).setBaby());
+            final LivingEntity spawnedSlime = VanillaMobVariants.spawnUnrandomized(
+                    world, hsLoc, EntityType.SLIME, null);
+            headProbeSlime = spawnedSlime;
             if (spawnedBaby instanceof Zombie babyZombie) {
                 headProbeBaby = babyZombie;
                 final var bb = babyZombie.getBoundingBox();
@@ -1391,8 +1395,16 @@ public final class RuntimeSelfTest {
                         cx, eyeY, cz - 4.0, dir.getX(), dir.getY(), dir.getZ(), bounds, 32.0);
                 final double bodyEntryY = CombatRules.rayBoxEntryY(
                         cx, eyeY, cz - 4.0, 0.0, (floorY + h * 0.2 - eyeY), 4.0, bounds, 32.0);
-                lowHeadshotOk = babyZombie.isBaby()
-                        && CombatRules.isLowCritTarget(h)
+                final CombatRules.BoxBounds adultBox = new CombatRules.BoxBounds(
+                        -0.3, 0.0, -0.3, 0.3, 1.95, 0.3);
+                final CombatRules.BoxBounds bigCube = new CombatRules.BoxBounds(
+                        -2.295, 0.0, -2.295, 2.295, 4.59, 2.295);
+                final boolean slimeTypesOk = spawnedSlime != null
+                        && io.github.zombiesaa.runtime.weapon.CriticalHitResolver.isSlimeEntity(spawnedSlime)
+                        && !io.github.zombiesaa.runtime.weapon.CriticalHitResolver.isSlimeEntity(babyZombie);
+                lowHeadshotOk = slimeTypesOk
+                        && babyZombie.isBaby()
+                        && h <= CombatRules.LOW_HEADSHOT_ZONE_MAX_HEIGHT
                         && dir.getY() < 0.0
                         && Double.isFinite(entryY)
                         && CombatRules.isCriticalShot(dir.getY(), entryY, bounds)
@@ -1400,11 +1412,17 @@ public final class RuntimeSelfTest {
                         && !CombatRules.isCriticalShot(
                                 (floorY + h * 0.2 - eyeY) / Math.sqrt(Math.pow(floorY + h * 0.2 - eyeY, 2.0) + 16.0),
                                 bodyEntryY, bounds)
-                        && !CombatRules.isCriticalShot(-0.2, 1.85,
-                                new CombatRules.BoxBounds(-0.3, 0.0, -0.3, 0.3, 1.95, 0.3));
+                        // Stacked headshot on tall standing zombies: downward head crits, body still non-crit.
+                        && CombatRules.isCriticalShot(-0.2, 1.85, adultBox)
+                        && !CombatRules.isCriticalShot(-0.2, 0.8, adultBox)
+                        // Slime rule: strictly above center + 0.5 crits regardless of direction.
+                        && CombatRules.isCriticalShot(-0.3, 3.2, bigCube, true)
+                        && !CombatRules.isCriticalShot(-0.3, 3.2, bigCube, false)
+                        && !CombatRules.isSlimeAboveCenterCrit(bigCube.centerY() + 0.5, bigCube)
+                        && CombatRules.isSlimeAboveCenterCrit(bigCube.centerY() + 0.51, bigCube);
                 lowHeadshotDetail = String.format(java.util.Locale.ROOT,
-                        "liveBabyHeight=%.4f dirY=%.3f headEntryY=%.3f (minY=%.3f maxY=%.3f) bodyEntryY=%.3f",
-                        h, dir.getY(), entryY, bb.getMinY(), bb.getMaxY(), bodyEntryY);
+                        "liveBabyHeight=%.4f dirY=%.3f headEntryY=%.3f bodyEntryY=%.3f slimeLiveTypes=%s",
+                        h, dir.getY(), entryY, bodyEntryY, slimeTypesOk);
             } else {
                 lowHeadshotDetail = "baby spawn returned " + (spawnedBaby == null ? "null" : spawnedBaby.getType());
             }
@@ -1413,6 +1431,9 @@ public final class RuntimeSelfTest {
         } finally {
             if (headProbeBaby != null) {
                 headProbeBaby.remove();
+            }
+            if (headProbeSlime != null) {
+                headProbeSlime.remove();
             }
         }
         final boolean critArmorBypassOk = lowHeadshotOk

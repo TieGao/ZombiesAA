@@ -839,44 +839,81 @@ public final class WeaponCombatSelfTest {
     }
 
     /**
-     * 2026-12-24 low-target headshot fix ("目前低矮僵尸被打击是无法爆头的"):
-     * short targets (bbox height <= 1.40) can be crit by hitting the top 30 %
-     * head region even on a downward trajectory, while body hits on short
-     * targets and all hits on tall targets keep the pure direction rule.
+     * 2026-12-24 stacked critical model:
+     * (1) original directionY >= 0.03 upward rule (unchanged);
+     * (2) head-region hit on ANY height (top 30% <= 1.40 m, top 15% above 1.40 m);
+     * (3) slime / magma cube hit strictly above centerY + 0.5 -> guaranteed crit.
      */
     private static void testLowTargetHeadshotRules() {
         final CombatRules.BoxBounds baby = new CombatRules.BoxBounds(
                 -0.15, 0.0, -0.15, 0.15, 0.975, 0.15);
         final CombatRules.BoxBounds adult = new CombatRules.BoxBounds(
                 -0.30, 0.0, -0.30, 0.30, 1.95, 0.30);
+        final CombatRules.BoxBounds boundaryLow = new CombatRules.BoxBounds(
+                -0.3, 0.0, -0.3, 0.3, 1.40, 0.3);
+        final CombatRules.BoxBounds boundaryTall = new CombatRules.BoxBounds(
+                -0.3, 0.0, -0.3, 0.3, 1.41, 0.3);
 
         check(baby.valid() && Math.abs(baby.height() - 0.975) < 1e-9, "baby BoxBounds valid with 0.975 height");
-        check(CombatRules.isLowCritTarget(0.975), "baby zombie 0.975 m is a low target");
-        check(CombatRules.isLowCritTarget(1.40), "1.40 m boundary is still a low target");
-        check(!CombatRules.isLowCritTarget(1.401), "1.401 m is above the low-target threshold");
-        check(!CombatRules.isLowCritTarget(1.95), "standing zombie 1.95 m is NOT a low target");
-        check(!CombatRules.isLowCritTarget(0.0) && !CombatRules.isLowCritTarget(-1.0)
-                && !CombatRules.isLowCritTarget(Double.NaN), "non-positive / NaN heights are not low targets");
+        close(0.4875, baby.centerY(), "BoxBounds.centerY is vertical midpoint");
 
-        // Head region = top 30% of 0.975 -> [0.6825, 0.975].
+        // Short target head zone: top 30%. Boundary height 1.40 -> headMin = 0.98.
         check(CombatRules.isHeadshotZone(0.975, baby), "top of baby box is in head zone");
         check(CombatRules.isHeadshotZone(0.85, baby), "mid-head 0.85 is in baby head zone");
-        check(CombatRules.isHeadshotZone(0.6825, baby), "head-zone lower boundary 0.6825 is included");
+        check(CombatRules.isHeadshotZone(0.6825, baby), "baby head-zone lower boundary 0.6825 included");
         check(!CombatRules.isHeadshotZone(0.6824, baby), "just below 0.6825 is body, not head");
         check(!CombatRules.isHeadshotZone(0.9751, baby), "point above box maxY is not a head hit");
         check(!CombatRules.isHeadshotZone(0.30, baby), "baby legs at 0.30 are body, not head");
         check(!CombatRules.isHeadshotZone(Double.NaN, baby), "NaN hitY is never a headshot");
+        check(CombatRules.isHeadshotZone(0.98, boundaryLow), "1.40 m box still uses 30% head zone (0.98)");
+        check(!CombatRules.isHeadshotZone(0.97, boundaryLow), "1.40 m box rejects 0.97 below 30% zone");
 
+        // Taller target head zone: top 15%. Adult 1.95 -> headMin = 1.6575 (above eye 1.62).
+        check(!CombatRules.isHeadshotZone(1.19, boundaryTall), "1.41 m box switches to 15% zone (rejects 1.19)");
+        check(CombatRules.isHeadshotZone(1.20, boundaryTall), "1.41 m box accepts crown point 1.20 in 15% zone");
+        check(CombatRules.isHeadshotZone(1.6575, adult), "adult crown boundary 1.6575 in head zone");
+        check(!CombatRules.isHeadshotZone(1.62, adult), "adult eye height 1.62 is below 15% crown zone");
+        check(CombatRules.isHeadshotZone(1.85, adult), "adult forehead 1.85 in head zone");
+
+        // Stacked critical rule: direction OR head OR slime.
         check(CombatRules.isCriticalShot(-0.19, 0.88, baby),
-                "downward head shot on baby zombie is critical (the fix)");
+                "downward head shot on baby zombie is critical");
         check(!CombatRules.isCriticalShot(-0.19, 0.30, baby),
                 "downward body shot on baby zombie is NOT critical");
         check(CombatRules.isCriticalShot(0.03, 0.10, baby),
-                "upward direction on baby legs still crits (upward rule unchanged)");
-        check(!CombatRules.isCriticalShot(-0.19, 1.85, adult),
-                "downward shot even into adult zombie head region stays non-critical");
+                "upward direction (original CRIT_MIN_AIM_Y = 0.03) on legs still crits");
+        check(CombatRules.isCriticalShot(-0.45, 1.85, adult),
+                "HIGH-GROUND downward head shot on standing zombie now crits (stacked rule)");
+        check(!CombatRules.isCriticalShot(-0.45, 0.50, adult),
+                "high-ground downward BODY shot on standing zombie is still non-crit");
+        check(!CombatRules.isCriticalShot(0.0, 1.62, adult),
+                "level shot at adult eye level 1.62 keeps original non-crit rule");
         check(CombatRules.isCriticalShot(0.05, 1.0, adult),
-                "upward shot on adult zombie still crits");
+                "upward shot on adult body still crits");
+
+        // Slime / Magma Cube rule: strictly above centerY + 0.5.
+        final CombatRules.BoxBounds bigCube = new CombatRules.BoxBounds(
+                -2.295, 0.0, -2.295, 2.295, 4.59, 2.295); // centerY 2.295, threshold 2.795, headMin 3.9015
+        close(2.295, bigCube.centerY(), "big cube centerY = 2.295");
+        check(!CombatRules.isSlimeAboveCenterCrit(2.795, bigCube),
+                "exactly centerY + 0.5 is NOT strictly above (大于中心0.5)");
+        check(CombatRules.isSlimeAboveCenterCrit(2.7951, bigCube), "centerY + 0.5001 is above center + 0.5");
+        check(!CombatRules.isSlimeAboveCenterCrit(2.6, bigCube), "hit below center + 0.5 is not slime crit");
+        check(!CombatRules.isSlimeAboveCenterCrit(4.7, bigCube), "point above cube maxY does not count");
+        check(CombatRules.isCriticalShot(-0.5, 3.2, bigCube, true),
+                "slime hit at 3.2 (> center+0.5=2.795, below head zone 3.9015, downward) crits");
+        check(!CombatRules.isCriticalShot(-0.5, 3.2, bigCube, false),
+                "same point/direction on non-slime target is NOT crit (slime rule is specific)");
+        check(!CombatRules.isCriticalShot(-0.5, 1.0, bigCube, true),
+                "slime hit below center+0.5 and outside head zone still needs upward direction");
+
+        // Small split slime (0.51 m tall): center+0.5 lies above maxY, so head zone still serves it.
+        final CombatRules.BoxBounds smallSlime = new CombatRules.BoxBounds(
+                -0.255, 0.0, -0.255, 0.255, 0.51, 0.255);
+        check(!CombatRules.isSlimeAboveCenterCrit(0.5, smallSlime),
+                "tiny 0.51 m slime cannot satisfy center+0.5 inside its box");
+        check(CombatRules.isCriticalShot(-0.2, 0.45, smallSlime, true),
+                "tiny slime still crits via its 30% head zone");
 
         // Ray / unexpanded-box entry height.
         final Vector toHead = new Vector(0.0, 0.88 - 1.62, 4.0);
@@ -887,9 +924,6 @@ public final class WeaponCombatSelfTest {
                 0.0, 1.62, -4.0, norm.getX(), norm.getY(), norm.getZ(), baby, 32.0);
         check(Double.isFinite(entryScaled) && Math.abs(entryScaled - entryUnit) < 1e-9,
                 "rayBoxEntryY normalises direction internally");
-        close(entryUnit, CombatRules.rayBoxEntryY(
-                0.0, 1.62, -4.0, norm.getX(), norm.getY(), norm.getZ(), baby, 32.0),
-                "rayBoxEntryY is deterministic");
         check(entryUnit >= 0.6825 && entryUnit <= 0.975,
                 "aiming at baby head 0.88 enters real box inside head zone: " + entryUnit);
         check(Double.isNaN(CombatRules.rayBoxEntryY(0.0, 1.62, -4.0, 0.0, 0.0, 1.0, baby, 32.0)),
@@ -903,7 +937,7 @@ public final class WeaponCombatSelfTest {
         int critPellets = 0;
         int bodyPellets = 0;
         for (int i = 0; i <= 16; i++) {
-            final double dy = -0.70 - i * 0.05; // -0.70 .. -1.50
+            final double dy = -0.70 - i * 0.05;
             final double dirY = dy / Math.sqrt(dy * dy + 9.0);
             final double entryY = CombatRules.rayBoxEntryY(
                     0.0, 1.62, -3.0, 0.0, dy, 3.0, baby, 32.0);
@@ -912,7 +946,7 @@ public final class WeaponCombatSelfTest {
             }
             check(entryY >= baby.minY() && entryY <= baby.maxY(),
                     "entry point of intersecting pellet ray lies on box: " + entryY);
-            if (CombatRules.isCriticalShot(dirY, entryY, baby)) {
+            if (CombatRules.isCriticalShot(dirY, entryY, baby, false)) {
                 critPellets++;
             } else {
                 bodyPellets++;

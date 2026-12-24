@@ -3,25 +3,32 @@ package io.github.zombiesaa.runtime.weapon;
 import io.github.zombiesaa.core.session.CombatRules;
 import io.github.zombiesaa.core.session.CombatRules.BoxBounds;
 import org.bukkit.Location;
+import org.bukkit.entity.EntityType;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.util.BoundingBox;
 import org.bukkit.util.Vector;
 
 /**
  * Bukkit bridge between a weapon behavior's ray / hit point and the pure
- * {@link CombatRules} critical rules, including the 2026-12-24 low-target
- * headshot fix ("目前低矮僵尸被打击是无法爆头的").
+ * {@link CombatRules} critical rules (stacked 2026-12-24 crit model).
  *
- * <p>Why this is needed: short mobs (baby zombies ~0.975 m tall, small slimes,
- * etc.) stand far below the player's 1.62 m eye height, so every trajectory
- * that actually intersects their hitbox points downward ({@code dir.y < 0}).
- * Under the pure upward-angle rule ({@code dir.y >= 0.03}) they could never be
- * crit / headshot. Here we compute the real impact height on the target's
+ * <p>A landed shot is critical when <b>any</b> of the three stacked rules holds:
+ * <ol>
+ *   <li>original launch direction upward ({@code direction.y >= 0.03},
+ *       {@code CRIT_MIN_AIM_Y} unchanged);</li>
+ *   <li>impact point lies in the target's head region (top 30 % for boxes up to
+ *       1.40 m tall, top 15 % for taller boxes such as standing zombies —
+ *       enables headshots on normal zombies when shooting down from high
+ *       ground, and on baby zombies whose heads are below eye height);</li>
+ *   <li>target is a slime or magma cube and the hit is above its hitbox center
+ *       + 0.5 blocks ("为史莱姆新增规则: 大于中心0.5必定暴击").</li>
+ * </ol></p>
+ *
+ * <p>Impact height is taken from the ray's entry on the target's
  * <b>unexpanded</b> bounding box (avoiding the vertical offset of the 0.35 m
- * hitscan forgiveness shell) and delegate to
- * {@link CombatRules#isCriticalShot(double, double, CombatRules.BoxBounds)}.</p>
- *
- * <p>Stateless, final, static-only utility; no server state is touched.</p>
+ * hitscan forgiveness shell); only when the ray merely grazes the expanded
+ * shell and misses the real box does it fall back to the trace's resolved hit
+ * point clamped into the box. Stateless, final, static-only utility.</p>
  */
 public final class CriticalHitResolver {
     private CriticalHitResolver() {
@@ -49,67 +56,88 @@ public final class CriticalHitResolver {
                 feet.getX() + halfWidth, feet.getY() + height, feet.getZ() + halfWidth);
     }
 
+    /** Slime rule applies to slime cubes and their magma-cube counterparts. */
+    public static boolean isSlimeEntity(final LivingEntity target) {
+        if (target == null) {
+            return false;
+        }
+        final EntityType type = target.getType();
+        return type == EntityType.SLIME || type == EntityType.MAGMA_CUBE;
+    }
+
     /**
-     * Critical flag for a projectile that already resolved to {@code target}:
-     * true on an upward trajectory ({@code direction.y >= 0.03}, unchanged) or
-     * on a low-target head-region hit. When the ray only grazed the expanded
-     * hitscan shell and missed the unexpanded box, {@code fallbackHitPoint}
-     * (typically {@code trace.endpoint()}) is clamped into the box vertically.
+     * Full stacked critical flag for a projectile that already resolved to
+     * {@code target}: direction upward, OR head-region hit (any height), OR
+     * slime/magma hit above {@code centerY + 0.5}.
      */
     public static boolean isCriticalShot(final LivingEntity target, final Location eye,
                                          final Vector direction, final Location fallbackHitPoint,
                                          final double maxRange) {
-        if (direction != null && CombatRules.isCriticalShot(direction.getY())) {
+        final double directionY = direction != null ? direction.getY() : 0.0;
+        if (CombatRules.isCriticalShot(directionY)) {
             return true;
         }
-        return isLowTargetHeadshot(target, eye, direction, fallbackHitPoint, maxRange);
-    }
-
-    /**
-     * Only the low-target head-region part of the rule (callers that combine
-     * their own projectile-direction roll, e.g. Flamethrower sampled jet spray
-     * combined with crosshair-aimed headshots, use this directly).
-     */
-    public static boolean isLowTargetHeadshot(final LivingEntity target, final Location eye,
-                                              final Vector direction, final Location fallbackHitPoint,
-                                              final double maxRange) {
         if (target == null || eye == null || direction == null) {
             return false;
         }
         final BoxBounds box = boundsOf(target);
-        if (!CombatRules.isLowCritTarget(box.height())) {
+        final double hitY = resolveHitY(eye, direction, box, fallbackHitPoint, maxRange);
+        return !Double.isNaN(hitY)
+                && CombatRules.isCriticalShot(directionY, hitY, box, isSlimeEntity(target));
+    }
+
+    /**
+     * Strict ray-only full rule for per-pellet spread directions in the
+     * Shotgun cone (auto-aim) path: only pellets whose own sampled ray crosses
+     * the target's real box can use its head / above-center position; rays
+     * missing the real box keep only the upward direction rule, preserving
+     * per-blast mixing of critical and non-critical pellets.
+     */
+    public static boolean isCriticalAlongRay(final LivingEntity target, final Location eye,
+                                             final Vector direction, final double maxRange) {
+        if (target == null || eye == null || direction == null) {
             return false;
         }
+        final double directionY = direction.getY();
+        if (CombatRules.isCriticalShot(directionY)) {
+            return true;
+        }
+        final BoxBounds box = boundsOf(target);
+        final double entryY = rayEntryY(eye, direction, box, maxRange);
+        return !Double.isNaN(entryY)
+                && CombatRules.isCriticalShot(directionY, entryY, box, isSlimeEntity(target));
+    }
+
+    /**
+     * Positional rules only (head region OR slime above center+0.5), without
+     * the projectile direction roll. Flamethrower combines this with its
+     * sampled jet-spray direction roll.
+     */
+    public static boolean isAreaCrit(final LivingEntity target, final Location eye,
+                                     final Vector direction, final Location fallbackHitPoint,
+                                     final double maxRange) {
+        if (target == null || eye == null || direction == null) {
+            return false;
+        }
+        final BoxBounds box = boundsOf(target);
+        final double hitY = resolveHitY(eye, direction, box, fallbackHitPoint, maxRange);
+        if (Double.isNaN(hitY)) {
+            return false;
+        }
+        return CombatRules.isHeadshotZone(hitY, box)
+                || (isSlimeEntity(target) && CombatRules.isSlimeAboveCenterCrit(hitY, box));
+    }
+
+    private static double resolveHitY(final Location eye, final Vector direction, final BoxBounds box,
+                                      final Location fallbackHitPoint, final double maxRange) {
         final double entryY = rayEntryY(eye, direction, box, maxRange);
         if (!Double.isNaN(entryY)) {
-            return CombatRules.isHeadshotZone(entryY, box);
+            return entryY;
         }
-        if (fallbackHitPoint == null) {
-            return false;
+        if (fallbackHitPoint == null || !Double.isFinite(fallbackHitPoint.getY())) {
+            return Double.NaN;
         }
-        final double fallbackY = Math.max(box.minY(), Math.min(box.maxY(), fallbackHitPoint.getY()));
-        return CombatRules.isHeadshotZone(fallbackY, box);
-    }
-
-    /**
-     * Strict ray-only low-target headshot check for per-pellet spread
-     * directions in the Shotgun cone (auto-aim) path, where a cone-sampled
-     * pellet is assigned to {@code target} even when its own ray does not
-     * cross the real box. Only pellets whose ray actually cross the head
-     * region gain the headshot flag, so a blast still mixes critical and
-     * non-critical pellets.
-     */
-    public static boolean isLowTargetHeadshotAlongRay(final LivingEntity target, final Location eye,
-                                                      final Vector direction, final double maxRange) {
-        if (target == null || eye == null || direction == null) {
-            return false;
-        }
-        final BoxBounds box = boundsOf(target);
-        if (!CombatRules.isLowCritTarget(box.height())) {
-            return false;
-        }
-        final double entryY = rayEntryY(eye, direction, box, maxRange);
-        return !Double.isNaN(entryY) && CombatRules.isHeadshotZone(entryY, box);
+        return Math.max(box.minY(), Math.min(box.maxY(), fallbackHitPoint.getY()));
     }
 
     private static double rayEntryY(final Location eye, final Vector direction,
