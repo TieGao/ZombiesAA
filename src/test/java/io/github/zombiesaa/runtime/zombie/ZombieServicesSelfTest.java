@@ -2,7 +2,13 @@ package io.github.zombiesaa.runtime.zombie;
 import io.github.zombiesaa.components.M4Runtime;
 
 import io.github.zombiesaa.core.content.ZombieKind;
+import io.github.zombiesaa.core.map.MapKind;
+import io.github.zombiesaa.core.map.MapRules;
+import io.github.zombiesaa.core.map.ZombieStatOverride;
+import io.github.zombiesaa.core.map.rules.AlienArcadiumRules;
+import io.github.zombiesaa.core.map.rules.Standard30MapRules;
 import io.github.zombiesaa.zombie.ZombieManager;
+import io.github.zombiesaa.zombie.ZombieAppearance;
 
 import java.io.IOException;
 import java.lang.reflect.Constructor;
@@ -17,7 +23,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.stream.Stream;
 
 /**
@@ -1138,6 +1146,68 @@ public final class ZombieServicesSelfTest {
                 "RuntimeSelfTest reports missing body armour per kind");
     }
 
+    /**
+     * P7 R7-02 prerequisite: the pure per-map zombie-stats / zombie-skins
+     * overrides finally reach the spawn policy. The helper is pure JDK: floor
+     * HP/speed tables, scalar attack, valid skin id/alias and fallback cases
+     * are checked without a server.
+     */
+    private static void testZombieOverridePolicy() {
+        final TreeMap<Integer, Double> hp = new TreeMap<>();
+        hp.put(1, 60.0);
+        hp.put(10, 120.0);
+        final TreeMap<Integer, Double> speed = new TreeMap<>();
+        speed.put(1, 0.25);
+        speed.put(20, 0.33);
+        final ZombieStatOverride alien = new ZombieStatOverride("alien", hp, speed, 9.5, "Dead End Zombie");
+        final MapRules de = Standard30MapRules.of(MapKind.DE, "deadend", "Dead End",
+                List.of(), List.of(), Map.of("alien", alien),
+                Map.of("alien", "pig_zombie", "space_grunt", "no_such_appearance"));
+
+        // Floor semantics: below first key -> base; between keys -> lower key.
+        eq(60.0, ZombieOverridePolicy.maxHealth(de, ZombieKind.ALIEN, 1, 20.0), "hp at first key uses override");
+        eq(60.0, ZombieOverridePolicy.maxHealth(de, ZombieKind.ALIEN, 9, 20.0), "hp floor holds 60 before R10");
+        eq(120.0, ZombieOverridePolicy.maxHealth(de, ZombieKind.ALIEN, 10, 20.0), "hp R10 switches to 120");
+        eq(120.0, ZombieOverridePolicy.maxHealth(de, ZombieKind.ALIEN, 30, 20.0), "hp floor holds 120 after R10");
+        eq(9.5, ZombieOverridePolicy.attackDamage(de, ZombieKind.ALIEN, 3.0), "attack override wins");
+        eq(0.25, ZombieOverridePolicy.movementSpeed(de, ZombieKind.ALIEN, 19, 0.38), "speed floor holds 0.25");
+        eq(0.33, ZombieOverridePolicy.movementSpeed(de, ZombieKind.ALIEN, 20, 0.38), "speed R20 switches to 0.33");
+        check(ZombieOverridePolicy.appearance(de, ZombieKind.ALIEN) == ZombieAppearance.of(ZombieKind.PIG_ZOMBIE),
+                "zombie-skins id resolves to the override appearance");
+        check(ZombieOverridePolicy.appearance(de, ZombieKind.SPACE_GRUNT) == ZombieAppearance.of(ZombieKind.SPACE_GRUNT),
+                "unknown zombie-skins override falls back to the base appearance");
+
+        // Kinds / rounds without an entry, and maps without any overrides, keep old values.
+        eq(25.0, ZombieOverridePolicy.maxHealth(de, ZombieKind.SPACE_GRUNT, 1, 25.0),
+                "kind without a stat override keeps its base hp");
+        eq(4.0, ZombieOverridePolicy.attackDamage(de, ZombieKind.SPACE_GRUNT, 4.0),
+                "kind without a stat override keeps its base attack");
+        eq(0.36, ZombieOverridePolicy.movementSpeed(de, ZombieKind.PIG_ZOMBIE, 1, 0.36),
+                "kind without a stat override keeps its base speed");
+        eq(30.0, ZombieOverridePolicy.maxHealth(de, ZombieKind.ALIEN, 0, 30.0),
+                "round below the first hp key falls back to base");
+        final MapRules aa = AlienArcadiumRules.create();
+        eq(20.0, ZombieOverridePolicy.maxHealth(aa, ZombieKind.ALIEN, 1, 20.0),
+                "AA with no overrides keeps its base hp");
+        check(ZombieOverridePolicy.appearance(aa, ZombieKind.ALIEN) == ZombieAppearance.of(ZombieKind.ALIEN),
+                "AA with no skin overrides keeps its base appearance");
+        eq(3.0, ZombieOverridePolicy.attackDamage(null, ZombieKind.ALIEN, 3.0),
+                "null rules keep the base attack");
+
+        // Source contract: spawn must go through the policy, not bypass it.
+        final String spawnSource = code(readSource(sourceRoot().resolve("runtime/zombie/ZombieSpawnService.java")));
+        check(spawnSource.contains("ZombieOverridePolicy.appearance(mapRules, kind)"),
+                "spawnZombieAt resolves the appearance through ZombieOverridePolicy");
+        check(spawnSource.contains("ZombieOverridePolicy.maxHealth(mapRules, kind, round, baseMaxHp)"),
+                "spawnZombieAt applies the map hp override");
+        check(spawnSource.contains("ZombieOverridePolicy.attackDamage(mapRules, kind, baseAttack)"),
+                "spawnZombieAt applies the map attack override");
+        check(spawnSource.contains("ZombieOverridePolicy.movementSpeed(mapRules, kind, round, baseSpeed)"),
+                "spawnZombieAt applies the map movement-speed override");
+        check(!spawnSource.contains("ZombieAppearance.of(kind)"),
+                "spawnZombieAt no longer bypasses zombie-skins with the base appearance");
+    }
+
     public static void main(final String[] args) {
         testChainAndShim();
         testServiceShapesAndInterfaces();
@@ -1145,6 +1215,7 @@ public final class ZombieServicesSelfTest {
         testHostWiringAndSource();
         testConstructionGuards();
         testBabySpawnEquipmentOrdering();
+        testZombieOverridePolicy();
         System.out.println("ZOMBIE_SERVICES_SELFTEST_PASS=" + passed);
     }
 }

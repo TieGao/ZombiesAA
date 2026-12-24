@@ -7,6 +7,7 @@ import io.github.zombiesaa.core.session.DifficultyRules;
 import io.github.zombiesaa.core.session.GamePhase;
 import io.github.zombiesaa.core.session.GamePlayer;
 import io.github.zombiesaa.core.session.GameIntroText;
+import io.github.zombiesaa.core.map.MapRules;
 import io.github.zombiesaa.map.RoundDefinition;
 import io.github.zombiesaa.map.SpawnPointDefinition;
 import io.github.zombiesaa.map.SpawnPos;
@@ -396,9 +397,11 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
         if (host.session() == null || host.activeWorld() == null || host.activeMap() == null) {
             return null;
         }
-        // Appearance/skin from docs/AA僵尸实体与头颅方案表.md: entity body,
-        // player-head texture (when the table gives one), armor and hand items.
-        final ZombieAppearance appearance = ZombieAppearance.of(kind);
+        final MapRules mapRules = host.currentMapRules();
+        // Appearance/skin: the P7 map's zombie-skins override wins; otherwise
+        // docs/AA僵尸实体与头颅方案表.md gives the base AA id. The resolved
+        // appearance also chooses the entity body type before spawning.
+        final ZombieAppearance appearance = ZombieOverridePolicy.appearance(mapRules, kind);
         final EntityType entityType = appearance != null ? appearance.entityType()
                 : (kind == ZombieKind.ALIEN ? EntityType.ZOMBIE : EntityType.SKELETON);
         // tofix3 (16:59): Alien HP follows the round anchors (R8 22, R11 25,
@@ -465,16 +468,22 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
             // R47/R52 W3 200 vs other waves 250, R31 W2/W3 175, ...). Other
             // kinds ignore the wave parameters; outside spawnWave both fields
             // are -1 (= Wave 1).
-            final double maxHp = healthOverride > 0.0 ? healthOverride
-                    : (paperOldOne ? EndgameRules.PAPER_OLD_ONE_HEALTH
-                            : ZombieRoundStats.maxHealth(kind, round,
-                                    spawningWaveIndex, spawningWaveAtSeconds));
+            final double baseMaxHp = paperOldOne ? EndgameRules.PAPER_OLD_ONE_HEALTH
+                    : ZombieRoundStats.maxHealth(kind, round,
+                            spawningWaveIndex, spawningWaveAtSeconds);
+            final double maxHp = healthOverride > 0.0
+                    ? healthOverride
+                    : (paperOldOne ? baseMaxHp
+                            : ZombieOverridePolicy.maxHealth(mapRules, kind, round, baseMaxHp));
             // 2026-12-20 xAlign attack table: the Giant kinds list a base 50.0
             // with Weakness 8, whose vanilla -4/level reduction makes the
             // effective melee 18.0; every other kind uses its table value.
-            final double attack = attackOverride > 0.0 ? attackOverride
-                    : (paperOldOne ? EndgameRules.PAPER_OLD_ONE_ATTACK
-                            : ZombieRoundStats.effectiveAttackDamage(kind));
+            final double baseAttack = paperOldOne ? EndgameRules.PAPER_OLD_ONE_ATTACK
+                    : ZombieRoundStats.effectiveAttackDamage(kind);
+            final double attack = attackOverride > 0.0
+                    ? attackOverride
+                    : (paperOldOne ? baseAttack
+                            : ZombieOverridePolicy.attackDamage(mapRules, kind, baseAttack));
             final AttributeInstance maxHealth = living.getAttribute(Attribute.MAX_HEALTH);
             if (maxHealth != null) {
                 maxHealth.setBaseValue(maxHp);
@@ -497,33 +506,32 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
             }
             final AttributeInstance movementSpeed = living.getAttribute(Attribute.MOVEMENT_SPEED);
             if (movementSpeed != null) {
-                if (ZombieManager.isGiantKind(kind)) {
-                    // 2026-12-22 user: a Giant is not a Zombie (Giant extends
-                    // Monster) and must not inherit the zombie movement-speed
-                    // staircase. Its attribute stays at the Giant's own vanilla
-                    // base speed 0.5. Since 2026-12-23 chase movement is normal
-                    // ground PathNavigation (driven from maintainZombies), not
-                    // a manual velocity override.
-                    movementSpeed.setBaseValue(HeavyMobRules.GIANT_VANILLA_MOVEMENT_SPEED);
-                } else {
-                    final double spawnSpeed = growingBlob
-                            ? CubeSplitRules.growthSpeed(kind, finalCubeSize)
-                            : ZombieRoundStats.movementSpeed(kind, round,
-                                    spawningWaveIndex, spawningWaveAtSeconds);
-                    movementSpeed.setBaseValue(spawnSpeed);
-                    if (kind == ZombieKind.PIG_ZOMBIE) {
-                        host.pigZombieBaseSpeed().put(living.getUniqueId(), spawnSpeed);
-                    }
-                    // 2026-12-21 21:3x user CSV (movement speed final.csv): base
-                    // set above for EARTHWORM is the Baby Worm Base_Movement_Speed
-                    // 0.28 (R5-37) / 0.29 (R38-73) / 0.30 (R74-93) / 0.31 (R94+).
-                    // applyBody() made the body a baby Zombie, so vanilla's
-                    // `minecraft:baby` ADD_MULTIPLIED_BASE +0.5 modifier (x1.5;
-                    // Paper baby-zombie-movement-modifier 0.5) stays in place and
-                    // the final attribute is the CSV's Final_Movement_Speed: 0.42 /
-                    // 0.435 / 0.45 / 0.465. Only the small worm uses this column —
-                    // the adult Worm Zombie keeps its own table values.
+                // 2026-12-22 user: a Giant is not a Zombie (Giant extends
+                // Monster) and must not inherit the zombie movement-speed
+                // staircase. Its base is the Giant's own vanilla speed 0.5.
+                // P7: a map zombie-stats speed override, when present, applies
+                // to every kind; otherwise the exact old base is kept.
+                final double baseSpeed = ZombieManager.isGiantKind(kind)
+                        ? HeavyMobRules.GIANT_VANILLA_MOVEMENT_SPEED
+                        : (growingBlob
+                                ? CubeSplitRules.growthSpeed(kind, finalCubeSize)
+                                : ZombieRoundStats.movementSpeed(kind, round,
+                                        spawningWaveIndex, spawningWaveAtSeconds));
+                final double spawnSpeed = ZombieOverridePolicy.movementSpeed(mapRules, kind, round, baseSpeed);
+                movementSpeed.setBaseValue(spawnSpeed);
+                if (kind == ZombieKind.PIG_ZOMBIE) {
+                    host.pigZombieBaseSpeed().put(living.getUniqueId(), spawnSpeed);
                 }
+                // 2026-12-21 21:3x user CSV (movement speed final.csv): base
+                // set above for EARTHWORM is the Baby Worm Base_Movement_Speed
+                // 0.28 (R5-37) / 0.29 (R38-73) / 0.30 (R74-93) / 0.31 (R94+).
+                // applyBody() made the body a baby Zombie, so vanilla's
+                // `minecraft:baby` ADD_MULTIPLIED_BASE +0.5 modifier (x1.5;
+                // Paper baby-zombie-movement-modifier 0.5) stays in place and
+                // the final attribute is the CSV's Final_Movement_Speed: 0.42 /
+                // 0.435 / 0.45 / 0.465. Only the small worm uses this column —
+                // the adult Worm Zombie keeps its own table values. (Giants
+                // take the vanilla branch above and never use this staircase.)
             }
             if (kind == ZombieKind.IRON_GOLEM) {
                 // User-authoritative Iron Golem table (2026-12-21 18:30) is
