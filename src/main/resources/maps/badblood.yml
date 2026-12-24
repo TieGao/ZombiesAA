@@ -9,10 +9,12 @@
 #   19 executable of 25 candidates.
 # Skipped (no trigger anchor or no catalogue support in P6):
 #   mansion_armorShop (armorShop; no trigger anchor), crypts_armorShop (armorShop; no trigger anchor), library_perkMachine (perkMachine; no catalogue support), library_armorShop (armorShop; no trigger anchor), dungeon_weaponShop (weaponShop; no catalogue support), dungeon_armorShop (armorShop; no trigger anchor).
-# Rounds: 30 x EZ/NORMAL/RIP from 02_数值表/全地图刷怪机制.json (B tier):
-#   totals, wave counts, delays and Boss waves are sourced. Per-wave species
-#   split and reuse of existing ZombieKind ids are P7 skeleton placeholders,
-#   not real BB monster AI/appearances. See verify P7 report.
+# Rounds: 30 x EZ/NORMAL/RIP from zombiesutils wavedata__bad_blood_*.json
+#   (all three files have exact non-negative ticks AND zombie_count!). Wave
+#   timestamps and per-wave per-class counts (WINDOW/SLIME/WITHER_SKELETON/
+#   HBM/BOSS) come from the mod. What remains a skeleton: mapping BB creatures
+#   to reused AA ZombieKind slots and splitting WINDOW count across the
+#   round's community types; real BB monster AI/HP/bosses are not implemented.
 # Lucky pool: AA default pool placeholder until BB loot is implemented.
 id: badblood
 kind: bad_blood
@@ -1872,61 +1874,69 @@ rounds-by-difficulty:
     waves:
     - at: 10
       zombies:
-        alien: 5
+        alien: 4
     - at: 22
       zombies:
-        alien: 4
+        alien: 5
+    note: 'BB P7: exact mod ticks and per-class counts (N); mod wave sum=9; species split of WINDOW classes across community
+      types is an estimate'
   - round: 2
     total: 11
     waves:
     - at: 10
       zombies:
-        alien: 4
+        alien: 3
         space_grunt: 2
     - at: 22
       zombies:
         alien: 3
-        space_grunt: 2
+        space_grunt: 3
+    note: 'BB P7: exact mod ticks and per-class counts (N); mod wave sum=11; species split of WINDOW classes across community
+      types is an estimate'
   - round: 3
     total: 16
     waves:
     - at: 10
       zombies:
-        alien: 5
+        alien: 4
         blob: 2
-        space_grunt: 2
+        space_grunt: 3
     - at: 22
       zombies:
-        alien: 4
-        blob: 1
+        alien: 3
+        blob: 2
         space_grunt: 2
+    note: 'BB P7: exact mod ticks and per-class counts (N); mod wave sum=16; species split of WINDOW classes across community
+      types is an estimate'
   - round: 4
     total: 18
     waves:
     - at: 10
       zombies:
-        alien: 4
-        blob: 1
-        clown: 1
+        alien: 2
+        clown: 2
         space_grunt: 2
     - at: 22
       zombies:
-        alien: 3
-        blob: 1
-        clown: 1
-        space_grunt: 1
+        alien: 2
+        clown: 2
+        space_grunt: 2
     - at: 34
       zombies:
-        alien: 3
+        alien: 2
+        blob: 2
+        clown: 1
         space_grunt: 1
+    note: 'BB P7: exact mod ticks and per-class counts (N); mod wave sum=18; species split of WINDOW classes across community
+      types is an estimate'
   - round: 5
-    total: 13
+    total: 12
     waves:
     - at: 10
       zombies:
         pig_zombie: 1
-        space_grunt: 2
-        zombie_wolf: 3
+        space_grunt: 1
+        zombie_wolf: 2
     - at: 22
       zombies:
         pig_zombie: 1
@@ -1934,147 +1944,169 @@ rounds-by-difficulty:
         zombie_wolf: 2
     - at: 34
       zombies:
+        clown: 1
+        pig_zombie: 1
         space_grunt: 1
-        zombie_wolf: 2
+        zombie_wolf: 1
+    note: 'BB P7: exact mod ticks and per-class counts (N); mod wave sum=12; species split of WINDOW classes across community
+      types is an estimate'
   - round: 6
     total: 17
     waves:
     - at: 10
       zombies:
         alien: 4
-        clown: 2
+        clown: 3
     - at: 22
       zombies:
-        alien: 4
+        alien: 3
         clown: 2
     - at: 34
       zombies:
         alien: 3
         clown: 2
+    note: 'BB P7: exact mod ticks and per-class counts (N); mod wave sum=17; species split of WINDOW classes across community
+      types is an estimate'
   - round: 7
     total: 18
     waves:
     - at: 10
       zombies:
-        clown: 2
-        space_grunt: 4
+        clown: 3
+        space_grunt: 3
     - at: 22
       zombies:
-        clown: 2
-        space_grunt: 4
+        clown: 3
+        space_grunt: 3
     - at: 34
       zombies:
-        clown: 2
-        space_grunt: 4
+        clown: 3
+        space_grunt: 3
+    note: 'BB P7: exact mod ticks and per-class counts (N); mod wave sum=18; species split of WINDOW classes across community
+      types is an estimate'
   - round: 8
     total: 17
     waves:
     - at: 10
       zombies:
-        alien: 4
-        pig_zombie: 2
+        alien: 3
+        pig_zombie: 3
     - at: 22
       zombies:
-        alien: 4
-        pig_zombie: 2
+        alien: 3
+        pig_zombie: 3
     - at: 34
       zombies:
         alien: 3
         pig_zombie: 2
+    note: 'BB P7: exact mod ticks and per-class counts (N); mod wave sum=17; species split of WINDOW classes across community
+      types is an estimate'
   - round: 9
     total: 22
     waves:
     - at: 10
       zombies:
-        blob: 3
-        space_grunt: 5
+        blob: 5
+        space_grunt: 3
     - at: 22
       zombies:
-        blob: 3
-        space_grunt: 5
+        blob: 4
+        space_grunt: 3
     - at: 34
       zombies:
-        blob: 2
-        space_grunt: 4
+        blob: 4
+        space_grunt: 3
+    note: 'BB P7: exact mod ticks and per-class counts (N); mod wave sum=22; species split of WINDOW classes across community
+      types is an estimate'
   - round: 10
     total: 25
     waves:
     - at: 10
       zombies:
-        alien: 5
+        alien: 3
         clown: 2
         space_grunt: 3
     - at: 22
       zombies:
-        alien: 4
-        clown: 1
-        space_grunt: 2
+        alien: 3
+        clown: 2
+        space_grunt: 3
     - at: 34
       zombies:
-        alien: 4
+        alien: 3
         blob: 1
-        clown: 1
-        space_grunt: 2
+        clown: 2
+        space_grunt: 3
+    note: 'BB P7: exact mod ticks and per-class counts (N); mod wave sum=25; species split of WINDOW classes across community
+      types is an estimate'
   - round: 11
     total: 27
     waves:
     - at: 10
       zombies:
-        alien: 6
-        world_ender: 3
+        alien: 5
+        world_ender: 4
     - at: 22
       zombies:
-        alien: 6
-        world_ender: 3
+        alien: 5
+        world_ender: 4
     - at: 34
       zombies:
-        alien: 6
-        world_ender: 3
+        alien: 5
+        world_ender: 4
+    note: 'BB P7: exact mod ticks and per-class counts (N); mod wave sum=27; species split of WINDOW classes across community
+      types is an estimate'
   - round: 12
     total: 29
     waves:
     - at: 10
       zombies:
-        alien: 7
-        world_ender: 4
+        alien: 3
+        world_ender: 6
     - at: 22
       zombies:
-        alien: 6
-        world_ender: 3
+        alien: 3
+        world_ender: 7
     - at: 34
       zombies:
-        alien: 6
-        world_ender: 3
+        alien: 3
+        world_ender: 7
+    note: 'BB P7: exact mod ticks and per-class counts (N); mod wave sum=29; species split of WINDOW classes across community
+      types is an estimate'
   - round: 13
     total: 29
     waves:
     - at: 10
       zombies:
-        world_ender: 10
+        world_ender: 9
     - at: 22
       zombies:
         world_ender: 10
     - at: 34
       zombies:
-        world_ender: 9
+        world_ender: 10
+    note: 'BB P7: exact mod ticks and per-class counts (N); mod wave sum=29; species split of WINDOW classes across community
+      types is an estimate'
   - round: 14
     total: 33
     waves:
     - at: 10
       zombies:
-        alien: 6
+        alien: 3
         clown: 3
-        world_ender: 2
+        world_ender: 5
     - at: 22
       zombies:
-        alien: 6
+        alien: 3
         clown: 3
-        world_ender: 2
+        world_ender: 5
     - at: 34
       zombies:
-        alien: 6
+        alien: 3
         clown: 3
-        world_ender: 2
+        world_ender: 5
+    note: 'BB P7: exact mod ticks and per-class counts (N); mod wave sum=33; species split of WINDOW classes across community
+      types is an estimate'
   - round: 15
     total: 33
     waves:
@@ -2087,51 +2119,59 @@ rounds-by-difficulty:
     - at: 34
       zombies:
         zombie_wolf: 11
+    note: 'BB P7: exact mod ticks and per-class counts (N); mod wave sum=33; species split of WINDOW classes across community
+      types is an estimate'
   - round: 16
     total: 31
     waves:
     - at: 10
       zombies:
-        alien: 7
-        world_ender: 4
+        alien: 4
+        world_ender: 7
     - at: 22
       zombies:
-        alien: 7
-        world_ender: 4
+        alien: 4
+        world_ender: 6
     - at: 34
       zombies:
-        alien: 6
-        world_ender: 3
+        alien: 4
+        world_ender: 6
+    note: 'BB P7: exact mod ticks and per-class counts (N); mod wave sum=31; species split of WINDOW classes across community
+      types is an estimate'
   - round: 17
     total: 33
     waves:
     - at: 10
       zombies:
-        clown: 7
-        world_ender: 4
+        clown: 4
+        world_ender: 7
     - at: 22
       zombies:
-        clown: 7
-        world_ender: 4
+        clown: 4
+        world_ender: 7
     - at: 34
       zombies:
-        clown: 7
-        world_ender: 4
+        clown: 4
+        world_ender: 7
+    note: 'BB P7: exact mod ticks and per-class counts (N); mod wave sum=33; species split of WINDOW classes across community
+      types is an estimate'
   - round: 18
     total: 30
     waves:
     - at: 10
       zombies:
-        alien: 7
-        pig_zombie: 4
+        alien: 5
+        pig_zombie: 5
     - at: 22
       zombies:
-        alien: 7
-        pig_zombie: 3
+        alien: 5
+        pig_zombie: 5
     - at: 34
       zombies:
-        alien: 6
-        pig_zombie: 3
+        alien: 5
+        pig_zombie: 5
+    note: 'BB P7: exact mod ticks and per-class counts (N); mod wave sum=30; species split of WINDOW classes across community
+      types is an estimate'
   - round: 19
     total: 36
     waves:
@@ -2144,21 +2184,25 @@ rounds-by-difficulty:
     - at: 34
       zombies:
         world_ender: 12
+    note: 'BB P7: exact mod ticks and per-class counts (N); mod wave sum=36; species split of WINDOW classes across community
+      types is an estimate'
   - round: 20
     total: 37
     waves:
     - at: 10
       zombies:
-        alien: 8
-        world_ender: 5
+        alien: 4
+        world_ender: 8
     - at: 22
       zombies:
-        alien: 8
-        world_ender: 5
+        alien: 4
+        world_ender: 9
     - at: 34
       zombies:
-        alien: 7
-        world_ender: 4
+        alien: 4
+        world_ender: 8
+    note: 'BB P7: exact mod ticks and per-class counts (N); mod wave sum=37; species split of WINDOW classes across community
+      types is an estimate'
   - round: 21
     total: 39
     waves:
@@ -2171,6 +2215,8 @@ rounds-by-difficulty:
     - at: 34
       zombies:
         alien: 13
+    note: 'BB P7: exact mod ticks and per-class counts (N); mod wave sum=39; species split of WINDOW classes across community
+      types is an estimate'
   - round: 22
     total: 39
     waves:
@@ -2183,36 +2229,42 @@ rounds-by-difficulty:
     - at: 34
       zombies:
         charged_creeper: 13
+    note: 'BB P7: exact mod ticks and per-class counts (N); mod wave sum=39; species split of WINDOW classes across community
+      types is an estimate'
   - round: 23
     total: 42
     waves:
     - at: 10
       zombies:
-        alien: 9
-        charged_creeper: 5
+        alien: 7
+        charged_creeper: 7
     - at: 22
       zombies:
-        alien: 9
-        charged_creeper: 5
+        alien: 7
+        charged_creeper: 7
     - at: 34
       zombies:
-        alien: 9
-        charged_creeper: 5
+        alien: 7
+        charged_creeper: 7
+    note: 'BB P7: exact mod ticks and per-class counts (N); mod wave sum=42; species split of WINDOW classes across community
+      types is an estimate'
   - round: 24
     total: 42
     waves:
     - at: 10
       zombies:
-        alien: 9
-        space_grunt: 5
+        alien: 4
+        space_grunt: 10
     - at: 22
       zombies:
-        alien: 9
-        space_grunt: 5
+        alien: 4
+        space_grunt: 10
     - at: 34
       zombies:
-        alien: 9
-        space_grunt: 5
+        alien: 4
+        space_grunt: 10
+    note: 'BB P7: exact mod ticks and per-class counts (N); mod wave sum=42; species split of WINDOW classes across community
+      types is an estimate'
   - round: 25
     total: 48
     waves:
@@ -2225,6 +2277,8 @@ rounds-by-difficulty:
     - at: 34
       zombies:
         zombie_wolf: 16
+    note: 'BB P7: exact mod ticks and per-class counts (N); mod wave sum=48; species split of WINDOW classes across community
+      types is an estimate'
   - round: 26
     total: 36
     waves:
@@ -2237,251 +2291,293 @@ rounds-by-difficulty:
     - at: 38
       zombies:
         space_grunt: 12
+    note: 'BB P7: exact mod ticks and per-class counts (N); mod wave sum=36; species split of WINDOW classes across community
+      types is an estimate'
   - round: 27
     total: 42
     waves:
     - at: 10
       zombies:
-        alien: 9
-        zombie_wolf: 5
+        alien: 4
+        space_grunt: 7
+        zombie_wolf: 3
     - at: 24
       zombies:
-        alien: 9
-        zombie_wolf: 5
+        alien: 4
+        space_grunt: 7
+        zombie_wolf: 3
     - at: 38
       zombies:
-        alien: 9
-        zombie_wolf: 5
+        alien: 4
+        space_grunt: 7
+        zombie_wolf: 3
+    note: 'BB P7: exact mod ticks and per-class counts (N); mod wave sum=42; species split of WINDOW classes across community
+      types is an estimate'
   - round: 28
     total: 54
     waves:
     - at: 10
       zombies:
-        alien: 12
-        pig_zombie: 7
+        alien: 9
+        pig_zombie: 9
     - at: 22
       zombies:
-        alien: 12
-        pig_zombie: 6
+        alien: 9
+        pig_zombie: 9
     - at: 34
       zombies:
-        alien: 11
-        pig_zombie: 6
+        alien: 9
+        pig_zombie: 9
+    note: 'BB P7: exact mod ticks and per-class counts (N); mod wave sum=54; species split of WINDOW classes across community
+      types is an estimate'
   - round: 29
     total: 63
     waves:
     - at: 10
       zombies:
-        alien: 12
-        charged_creeper: 6
-        space_grunt: 4
+        alien: 5
+        charged_creeper: 5
+        space_grunt: 11
     - at: 24
       zombies:
-        alien: 12
-        charged_creeper: 6
-        space_grunt: 3
+        alien: 5
+        charged_creeper: 5
+        space_grunt: 11
     - at: 38
       zombies:
-        alien: 11
-        charged_creeper: 6
-        space_grunt: 3
+        alien: 5
+        charged_creeper: 5
+        space_grunt: 11
+    note: 'BB P7: exact mod ticks and per-class counts (N); mod wave sum=63; species split of WINDOW classes across community
+      types is an estimate'
   - round: 30
     total: 70
     waves:
     - at: 10
       zombies:
-        alien: 15
-        space_grunt: 8
+        alien: 8
+        space_grunt: 15
     - at: 22
       zombies:
-        alien: 15
-        space_grunt: 8
+        alien: 8
+        space_grunt: 15
         world_ender: 1
     - at: 34
       zombies:
-        alien: 15
-        space_grunt: 8
+        alien: 8
+        space_grunt: 15
+    note: 'BB P7: exact mod ticks and per-class counts (N); mod wave sum=70; species split of WINDOW classes across community
+      types is an estimate'
   normal:
   - round: 1
     total: 11
     waves:
     - at: 10
       zombies:
-        alien: 6
+        alien: 5
     - at: 22
       zombies:
-        alien: 5
+        alien: 6
+    note: 'BB P7: exact mod ticks and per-class counts (H); mod wave sum=11; species split of WINDOW classes across community
+      types is an estimate'
   - round: 2
     total: 14
     waves:
     - at: 10
       zombies:
-        alien: 5
+        alien: 3
+        blob: 2
         space_grunt: 3
     - at: 22
       zombies:
-        alien: 4
-        space_grunt: 2
+        alien: 3
+        space_grunt: 3
+    note: 'BB P7: exact mod ticks and per-class counts (H); mod wave sum=14; species split of WINDOW classes across community
+      types is an estimate'
   - round: 3
     total: 20
     waves:
     - at: 10
       zombies:
-        alien: 6
+        alien: 5
         blob: 2
-        space_grunt: 3
+        space_grunt: 5
     - at: 22
       zombies:
-        alien: 5
-        blob: 1
+        alien: 3
+        blob: 2
         space_grunt: 3
+    note: 'BB P7: exact mod ticks and per-class counts (H); mod wave sum=20; species split of WINDOW classes across community
+      types is an estimate'
   - round: 4
     total: 19
     waves:
     - at: 10
       zombies:
-        alien: 4
-        blob: 1
-        clown: 1
+        alien: 2
+        clown: 2
         space_grunt: 2
     - at: 22
       zombies:
         alien: 3
-        blob: 1
-        clown: 1
-        space_grunt: 1
+        clown: 2
+        space_grunt: 2
     - at: 34
       zombies:
-        alien: 3
+        alien: 2
+        blob: 2
         clown: 1
         space_grunt: 1
+    note: 'BB P7: exact mod ticks and per-class counts (H); mod wave sum=19; species split of WINDOW classes across community
+      types is an estimate'
   - round: 5
-    total: 24
+    total: 15
     waves:
     - at: 10
       zombies:
-        pig_zombie: 2
-        space_grunt: 3
-        zombie_wolf: 5
+        pig_zombie: 1
+        space_grunt: 2
+        zombie_wolf: 2
     - at: 22
       zombies:
         pig_zombie: 1
         space_grunt: 2
-        zombie_wolf: 4
+        zombie_wolf: 2
     - at: 34
       zombies:
+        clown: 1
         pig_zombie: 1
-        space_grunt: 2
-        zombie_wolf: 4
+        space_grunt: 1
+        zombie_wolf: 2
+    note: 'BB P7: exact mod ticks and per-class counts (H); mod wave sum=15; species split of WINDOW classes across community
+      types is an estimate'
   - round: 6
     total: 24
     waves:
     - at: 10
       zombies:
-        alien: 6
-        clown: 3
+        alien: 4
+        clown: 4
     - at: 22
       zombies:
-        alien: 5
+        alien: 4
+        blob: 2
         clown: 3
     - at: 34
       zombies:
-        alien: 5
-        clown: 2
+        alien: 4
+        clown: 3
+    note: 'BB P7: exact mod ticks and per-class counts (H); mod wave sum=24; species split of WINDOW classes across community
+      types is an estimate'
   - round: 7
     total: 23
     waves:
     - at: 10
       zombies:
+        blob: 1
         clown: 3
-        space_grunt: 5
+        space_grunt: 4
     - at: 22
       zombies:
+        blob: 2
         clown: 3
-        space_grunt: 5
+        space_grunt: 3
     - at: 34
       zombies:
-        clown: 2
-        space_grunt: 5
+        blob: 1
+        clown: 3
+        space_grunt: 3
+    note: 'BB P7: exact mod ticks and per-class counts (H); mod wave sum=23; species split of WINDOW classes across community
+      types is an estimate'
   - round: 8
     total: 22
     waves:
     - at: 10
       zombies:
-        alien: 5
-        pig_zombie: 3
+        alien: 4
+        pig_zombie: 4
     - at: 22
       zombies:
-        alien: 5
+        alien: 4
         pig_zombie: 3
     - at: 34
       zombies:
         alien: 4
-        pig_zombie: 2
+        pig_zombie: 3
+    note: 'BB P7: exact mod ticks and per-class counts (H); mod wave sum=22; species split of WINDOW classes across community
+      types is an estimate'
   - round: 9
     total: 30
     waves:
     - at: 10
       zombies:
-        blob: 4
-        space_grunt: 7
+        blob: 6
+        space_grunt: 4
     - at: 22
       zombies:
-        blob: 3
-        space_grunt: 7
+        blob: 6
+        space_grunt: 4
     - at: 34
       zombies:
-        blob: 3
-        space_grunt: 6
+        blob: 6
+        space_grunt: 4
+    note: 'BB P7: exact mod ticks and per-class counts (H); mod wave sum=30; species split of WINDOW classes across community
+      types is an estimate'
   - round: 10
     total: 31
     waves:
     - at: 10
       zombies:
-        alien: 6
-        clown: 2
+        alien: 4
+        clown: 3
         space_grunt: 3
     - at: 22
       zombies:
-        alien: 5
-        clown: 2
+        alien: 4
+        clown: 3
         space_grunt: 3
     - at: 34
       zombies:
-        alien: 5
+        alien: 4
         blob: 1
-        clown: 2
-        space_grunt: 2
+        clown: 3
+        space_grunt: 3
+    note: 'BB P7: exact mod ticks and per-class counts (H); mod wave sum=31; species split of WINDOW classes across community
+      types is an estimate'
   - round: 11
     total: 36
     waves:
     - at: 10
       zombies:
-        alien: 8
-        world_ender: 5
+        alien: 6
+        world_ender: 6
     - at: 22
       zombies:
-        alien: 8
-        world_ender: 4
+        alien: 6
+        world_ender: 6
     - at: 34
       zombies:
-        alien: 7
-        world_ender: 4
+        alien: 6
+        world_ender: 6
+    note: 'BB P7: exact mod ticks and per-class counts (H); mod wave sum=36; species split of WINDOW classes across community
+      types is an estimate'
   - round: 12
     total: 34
     waves:
     - at: 10
       zombies:
-        alien: 8
-        world_ender: 4
+        alien: 3
+        world_ender: 8
     - at: 22
       zombies:
-        alien: 7
-        world_ender: 4
+        alien: 3
+        world_ender: 8
     - at: 34
       zombies:
-        alien: 7
-        world_ender: 4
+        alien: 3
+        world_ender: 9
+    note: 'BB P7: exact mod ticks and per-class counts (H); mod wave sum=34; species split of WINDOW classes across community
+      types is an estimate'
   - round: 13
     total: 33
     waves:
@@ -2490,85 +2586,97 @@ rounds-by-difficulty:
         world_ender: 11
     - at: 22
       zombies:
-        world_ender: 11
+        world_ender: 10
     - at: 34
       zombies:
-        world_ender: 11
+        world_ender: 12
+    note: 'BB P7: exact mod ticks and per-class counts (H); mod wave sum=33; species split of WINDOW classes across community
+      types is an estimate'
   - round: 14
     total: 36
     waves:
     - at: 10
       zombies:
-        alien: 7
-        clown: 4
-        world_ender: 2
+        alien: 3
+        clown: 3
+        world_ender: 6
     - at: 22
       zombies:
-        alien: 7
+        alien: 3
         clown: 3
-        world_ender: 2
+        world_ender: 6
     - at: 34
       zombies:
-        alien: 6
+        alien: 3
         clown: 3
-        world_ender: 2
+        world_ender: 6
+    note: 'BB P7: exact mod ticks and per-class counts (H); mod wave sum=36; species split of WINDOW classes across community
+      types is an estimate'
   - round: 15
     total: 35
     waves:
     - at: 10
       zombies:
-        zombie_wolf: 12
+        zombie_wolf: 11
     - at: 22
       zombies:
         zombie_wolf: 12
     - at: 34
       zombies:
-        zombie_wolf: 11
+        zombie_wolf: 12
+    note: 'BB P7: exact mod ticks and per-class counts (H); mod wave sum=35; species split of WINDOW classes across community
+      types is an estimate'
   - round: 16
     total: 37
     waves:
     - at: 10
       zombies:
-        alien: 8
-        world_ender: 5
+        alien: 5
+        world_ender: 8
     - at: 22
       zombies:
-        alien: 8
-        world_ender: 4
+        alien: 4
+        world_ender: 7
     - at: 34
       zombies:
-        alien: 8
-        world_ender: 4
+        alien: 5
+        world_ender: 8
+    note: 'BB P7: exact mod ticks and per-class counts (H); mod wave sum=37; species split of WINDOW classes across community
+      types is an estimate'
   - round: 17
     total: 42
     waves:
     - at: 10
       zombies:
-        clown: 9
-        world_ender: 5
+        clown: 5
+        world_ender: 9
     - at: 22
       zombies:
-        clown: 9
-        world_ender: 5
+        clown: 5
+        world_ender: 9
     - at: 34
       zombies:
-        clown: 9
-        world_ender: 5
+        clown: 5
+        world_ender: 9
+    note: 'BB P7: exact mod ticks and per-class counts (H); mod wave sum=42; species split of WINDOW classes across community
+      types is an estimate'
   - round: 18
     total: 33
     waves:
     - at: 10
       zombies:
-        alien: 7
-        pig_zombie: 4
+        alien: 6
+        pig_zombie: 5
     - at: 22
       zombies:
-        alien: 7
-        pig_zombie: 4
+        alien: 6
+        pig_zombie: 5
     - at: 34
       zombies:
-        alien: 7
-        pig_zombie: 4
+        alien: 6
+        pig_zombie: 5
+    note: 'BB P7: exact mod ticks and per-class counts (H); mod wave sum=33; species split of WINDOW classes across community
+      types is an estimate'
   - round: 19
     total: 42
     waves:
@@ -2581,21 +2689,25 @@ rounds-by-difficulty:
     - at: 34
       zombies:
         world_ender: 14
+    note: 'BB P7: exact mod ticks and per-class counts (H); mod wave sum=42; species split of WINDOW classes across community
+      types is an estimate'
   - round: 20
     total: 41
     waves:
     - at: 10
       zombies:
-        alien: 9
-        world_ender: 5
+        alien: 5
+        world_ender: 9
     - at: 22
       zombies:
-        alien: 9
-        world_ender: 6
+        alien: 5
+        world_ender: 10
     - at: 34
       zombies:
-        alien: 8
-        world_ender: 4
+        alien: 4
+        world_ender: 8
+    note: 'BB P7: exact mod ticks and per-class counts (H); mod wave sum=41; species split of WINDOW classes across community
+      types is an estimate'
   - round: 21
     total: 45
     waves:
@@ -2608,6 +2720,8 @@ rounds-by-difficulty:
     - at: 34
       zombies:
         alien: 15
+    note: 'BB P7: exact mod ticks and per-class counts (H); mod wave sum=45; species split of WINDOW classes across community
+      types is an estimate'
   - round: 22
     total: 45
     waves:
@@ -2620,36 +2734,42 @@ rounds-by-difficulty:
     - at: 34
       zombies:
         charged_creeper: 15
+    note: 'BB P7: exact mod ticks and per-class counts (H); mod wave sum=45; species split of WINDOW classes across community
+      types is an estimate'
   - round: 23
     total: 48
     waves:
     - at: 10
       zombies:
-        alien: 11
-        charged_creeper: 6
+        alien: 8
+        charged_creeper: 8
     - at: 22
       zombies:
-        alien: 10
-        charged_creeper: 6
+        alien: 8
+        charged_creeper: 8
     - at: 34
       zombies:
-        alien: 10
-        charged_creeper: 5
+        alien: 8
+        charged_creeper: 8
+    note: 'BB P7: exact mod ticks and per-class counts (H); mod wave sum=48; species split of WINDOW classes across community
+      types is an estimate'
   - round: 24
     total: 45
     waves:
     - at: 10
       zombies:
-        alien: 10
-        space_grunt: 6
+        alien: 4
+        space_grunt: 11
     - at: 22
       zombies:
-        alien: 10
-        space_grunt: 5
+        alien: 4
+        space_grunt: 11
     - at: 34
       zombies:
-        alien: 9
-        space_grunt: 5
+        alien: 4
+        space_grunt: 11
+    note: 'BB P7: exact mod ticks and per-class counts (H); mod wave sum=45; species split of WINDOW classes across community
+      types is an estimate'
   - round: 25
     total: 51
     waves:
@@ -2662,6 +2782,8 @@ rounds-by-difficulty:
     - at: 34
       zombies:
         zombie_wolf: 17
+    note: 'BB P7: exact mod ticks and per-class counts (H); mod wave sum=51; species split of WINDOW classes across community
+      types is an estimate'
   - round: 26
     total: 39
     waves:
@@ -2674,252 +2796,295 @@ rounds-by-difficulty:
     - at: 38
       zombies:
         space_grunt: 13
+    note: 'BB P7: exact mod ticks and per-class counts (H); mod wave sum=39; species split of WINDOW classes across community
+      types is an estimate'
   - round: 27
     total: 51
     waves:
     - at: 10
       zombies:
-        alien: 11
-        zombie_wolf: 6
+        alien: 5
+        space_grunt: 9
+        zombie_wolf: 4
     - at: 24
       zombies:
-        alien: 11
-        zombie_wolf: 6
+        alien: 5
+        space_grunt: 8
+        zombie_wolf: 4
     - at: 38
       zombies:
-        alien: 11
-        zombie_wolf: 6
+        alien: 4
+        space_grunt: 8
+        zombie_wolf: 4
+    note: 'BB P7: exact mod ticks and per-class counts (H); mod wave sum=51; species split of WINDOW classes across community
+      types is an estimate'
   - round: 28
     total: 62
     waves:
     - at: 10
       zombies:
-        alien: 14
-        pig_zombie: 8
+        alien: 11
+        pig_zombie: 10
     - at: 22
       zombies:
-        alien: 13
-        pig_zombie: 7
+        alien: 10
+        pig_zombie: 10
     - at: 34
       zombies:
-        alien: 13
-        pig_zombie: 7
+        alien: 11
+        pig_zombie: 10
+    note: 'BB P7: exact mod ticks and per-class counts (H); mod wave sum=62; species split of WINDOW classes across community
+      types is an estimate'
   - round: 29
     total: 69
     waves:
     - at: 10
       zombies:
-        alien: 13
-        charged_creeper: 7
-        space_grunt: 4
+        alien: 5
+        charged_creeper: 5
+        space_grunt: 13
     - at: 24
       zombies:
-        alien: 13
-        charged_creeper: 6
-        space_grunt: 4
+        alien: 5
+        charged_creeper: 5
+        space_grunt: 13
     - at: 38
       zombies:
-        alien: 12
-        charged_creeper: 6
-        space_grunt: 4
+        alien: 5
+        charged_creeper: 5
+        space_grunt: 13
+    note: 'BB P7: exact mod ticks and per-class counts (H); mod wave sum=69; species split of WINDOW classes across community
+      types is an estimate'
   - round: 30
     total: 76
     waves:
     - at: 10
       zombies:
-        alien: 17
-        space_grunt: 9
+        alien: 8
+        space_grunt: 17
     - at: 22
       zombies:
-        alien: 16
-        space_grunt: 9
+        alien: 8
+        space_grunt: 17
         world_ender: 1
     - at: 34
       zombies:
-        alien: 16
-        space_grunt: 8
+        alien: 5
+        space_grunt: 20
+    note: 'BB P7: exact mod ticks and per-class counts (H); mod wave sum=76; species split of WINDOW classes across community
+      types is an estimate'
   rip:
   - round: 1
     total: 13
     waves:
     - at: 10
       zombies:
-        alien: 7
+        alien: 5
+        blob: 2
     - at: 22
       zombies:
         alien: 6
+    note: 'BB P7: exact mod ticks and per-class counts (R); mod wave sum=13; species split of WINDOW classes across community
+      types is an estimate'
   - round: 2
     total: 20
     waves:
     - at: 10
       zombies:
-        alien: 7
+        alien: 4
+        blob: 4
         space_grunt: 4
     - at: 22
       zombies:
-        alien: 6
-        space_grunt: 3
+        alien: 4
+        space_grunt: 4
+    note: 'BB P7: exact mod ticks and per-class counts (R); mod wave sum=20; species split of WINDOW classes across community
+      types is an estimate'
   - round: 3
     total: 25
     waves:
     - at: 10
       zombies:
-        alien: 7
-        blob: 2
-        space_grunt: 4
+        alien: 6
+        blob: 4
+        space_grunt: 5
     - at: 22
       zombies:
-        alien: 7
-        blob: 2
+        alien: 4
+        blob: 3
         space_grunt: 3
+    note: 'BB P7: exact mod ticks and per-class counts (R); mod wave sum=25; species split of WINDOW classes across community
+      types is an estimate'
   - round: 4
     total: 27
     waves:
     - at: 10
       zombies:
-        alien: 5
-        blob: 1
-        clown: 1
+        alien: 3
+        clown: 2
         space_grunt: 2
     - at: 22
       zombies:
-        alien: 5
-        blob: 1
-        clown: 1
-        space_grunt: 2
+        alien: 3
+        blob: 3
+        clown: 3
+        space_grunt: 3
     - at: 34
       zombies:
-        alien: 5
-        blob: 1
+        alien: 2
+        blob: 3
         clown: 1
         space_grunt: 2
+    note: 'BB P7: exact mod ticks and per-class counts (R); mod wave sum=27; species split of WINDOW classes across community
+      types is an estimate'
   - round: 5
-    total: 22
+    total: 19
     waves:
     - at: 10
       zombies:
         pig_zombie: 2
         space_grunt: 2
-        zombie_wolf: 4
+        zombie_wolf: 2
     - at: 22
       zombies:
-        pig_zombie: 1
+        pig_zombie: 2
         space_grunt: 2
-        zombie_wolf: 4
+        zombie_wolf: 2
     - at: 34
       zombies:
-        pig_zombie: 1
+        clown: 1
+        pig_zombie: 2
         space_grunt: 2
-        zombie_wolf: 4
+        zombie_wolf: 2
+    note: 'BB P7: exact mod ticks and per-class counts (R); mod wave sum=19; species split of WINDOW classes across community
+      types is an estimate'
   - round: 6
     total: 30
     waves:
     - at: 10
       zombies:
-        alien: 7
-        clown: 4
+        alien: 5
+        clown: 5
     - at: 22
       zombies:
-        alien: 7
-        clown: 3
+        alien: 5
+        blob: 4
+        clown: 4
     - at: 34
       zombies:
-        alien: 6
+        alien: 4
         clown: 3
+    note: 'BB P7: exact mod ticks and per-class counts (R); mod wave sum=30; species split of WINDOW classes across community
+      types is an estimate'
   - round: 7
     total: 32
     waves:
     - at: 10
       zombies:
+        blob: 3
         clown: 4
-        space_grunt: 7
+        space_grunt: 4
     - at: 22
       zombies:
+        blob: 3
         clown: 4
-        space_grunt: 7
+        space_grunt: 4
     - at: 34
       zombies:
+        blob: 3
         clown: 3
-        space_grunt: 7
+        space_grunt: 4
+    note: 'BB P7: exact mod ticks and per-class counts (R); mod wave sum=32; species split of WINDOW classes across community
+      types is an estimate'
   - round: 8
     total: 29
     waves:
     - at: 10
       zombies:
-        alien: 7
-        pig_zombie: 4
+        alien: 5
+        pig_zombie: 5
     - at: 22
       zombies:
-        alien: 6
-        pig_zombie: 3
+        alien: 5
+        pig_zombie: 5
     - at: 34
       zombies:
-        alien: 6
-        pig_zombie: 3
+        alien: 5
+        pig_zombie: 4
+    note: 'BB P7: exact mod ticks and per-class counts (R); mod wave sum=29; species split of WINDOW classes across community
+      types is an estimate'
   - round: 9
-    total: 30
+    total: 33
     waves:
     - at: 10
       zombies:
-        blob: 4
-        space_grunt: 7
+        blob: 7
+        space_grunt: 4
     - at: 22
       zombies:
-        blob: 3
-        space_grunt: 7
+        blob: 7
+        space_grunt: 4
     - at: 34
       zombies:
-        blob: 3
-        space_grunt: 6
+        blob: 7
+        space_grunt: 4
+    note: 'BB P7: exact mod ticks and per-class counts (R); mod wave sum=33; species split of WINDOW classes across community
+      types is an estimate'
   - round: 10
     total: 38
     waves:
     - at: 10
       zombies:
-        alien: 7
-        clown: 2
+        alien: 4
+        clown: 3
         space_grunt: 4
     - at: 22
       zombies:
-        alien: 7
-        clown: 2
-        space_grunt: 3
+        alien: 4
+        clown: 4
+        space_grunt: 4
     - at: 34
       zombies:
-        alien: 6
+        alien: 5
         blob: 2
-        clown: 2
-        space_grunt: 3
+        clown: 4
+        space_grunt: 4
+    note: 'BB P7: exact mod ticks and per-class counts (R); mod wave sum=38; species split of WINDOW classes across community
+      types is an estimate'
   - round: 11
     total: 36
     waves:
     - at: 10
       zombies:
-        alien: 8
-        world_ender: 5
+        alien: 6
+        world_ender: 6
     - at: 22
       zombies:
-        alien: 8
-        world_ender: 4
+        alien: 6
+        world_ender: 6
     - at: 34
       zombies:
-        alien: 7
-        world_ender: 4
+        alien: 6
+        world_ender: 6
+    note: 'BB P7: exact mod ticks and per-class counts (R); mod wave sum=36; species split of WINDOW classes across community
+      types is an estimate'
   - round: 12
     total: 36
     waves:
     - at: 10
       zombies:
-        alien: 8
-        world_ender: 5
+        alien: 3
+        world_ender: 9
     - at: 22
       zombies:
-        alien: 8
-        world_ender: 4
+        alien: 3
+        world_ender: 9
     - at: 34
       zombies:
-        alien: 7
-        world_ender: 4
+        alien: 3
+        world_ender: 9
+    note: 'BB P7: exact mod ticks and per-class counts (R); mod wave sum=36; species split of WINDOW classes across community
+      types is an estimate'
   - round: 13
     total: 36
     waves:
@@ -2932,30 +3097,34 @@ rounds-by-difficulty:
     - at: 34
       zombies:
         world_ender: 12
+    note: 'BB P7: exact mod ticks and per-class counts (R); mod wave sum=36; species split of WINDOW classes across community
+      types is an estimate'
   - round: 14
     total: 37
     waves:
     - at: 10
       zombies:
-        alien: 7
-        clown: 4
-        world_ender: 3
+        alien: 2
+        clown: 2
+        world_ender: 5
     - at: 22
       zombies:
-        alien: 7
+        alien: 4
         clown: 3
-        world_ender: 2
+        world_ender: 7
     - at: 34
       zombies:
-        alien: 6
+        alien: 4
         clown: 3
-        world_ender: 2
+        world_ender: 7
+    note: 'BB P7: exact mod ticks and per-class counts (R); mod wave sum=37; species split of WINDOW classes across community
+      types is an estimate'
   - round: 15
     total: 42
     waves:
     - at: 10
       zombies:
-        blob: 3
+        clown: 3
         zombie_wolf: 13
     - at: 22
       zombies:
@@ -2963,51 +3132,59 @@ rounds-by-difficulty:
     - at: 34
       zombies:
         zombie_wolf: 13
+    note: 'BB P7: exact mod ticks and per-class counts (R); mod wave sum=42; species split of WINDOW classes across community
+      types is an estimate'
   - round: 16
     total: 39
     waves:
     - at: 10
       zombies:
-        alien: 9
-        world_ender: 5
+        alien: 5
+        world_ender: 8
     - at: 22
       zombies:
-        alien: 8
-        world_ender: 5
+        alien: 5
+        world_ender: 8
     - at: 34
       zombies:
-        alien: 8
-        world_ender: 4
+        alien: 5
+        world_ender: 8
+    note: 'BB P7: exact mod ticks and per-class counts (R); mod wave sum=39; species split of WINDOW classes across community
+      types is an estimate'
   - round: 17
     total: 48
     waves:
     - at: 10
       zombies:
-        clown: 11
-        world_ender: 6
+        clown: 6
+        world_ender: 10
     - at: 22
       zombies:
-        clown: 10
-        world_ender: 6
+        clown: 6
+        world_ender: 10
     - at: 34
       zombies:
-        clown: 10
-        world_ender: 5
+        clown: 6
+        world_ender: 10
+    note: 'BB P7: exact mod ticks and per-class counts (R); mod wave sum=48; species split of WINDOW classes across community
+      types is an estimate'
   - round: 18
     total: 39
     waves:
     - at: 10
       zombies:
-        alien: 9
-        pig_zombie: 5
+        alien: 7
+        pig_zombie: 6
     - at: 22
       zombies:
-        alien: 8
-        pig_zombie: 5
+        alien: 7
+        pig_zombie: 6
     - at: 34
       zombies:
-        alien: 8
-        pig_zombie: 4
+        alien: 7
+        pig_zombie: 6
+    note: 'BB P7: exact mod ticks and per-class counts (R); mod wave sum=39; species split of WINDOW classes across community
+      types is an estimate'
   - round: 19
     total: 42
     waves:
@@ -3020,21 +3197,25 @@ rounds-by-difficulty:
     - at: 34
       zombies:
         world_ender: 14
+    note: 'BB P7: exact mod ticks and per-class counts (R); mod wave sum=42; species split of WINDOW classes across community
+      types is an estimate'
   - round: 20
-    total: 44
+    total: 43
     waves:
     - at: 10
       zombies:
-        alien: 9
-        world_ender: 6
+        alien: 4
+        world_ender: 10
     - at: 22
       zombies:
-        alien: 9
-        world_ender: 5
+        alien: 5
+        world_ender: 9
     - at: 34
       zombies:
-        alien: 9
-        world_ender: 6
+        alien: 5
+        world_ender: 10
+    note: 'BB P7: exact mod ticks and per-class counts (R); mod wave sum=43; species split of WINDOW classes across community
+      types is an estimate'
   - round: 21
     total: 54
     waves:
@@ -3047,6 +3228,8 @@ rounds-by-difficulty:
     - at: 34
       zombies:
         alien: 18
+    note: 'BB P7: exact mod ticks and per-class counts (R); mod wave sum=54; species split of WINDOW classes across community
+      types is an estimate'
   - round: 22
     total: 54
     waves:
@@ -3059,49 +3242,57 @@ rounds-by-difficulty:
     - at: 34
       zombies:
         charged_creeper: 18
+    note: 'BB P7: exact mod ticks and per-class counts (R); mod wave sum=54; species split of WINDOW classes across community
+      types is an estimate'
   - round: 23
     total: 52
     waves:
     - at: 10
       zombies:
-        alien: 12
-        charged_creeper: 6
+        alien: 9
+        charged_creeper: 9
     - at: 22
       zombies:
-        alien: 11
-        charged_creeper: 6
+        alien: 9
+        charged_creeper: 9
     - at: 34
       zombies:
-        alien: 11
-        charged_creeper: 6
+        alien: 8
+        charged_creeper: 8
+    note: 'BB P7: exact mod ticks and per-class counts (R); mod wave sum=52; species split of WINDOW classes across community
+      types is an estimate'
   - round: 24
     total: 51
     waves:
     - at: 10
       zombies:
-        alien: 11
-        space_grunt: 6
+        alien: 5
+        space_grunt: 12
     - at: 22
       zombies:
-        alien: 11
-        space_grunt: 6
+        alien: 5
+        space_grunt: 12
     - at: 34
       zombies:
-        alien: 11
-        space_grunt: 6
+        alien: 5
+        space_grunt: 12
+    note: 'BB P7: exact mod ticks and per-class counts (R); mod wave sum=51; species split of WINDOW classes across community
+      types is an estimate'
   - round: 25
     total: 66
     waves:
     - at: 10
       zombies:
-        zombie_wolf: 21
+        zombie_wolf: 20
     - at: 22
       zombies:
-        zombie_wolf: 20
+        zombie_wolf: 21
     - at: 34
       zombies:
-        blob: 5
+        clown: 5
         zombie_wolf: 20
+    note: 'BB P7: exact mod ticks and per-class counts (R); mod wave sum=66; species split of WINDOW classes across community
+      types is an estimate'
   - round: 26
     total: 45
     waves:
@@ -3114,68 +3305,81 @@ rounds-by-difficulty:
     - at: 38
       zombies:
         space_grunt: 15
+    note: 'BB P7: exact mod ticks and per-class counts (R); mod wave sum=45; species split of WINDOW classes across community
+      types is an estimate'
   - round: 27
     total: 60
     waves:
     - at: 10
       zombies:
-        alien: 13
-        zombie_wolf: 7
+        alien: 5
+        space_grunt: 10
+        zombie_wolf: 5
     - at: 24
       zombies:
-        alien: 13
-        zombie_wolf: 7
+        alien: 5
+        space_grunt: 10
+        zombie_wolf: 5
     - at: 38
       zombies:
-        alien: 13
-        zombie_wolf: 7
+        alien: 5
+        space_grunt: 10
+        zombie_wolf: 5
+    note: 'BB P7: exact mod ticks and per-class counts (R); mod wave sum=60; species split of WINDOW classes across community
+      types is an estimate'
   - round: 28
     total: 78
     waves:
     - at: 10
       zombies:
-        alien: 17
-        pig_zombie: 9
+        alien: 13
+        pig_zombie: 13
     - at: 22
       zombies:
-        alien: 17
-        pig_zombie: 9
+        alien: 13
+        pig_zombie: 13
     - at: 34
       zombies:
-        alien: 17
-        pig_zombie: 9
+        alien: 13
+        pig_zombie: 13
+    note: 'BB P7: exact mod ticks and per-class counts (R); mod wave sum=78; species split of WINDOW classes across community
+      types is an estimate'
   - round: 29
     total: 81
     waves:
     - at: 10
       zombies:
-        alien: 15
-        charged_creeper: 8
-        space_grunt: 5
+        alien: 6
+        charged_creeper: 6
+        space_grunt: 15
     - at: 24
       zombies:
-        alien: 15
-        charged_creeper: 8
-        space_grunt: 4
+        alien: 6
+        charged_creeper: 6
+        space_grunt: 15
     - at: 38
       zombies:
-        alien: 15
-        charged_creeper: 7
-        space_grunt: 4
+        alien: 6
+        charged_creeper: 6
+        space_grunt: 15
+    note: 'BB P7: exact mod ticks and per-class counts (R); mod wave sum=81; species split of WINDOW classes across community
+      types is an estimate'
   - round: 30
     total: 83
     waves:
     - at: 10
       zombies:
-        alien: 18
-        space_grunt: 10
+        alien: 9
+        space_grunt: 18
         world_ender: 1
     - at: 22
       zombies:
-        alien: 18
-        space_grunt: 9
+        alien: 9
+        space_grunt: 18
         world_ender: 1
     - at: 34
       zombies:
-        alien: 17
-        space_grunt: 9
+        alien: 9
+        space_grunt: 18
+    note: 'BB P7: exact mod ticks and per-class counts (R); mod wave sum=83; species split of WINDOW classes across community
+      types is an estimate'

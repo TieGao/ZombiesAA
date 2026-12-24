@@ -529,6 +529,15 @@ public final class P7MapDataSelfTest {
             final RoundDefinition r30 = bb.round(30, difficulty).orElseThrow();
             check(r30.waves().stream().anyMatch(w -> w.zombies().containsKey(witherKind)),
                     "BB R30 carries mapped Herobrine skeleton for " + difficulty);
+            check(r30.waves().stream().anyMatch(w -> w.zombies().getOrDefault(
+                            io.github.zombiesaa.core.content.ZombieKind.SPACE_GRUNT, 0) > 0),
+                    "BB R30 carries mapped HBM minion wave class for " + difficulty);
+        }
+        // Mod wave times for BB come straight from wavedata__bad_blood ticks ([200,440] -> [10,22]s).
+        for (final GameDifficulty difficulty : difficulties) {
+            eq(List.of(10, 22), bb.round(1, difficulty).orElseThrow().waves().stream()
+                            .map(WaveDefinition::atSeconds).toList(),
+                    "BB R1 wave times come from mod ticks [10, 22]s for " + difficulty);
         }
     }
 
@@ -643,6 +652,18 @@ public final class P7MapDataSelfTest {
         check(r10.waves().get(r10.waveCount() - 1).zombies()
                         .containsKey(io.github.zombiesaa.core.content.ZombieKind.GUARDIAN_ZOMBIE),
                 "PR R10 last wave carries mapped Angry Prisoner Zombie skeleton");
+        eq(1, r10.waves().get(r10.waveCount() - 1).zombies().size(),
+                "PR R10 boss wave spawns the boss ALONE (sourced '末波单独刷', exact mod BOSS-only wave)");
+        eq(45, r10.waves().get(r10.waveCount() - 1).atSeconds(),
+                "PR R10 boss wave fires at 45s from exact mod ticks [200,500,900]");
+        check(pr.round(5, GameDifficulty.EZ).orElseThrow().waves().stream().anyMatch(w ->
+                        w.zombies().containsKey(io.github.zombiesaa.core.content.ZombieKind.SPACE_GRUNT)),
+                "PR R5 contains mapped POLICE class mobs from mod per-class counts");
+        for (final GameDifficulty difficulty : difficulties) {
+            eq(List.of(10, 20), pr.round(1, difficulty).orElseThrow().waves().stream()
+                            .map(WaveDefinition::atSeconds).toList(),
+                    "PR R1 wave times come from mod ticks [10, 20]s for " + difficulty);
+        }
         final RoundDefinition r20 = pr.round(20, GameDifficulty.RIP).orElseThrow();
         check(r20.waves().get(r20.waveCount() - 1).zombies()
                         .containsKey(io.github.zombiesaa.core.content.ZombieKind.PIG_ZOMBIE),

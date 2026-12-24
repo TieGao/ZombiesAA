@@ -12,11 +12,13 @@
 # Skipped components: 23 candidates - see verify report
 #   for the full list; examples: Sniper shop, Flame Bullets, teleporter,
 #   buildable_info, iron_door_group, leaderboards/practice props.
-# Rounds: 30 x EZ/NORMAL/RIP from 02_数值表/全地图刷怪机制.json (B tier): totals,
-#   wave counts, delays and Boss names are sourced. PR has no per-type list, so
-#   every normal mob is a placeholder ALIEN; bosses map to existing kinds
-#   (AngryPrisonerZombie->guardian_zombie, CorruptedPigman->pig_zombie,
-#   Warden->iron_golem). This is a loadable skeleton, not playable PR content.
+# Rounds: 30 x EZ/NORMAL/RIP from zombiesutils wavedata__prison_*.json rows 1-30
+#   (all 3 files have exact non-negative ticks AND zombie_count!). Wave times and
+#   per-wave WINDOW+CELL / POLICE / BOSS counts are exact from the mod. Mapping
+#   of classes to slots is a placeholder: WINDOW+CELL->alien, POLICE->space_grunt,
+#   bosses->guardian_zombie(R10)/pig_zombie(R20)/iron_golem(R30). Mod row 31 (the
+#   8-wave Helicopter Escape table) is intentionally NOT in the 30-round main
+#   table because PR's helicopter escape subsystem is not implemented.
 # Lucky pool: AA default pool placeholder until PR loot is implemented.
 id: prison
 kind: prison
@@ -2006,6 +2008,7 @@ rounds-by-difficulty:
     - at: 20
       zombies:
         alien: 4
+    note: 'PR P7: exact mod ticks and per-class counts (N); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 2
     total: 10
     waves:
@@ -2014,149 +2017,177 @@ rounds-by-difficulty:
         alien: 4
     - at: 20
       zombies:
-        alien: 3
+        alien: 2
     - at: 30
       zombies:
-        alien: 3
+        alien: 4
+    note: 'PR P7: exact mod ticks and per-class counts (N); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 3
     total: 14
     waves:
     - at: 10
       zombies:
-        alien: 4
+        alien: 3
     - at: 17
       zombies:
-        alien: 4
+        alien: 3
     - at: 24
       zombies:
-        alien: 3
+        alien: 4
     - at: 31
       zombies:
         alien: 3
+        space_grunt: 1
+    note: 'PR P7: exact mod ticks and per-class counts (N); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 4
     total: 15
     waves:
     - at: 10
       zombies:
-        alien: 4
+        alien: 3
+        space_grunt: 1
     - at: 17
       zombies:
-        alien: 4
+        alien: 2
     - at: 24
       zombies:
         alien: 4
     - at: 31
       zombies:
         alien: 3
+        space_grunt: 2
+    note: 'PR P7: exact mod ticks and per-class counts (N); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 5
     total: 16
     waves:
     - at: 10
       zombies:
-        alien: 6
+        alien: 2
+        space_grunt: 2
     - at: 20
       zombies:
-        alien: 5
+        alien: 3
+        space_grunt: 2
     - at: 30
       zombies:
-        alien: 5
+        alien: 4
+        space_grunt: 3
+    note: 'PR P7: exact mod ticks and per-class counts (N); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 6
     total: 16
     waves:
     - at: 10
       zombies:
-        alien: 6
+        alien: 3
+        space_grunt: 2
     - at: 20
       zombies:
         alien: 5
     - at: 30
       zombies:
-        alien: 5
+        alien: 6
+    note: 'PR P7: exact mod ticks and per-class counts (N); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 7
     total: 20
     waves:
     - at: 10
       zombies:
-        alien: 7
+        alien: 6
+        space_grunt: 3
     - at: 20
       zombies:
-        alien: 7
+        alien: 5
     - at: 30
       zombies:
         alien: 6
+    note: 'PR P7: exact mod ticks and per-class counts (N); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 8
     total: 23
     waves:
     - at: 10
       zombies:
-        alien: 8
+        alien: 4
+        space_grunt: 3
     - at: 25
       zombies:
-        alien: 8
+        alien: 10
     - at: 40
       zombies:
-        alien: 7
+        alien: 6
+    note: 'PR P7: exact mod ticks and per-class counts (N); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 9
     total: 24
     waves:
     - at: 10
       zombies:
-        alien: 8
+        alien: 7
+        space_grunt: 4
     - at: 25
       zombies:
-        alien: 8
+        alien: 6
     - at: 35
       zombies:
-        alien: 8
+        alien: 7
+    note: 'PR P7: exact mod ticks and per-class counts (N); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 10
     total: 17
     waves:
     - at: 10
       zombies:
-        alien: 6
+        alien: 7
+        space_grunt: 4
     - at: 25
       zombies:
         alien: 5
-    - at: 50
+    - at: 45
       zombies:
-        alien: 5
         guardian_zombie: 1
+    note: 'PR P7: exact mod ticks and per-class counts (N); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 11
     total: 29
     waves:
     - at: 10
       zombies:
-        alien: 10
+        alien: 7
+        space_grunt: 5
     - at: 25
       zombies:
-        alien: 10
+        alien: 7
+        space_grunt: 1
     - at: 40
       zombies:
-        alien: 9
+        alien: 8
+        space_grunt: 1
+    note: 'PR P7: exact mod ticks and per-class counts (N); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 12
     total: 33
     waves:
     - at: 10
       zombies:
-        alien: 11
+        alien: 9
+        space_grunt: 5
     - at: 25
       zombies:
-        alien: 11
+        alien: 8
+        space_grunt: 2
     - at: 37
       zombies:
-        alien: 11
+        alien: 8
+        space_grunt: 1
+    note: 'PR P7: exact mod ticks and per-class counts (N); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 13
     total: 31
     waves:
     - at: 10
       zombies:
-        alien: 11
+        alien: 10
     - at: 22
       zombies:
-        alien: 10
+        alien: 13
     - at: 34
       zombies:
-        alien: 10
+        alien: 8
+    note: 'PR P7: exact mod ticks and per-class counts (N); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 14
     total: 34
     waves:
@@ -2169,6 +2200,7 @@ rounds-by-difficulty:
     - at: 37
       zombies:
         alien: 11
+    note: 'PR P7: exact mod ticks and per-class counts (N); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 15
     total: 39
     waves:
@@ -2181,30 +2213,33 @@ rounds-by-difficulty:
     - at: 40
       zombies:
         alien: 13
+    note: 'PR P7: exact mod ticks and per-class counts (N); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 16
     total: 40
     waves:
     - at: 10
       zombies:
-        alien: 14
+        alien: 12
     - at: 22
       zombies:
-        alien: 13
+        alien: 16
     - at: 37
       zombies:
-        alien: 13
+        alien: 12
+    note: 'PR P7: exact mod ticks and per-class counts (N); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 17
     total: 44
     waves:
     - at: 10
       zombies:
-        alien: 15
+        alien: 13
     - at: 22
       zombies:
         alien: 15
     - at: 42
       zombies:
-        alien: 14
+        alien: 16
+    note: 'PR P7: exact mod ticks and per-class counts (N); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 18
     total: 42
     waves:
@@ -2217,151 +2252,163 @@ rounds-by-difficulty:
     - at: 45
       zombies:
         alien: 14
+    note: 'PR P7: exact mod ticks and per-class counts (N); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 19
     total: 53
     waves:
     - at: 10
       zombies:
-        alien: 18
+        alien: 15
     - at: 25
       zombies:
-        alien: 18
+        alien: 21
     - at: 45
       zombies:
         alien: 17
+    note: 'PR P7: exact mod ticks and per-class counts (N); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 20
     total: 38
     waves:
     - at: 10
       zombies:
-        alien: 13
+        alien: 16
     - at: 25
       zombies:
-        alien: 12
+        alien: 21
     - at: 40
       zombies:
-        alien: 12
         pig_zombie: 1
+    note: 'PR P7: exact mod ticks and per-class counts (N); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 21
     total: 61
     waves:
     - at: 10
       zombies:
+        alien: 8
+    - at: 20
+      zombies:
+        alien: 10
+    - at: 35
+      zombies:
         alien: 13
-    - at: 25
+    - at: 55
       zombies:
-        alien: 12
-    - at: 40
+        alien: 13
+    - at: 75
       zombies:
-        alien: 12
-    - at: 60
-      zombies:
-        alien: 12
-    - at: 80
-      zombies:
-        alien: 12
+        alien: 17
+    note: 'PR P7: exact mod ticks and per-class counts (N); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 22
     total: 69
     waves:
     - at: 10
       zombies:
-        alien: 23
+        alien: 13
     - at: 25
       zombies:
-        alien: 23
+        alien: 26
     - at: 40
       zombies:
-        alien: 23
+        alien: 30
+    note: 'PR P7: exact mod ticks and per-class counts (N); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 23
     total: 64
     waves:
     - at: 10
       zombies:
-        alien: 22
+        alien: 13
     - at: 30
       zombies:
-        alien: 21
+        alien: 24
     - at: 50
       zombies:
-        alien: 21
+        alien: 27
+    note: 'PR P7: exact mod ticks and per-class counts (N); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 24
     total: 70
     waves:
     - at: 10
       zombies:
-        alien: 24
+        alien: 20
     - at: 30
       zombies:
-        alien: 23
+        alien: 26
     - at: 50
       zombies:
-        alien: 23
+        alien: 24
+    note: 'PR P7: exact mod ticks and per-class counts (N); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 25
     total: 74
     waves:
     - at: 10
       zombies:
-        alien: 25
+        alien: 24
     - at: 25
       zombies:
-        alien: 25
+        alien: 24
     - at: 45
       zombies:
-        alien: 24
+        alien: 26
+    note: 'PR P7: exact mod ticks and per-class counts (N); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 26
     total: 77
     waves:
     - at: 10
       zombies:
-        alien: 26
+        alien: 29
     - at: 30
       zombies:
-        alien: 26
+        alien: 24
     - at: 50
       zombies:
-        alien: 25
+        alien: 24
+    note: 'PR P7: exact mod ticks and per-class counts (N); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 27
     total: 80
     waves:
     - at: 10
       zombies:
-        alien: 27
+        alien: 19
     - at: 25
       zombies:
-        alien: 27
+        alien: 23
     - at: 45
       zombies:
-        alien: 26
+        alien: 38
+    note: 'PR P7: exact mod ticks and per-class counts (N); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 28
     total: 83
     waves:
     - at: 10
       zombies:
-        alien: 28
+        alien: 19
     - at: 30
       zombies:
-        alien: 28
+        alien: 16
     - at: 50
       zombies:
-        alien: 27
+        alien: 48
+    note: 'PR P7: exact mod ticks and per-class counts (N); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 29
     total: 95
     waves:
     - at: 10
       zombies:
-        alien: 32
+        alien: 21
     - at: 30
       zombies:
-        alien: 32
+        alien: 28
     - at: 55
       zombies:
-        alien: 31
+        alien: 46
+    note: 'PR P7: exact mod ticks and per-class counts (N); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 30
     total: 1
     waves:
     - at: 10
       zombies:
         iron_golem: 1
+    note: 'PR P7: exact mod ticks and per-class counts (N); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   normal:
   - round: 1
     total: 8
@@ -2372,6 +2419,7 @@ rounds-by-difficulty:
     - at: 20
       zombies:
         alien: 4
+    note: 'PR P7: exact mod ticks and per-class counts (H); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 2
     total: 10
     waves:
@@ -2380,149 +2428,177 @@ rounds-by-difficulty:
         alien: 4
     - at: 20
       zombies:
-        alien: 3
+        alien: 2
     - at: 30
       zombies:
-        alien: 3
+        alien: 4
+    note: 'PR P7: exact mod ticks and per-class counts (H); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 3
     total: 14
     waves:
     - at: 10
       zombies:
-        alien: 4
+        alien: 3
     - at: 17
       zombies:
-        alien: 4
+        alien: 3
     - at: 24
       zombies:
-        alien: 3
+        alien: 4
     - at: 31
       zombies:
         alien: 3
+        space_grunt: 1
+    note: 'PR P7: exact mod ticks and per-class counts (H); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 4
     total: 15
     waves:
     - at: 10
       zombies:
-        alien: 4
+        alien: 3
+        space_grunt: 1
     - at: 17
       zombies:
-        alien: 4
+        alien: 2
     - at: 24
       zombies:
         alien: 4
     - at: 31
       zombies:
         alien: 3
+        space_grunt: 2
+    note: 'PR P7: exact mod ticks and per-class counts (H); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 5
     total: 16
     waves:
     - at: 10
       zombies:
-        alien: 6
+        alien: 2
+        space_grunt: 2
     - at: 20
       zombies:
-        alien: 5
+        alien: 3
+        space_grunt: 2
     - at: 30
       zombies:
-        alien: 5
+        alien: 4
+        space_grunt: 3
+    note: 'PR P7: exact mod ticks and per-class counts (H); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 6
     total: 16
     waves:
     - at: 10
       zombies:
-        alien: 6
+        alien: 3
+        space_grunt: 2
     - at: 20
       zombies:
         alien: 5
     - at: 30
       zombies:
-        alien: 5
+        alien: 6
+    note: 'PR P7: exact mod ticks and per-class counts (H); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 7
     total: 21
     waves:
     - at: 10
       zombies:
-        alien: 7
+        alien: 6
+        space_grunt: 3
     - at: 20
       zombies:
-        alien: 7
+        alien: 5
     - at: 30
       zombies:
         alien: 7
+    note: 'PR P7: exact mod ticks and per-class counts (H); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 8
     total: 23
     waves:
     - at: 10
       zombies:
-        alien: 8
+        alien: 4
+        space_grunt: 3
     - at: 25
       zombies:
-        alien: 8
+        alien: 10
     - at: 40
       zombies:
-        alien: 7
+        alien: 6
+    note: 'PR P7: exact mod ticks and per-class counts (H); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 9
     total: 24
     waves:
     - at: 10
       zombies:
-        alien: 8
+        alien: 7
+        space_grunt: 4
     - at: 25
       zombies:
-        alien: 8
+        alien: 6
     - at: 35
       zombies:
-        alien: 8
+        alien: 7
+    note: 'PR P7: exact mod ticks and per-class counts (H); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 10
     total: 17
     waves:
     - at: 10
       zombies:
-        alien: 6
+        alien: 7
+        space_grunt: 4
     - at: 25
       zombies:
         alien: 5
-    - at: 50
+    - at: 45
       zombies:
-        alien: 5
         guardian_zombie: 1
+    note: 'PR P7: exact mod ticks and per-class counts (H); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 11
     total: 30
     waves:
     - at: 10
       zombies:
-        alien: 10
+        alien: 7
+        space_grunt: 6
     - at: 25
       zombies:
-        alien: 10
+        alien: 7
+        space_grunt: 1
     - at: 40
       zombies:
-        alien: 10
+        alien: 8
+        space_grunt: 1
+    note: 'PR P7: exact mod ticks and per-class counts (H); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 12
     total: 35
     waves:
     - at: 10
       zombies:
-        alien: 12
+        alien: 10
+        space_grunt: 6
     - at: 25
       zombies:
-        alien: 12
+        alien: 8
+        space_grunt: 2
     - at: 37
       zombies:
-        alien: 11
+        alien: 8
+        space_grunt: 1
+    note: 'PR P7: exact mod ticks and per-class counts (H); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 13
     total: 31
     waves:
     - at: 10
       zombies:
-        alien: 11
+        alien: 10
     - at: 22
       zombies:
-        alien: 10
+        alien: 13
     - at: 34
       zombies:
-        alien: 10
+        alien: 8
+    note: 'PR P7: exact mod ticks and per-class counts (H); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 14
     total: 34
     waves:
@@ -2535,6 +2611,7 @@ rounds-by-difficulty:
     - at: 37
       zombies:
         alien: 11
+    note: 'PR P7: exact mod ticks and per-class counts (H); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 15
     total: 45
     waves:
@@ -2547,187 +2624,202 @@ rounds-by-difficulty:
     - at: 40
       zombies:
         alien: 15
+    note: 'PR P7: exact mod ticks and per-class counts (H); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 16
     total: 45
     waves:
     - at: 10
       zombies:
-        alien: 15
+        alien: 13
     - at: 22
       zombies:
-        alien: 15
+        alien: 19
     - at: 37
       zombies:
-        alien: 15
+        alien: 13
+    note: 'PR P7: exact mod ticks and per-class counts (H); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 17
     total: 48
     waves:
     - at: 10
       zombies:
-        alien: 16
+        alien: 14
     - at: 22
       zombies:
         alien: 16
     - at: 42
       zombies:
-        alien: 16
+        alien: 18
+    note: 'PR P7: exact mod ticks and per-class counts (H); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 18
     total: 46
     waves:
     - at: 10
       zombies:
-        alien: 16
+        alien: 15
     - at: 25
       zombies:
         alien: 15
     - at: 45
       zombies:
-        alien: 15
+        alien: 16
+    note: 'PR P7: exact mod ticks and per-class counts (H); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 19
     total: 61
     waves:
     - at: 10
       zombies:
-        alien: 21
+        alien: 17
     - at: 25
       zombies:
-        alien: 20
+        alien: 24
     - at: 45
       zombies:
         alien: 20
+    note: 'PR P7: exact mod ticks and per-class counts (H); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 20
     total: 43
     waves:
     - at: 10
       zombies:
-        alien: 14
+        alien: 18
     - at: 25
       zombies:
-        alien: 14
+        alien: 24
     - at: 40
       zombies:
-        alien: 14
         pig_zombie: 1
+    note: 'PR P7: exact mod ticks and per-class counts (H); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 21
     total: 70
     waves:
     - at: 10
       zombies:
-        alien: 14
-    - at: 25
+        alien: 9
+    - at: 20
       zombies:
-        alien: 14
-    - at: 40
+        alien: 12
+    - at: 35
       zombies:
-        alien: 14
-    - at: 60
+        alien: 15
+    - at: 55
       zombies:
-        alien: 14
-    - at: 80
+        alien: 15
+    - at: 75
       zombies:
-        alien: 14
+        alien: 19
+    note: 'PR P7: exact mod ticks and per-class counts (H); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 22
     total: 78
     waves:
     - at: 10
       zombies:
-        alien: 26
+        alien: 15
     - at: 25
       zombies:
-        alien: 26
+        alien: 29
     - at: 40
       zombies:
-        alien: 26
+        alien: 34
+    note: 'PR P7: exact mod ticks and per-class counts (H); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 23
     total: 72
     waves:
     - at: 10
       zombies:
-        alien: 24
+        alien: 15
     - at: 30
       zombies:
-        alien: 24
+        alien: 27
     - at: 50
       zombies:
-        alien: 24
+        alien: 30
+    note: 'PR P7: exact mod ticks and per-class counts (H); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 24
     total: 78
     waves:
     - at: 10
       zombies:
-        alien: 26
+        alien: 22
     - at: 30
       zombies:
-        alien: 26
+        alien: 29
     - at: 50
       zombies:
-        alien: 26
+        alien: 27
+    note: 'PR P7: exact mod ticks and per-class counts (H); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 25
     total: 83
     waves:
     - at: 10
       zombies:
-        alien: 28
+        alien: 27
     - at: 25
       zombies:
-        alien: 28
+        alien: 27
     - at: 45
       zombies:
-        alien: 27
+        alien: 29
+    note: 'PR P7: exact mod ticks and per-class counts (H); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 26
     total: 84
     waves:
     - at: 10
       zombies:
-        alien: 28
+        alien: 32
     - at: 30
       zombies:
-        alien: 28
+        alien: 26
     - at: 50
       zombies:
-        alien: 28
+        alien: 26
+    note: 'PR P7: exact mod ticks and per-class counts (H); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 27
     total: 92
     waves:
     - at: 10
       zombies:
-        alien: 31
+        alien: 22
     - at: 25
       zombies:
-        alien: 31
+        alien: 26
     - at: 45
       zombies:
-        alien: 30
+        alien: 44
+    note: 'PR P7: exact mod ticks and per-class counts (H); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 28
     total: 95
     waves:
     - at: 10
       zombies:
-        alien: 32
+        alien: 21
     - at: 30
       zombies:
-        alien: 32
+        alien: 18
     - at: 50
       zombies:
-        alien: 31
+        alien: 56
+    note: 'PR P7: exact mod ticks and per-class counts (H); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 29
     total: 108
     waves:
     - at: 10
       zombies:
-        alien: 36
+        alien: 24
     - at: 30
       zombies:
-        alien: 36
+        alien: 32
     - at: 55
       zombies:
-        alien: 36
+        alien: 52
+    note: 'PR P7: exact mod ticks and per-class counts (H); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 30
     total: 1
     waves:
     - at: 10
       zombies:
         iron_golem: 1
+    note: 'PR P7: exact mod ticks and per-class counts (H); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   rip:
   - round: 1
     total: 9
@@ -2738,6 +2830,7 @@ rounds-by-difficulty:
     - at: 20
       zombies:
         alien: 4
+    note: 'PR P7: exact mod ticks and per-class counts (R); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 2
     total: 10
     waves:
@@ -2746,161 +2839,190 @@ rounds-by-difficulty:
         alien: 4
     - at: 20
       zombies:
-        alien: 3
+        alien: 2
     - at: 30
       zombies:
-        alien: 3
+        alien: 4
+    note: 'PR P7: exact mod ticks and per-class counts (R); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 3
     total: 14
     waves:
     - at: 10
       zombies:
-        alien: 4
+        alien: 3
     - at: 17
       zombies:
-        alien: 4
+        alien: 3
     - at: 24
       zombies:
-        alien: 3
+        alien: 4
     - at: 31
       zombies:
         alien: 3
+        space_grunt: 1
+    note: 'PR P7: exact mod ticks and per-class counts (R); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 4
     total: 16
     waves:
     - at: 10
       zombies:
-        alien: 4
+        alien: 3
+        space_grunt: 1
     - at: 17
       zombies:
-        alien: 4
+        alien: 2
     - at: 24
       zombies:
-        alien: 4
+        alien: 5
     - at: 31
       zombies:
-        alien: 4
+        alien: 3
+        space_grunt: 2
+    note: 'PR P7: exact mod ticks and per-class counts (R); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 5
     total: 19
     waves:
     - at: 10
       zombies:
-        alien: 7
+        alien: 2
+        space_grunt: 2
     - at: 20
       zombies:
-        alien: 6
+        alien: 4
+        space_grunt: 2
     - at: 30
       zombies:
-        alien: 6
+        alien: 5
+        space_grunt: 4
+    note: 'PR P7: exact mod ticks and per-class counts (R); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 6
     total: 19
     waves:
     - at: 10
       zombies:
-        alien: 7
+        alien: 3
+        space_grunt: 2
     - at: 20
       zombies:
         alien: 6
     - at: 30
       zombies:
-        alien: 6
+        alien: 8
+    note: 'PR P7: exact mod ticks and per-class counts (R); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 7
     total: 26
     waves:
     - at: 10
       zombies:
-        alien: 9
+        alien: 8
+        space_grunt: 4
     - at: 20
       zombies:
-        alien: 9
+        alien: 6
     - at: 30
       zombies:
         alien: 8
+    note: 'PR P7: exact mod ticks and per-class counts (R); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 8
     total: 27
     waves:
     - at: 10
       zombies:
-        alien: 9
+        alien: 4
+        space_grunt: 4
     - at: 25
       zombies:
-        alien: 9
+        alien: 12
     - at: 40
       zombies:
-        alien: 9
+        alien: 7
+    note: 'PR P7: exact mod ticks and per-class counts (R); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 9
     total: 29
     waves:
     - at: 10
       zombies:
-        alien: 10
+        alien: 8
+        space_grunt: 5
     - at: 25
       zombies:
-        alien: 10
+        alien: 8
     - at: 35
       zombies:
-        alien: 9
+        alien: 8
+    note: 'PR P7: exact mod ticks and per-class counts (R); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 10
     total: 19
     waves:
     - at: 10
       zombies:
-        alien: 6
+        alien: 8
+        space_grunt: 5
     - at: 25
       zombies:
-        alien: 6
-    - at: 50
+        alien: 5
+    - at: 45
       zombies:
-        alien: 6
         guardian_zombie: 1
+    note: 'PR P7: exact mod ticks and per-class counts (R); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 11
     total: 35
     waves:
     - at: 10
       zombies:
-        alien: 12
+        alien: 8
+        space_grunt: 7
     - at: 25
       zombies:
-        alien: 12
+        alien: 8
+        space_grunt: 1
     - at: 40
       zombies:
-        alien: 11
+        alien: 10
+        space_grunt: 1
+    note: 'PR P7: exact mod ticks and per-class counts (R); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 12
     total: 41
     waves:
     - at: 10
       zombies:
-        alien: 14
+        alien: 11
+        space_grunt: 7
     - at: 25
       zombies:
-        alien: 14
+        alien: 10
+        space_grunt: 2
     - at: 37
       zombies:
-        alien: 13
+        alien: 10
+        space_grunt: 1
+    note: 'PR P7: exact mod ticks and per-class counts (R); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 13
     total: 38
     waves:
     - at: 10
       zombies:
-        alien: 13
+        alien: 12
     - at: 22
       zombies:
-        alien: 13
+        alien: 16
     - at: 34
       zombies:
-        alien: 12
+        alien: 10
+    note: 'PR P7: exact mod ticks and per-class counts (R); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 14
     total: 42
     waves:
     - at: 10
       zombies:
-        alien: 14
+        alien: 15
     - at: 25
       zombies:
         alien: 14
     - at: 37
       zombies:
-        alien: 14
+        alien: 13
+    note: 'PR P7: exact mod ticks and per-class counts (R); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 15
     total: 54
     waves:
@@ -2913,185 +3035,199 @@ rounds-by-difficulty:
     - at: 40
       zombies:
         alien: 18
+    note: 'PR P7: exact mod ticks and per-class counts (R); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 16
     total: 53
     waves:
     - at: 10
       zombies:
-        alien: 18
+        alien: 16
     - at: 22
       zombies:
-        alien: 18
+        alien: 22
     - at: 37
       zombies:
-        alien: 17
+        alien: 15
+    note: 'PR P7: exact mod ticks and per-class counts (R); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 17
     total: 56
     waves:
     - at: 10
       zombies:
-        alien: 19
+        alien: 16
     - at: 22
       zombies:
-        alien: 19
+        alien: 20
     - at: 42
       zombies:
-        alien: 18
+        alien: 20
+    note: 'PR P7: exact mod ticks and per-class counts (R); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 18
     total: 55
     waves:
     - at: 10
       zombies:
-        alien: 19
+        alien: 18
     - at: 25
       zombies:
         alien: 18
     - at: 45
       zombies:
-        alien: 18
+        alien: 19
+    note: 'PR P7: exact mod ticks and per-class counts (R); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 19
     total: 71
     waves:
     - at: 10
       zombies:
-        alien: 24
+        alien: 20
     - at: 25
       zombies:
-        alien: 24
+        alien: 28
     - at: 45
       zombies:
         alien: 23
+    note: 'PR P7: exact mod ticks and per-class counts (R); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 20
     total: 50
     waves:
     - at: 10
       zombies:
-        alien: 17
+        alien: 21
     - at: 25
       zombies:
-        alien: 16
+        alien: 28
     - at: 40
       zombies:
-        alien: 16
         pig_zombie: 1
+    note: 'PR P7: exact mod ticks and per-class counts (R); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 21
     total: 84
     waves:
     - at: 10
       zombies:
-        alien: 17
-    - at: 25
+        alien: 11
+    - at: 20
       zombies:
-        alien: 17
-    - at: 40
+        alien: 14
+    - at: 35
       zombies:
-        alien: 17
-    - at: 60
+        alien: 18
+    - at: 55
       zombies:
-        alien: 17
-    - at: 80
+        alien: 18
+    - at: 75
       zombies:
-        alien: 16
+        alien: 23
+    note: 'PR P7: exact mod ticks and per-class counts (R); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 22
     total: 92
     waves:
     - at: 10
       zombies:
-        alien: 31
+        alien: 17
     - at: 25
       zombies:
-        alien: 31
+        alien: 35
     - at: 40
       zombies:
-        alien: 30
+        alien: 40
+    note: 'PR P7: exact mod ticks and per-class counts (R); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 23
-    total: 85
+    total: 87
+    waves:
+    - at: 10
+      zombies:
+        alien: 17
+    - at: 30
+      zombies:
+        alien: 32
+    - at: 50
+      zombies:
+        alien: 38
+    note: 'PR P7: exact mod ticks and per-class counts (R); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
+  - round: 24
+    total: 93
+    waves:
+    - at: 10
+      zombies:
+        alien: 26
+    - at: 30
+      zombies:
+        alien: 35
+    - at: 50
+      zombies:
+        alien: 32
+    note: 'PR P7: exact mod ticks and per-class counts (R); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
+  - round: 25
+    total: 98
+    waves:
+    - at: 10
+      zombies:
+        alien: 32
+    - at: 25
+      zombies:
+        alien: 32
+    - at: 45
+      zombies:
+        alien: 34
+    note: 'PR P7: exact mod ticks and per-class counts (R); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
+  - round: 26
+    total: 101
+    waves:
+    - at: 10
+      zombies:
+        alien: 39
+    - at: 30
+      zombies:
+        alien: 31
+    - at: 50
+      zombies:
+        alien: 31
+    note: 'PR P7: exact mod ticks and per-class counts (R); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
+  - round: 27
+    total: 106
+    waves:
+    - at: 10
+      zombies:
+        alien: 25
+    - at: 25
+      zombies:
+        alien: 30
+    - at: 45
+      zombies:
+        alien: 51
+    note: 'PR P7: exact mod ticks and per-class counts (R); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
+  - round: 28
+    total: 111
+    waves:
+    - at: 10
+      zombies:
+        alien: 25
+    - at: 30
+      zombies:
+        alien: 20
+    - at: 50
+      zombies:
+        alien: 66
+    note: 'PR P7: exact mod ticks and per-class counts (R); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
+  - round: 29
+    total: 128
     waves:
     - at: 10
       zombies:
         alien: 29
     - at: 30
       zombies:
-        alien: 28
-    - at: 50
-      zombies:
-        alien: 28
-  - round: 24
-    total: 93
-    waves:
-    - at: 10
-      zombies:
-        alien: 31
-    - at: 30
-      zombies:
-        alien: 31
-    - at: 50
-      zombies:
-        alien: 31
-  - round: 25
-    total: 98
-    waves:
-    - at: 10
-      zombies:
-        alien: 33
-    - at: 25
-      zombies:
-        alien: 33
-    - at: 45
-      zombies:
-        alien: 32
-  - round: 26
-    total: 101
-    waves:
-    - at: 10
-      zombies:
-        alien: 34
-    - at: 30
-      zombies:
-        alien: 34
-    - at: 50
-      zombies:
-        alien: 33
-  - round: 27
-    total: 106
-    waves:
-    - at: 10
-      zombies:
-        alien: 36
-    - at: 25
-      zombies:
-        alien: 35
-    - at: 45
-      zombies:
-        alien: 35
-  - round: 28
-    total: 111
-    waves:
-    - at: 10
-      zombies:
-        alien: 37
-    - at: 30
-      zombies:
-        alien: 37
-    - at: 50
-      zombies:
-        alien: 37
-  - round: 29
-    total: 128
-    waves:
-    - at: 10
-      zombies:
-        alien: 43
-    - at: 30
-      zombies:
-        alien: 43
+        alien: 38
     - at: 55
       zombies:
-        alien: 42
+        alien: 61
+    note: 'PR P7: exact mod ticks and per-class counts (R); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
   - round: 30
     total: 2
     waves:
     - at: 10
       zombies:
-        alien: 1
-        iron_golem: 1
+        iron_golem: 2
+    note: 'PR P7: exact mod ticks and per-class counts (R); WINDOW+CELL->alien, POLICE->space_grunt (slots placeholder)'
