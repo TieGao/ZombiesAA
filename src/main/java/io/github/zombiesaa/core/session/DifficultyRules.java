@@ -1,23 +1,32 @@
 package io.github.zombiesaa.core.session;
 
 /**
- * Pure difficulty tuning from the 2026-12-23 combined feedback.
+ * Pure difficulty tuning from the 2026-12-23 combined feedback, with the
+ * 2026-12-24 regeneration correction.
  *
- * <p>EZ gives Resistance I (20% damage reduction, amplifier 0) and an
- * out-of-combat Regeneration III that drops only to Regeneration II on damage.
- * Normal and RIP drop to Regeneration I on damage. Normal and RIP share the
- * same permanent buffs; RIP adds the encounter mechanics implemented by the
- * monster runtime (pig-zombie half-health anger, Eye Hunter mobile 1.9+ bow
- * movement, the charged-creeper high-damage centre and The Old One's diamond
- * axe roll).</p>
+ * <p><b>Regeneration is identical in EZ, Normal and RIP</b> (2026-12-24 user
+ * report: "EZ 模式生命恢复全程为 2，不符合被打后从 3 降级的全模式统一规则"):
+ * out of combat (3 s without real damage and not burning/poisoned/withered)
+ * every mode carries Regeneration III (amplifier 2); real damage drops the
+ * effect to Regeneration I (amplifier 0) immediately and restarts the 3 s
+ * timer. EZ <b>no longer</b> has a Regeneration II in-combat floor: the
+ * 2026-12-23 <code>EZ_COMBAT_REGEN_AMPLIFIER = 1</code> special case made EZ
+ * players sit on II for the whole time they were being hit (and prevented the
+ * user-visible "drop from III to I" change on damage).</p>
+ *
+ * <p>EZ still keeps its own difficulty bonus: permanent Resistance I (20%
+ * damage reduction, amplifier 0). Normal and RIP share the same permanent
+ * buffs; RIP adds the encounter mechanics implemented by the monster runtime
+ * (pig-zombie half-health anger, Eye Hunter mobile 1.9+ bow movement, the
+ * charged-creeper high-damage centre and The Old One's diamond axe roll).</p>
  */
 public final class DifficultyRules {
-    /** Regeneration III (amplifier 2) after the out-of-combat delay. */
+    /** Regeneration III (amplifier 2) after the out-of-combat delay (all modes). */
     public static final int OUT_OF_COMBAT_REGEN_AMPLIFIER = 2;
-    /** EZ's in-combat floor: Regeneration II (amplifier 1). */
-    public static final int EZ_COMBAT_REGEN_AMPLIFIER = 1;
-    /** Normal/RIP in-combat floor: Regeneration I (amplifier 0). */
-    public static final int STANDARD_COMBAT_REGEN_AMPLIFIER = 0;
+    /** In-combat floor for every mode: Regeneration I (amplifier 0). */
+    public static final int COMBAT_REGEN_AMPLIFIER = 0;
+    /** No real damage for this long upgrades regeneration to III (all modes). */
+    public static final long OUT_OF_COMBAT_MILLIS = 3_000L;
     /** Resistance I = amplifier 0 = 20% damage reduction (EZ only). */
     public static final int EZ_RESISTANCE_AMPLIFIER = 0;
     /** RIP The Old One diamond-axe chance: 6.66%. */
@@ -26,15 +35,42 @@ public final class DifficultyRules {
     private DifficultyRules() {
     }
 
-    /** Regeneration amplifier after taking real damage. */
+    /**
+     * Regeneration amplifier after taking real damage. All three difficulties
+     * use Regeneration I (amp 0): EZ's former Regeneration II floor was the
+     * 2026-12-24 "EZ 全程为 2" defect and is intentionally gone.
+     */
     public static int regenerationAmplifierAfterDamage(final GameDifficulty difficulty) {
-        return difficulty == GameDifficulty.EZ
-                ? EZ_COMBAT_REGEN_AMPLIFIER : STANDARD_COMBAT_REGEN_AMPLIFIER;
+        return COMBAT_REGEN_AMPLIFIER;
     }
 
-    /** Regeneration amplifier once enough time passed without damage. */
+    /** Regeneration amplifier once enough time passed without damage (all modes). */
     public static int regenerationAmplifierOutOfCombat() {
         return OUT_OF_COMBAT_REGEN_AMPLIFIER;
+    }
+
+    /**
+     * The single regeneration tier rule shared by EZ, Normal and RIP:
+     * Regeneration III out of combat, Regeneration I otherwise (within 3 s of
+     * real damage, or while burning/poisoned/withered). Amplifier II (1) is
+     * never a desired state in any difficulty.
+     */
+    public static int regenerationAmplifier(final GameDifficulty difficulty, final boolean outOfCombat) {
+        return outOfCombat
+                ? OUT_OF_COMBAT_REGEN_AMPLIFIER
+                : COMBAT_REGEN_AMPLIFIER;
+    }
+
+    /**
+     * Out-of-combat predicate shared by every difficulty: at least
+     * {@link #OUT_OF_COMBAT_MILLIS} since the last real damage and not
+     * burning, poisoned or withered. Pure JDK logic so the 3 000 ms boundary
+     * is covered by the regeneration scenario self-test.
+     */
+    public static boolean regenerationOutOfCombat(final long now, final long lastDamageAt,
+                                                  final boolean burning, final boolean poisoned,
+                                                  final boolean withered) {
+        return now - lastDamageAt >= OUT_OF_COMBAT_MILLIS && !burning && !poisoned && !withered;
     }
 
     /**

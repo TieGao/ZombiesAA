@@ -29,18 +29,23 @@ import java.util.UUID;
  *
  * <ul>
  *   <li>Every in-game player permanently carries <b>Mining Fatigue V</b>
- *       (the original server's passive effect) plus the session difficulty's
- *       Regeneration floor. Normal/RIP use <b>Regeneration I</b> in combat;
- *       EZ uses <b>Regeneration II</b> in combat and also grants permanent
- *       <b>Resistance I</b> (20% damage reduction, 2026-12-23 combined
- *       feedback). EZ's <b>Regeneration III</b> out-of-combat tier matches the
- *       other modes.</li>
+ *       (the original server's passive effect). EZ additionally grants
+ *       permanent <b>Resistance I</b> (20% damage reduction, 2026-12-23
+ *       combined feedback).</li>
+ *   <li><b>One regeneration rule for every mode (2026-12-24 correction):</b>
+ *       EZ, Normal and RIP all use <b>Regeneration III</b> out of combat and
+ *       <b>Regeneration I</b> after real damage. The 2026-12-23 EZ-only
+ *       "Regeneration II in combat" bonus was removed: the user reported that
+ *       EZ stayed on II the whole game instead of dropping from III
+ *       ("EZ 模式生命恢复全程为 2，不符合被打后从 3 降级的全模式统一规则").
+ *       No difficulty ever asks for amplifier 1; see
+ *       {@link DifficultyRules#regenerationAmplifier}.</li>
  *   <li>Out-of-combat rule: after the player takes no damage for <b>3 s</b>
  *       (and is not burning/poisoned/withered), the Regeneration effect is
  *       upgraded to <b>Regeneration III</b> (amplifier 2) for fast natural
-     *       healing; the next damage reverts it to that mode's combat floor
-     *       (Normal/RIP I, EZ II) and restarts the 3 s timer. This replaces the
-     *       old "1 HP every 4 s" manual heal.</li>
+ *       healing; the next damage reverts it to <b>Regeneration I</b>
+ *       (amplifier 0) and restarts the 3 s timer. This replaces the old
+ *       "1 HP every 4 s" manual heal.</li>
  *   <li>Damage downgrades <b>immediately</b> in the damage event itself, not on
  *       the next 1 s sweep (user report 2026-12-19: "生命恢复有bug，被打一下不会
  *       立马降级成生命恢复1"). Downgrading also needs an explicit
@@ -57,8 +62,6 @@ import java.util.UUID;
 public final class HealthRegenManager implements Listener {
     /** Mining Fatigue V (amplifier 4). */
     private static final int MINING_FATIGUE_AMPLIFIER = 4;
-    /** No damage for this long (and no fire/poison/wither) upgrades the regen level. */
-    private static final long OUT_OF_COMBAT_MILLIS = 3_000L;
     /** The effect/timer sweep runs once per second. */
     private static final long TICK_PERIOD_TICKS = 20L;
 
@@ -145,11 +148,8 @@ public final class HealthRegenManager implements Listener {
                     player.getFireTicks() > 0,
                     player.hasPotionEffect(PotionEffectType.POISON),
                     player.hasPotionEffect(PotionEffectType.WITHER));
-            final int combatAmplifier = DifficultyRules.regenerationAmplifierAfterDamage(
-                    session.getDifficulty());
             setInfiniteEffect(player, PotionEffectType.REGENERATION,
-                    outOfCombat ? DifficultyRules.regenerationAmplifierOutOfCombat()
-                            : combatAmplifier);
+                    DifficultyRules.regenerationAmplifier(session.getDifficulty(), outOfCombat));
             setInfiniteEffect(player, PotionEffectType.MINING_FATIGUE, MINING_FATIGUE_AMPLIFIER);
             final int resistanceAmplifier = DifficultyRules.permanentResistanceAmplifier(
                     session.getDifficulty());
@@ -165,13 +165,15 @@ public final class HealthRegenManager implements Listener {
     }
 
     /**
-     * Out-of-combat predicate: at least {@link #OUT_OF_COMBAT_MILLIS} since the
-     * last real hit and no fire / poison / wither. Pure JDK logic (no Bukkit
-     * types) so the 3 000 ms boundary is easy to review and self-test.
+     * Out-of-combat predicate: at least
+     * {@link DifficultyRules#OUT_OF_COMBAT_MILLIS} since the last real hit and
+     * no fire / poison / wither. The pure rule lives in
+     * {@link DifficultyRules#regenerationOutOfCombat} so the 3 000 ms boundary
+     * is covered by the pure regeneration scenario self-test.
      */
     static boolean isOutOfCombat(final long now, final long lastDamageAt,
                                  final boolean burning, final boolean poisoned, final boolean withered) {
-        return now - lastDamageAt >= OUT_OF_COMBAT_MILLIS && !burning && !poisoned && !withered;
+        return DifficultyRules.regenerationOutOfCombat(now, lastDamageAt, burning, poisoned, withered);
     }
 
     /**
@@ -230,14 +232,15 @@ public final class HealthRegenManager implements Listener {
         if (player.isDead() || player.getGameMode() != GameMode.ADVENTURE) {
             return;
         }
-        // Immediate downgrade (the 3 s timer is restarted above). Normal/RIP
-        // drop to Regeneration I, EZ to Regeneration II (Resistance I stays).
+        // Immediate downgrade from III to Regeneration I in every mode (the
+        // 3 s timer is restarted above; EZ's Resistance I stays). No mode
+        // uses Regeneration II any more.
         // The replace must remove the stronger infinite effect first; see
         // setInfiniteEffect for why a plain addPotionEffect would be ignored.
         final GameSession session = gameManager.currentSession();
         if (session != null) {
             setInfiniteEffect(player, PotionEffectType.REGENERATION,
-                    DifficultyRules.regenerationAmplifierAfterDamage(session.getDifficulty()));
+                    DifficultyRules.regenerationAmplifier(session.getDifficulty(), false));
         }
     }
 
