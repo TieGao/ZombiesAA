@@ -1,0 +1,3097 @@
+# Prison - P7 bundled map config (R7-04 static-import skeleton).
+# Static geometry: out/pr_scan_summary.json (Zombies Prison2 26.2 WorldTools
+#   capture) + docs/三图_地图探索_Prison.md. All coords remain confirmed:false
+#   pending a real-client walk-through; special PR systems are NOT implemented.
+# Areas/start area: 24 approximate rooms; start-areas=[cell_blocks] (its box is
+#   extended to include the recommended player spawn 75.5,71,0.5).
+# Doors: 8 of 10 candidates active; windows: 52 candidates;
+#   spawn-points: 58 of 62 config window spawns linked;
+#   components: 9 of 32 candidates executable.
+# Skipped doors: Basement Corridor (missing trigger or blocker bbox); Yard (missing trigger or blocker bbox).
+# Skipped spawns (room has no detected panel): CELL_BLOCKS [54.5, 72.0, 10.5]; CELL_BLOCKS [54.5, 72.0, -9.5]; CELL_BLOCKS [96.5, 79.0, -8.5]; CELL_BLOCKS [96.5, 79.0, 9.5].
+# Skipped components: 23 candidates - see verify report
+#   for the full list; examples: Sniper shop, Flame Bullets, teleporter,
+#   buildable_info, iron_door_group, leaderboards/practice props.
+# Rounds: 30 x EZ/NORMAL/RIP from 02_数值表/全地图刷怪机制.json (B tier): totals,
+#   wave counts, delays and Boss names are sourced. PR has no per-type list, so
+#   every normal mob is a placeholder ALIEN; bosses map to existing kinds
+#   (AngryPrisonerZombie->guardian_zombie, CorruptedPigman->pig_zombie,
+#   Warden->iron_golem). This is a loadable skeleton, not playable PR content.
+# Lucky pool: AA default pool placeholder until PR loot is implemented.
+id: prison
+kind: prison
+display-name: Prison
+world: ZombiesPrison
+max-players: 4
+spawn:
+  x: 75.5
+  y: 71.0
+  z: 0.5
+  yaw: 180.0
+  pitch: 0.0
+  confirmed: false
+  note: Cells 房间中心候选：y=70 polished_andesite 地板；脚/头空气；来自 windowdata bbox 中心，未客户端实测。
+areas:
+- id: the_deep
+  name: THE_DEEP
+  min-x: 75
+  max-x: 103
+  min-z: -29
+  max-z: 13
+  name-zh: 深渊
+- id: secret
+  name: SECRET
+  min-x: 89
+  max-x: 110
+  min-z: -40
+  max-z: -27
+  name-zh: 密室
+- id: boiler_room
+  name: BOILER_ROOM
+  min-x: 47
+  max-x: 88
+  min-z: -29
+  max-z: 19
+  name-zh: 锅炉房
+- id: stockage
+  name: STOCKAGE
+  min-x: 107
+  max-x: 127
+  min-z: -29
+  max-z: -6
+  name-zh: 仓库
+- id: basement_corridors
+  name: BASEMENT_CORRIDORS
+  min-x: 90
+  max-x: 122
+  min-z: 8
+  max-z: 22
+  name-zh: 地下走廊
+- id: fuse_room
+  name: FUSE_ROOM
+  min-x: 123
+  max-x: 129
+  min-z: 4
+  max-z: 10
+  name-zh: 保险丝房
+- id: basketball_yard
+  name: BASKETBALL_YARD
+  min-x: 128
+  max-x: 134
+  min-z: 80
+  max-z: 86
+  name-zh: 篮球场
+- id: visitors_room
+  name: VISITORS_ROOM
+  min-x: 124
+  max-x: 143
+  min-z: -29
+  max-z: 13
+  name-zh: 探视室
+- id: cell_blocks
+  name: CELL_BLOCKS
+  min-x: 48
+  max-x: 103
+  min-z: -16
+  max-z: 17
+  name-zh: 牢房区
+- id: showers
+  name: SHOWERS
+  min-x: 12
+  max-x: 25
+  min-z: -12
+  max-z: 14
+  name-zh: 淋浴室
+- id: corridors
+  name: CORRIDORS
+  min-x: 88
+  max-x: 143
+  min-z: -31
+  max-z: 32
+  name-zh: 走廊
+- id: kitchen
+  name: KITCHEN
+  min-x: 124
+  max-x: 142
+  min-z: 10
+  max-z: 29
+  name-zh: 厨房
+- id: cafeteria
+  name: CAFETERIA
+  min-x: 88
+  max-x: 131
+  min-z: 6
+  max-z: 43
+  name-zh: 餐厅
+- id: isolation
+  name: ISOLATION
+  min-x: 8
+  max-x: 44
+  min-z: 37
+  max-z: 52
+  name-zh: 隔离室
+- id: yard
+  name: YARD
+  min-x: 47
+  max-x: 101
+  min-z: 33
+  max-z: 67
+  name-zh: 放风场
+- id: alleyway
+  name: ALLEYWAY
+  min-x: 44
+  max-x: 80
+  min-z: 52
+  max-z: 73
+  name-zh: 小巷
+- id: the_courts
+  name: THE_COURTS
+  min-x: 99
+  max-x: 149
+  min-z: 34
+  max-z: 85
+  name-zh: 球场
+- id: offices
+  name: OFFICES
+  min-x: 29
+  max-x: 83
+  min-z: 74
+  max-z: 102
+  name-zh: 办公室
+- id: guards_gunroom
+  name: GUARDS_GUNROOM
+  min-x: 8
+  max-x: 39
+  min-z: -4
+  max-z: 44
+  name-zh: 警卫枪械室
+- id: guards_quarters
+  name: GUARDS_QUARTERS
+  min-x: 22
+  max-x: 48
+  min-z: 11
+  max-z: 48
+  name-zh: 警卫宿舍
+- id: library
+  name: LIBRARY
+  min-x: 125
+  max-x: 139
+  min-z: -30
+  max-z: 11
+  name-zh: 图书馆
+- id: monitor_room
+  name: MONITOR_ROOM
+  min-x: 92
+  max-x: 107
+  min-z: -5
+  max-z: 19
+  name-zh: 监控室
+- id: medical_bay
+  name: MEDICAL_BAY
+  min-x: 105
+  max-x: 131
+  min-z: 9
+  max-z: 33
+  name-zh: 医务室
+- id: head_managers_office
+  name: HEAD_MANAGERS_OFFICE
+  min-x: 33
+  max-x: 96
+  min-z: 78
+  max-z: 95
+  name-zh: 经理办公室
+start-areas:
+- cell_blocks
+windows:
+- id: win_w01
+  area: the_deep
+  trigger:
+    x: 84
+    y: 62
+    z: 4
+  blocks:
+  - - 83
+    - 62
+    - 4
+  - - 83
+    - 63
+    - 4
+  - - 84
+    - 62
+    - 4
+  - - 84
+    - 63
+    - 4
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W01 bbox=[83, 62, 4, 84, 63, 4] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w02
+  area: the_deep
+  trigger:
+    x: 92
+    y: 62
+    z: 4
+  blocks:
+  - - 92
+    - 62
+    - 4
+  - - 92
+    - 63
+    - 4
+  - - 93
+    - 62
+    - 4
+  - - 93
+    - 63
+    - 4
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W02 bbox=[92, 62, 4, 93, 63, 4] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w03
+  area: secret
+  trigger:
+    x: 97
+    y: 64
+    z: -30
+  blocks:
+  - - 97
+    - 64
+    - -31
+  - - 97
+    - 64
+    - -30
+  - - 97
+    - 65
+    - -31
+  - - 97
+    - 65
+    - -30
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W03 bbox=[97, 64, -31, 97, 65, -30] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w04
+  area: secret
+  trigger:
+    x: 101
+    y: 64
+    z: -30
+  blocks:
+  - - 101
+    - 64
+    - -31
+  - - 101
+    - 64
+    - -30
+  - - 101
+    - 65
+    - -31
+  - - 101
+    - 65
+    - -30
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W04 bbox=[101, 64, -31, 101, 65, -30] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w05
+  area: boiler_room
+  trigger:
+    x: 80
+    y: 64
+    z: -21
+  blocks:
+  - - 80
+    - 64
+    - -21
+  - - 80
+    - 65
+    - -21
+  - - 81
+    - 64
+    - -21
+  - - 81
+    - 65
+    - -21
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W05 bbox=[80, 64, -21, 81, 65, -21] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w06
+  area: boiler_room
+  trigger:
+    x: 54
+    y: 64
+    z: -4
+  blocks:
+  - - 54
+    - 64
+    - -4
+  - - 54
+    - 64
+    - -3
+  - - 54
+    - 65
+    - -4
+  - - 54
+    - 65
+    - -3
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W06 bbox=[54, 64, -4, 54, 65, -3] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w07
+  area: ''
+  trigger:
+    x: 115
+    y: 64
+    z: -1
+  blocks:
+  - - 114
+    - 64
+    - -1
+  - - 114
+    - 65
+    - -1
+  - - 115
+    - 64
+    - -1
+  - - 115
+    - 65
+    - -1
+  - - 116
+    - 64
+    - -1
+  - - 116
+    - 65
+    - -1
+  board-block: minecraft:spruce_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W07 bbox=[114, 64, -1, 116, 65, -1] confidence=C; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w08
+  area: guards_gunroom
+  trigger:
+    x: 34
+    y: 64
+    z: 4
+  blocks:
+  - - 34
+    - 64
+    - 4
+  - - 34
+    - 65
+    - 4
+  - - 35
+    - 64
+    - 4
+  - - 35
+    - 65
+    - 4
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W08 bbox=[34, 64, 4, 35, 65, 4] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w09
+  area: boiler_room
+  trigger:
+    x: 66
+    y: 64
+    z: 10
+  blocks:
+  - - 66
+    - 64
+    - 10
+  - - 66
+    - 65
+    - 10
+  - - 67
+    - 64
+    - 10
+  - - 67
+    - 65
+    - 10
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W09 bbox=[66, 64, 10, 67, 65, 10] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w10
+  area: ''
+  trigger:
+    x: 114
+    y: 65
+    z: -1
+  blocks:
+  - - 114
+    - 64
+    - -1
+  - - 114
+    - 65
+    - -1
+  - - 114
+    - 66
+    - -1
+  - - 115
+    - 64
+    - -1
+  - - 115
+    - 65
+    - -1
+  - - 115
+    - 66
+    - -1
+  board-block: minecraft:spruce_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W10 bbox=[114, 64, -1, 115, 66, -1] confidence=C; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w11
+  area: boiler_room
+  trigger:
+    x: 58
+    y: 66
+    z: -21
+  blocks:
+  - - 57
+    - 66
+    - -21
+  - - 57
+    - 67
+    - -21
+  - - 58
+    - 66
+    - -21
+  - - 58
+    - 67
+    - -21
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W11 bbox=[57, 66, -21, 58, 67, -21] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w12
+  area: ''
+  trigger:
+    x: 66
+    y: 66
+    z: -21
+  blocks:
+  - - 66
+    - 66
+    - -21
+  - - 66
+    - 67
+    - -21
+  - - 67
+    - 66
+    - -21
+  - - 67
+    - 67
+    - -21
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W12 bbox=[66, 66, -21, 67, 67, -21] confidence=C; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w13
+  area: stockage
+  trigger:
+    x: 110
+    y: 66
+    z: -21
+  blocks:
+  - - 110
+    - 66
+    - -21
+  - - 110
+    - 67
+    - -21
+  - - 111
+    - 66
+    - -21
+  - - 111
+    - 67
+    - -21
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W13 bbox=[110, 66, -21, 111, 67, -21] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w14
+  area: stockage
+  trigger:
+    x: 118
+    y: 66
+    z: -12
+  blocks:
+  - - 118
+    - 66
+    - -12
+  - - 118
+    - 66
+    - -11
+  - - 118
+    - 67
+    - -12
+  - - 118
+    - 67
+    - -11
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W14 bbox=[118, 66, -12, 118, 67, -11] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w15
+  area: basement_corridors
+  trigger:
+    x: 100
+    y: 66
+    z: 13
+  blocks:
+  - - 100
+    - 66
+    - 13
+  - - 100
+    - 67
+    - 13
+  - - 101
+    - 66
+    - 13
+  - - 101
+    - 67
+    - 13
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W15 bbox=[100, 66, 13, 101, 67, 13] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w16
+  area: basement_corridors
+  trigger:
+    x: 114
+    y: 66
+    z: 13
+  blocks:
+  - - 113
+    - 66
+    - 13
+  - - 113
+    - 67
+    - 13
+  - - 114
+    - 66
+    - 13
+  - - 114
+    - 67
+    - 13
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W16 bbox=[113, 66, 13, 114, 67, 13] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w17
+  area: visitors_room
+  trigger:
+    x: 128
+    y: 74
+    z: -21
+  blocks:
+  - - 127
+    - 73
+    - -21
+  - - 127
+    - 74
+    - -21
+  - - 128
+    - 73
+    - -21
+  - - 128
+    - 74
+    - -21
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W17 bbox=[127, 73, -21, 128, 74, -21] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w18
+  area: showers
+  trigger:
+    x: 20
+    y: 74
+    z: -4
+  blocks:
+  - - 20
+    - 73
+    - -5
+  - - 20
+    - 73
+    - -4
+  - - 20
+    - 74
+    - -5
+  - - 20
+    - 74
+    - -4
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W18 bbox=[20, 73, -5, 20, 74, -4] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w19
+  area: showers
+  trigger:
+    x: 20
+    y: 74
+    z: 8
+  blocks:
+  - - 20
+    - 73
+    - 8
+  - - 20
+    - 73
+    - 9
+  - - 20
+    - 74
+    - 8
+  - - 20
+    - 74
+    - 9
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W19 bbox=[20, 73, 8, 20, 74, 9] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w20
+  area: cafeteria
+  trigger:
+    x: 100
+    y: 74
+    z: 14
+  blocks:
+  - - 99
+    - 73
+    - 14
+  - - 99
+    - 74
+    - 14
+  - - 100
+    - 73
+    - 14
+  - - 100
+    - 74
+    - 14
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W20 bbox=[99, 73, 14, 100, 74, 14] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w21
+  area: kitchen
+  trigger:
+    x: 128
+    y: 74
+    z: 17
+  blocks:
+  - - 128
+    - 73
+    - 17
+  - - 128
+    - 74
+    - 17
+  - - 129
+    - 73
+    - 17
+  - - 129
+    - 74
+    - 17
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W21 bbox=[128, 73, 17, 129, 74, 17] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w22
+  area: kitchen
+  trigger:
+    x: 134
+    y: 74
+    z: 20
+  blocks:
+  - - 134
+    - 73
+    - 20
+  - - 134
+    - 73
+    - 21
+  - - 134
+    - 74
+    - 20
+  - - 134
+    - 74
+    - 21
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W22 bbox=[134, 73, 20, 134, 74, 21] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w23
+  area: guards_gunroom
+  trigger:
+    x: 16
+    y: 74
+    z: 26
+  blocks:
+  - - 16
+    - 73
+    - 25
+  - - 16
+    - 73
+    - 26
+  - - 16
+    - 74
+    - 25
+  - - 16
+    - 74
+    - 26
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W23 bbox=[16, 73, 25, 16, 74, 26] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w24
+  area: yard
+  trigger:
+    x: 90
+    y: 74
+    z: 40
+  blocks:
+  - - 90
+    - 73
+    - 40
+  - - 90
+    - 73
+    - 41
+  - - 90
+    - 74
+    - 40
+  - - 90
+    - 74
+    - 41
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W24 bbox=[90, 73, 40, 90, 74, 41] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w25
+  area: the_courts
+  trigger:
+    x: 136
+    y: 74
+    z: 40
+  blocks:
+  - - 136
+    - 73
+    - 40
+  - - 136
+    - 73
+    - 41
+  - - 136
+    - 74
+    - 40
+  - - 136
+    - 74
+    - 41
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W25 bbox=[136, 73, 40, 136, 74, 41] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w26
+  area: isolation
+  trigger:
+    x: 16
+    y: 74
+    z: 46
+  blocks:
+  - - 16
+    - 73
+    - 46
+  - - 16
+    - 73
+    - 47
+  - - 16
+    - 74
+    - 46
+  - - 16
+    - 74
+    - 47
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W26 bbox=[16, 73, 46, 16, 74, 47] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w27
+  area: isolation
+  trigger:
+    x: 39
+    y: 74
+    z: 48
+  blocks:
+  - - 39
+    - 73
+    - 47
+  - - 39
+    - 73
+    - 48
+  - - 39
+    - 74
+    - 47
+  - - 39
+    - 74
+    - 48
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W27 bbox=[39, 73, 47, 39, 74, 48] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w28
+  area: yard
+  trigger:
+    x: 54
+    y: 74
+    z: 57
+  blocks:
+  - - 54
+    - 73
+    - 57
+  - - 54
+    - 74
+    - 57
+  - - 55
+    - 73
+    - 57
+  - - 55
+    - 74
+    - 57
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W28 bbox=[54, 73, 57, 55, 74, 57] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w29
+  area: yard
+  trigger:
+    x: 90
+    y: 74
+    z: 60
+  blocks:
+  - - 90
+    - 73
+    - 59
+  - - 90
+    - 73
+    - 60
+  - - 90
+    - 74
+    - 59
+  - - 90
+    - 74
+    - 60
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W29 bbox=[90, 73, 59, 90, 74, 60] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w30
+  area: alleyway
+  trigger:
+    x: 74
+    y: 74
+    z: 62
+  blocks:
+  - - 73
+    - 73
+    - 62
+  - - 73
+    - 74
+    - 62
+  - - 74
+    - 73
+    - 62
+  - - 74
+    - 74
+    - 62
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W30 bbox=[73, 73, 62, 74, 74, 62] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w31
+  area: alleyway
+  trigger:
+    x: 55
+    y: 74
+    z: 66
+  blocks:
+  - - 55
+    - 73
+    - 65
+  - - 55
+    - 73
+    - 66
+  - - 55
+    - 74
+    - 65
+  - - 55
+    - 74
+    - 66
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W31 bbox=[55, 73, 65, 55, 74, 66] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w32
+  area: the_courts
+  trigger:
+    x: 110
+    y: 74
+    z: 76
+  blocks:
+  - - 109
+    - 73
+    - 76
+  - - 109
+    - 74
+    - 76
+  - - 110
+    - 73
+    - 76
+  - - 110
+    - 74
+    - 76
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W32 bbox=[109, 73, 76, 110, 74, 76] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w33
+  area: the_courts
+  trigger:
+    x: 126
+    y: 74
+    z: 76
+  blocks:
+  - - 125
+    - 73
+    - 76
+  - - 125
+    - 74
+    - 76
+  - - 126
+    - 73
+    - 76
+  - - 126
+    - 74
+    - 76
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W33 bbox=[125, 73, 76, 126, 74, 76] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w34
+  area: offices
+  trigger:
+    x: 55
+    y: 74
+    z: 82
+  blocks:
+  - - 55
+    - 73
+    - 81
+  - - 55
+    - 73
+    - 82
+  - - 55
+    - 74
+    - 81
+  - - 55
+    - 74
+    - 82
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W34 bbox=[55, 73, 81, 55, 74, 82] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w35
+  area: offices
+  trigger:
+    x: 78
+    y: 74
+    z: 82
+  blocks:
+  - - 78
+    - 73
+    - 82
+  - - 78
+    - 74
+    - 82
+  - - 79
+    - 73
+    - 82
+  - - 79
+    - 74
+    - 82
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W35 bbox=[78, 73, 82, 79, 74, 82] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w36
+  area: offices
+  trigger:
+    x: 37
+    y: 74
+    z: 86
+  blocks:
+  - - 37
+    - 73
+    - 85
+  - - 37
+    - 73
+    - 86
+  - - 37
+    - 74
+    - 85
+  - - 37
+    - 74
+    - 86
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W36 bbox=[37, 73, 85, 37, 74, 86] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w37
+  area: offices
+  trigger:
+    x: 54
+    y: 74
+    z: 88
+  blocks:
+  - - 53
+    - 73
+    - 88
+  - - 53
+    - 74
+    - 88
+  - - 54
+    - 73
+    - 88
+  - - 54
+    - 74
+    - 88
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W37 bbox=[53, 73, 88, 54, 74, 88] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w38
+  area: offices
+  trigger:
+    x: 73
+    y: 74
+    z: 100
+  blocks:
+  - - 73
+    - 73
+    - 99
+  - - 73
+    - 73
+    - 100
+  - - 73
+    - 74
+    - 99
+  - - 73
+    - 74
+    - 100
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W38 bbox=[73, 73, 99, 73, 74, 100] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w39
+  area: guards_quarters
+  trigger:
+    x: 32
+    y: 76
+    z: 19
+  blocks:
+  - - 32
+    - 75
+    - 19
+  - - 32
+    - 76
+    - 19
+  - - 33
+    - 75
+    - 19
+  - - 33
+    - 76
+    - 19
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W39 bbox=[32, 75, 19, 33, 76, 19] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w40
+  area: guards_quarters
+  trigger:
+    x: 36
+    y: 76
+    z: 39
+  blocks:
+  - - 36
+    - 75
+    - 39
+  - - 36
+    - 76
+    - 39
+  - - 37
+    - 75
+    - 39
+  - - 37
+    - 76
+    - 39
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W40 bbox=[36, 75, 39, 37, 76, 39] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w41
+  area: guards_gunroom
+  trigger:
+    x: 16
+    y: 76
+    z: 40
+  blocks:
+  - - 16
+    - 75
+    - 40
+  - - 16
+    - 75
+    - 41
+  - - 16
+    - 76
+    - 40
+  - - 16
+    - 76
+    - 41
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W41 bbox=[16, 75, 40, 16, 76, 41] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w42
+  area: monitor_room
+  trigger:
+    x: 103
+    y: 78
+    z: 2
+  blocks:
+  - - 102
+    - 78
+    - 2
+  - - 102
+    - 79
+    - 2
+  - - 103
+    - 78
+    - 2
+  - - 103
+    - 79
+    - 2
+  - - 104
+    - 78
+    - 2
+  - - 104
+    - 79
+    - 2
+  board-block: minecraft:dark_oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W42 bbox=[102, 78, 2, 104, 79, 2] confidence=B; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w43
+  area: library
+  trigger:
+    x: 132
+    y: 80
+    z: -21
+  blocks:
+  - - 131
+    - 80
+    - -21
+  - - 131
+    - 81
+    - -21
+  - - 132
+    - 80
+    - -21
+  - - 132
+    - 81
+    - -21
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W43 bbox=[131, 80, -21, 132, 81, -21] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w44
+  area: monitor_room
+  trigger:
+    x: 100
+    y: 80
+    z: -2
+  blocks:
+  - - 100
+    - 80
+    - -3
+  - - 100
+    - 80
+    - -2
+  - - 100
+    - 81
+    - -3
+  - - 100
+    - 81
+    - -2
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W44 bbox=[100, 80, -3, 100, 81, -2] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w45
+  area: corridors
+  trigger:
+    x: 130
+    y: 80
+    z: 0
+  blocks:
+  - - 130
+    - 80
+    - -1
+  - - 130
+    - 80
+    - 0
+  - - 130
+    - 81
+    - -1
+  - - 130
+    - 81
+    - 0
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W45 bbox=[130, 80, -1, 130, 81, 0] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w46
+  area: monitor_room
+  trigger:
+    x: 104
+    y: 80
+    z: 10
+  blocks:
+  - - 104
+    - 80
+    - 10
+  - - 104
+    - 81
+    - 10
+  - - 105
+    - 80
+    - 10
+  - - 105
+    - 81
+    - 10
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W46 bbox=[104, 80, 10, 105, 81, 10] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w47
+  area: medical_bay
+  trigger:
+    x: 122
+    y: 80
+    z: 20
+  blocks:
+  - - 122
+    - 80
+    - 19
+  - - 122
+    - 80
+    - 20
+  - - 122
+    - 81
+    - 19
+  - - 122
+    - 81
+    - 20
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W47 bbox=[122, 80, 19, 122, 81, 20] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w48
+  area: medical_bay
+  trigger:
+    x: 106
+    y: 80
+    z: 24
+  blocks:
+  - - 105
+    - 80
+    - 24
+  - - 105
+    - 81
+    - 24
+  - - 106
+    - 80
+    - 24
+  - - 106
+    - 81
+    - 24
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W48 bbox=[105, 80, 24, 106, 81, 24] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w49
+  area: head_managers_office
+  trigger:
+    x: 41
+    y: 80
+    z: 82
+  blocks:
+  - - 41
+    - 80
+    - 81
+  - - 41
+    - 80
+    - 82
+  - - 41
+    - 81
+    - 81
+  - - 41
+    - 81
+    - 82
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W49 bbox=[41, 80, 81, 41, 81, 82] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w50
+  area: head_managers_office
+  trigger:
+    x: 87
+    y: 80
+    z: 82
+  blocks:
+  - - 87
+    - 80
+    - 81
+  - - 87
+    - 80
+    - 82
+  - - 87
+    - 81
+    - 81
+  - - 87
+    - 81
+    - 82
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W50 bbox=[87, 80, 81, 87, 81, 82] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w51
+  area: head_managers_office
+  trigger:
+    x: 41
+    y: 80
+    z: 90
+  blocks:
+  - - 41
+    - 80
+    - 90
+  - - 41
+    - 80
+    - 91
+  - - 41
+    - 81
+    - 90
+  - - 41
+    - 81
+    - 91
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W51 bbox=[41, 80, 90, 41, 81, 91] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+- id: win_w52
+  area: head_managers_office
+  trigger:
+    x: 87
+    y: 80
+    z: 90
+  blocks:
+  - - 87
+    - 80
+    - 90
+  - - 87
+    - 80
+    - 91
+  - - 87
+    - 81
+    - 90
+  - - 87
+    - 81
+    - 91
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: out/pr_scan_summary.json window W52 bbox=[87, 80, 90, 87, 81, 91] confidence=A; trigger is the rounded window-centre
+    placeholder pending a client repair-trigger walk-through.
+spawn-points:
+- x: 94.5
+  y: 72.0
+  z: 10.5
+  window: win_w45
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W45 in CORRIDORS.'
+- x: 125.5
+  y: 72.0
+  z: 15.5
+  window: win_w45
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W45 in CORRIDORS.'
+- x: 109.5
+  y: 72.0
+  z: -10.5
+  window: win_w45
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W45 in CORRIDORS.'
+- x: 116.5
+  y: 72.0
+  z: -24.5
+  window: win_w45
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W45 in CORRIDORS.'
+- x: 110.5
+  y: 79.0
+  z: -10.5
+  window: win_w45
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W45 in CORRIDORS.'
+- x: 127.5
+  y: 79.0
+  z: 4.5
+  window: win_w45
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W45 in CORRIDORS.'
+- x: 136.5
+  y: 79.0
+  z: 25.5
+  window: win_w45
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W45 in CORRIDORS.'
+- x: 124.5
+  y: 72.0
+  z: 36.5
+  window: win_w20
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W20 in CAFETERIA.'
+- x: 94.5
+  y: 72.0
+  z: 12.5
+  window: win_w20
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W20 in CAFETERIA.'
+- x: 130.5
+  y: 72.0
+  z: -22.5
+  window: win_w17
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W17 in VISITORS_ROOM.'
+- x: 136.5
+  y: 72.0
+  z: 6.5
+  window: win_w17
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W17 in VISITORS_ROOM.'
+- x: 132.5
+  y: 79.0
+  z: 4.5
+  window: win_w43
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W43 in LIBRARY.'
+- x: 131.5
+  y: 79.0
+  z: -23.5
+  window: win_w43
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W43 in LIBRARY.'
+- x: 100.5
+  y: 79.0
+  z: 12.5
+  window: win_w46
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W46 in MONITOR_ROOM.'
+- x: 98.5
+  y: 79.0
+  z: 1.5
+  window: win_w44
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W44 in MONITOR_ROOM.'
+- x: 124.5
+  y: 79.0
+  z: 15.5
+  window: win_w47
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W47 in MEDICAL_BAY.'
+- x: 111.5
+  y: 79.0
+  z: 26.5
+  window: win_w48
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W48 in MEDICAL_BAY.'
+- x: 142.5
+  y: 72.0
+  z: 40.5
+  window: win_w25
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W25 in THE_COURTS.'
+- x: 123.5
+  y: 72.0
+  z: 78.5
+  window: win_w33
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W33 in THE_COURTS.'
+- x: 105.5
+  y: 72.0
+  z: 78.5
+  window: win_w32
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W32 in THE_COURTS.'
+- x: 76.5
+  y: 72.0
+  z: 80.5
+  window: win_w35
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W35 in OFFICES.'
+- x: 75.5
+  y: 72.0
+  z: 95.5
+  window: win_w38
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W38 in OFFICES.'
+- x: 49.5
+  y: 72.0
+  z: 90.5
+  window: win_w37
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W37 in OFFICES.'
+- x: 61.5
+  y: 72.0
+  z: 81.5
+  window: win_w34
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W34 in OFFICES.'
+- x: 35.5
+  y: 72.0
+  z: 81.5
+  window: win_w36
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W36 in OFFICES.'
+- x: 89.5
+  y: 79.0
+  z: 84.5
+  window: win_w50
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W50 in HEAD_MANAGERS_OFFICE.'
+- x: 89.5
+  y: 79.0
+  z: 88.5
+  window: win_w52
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W52 in HEAD_MANAGERS_OFFICE.'
+- x: 39.5
+  y: 79.0
+  z: 88.5
+  window: win_w51
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W51 in HEAD_MANAGERS_OFFICE.'
+- x: 39.5
+  y: 79.0
+  z: 84.5
+  window: win_w49
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W49 in HEAD_MANAGERS_OFFICE.'
+- x: 115.5
+  y: 65.0
+  z: 14.5
+  window: win_w16
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W16 in BASEMENT_CORRIDORS.'
+- x: 96.5
+  y: 65.0
+  z: 15.5
+  window: win_w15
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W15 in BASEMENT_CORRIDORS.'
+- x: 83.5
+  y: 63.0
+  z: -22.5
+  window: win_w01
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W01 in THE_DEEP.'
+- x: 81.5
+  y: 61.0
+  z: 6.5
+  window: win_w01
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W01 in THE_DEEP.'
+- x: 96.5
+  y: 61.0
+  z: 6.5
+  window: win_w02
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W02 in THE_DEEP.'
+- x: 53.5
+  y: 63.0
+  z: -5.5
+  window: win_w06
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W06 in BOILER_ROOM.'
+- x: 62.5
+  y: 63.0
+  z: 12.5
+  window: win_w09
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W09 in BOILER_ROOM.'
+- x: 81.5
+  y: 65.0
+  z: -22.5
+  window: win_w05
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W05 in BOILER_ROOM.'
+- x: 53.5
+  y: 65.0
+  z: -22.5
+  window: win_w11
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W11 in BOILER_ROOM.'
+- x: 92.5
+  y: 72.0
+  z: 39.5
+  window: win_w24
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W24 in YARD.'
+- x: 94.5
+  y: 72.0
+  z: 59.5
+  window: win_w29
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W29 in YARD.'
+- x: 53.5
+  y: 72.0
+  z: 60.5
+  window: win_w28
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W28 in YARD.'
+- x: 50.5
+  y: 72.0
+  z: 66.5
+  window: win_w31
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W31 in ALLEYWAY.'
+- x: 73.5
+  y: 72.0
+  z: 58.5
+  window: win_w30
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W30 in ALLEYWAY.'
+- x: 14.5
+  y: 74.0
+  z: 37.5
+  window: win_w41
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W41 in GUARDS_GUNROOM.'
+- x: 14.5
+  y: 72.0
+  z: 21.5
+  window: win_w23
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W23 in GUARDS_GUNROOM.'
+- x: 32.5
+  y: 63.0
+  z: 2.5
+  window: win_w08
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W08 in GUARDS_GUNROOM.'
+- x: 41.5
+  y: 74.0
+  z: 41.5
+  window: win_w40
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W40 in GUARDS_QUARTERS.'
+- x: 28.5
+  y: 74.0
+  z: 17.5
+  window: win_w39
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W39 in GUARDS_QUARTERS.'
+- x: 120.5
+  y: 65.0
+  z: -12.5
+  window: win_w14
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W14 in STOCKAGE.'
+- x: 113.5
+  y: 65.0
+  z: -22.5
+  window: win_w13
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W13 in STOCKAGE.'
+- x: 130.5
+  y: 72.0
+  z: 16.5
+  window: win_w21
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W21 in KITCHEN.'
+- x: 135.5
+  y: 72.0
+  z: 22.5
+  window: win_w22
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W22 in KITCHEN.'
+- x: 37.5
+  y: 72.0
+  z: 45.5
+  window: win_w27
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W27 in ISOLATION.'
+- x: 14.5
+  y: 72.0
+  z: 43.5
+  window: win_w26
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W26 in ISOLATION.'
+- x: 18.5
+  y: 72.0
+  z: 7.5
+  window: win_w19
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W19 in SHOWERS.'
+- x: 18.5
+  y: 72.0
+  z: -5.5
+  window: win_w18
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W18 in SHOWERS.'
+- x: 95.5
+  y: 63.0
+  z: -33.5
+  window: win_w03
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W03 in SECRET.'
+- x: 103.5
+  y: 63.0
+  z: -33.5
+  window: win_w04
+  confirmed: false
+  note: 'B: zombiesutils windowdata; nearest detected panel W04 in SECRET.'
+doors:
+- id: door_shower_room
+  name: Shower Room
+  area: showers
+  cost: 500
+  trigger:
+    x: 54
+    y: 74
+    z: -2
+  blocks:
+  - - 56
+    - 70
+    - -3
+  confirmed: false
+  evidence: 'out/pr_scan_summary.json door candidate: trigger=minecraft:oak_button [54, 74, -2]; blocker bbox=[55, 67, -7,
+    56, 74, 1]; price=500. blocks here is a single centre marker for skeleton area unlocking only - the full barrier list
+    is pending client doormark.'
+- id: door_corridors
+  name: Corridors
+  area: corridors
+  cost: 500
+  trigger:
+    x: 100
+    y: 73
+    z: -2
+  blocks:
+  - - 102
+    - 70
+    - 1
+  confirmed: false
+  evidence: 'out/pr_scan_summary.json door candidate: trigger=minecraft:lever [100, 73, -2]; blocker bbox=[98, 67, -2, 106,
+    73, 4]; price=500. blocks here is a single centre marker for skeleton area unlocking only - the full barrier list is pending
+    client doormark.'
+- id: door_visitor_s_room
+  name: Visitor's Room
+  area: visitors_room
+  cost: 750
+  trigger:
+    x: 117
+    y: 72
+    z: 1
+  blocks:
+  - - 116
+    - 68
+    - -4
+  confirmed: false
+  evidence: 'out/pr_scan_summary.json door candidate: trigger=minecraft:stone_button [117, 72, 1]; blocker bbox=[115, 67,
+    -9, 117, 68, 0]; price=750. blocks here is a single centre marker for skeleton area unlocking only - the full barrier
+    list is pending client doormark.'
+- id: door_cafeteria
+  name: Cafeteria
+  area: cafeteria
+  cost: 750
+  trigger:
+    x: 113
+    y: 74
+    z: 11
+  blocks:
+  - - 116
+    - 71
+    - 11
+  confirmed: false
+  evidence: 'out/pr_scan_summary.json door candidate: trigger=minecraft:lever [113, 74, 11]; blocker bbox=[112, 68, 9, 121,
+    74, 13]; price=750. blocks here is a single centre marker for skeleton area unlocking only - the full barrier list is
+    pending client doormark.'
+- id: door_kitchen
+  name: Kitchen
+  area: kitchen
+  cost: 750
+  trigger:
+    x: 117
+    y: 73
+    z: 35
+  blocks:
+  - - 119
+    - 74
+    - 31
+  confirmed: false
+  evidence: 'out/pr_scan_summary.json door candidate: trigger=minecraft:oak_button [117, 73, 35]; blocker bbox=[118, 74, 28,
+    120, 74, 34]; price=750. blocks here is a single centre marker for skeleton area unlocking only - the full barrier list
+    is pending client doormark.'
+- id: door_library
+  name: Library
+  area: library
+  cost: 750
+  trigger:
+    x: 122
+    y: 79
+    z: -2
+  blocks:
+  - - 120
+    - 78
+    - -3
+  confirmed: false
+  evidence: 'out/pr_scan_summary.json door candidate: trigger=minecraft:stone_button [122, 79, -2]; blocker bbox=[115, 75,
+    -7, 124, 82, 1]; price=750. blocks here is a single centre marker for skeleton area unlocking only - the full barrier
+    list is pending client doormark.'
+- id: door_monitor_room
+  name: Monitor Room
+  area: monitor_room
+  cost: 750
+  trigger:
+    x: 113
+    y: 74
+    z: 11
+  blocks:
+  - - 112
+    - 78
+    - 8
+  confirmed: false
+  evidence: 'out/pr_scan_summary.json door candidate: trigger=minecraft:lever [113, 74, 11]; blocker bbox=[109, 75, 5, 116,
+    82, 12]; price=750. blocks here is a single centre marker for skeleton area unlocking only - the full barrier list is
+    pending client doormark.'
+- id: door_medical_bay
+  name: Medical Bay
+  area: medical_bay
+  cost: 750
+  trigger:
+    x: 132
+    y: 78
+    z: 33
+  blocks:
+  - - 130
+    - 82
+    - 30
+  confirmed: false
+  evidence: 'out/pr_scan_summary.json door candidate: trigger=minecraft:oak_button [132, 78, 33]; blocker bbox=[128, 81, 26,
+    132, 82, 35]; price=750. blocks here is a single centre marker for skeleton area unlocking only - the full barrier list
+    is pending client doormark.'
+components:
+- type: weapon_shop
+  name: Shotgun
+  weapon: shotgun
+  cost: 500
+  id: pr_shotgun
+  trigger:
+    x: 126
+    y: 64
+    z: 8
+  confirmed: false
+  note: out/pr_scan_summary.json weapon_shop candidate, hologram centre [125.5, 64.0, 7.5]; Shotgun | 500 Gold
+- type: lucky_chest
+  name: Lucky Chest
+  cost: 1000
+  id: pr_8_2s
+  trigger:
+    x: 124
+    y: 71
+    z: -14
+  confirmed: false
+  note: out/pr_scan_summary.json lucky_chest candidate, hologram centre [124.5, 71.0, -14.0]; 8.2s | Lucky Chest | 1,000 Gold
+    | Heal Skill
+- type: perk_machine
+  name: Fast Revive
+  perk: quick_revive
+  id: pr_fast_revive
+  trigger:
+    x: 94
+    y: 71
+    z: -5
+  confirmed: false
+  note: out/pr_scan_summary.json perk_machine candidate, hologram centre [93.5, 71.0, -5.0]; Fast Revive | Requires Power!
+- type: armor_shop
+  name: Leather Chest + Boots
+  id: pr_leather_chest_boots
+  trigger:
+    x: 110
+    y: 71
+    z: -2
+  confirmed: false
+  note: out/pr_scan_summary.json armor_shop candidate, hologram centre [110.0, 71.0, -1.5]; Leather Chest + Boots | UNLOCKED
+- type: armor_shop
+  name: Leather Leggings + Helmet
+  id: pr_leather_leggings_helmet
+  trigger:
+    x: 107
+    y: 71
+    z: 16
+  confirmed: false
+  note: out/pr_scan_summary.json armor_shop candidate, hologram centre [107.0, 71.0, 15.5]; Leather Leggings + Helmet | UNLOCKED
+- type: perk_machine
+  name: Quick Fire
+  perk: quick_fire
+  id: pr_quick_fire
+  trigger:
+    x: 132
+    y: 72
+    z: -20
+  confirmed: false
+  note: out/pr_scan_summary.json perk_machine candidate, hologram centre [131.5, 72.0, -19.5]; Quick Fire | Requires Power!
+- type: perk_machine
+  name: Speed
+  perk: speed
+  id: pr_speed
+  trigger:
+    x: 118
+    y: 72
+    z: 2
+  confirmed: false
+  note: out/pr_scan_summary.json perk_machine candidate, hologram centre [118.5, 72.0, 2.0]; Speed | Requires Power!
+- type: perk_machine
+  name: Frozen Bullets
+  perk: frozen_bullets
+  id: pr_frozen_bullets
+  trigger:
+    x: 134
+    y: 72
+    z: 34
+  confirmed: false
+  note: out/pr_scan_summary.json perk_machine candidate, hologram centre [133.5, 72.0, 34.5]; Frozen Bullets | Requires Power!
+- type: weapon_shop
+  name: Rifle
+  weapon: rifle
+  id: pr_rifle
+  trigger:
+    x: 54
+    y: 78
+    z: 5
+  confirmed: false
+  note: out/pr_scan_summary.json weapon_shop candidate, hologram centre [54.5, 78.0, 5.0]; Rifle | UNLOCKED
+lucky-chest-pool:
+- skill:heal
+- skill:lightning_rod
+- weapon:flamethrower
+- weapon:gold_digger
+- weapon:puncher
+- weapon:zapper
+- weapon:rainbow_rifle
+- weapon:double_barrel_shotgun
+rounds-by-difficulty:
+  ez:
+  - round: 1
+    total: 8
+    waves:
+    - at: 10
+      zombies:
+        alien: 4
+    - at: 20
+      zombies:
+        alien: 4
+  - round: 2
+    total: 10
+    waves:
+    - at: 10
+      zombies:
+        alien: 4
+    - at: 20
+      zombies:
+        alien: 3
+    - at: 30
+      zombies:
+        alien: 3
+  - round: 3
+    total: 14
+    waves:
+    - at: 10
+      zombies:
+        alien: 4
+    - at: 17
+      zombies:
+        alien: 4
+    - at: 24
+      zombies:
+        alien: 3
+    - at: 31
+      zombies:
+        alien: 3
+  - round: 4
+    total: 15
+    waves:
+    - at: 10
+      zombies:
+        alien: 4
+    - at: 17
+      zombies:
+        alien: 4
+    - at: 24
+      zombies:
+        alien: 4
+    - at: 31
+      zombies:
+        alien: 3
+  - round: 5
+    total: 16
+    waves:
+    - at: 10
+      zombies:
+        alien: 6
+    - at: 20
+      zombies:
+        alien: 5
+    - at: 30
+      zombies:
+        alien: 5
+  - round: 6
+    total: 16
+    waves:
+    - at: 10
+      zombies:
+        alien: 6
+    - at: 20
+      zombies:
+        alien: 5
+    - at: 30
+      zombies:
+        alien: 5
+  - round: 7
+    total: 20
+    waves:
+    - at: 10
+      zombies:
+        alien: 7
+    - at: 20
+      zombies:
+        alien: 7
+    - at: 30
+      zombies:
+        alien: 6
+  - round: 8
+    total: 23
+    waves:
+    - at: 10
+      zombies:
+        alien: 8
+    - at: 25
+      zombies:
+        alien: 8
+    - at: 40
+      zombies:
+        alien: 7
+  - round: 9
+    total: 24
+    waves:
+    - at: 10
+      zombies:
+        alien: 8
+    - at: 25
+      zombies:
+        alien: 8
+    - at: 35
+      zombies:
+        alien: 8
+  - round: 10
+    total: 17
+    waves:
+    - at: 10
+      zombies:
+        alien: 6
+    - at: 25
+      zombies:
+        alien: 5
+    - at: 50
+      zombies:
+        alien: 5
+        guardian_zombie: 1
+  - round: 11
+    total: 29
+    waves:
+    - at: 10
+      zombies:
+        alien: 10
+    - at: 25
+      zombies:
+        alien: 10
+    - at: 40
+      zombies:
+        alien: 9
+  - round: 12
+    total: 33
+    waves:
+    - at: 10
+      zombies:
+        alien: 11
+    - at: 25
+      zombies:
+        alien: 11
+    - at: 37
+      zombies:
+        alien: 11
+  - round: 13
+    total: 31
+    waves:
+    - at: 10
+      zombies:
+        alien: 11
+    - at: 22
+      zombies:
+        alien: 10
+    - at: 34
+      zombies:
+        alien: 10
+  - round: 14
+    total: 34
+    waves:
+    - at: 10
+      zombies:
+        alien: 12
+    - at: 25
+      zombies:
+        alien: 11
+    - at: 37
+      zombies:
+        alien: 11
+  - round: 15
+    total: 39
+    waves:
+    - at: 10
+      zombies:
+        alien: 13
+    - at: 25
+      zombies:
+        alien: 13
+    - at: 40
+      zombies:
+        alien: 13
+  - round: 16
+    total: 40
+    waves:
+    - at: 10
+      zombies:
+        alien: 14
+    - at: 22
+      zombies:
+        alien: 13
+    - at: 37
+      zombies:
+        alien: 13
+  - round: 17
+    total: 44
+    waves:
+    - at: 10
+      zombies:
+        alien: 15
+    - at: 22
+      zombies:
+        alien: 15
+    - at: 42
+      zombies:
+        alien: 14
+  - round: 18
+    total: 42
+    waves:
+    - at: 10
+      zombies:
+        alien: 14
+    - at: 25
+      zombies:
+        alien: 14
+    - at: 45
+      zombies:
+        alien: 14
+  - round: 19
+    total: 53
+    waves:
+    - at: 10
+      zombies:
+        alien: 18
+    - at: 25
+      zombies:
+        alien: 18
+    - at: 45
+      zombies:
+        alien: 17
+  - round: 20
+    total: 38
+    waves:
+    - at: 10
+      zombies:
+        alien: 13
+    - at: 25
+      zombies:
+        alien: 12
+    - at: 40
+      zombies:
+        alien: 12
+        pig_zombie: 1
+  - round: 21
+    total: 61
+    waves:
+    - at: 10
+      zombies:
+        alien: 13
+    - at: 25
+      zombies:
+        alien: 12
+    - at: 40
+      zombies:
+        alien: 12
+    - at: 60
+      zombies:
+        alien: 12
+    - at: 80
+      zombies:
+        alien: 12
+  - round: 22
+    total: 69
+    waves:
+    - at: 10
+      zombies:
+        alien: 23
+    - at: 25
+      zombies:
+        alien: 23
+    - at: 40
+      zombies:
+        alien: 23
+  - round: 23
+    total: 64
+    waves:
+    - at: 10
+      zombies:
+        alien: 22
+    - at: 30
+      zombies:
+        alien: 21
+    - at: 50
+      zombies:
+        alien: 21
+  - round: 24
+    total: 70
+    waves:
+    - at: 10
+      zombies:
+        alien: 24
+    - at: 30
+      zombies:
+        alien: 23
+    - at: 50
+      zombies:
+        alien: 23
+  - round: 25
+    total: 74
+    waves:
+    - at: 10
+      zombies:
+        alien: 25
+    - at: 25
+      zombies:
+        alien: 25
+    - at: 45
+      zombies:
+        alien: 24
+  - round: 26
+    total: 77
+    waves:
+    - at: 10
+      zombies:
+        alien: 26
+    - at: 30
+      zombies:
+        alien: 26
+    - at: 50
+      zombies:
+        alien: 25
+  - round: 27
+    total: 80
+    waves:
+    - at: 10
+      zombies:
+        alien: 27
+    - at: 25
+      zombies:
+        alien: 27
+    - at: 45
+      zombies:
+        alien: 26
+  - round: 28
+    total: 83
+    waves:
+    - at: 10
+      zombies:
+        alien: 28
+    - at: 30
+      zombies:
+        alien: 28
+    - at: 50
+      zombies:
+        alien: 27
+  - round: 29
+    total: 95
+    waves:
+    - at: 10
+      zombies:
+        alien: 32
+    - at: 30
+      zombies:
+        alien: 32
+    - at: 55
+      zombies:
+        alien: 31
+  - round: 30
+    total: 1
+    waves:
+    - at: 10
+      zombies:
+        iron_golem: 1
+  normal:
+  - round: 1
+    total: 8
+    waves:
+    - at: 10
+      zombies:
+        alien: 4
+    - at: 20
+      zombies:
+        alien: 4
+  - round: 2
+    total: 10
+    waves:
+    - at: 10
+      zombies:
+        alien: 4
+    - at: 20
+      zombies:
+        alien: 3
+    - at: 30
+      zombies:
+        alien: 3
+  - round: 3
+    total: 14
+    waves:
+    - at: 10
+      zombies:
+        alien: 4
+    - at: 17
+      zombies:
+        alien: 4
+    - at: 24
+      zombies:
+        alien: 3
+    - at: 31
+      zombies:
+        alien: 3
+  - round: 4
+    total: 15
+    waves:
+    - at: 10
+      zombies:
+        alien: 4
+    - at: 17
+      zombies:
+        alien: 4
+    - at: 24
+      zombies:
+        alien: 4
+    - at: 31
+      zombies:
+        alien: 3
+  - round: 5
+    total: 16
+    waves:
+    - at: 10
+      zombies:
+        alien: 6
+    - at: 20
+      zombies:
+        alien: 5
+    - at: 30
+      zombies:
+        alien: 5
+  - round: 6
+    total: 16
+    waves:
+    - at: 10
+      zombies:
+        alien: 6
+    - at: 20
+      zombies:
+        alien: 5
+    - at: 30
+      zombies:
+        alien: 5
+  - round: 7
+    total: 21
+    waves:
+    - at: 10
+      zombies:
+        alien: 7
+    - at: 20
+      zombies:
+        alien: 7
+    - at: 30
+      zombies:
+        alien: 7
+  - round: 8
+    total: 23
+    waves:
+    - at: 10
+      zombies:
+        alien: 8
+    - at: 25
+      zombies:
+        alien: 8
+    - at: 40
+      zombies:
+        alien: 7
+  - round: 9
+    total: 24
+    waves:
+    - at: 10
+      zombies:
+        alien: 8
+    - at: 25
+      zombies:
+        alien: 8
+    - at: 35
+      zombies:
+        alien: 8
+  - round: 10
+    total: 17
+    waves:
+    - at: 10
+      zombies:
+        alien: 6
+    - at: 25
+      zombies:
+        alien: 5
+    - at: 50
+      zombies:
+        alien: 5
+        guardian_zombie: 1
+  - round: 11
+    total: 30
+    waves:
+    - at: 10
+      zombies:
+        alien: 10
+    - at: 25
+      zombies:
+        alien: 10
+    - at: 40
+      zombies:
+        alien: 10
+  - round: 12
+    total: 35
+    waves:
+    - at: 10
+      zombies:
+        alien: 12
+    - at: 25
+      zombies:
+        alien: 12
+    - at: 37
+      zombies:
+        alien: 11
+  - round: 13
+    total: 31
+    waves:
+    - at: 10
+      zombies:
+        alien: 11
+    - at: 22
+      zombies:
+        alien: 10
+    - at: 34
+      zombies:
+        alien: 10
+  - round: 14
+    total: 34
+    waves:
+    - at: 10
+      zombies:
+        alien: 12
+    - at: 25
+      zombies:
+        alien: 11
+    - at: 37
+      zombies:
+        alien: 11
+  - round: 15
+    total: 45
+    waves:
+    - at: 10
+      zombies:
+        alien: 15
+    - at: 25
+      zombies:
+        alien: 15
+    - at: 40
+      zombies:
+        alien: 15
+  - round: 16
+    total: 45
+    waves:
+    - at: 10
+      zombies:
+        alien: 15
+    - at: 22
+      zombies:
+        alien: 15
+    - at: 37
+      zombies:
+        alien: 15
+  - round: 17
+    total: 48
+    waves:
+    - at: 10
+      zombies:
+        alien: 16
+    - at: 22
+      zombies:
+        alien: 16
+    - at: 42
+      zombies:
+        alien: 16
+  - round: 18
+    total: 46
+    waves:
+    - at: 10
+      zombies:
+        alien: 16
+    - at: 25
+      zombies:
+        alien: 15
+    - at: 45
+      zombies:
+        alien: 15
+  - round: 19
+    total: 61
+    waves:
+    - at: 10
+      zombies:
+        alien: 21
+    - at: 25
+      zombies:
+        alien: 20
+    - at: 45
+      zombies:
+        alien: 20
+  - round: 20
+    total: 43
+    waves:
+    - at: 10
+      zombies:
+        alien: 14
+    - at: 25
+      zombies:
+        alien: 14
+    - at: 40
+      zombies:
+        alien: 14
+        pig_zombie: 1
+  - round: 21
+    total: 70
+    waves:
+    - at: 10
+      zombies:
+        alien: 14
+    - at: 25
+      zombies:
+        alien: 14
+    - at: 40
+      zombies:
+        alien: 14
+    - at: 60
+      zombies:
+        alien: 14
+    - at: 80
+      zombies:
+        alien: 14
+  - round: 22
+    total: 78
+    waves:
+    - at: 10
+      zombies:
+        alien: 26
+    - at: 25
+      zombies:
+        alien: 26
+    - at: 40
+      zombies:
+        alien: 26
+  - round: 23
+    total: 72
+    waves:
+    - at: 10
+      zombies:
+        alien: 24
+    - at: 30
+      zombies:
+        alien: 24
+    - at: 50
+      zombies:
+        alien: 24
+  - round: 24
+    total: 78
+    waves:
+    - at: 10
+      zombies:
+        alien: 26
+    - at: 30
+      zombies:
+        alien: 26
+    - at: 50
+      zombies:
+        alien: 26
+  - round: 25
+    total: 83
+    waves:
+    - at: 10
+      zombies:
+        alien: 28
+    - at: 25
+      zombies:
+        alien: 28
+    - at: 45
+      zombies:
+        alien: 27
+  - round: 26
+    total: 84
+    waves:
+    - at: 10
+      zombies:
+        alien: 28
+    - at: 30
+      zombies:
+        alien: 28
+    - at: 50
+      zombies:
+        alien: 28
+  - round: 27
+    total: 92
+    waves:
+    - at: 10
+      zombies:
+        alien: 31
+    - at: 25
+      zombies:
+        alien: 31
+    - at: 45
+      zombies:
+        alien: 30
+  - round: 28
+    total: 95
+    waves:
+    - at: 10
+      zombies:
+        alien: 32
+    - at: 30
+      zombies:
+        alien: 32
+    - at: 50
+      zombies:
+        alien: 31
+  - round: 29
+    total: 108
+    waves:
+    - at: 10
+      zombies:
+        alien: 36
+    - at: 30
+      zombies:
+        alien: 36
+    - at: 55
+      zombies:
+        alien: 36
+  - round: 30
+    total: 1
+    waves:
+    - at: 10
+      zombies:
+        iron_golem: 1
+  rip:
+  - round: 1
+    total: 9
+    waves:
+    - at: 10
+      zombies:
+        alien: 5
+    - at: 20
+      zombies:
+        alien: 4
+  - round: 2
+    total: 10
+    waves:
+    - at: 10
+      zombies:
+        alien: 4
+    - at: 20
+      zombies:
+        alien: 3
+    - at: 30
+      zombies:
+        alien: 3
+  - round: 3
+    total: 14
+    waves:
+    - at: 10
+      zombies:
+        alien: 4
+    - at: 17
+      zombies:
+        alien: 4
+    - at: 24
+      zombies:
+        alien: 3
+    - at: 31
+      zombies:
+        alien: 3
+  - round: 4
+    total: 16
+    waves:
+    - at: 10
+      zombies:
+        alien: 4
+    - at: 17
+      zombies:
+        alien: 4
+    - at: 24
+      zombies:
+        alien: 4
+    - at: 31
+      zombies:
+        alien: 4
+  - round: 5
+    total: 19
+    waves:
+    - at: 10
+      zombies:
+        alien: 7
+    - at: 20
+      zombies:
+        alien: 6
+    - at: 30
+      zombies:
+        alien: 6
+  - round: 6
+    total: 19
+    waves:
+    - at: 10
+      zombies:
+        alien: 7
+    - at: 20
+      zombies:
+        alien: 6
+    - at: 30
+      zombies:
+        alien: 6
+  - round: 7
+    total: 26
+    waves:
+    - at: 10
+      zombies:
+        alien: 9
+    - at: 20
+      zombies:
+        alien: 9
+    - at: 30
+      zombies:
+        alien: 8
+  - round: 8
+    total: 27
+    waves:
+    - at: 10
+      zombies:
+        alien: 9
+    - at: 25
+      zombies:
+        alien: 9
+    - at: 40
+      zombies:
+        alien: 9
+  - round: 9
+    total: 29
+    waves:
+    - at: 10
+      zombies:
+        alien: 10
+    - at: 25
+      zombies:
+        alien: 10
+    - at: 35
+      zombies:
+        alien: 9
+  - round: 10
+    total: 19
+    waves:
+    - at: 10
+      zombies:
+        alien: 6
+    - at: 25
+      zombies:
+        alien: 6
+    - at: 50
+      zombies:
+        alien: 6
+        guardian_zombie: 1
+  - round: 11
+    total: 35
+    waves:
+    - at: 10
+      zombies:
+        alien: 12
+    - at: 25
+      zombies:
+        alien: 12
+    - at: 40
+      zombies:
+        alien: 11
+  - round: 12
+    total: 41
+    waves:
+    - at: 10
+      zombies:
+        alien: 14
+    - at: 25
+      zombies:
+        alien: 14
+    - at: 37
+      zombies:
+        alien: 13
+  - round: 13
+    total: 38
+    waves:
+    - at: 10
+      zombies:
+        alien: 13
+    - at: 22
+      zombies:
+        alien: 13
+    - at: 34
+      zombies:
+        alien: 12
+  - round: 14
+    total: 42
+    waves:
+    - at: 10
+      zombies:
+        alien: 14
+    - at: 25
+      zombies:
+        alien: 14
+    - at: 37
+      zombies:
+        alien: 14
+  - round: 15
+    total: 54
+    waves:
+    - at: 10
+      zombies:
+        alien: 18
+    - at: 25
+      zombies:
+        alien: 18
+    - at: 40
+      zombies:
+        alien: 18
+  - round: 16
+    total: 53
+    waves:
+    - at: 10
+      zombies:
+        alien: 18
+    - at: 22
+      zombies:
+        alien: 18
+    - at: 37
+      zombies:
+        alien: 17
+  - round: 17
+    total: 56
+    waves:
+    - at: 10
+      zombies:
+        alien: 19
+    - at: 22
+      zombies:
+        alien: 19
+    - at: 42
+      zombies:
+        alien: 18
+  - round: 18
+    total: 55
+    waves:
+    - at: 10
+      zombies:
+        alien: 19
+    - at: 25
+      zombies:
+        alien: 18
+    - at: 45
+      zombies:
+        alien: 18
+  - round: 19
+    total: 71
+    waves:
+    - at: 10
+      zombies:
+        alien: 24
+    - at: 25
+      zombies:
+        alien: 24
+    - at: 45
+      zombies:
+        alien: 23
+  - round: 20
+    total: 50
+    waves:
+    - at: 10
+      zombies:
+        alien: 17
+    - at: 25
+      zombies:
+        alien: 16
+    - at: 40
+      zombies:
+        alien: 16
+        pig_zombie: 1
+  - round: 21
+    total: 84
+    waves:
+    - at: 10
+      zombies:
+        alien: 17
+    - at: 25
+      zombies:
+        alien: 17
+    - at: 40
+      zombies:
+        alien: 17
+    - at: 60
+      zombies:
+        alien: 17
+    - at: 80
+      zombies:
+        alien: 16
+  - round: 22
+    total: 92
+    waves:
+    - at: 10
+      zombies:
+        alien: 31
+    - at: 25
+      zombies:
+        alien: 31
+    - at: 40
+      zombies:
+        alien: 30
+  - round: 23
+    total: 85
+    waves:
+    - at: 10
+      zombies:
+        alien: 29
+    - at: 30
+      zombies:
+        alien: 28
+    - at: 50
+      zombies:
+        alien: 28
+  - round: 24
+    total: 93
+    waves:
+    - at: 10
+      zombies:
+        alien: 31
+    - at: 30
+      zombies:
+        alien: 31
+    - at: 50
+      zombies:
+        alien: 31
+  - round: 25
+    total: 98
+    waves:
+    - at: 10
+      zombies:
+        alien: 33
+    - at: 25
+      zombies:
+        alien: 33
+    - at: 45
+      zombies:
+        alien: 32
+  - round: 26
+    total: 101
+    waves:
+    - at: 10
+      zombies:
+        alien: 34
+    - at: 30
+      zombies:
+        alien: 34
+    - at: 50
+      zombies:
+        alien: 33
+  - round: 27
+    total: 106
+    waves:
+    - at: 10
+      zombies:
+        alien: 36
+    - at: 25
+      zombies:
+        alien: 35
+    - at: 45
+      zombies:
+        alien: 35
+  - round: 28
+    total: 111
+    waves:
+    - at: 10
+      zombies:
+        alien: 37
+    - at: 30
+      zombies:
+        alien: 37
+    - at: 50
+      zombies:
+        alien: 37
+  - round: 29
+    total: 128
+    waves:
+    - at: 10
+      zombies:
+        alien: 43
+    - at: 30
+      zombies:
+        alien: 43
+    - at: 55
+      zombies:
+        alien: 42
+  - round: 30
+    total: 2
+    waves:
+    - at: 10
+      zombies:
+        alien: 1
+        iron_golem: 1

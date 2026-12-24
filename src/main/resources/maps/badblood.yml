@@ -1,0 +1,3181 @@
+# Bad Blood - P7 bundled map config (R7-03 data-import skeleton).
+# Static geometry: docs/三图_地图探索_BadBlood.md §7 candidate + bb_scan_summary;
+#   source world is the 1.12.2 Hypixel WorldDownloader capture upgraded by Paper.
+#   Spawn is the A-level level.dat/live-probe point; all doors/windows/components
+#   remain confirmed:false pending a real-client walk-through.
+# Areas/start area: 9 areas from the report; start-areas=[courtyard].
+# Doors: 7 candidate wall-gap openings; windows: 31 (A/B);
+#   spawn-points: 31 (zombiesutils windowdata mod_spawn); components:
+#   19 executable of 25 candidates.
+# Skipped (no trigger anchor or no catalogue support in P6):
+#   mansion_armorShop (armorShop; no trigger anchor), crypts_armorShop (armorShop; no trigger anchor), library_perkMachine (perkMachine; no catalogue support), library_armorShop (armorShop; no trigger anchor), dungeon_weaponShop (weaponShop; no catalogue support), dungeon_armorShop (armorShop; no trigger anchor).
+# Rounds: 30 x EZ/NORMAL/RIP from 02_数值表/全地图刷怪机制.json (B tier):
+#   totals, wave counts, delays and Boss waves are sourced. Per-wave species
+#   split and reuse of existing ZombieKind ids are P7 skeleton placeholders,
+#   not real BB monster AI/appearances. See verify P7 report.
+# Lucky pool: AA default pool placeholder until BB loot is implemented.
+id: badblood
+kind: bad_blood
+display-name: Bad Blood
+world: ZombiesBadBlood
+max-players: 4
+spawn:
+  x: 16.5
+  y: 68.0
+  z: -3.5
+  yaw: 0.0
+  pitch: 0.0
+  confirmed: true
+  note: level.dat SpawnX/Y/Z=16/68/-4; live probe armor_stand at 16.5,68,-3.5; Courtyard dirt floor top y=67
+areas:
+- id: courtyard
+  name: Courtyard
+  min-x: -1
+  max-x: 28
+  min-z: -21
+  max-z: 22
+- id: mansion
+  name: Mansion
+  min-x: -20
+  max-x: 0
+  min-z: -18
+  max-z: 28
+- id: crypts
+  name: Crypts / Cellar
+  min-x: -36
+  max-x: -4
+  min-z: -2
+  max-z: 18
+- id: dungeon
+  name: Dungeon
+  min-x: -38
+  max-x: -4
+  min-z: -46
+  max-z: -13
+- id: library
+  name: Library
+  min-x: -54
+  max-x: -1
+  min-z: -51
+  max-z: -26
+- id: balcony
+  name: Balcony
+  min-x: -58
+  max-x: -37
+  min-z: -20
+  max-z: 25
+- id: great_hall
+  name: Great Hall
+  min-x: -42
+  max-x: -14
+  min-z: -13
+  max-z: 13
+- id: graveyard
+  name: Graveyard
+  min-x: -35
+  max-x: -8
+  min-z: 31
+  max-z: 45
+- id: cellar_redstone
+  name: Cellar (redstone room)
+  min-x: -32
+  max-x: -20
+  min-z: 3
+  max-z: 13
+start-areas:
+- courtyard
+doors:
+- id: door_mansion
+  name: Mansion
+  area: mansion
+  cost: 500
+  trigger:
+    x: -1
+    y: 68
+    z: 10
+  blocks:
+  - - -2
+    - 68
+    - 5
+  - - -2
+    - 68
+    - 6
+  - - -2
+    - 68
+    - 7
+  - - -2
+    - 68
+    - 8
+  - - -2
+    - 68
+    - 9
+  - - -2
+    - 68
+    - 10
+  - - -2
+    - 68
+    - 11
+  - - -2
+    - 68
+    - 12
+  - - -2
+    - 68
+    - 13
+  - - -2
+    - 68
+    - 14
+  - - -2
+    - 69
+    - 5
+  - - -2
+    - 69
+    - 6
+  - - -2
+    - 69
+    - 7
+  - - -2
+    - 69
+    - 8
+  - - -2
+    - 69
+    - 9
+  - - -2
+    - 69
+    - 10
+  - - -2
+    - 69
+    - 11
+  - - -2
+    - 69
+    - 12
+  - - -2
+    - 69
+    - 13
+  - - -2
+    - 69
+    - 14
+  - - -2
+    - 70
+    - 5
+  - - -2
+    - 70
+    - 6
+  - - -2
+    - 70
+    - 7
+  - - -2
+    - 70
+    - 8
+  - - -2
+    - 70
+    - 9
+  - - -2
+    - 70
+    - 10
+  - - -2
+    - 70
+    - 11
+  - - -2
+    - 70
+    - 12
+  - - -2
+    - 70
+    - 13
+  - - -2
+    - 70
+    - 14
+  confirmed: false
+  evidence: 'Courtyard-Mansion wall x=-2 gaps z5-6/8-10/12-14; wide triple opening; P7 skeleton: blocks are the full candidate
+    bbox from docs §7; no block-materials are restored at start because the exact seal is not verified. See docs/三图_地图探索_BadBlood.md
+    §4/§7.'
+- id: door_crypt
+  name: Crypt
+  area: crypts
+  cost: 500
+  trigger:
+    x: -4
+    y: 68
+    z: 9
+  blocks:
+  - - -5
+    - 68
+    - 3
+  - - -5
+    - 68
+    - 4
+  - - -5
+    - 68
+    - 5
+  - - -5
+    - 68
+    - 6
+  - - -5
+    - 68
+    - 7
+  - - -5
+    - 68
+    - 8
+  - - -5
+    - 68
+    - 9
+  - - -5
+    - 68
+    - 10
+  - - -5
+    - 68
+    - 11
+  - - -5
+    - 68
+    - 12
+  - - -5
+    - 68
+    - 13
+  - - -5
+    - 68
+    - 14
+  - - -5
+    - 68
+    - 15
+  - - -5
+    - 69
+    - 3
+  - - -5
+    - 69
+    - 4
+  - - -5
+    - 69
+    - 5
+  - - -5
+    - 69
+    - 6
+  - - -5
+    - 69
+    - 7
+  - - -5
+    - 69
+    - 8
+  - - -5
+    - 69
+    - 9
+  - - -5
+    - 69
+    - 10
+  - - -5
+    - 69
+    - 11
+  - - -5
+    - 69
+    - 12
+  - - -5
+    - 69
+    - 13
+  - - -5
+    - 69
+    - 14
+  - - -5
+    - 69
+    - 15
+  confirmed: false
+  evidence: 'Mansion-Crypt wall x=-5 gaps z3-8 / z12-15; P7 skeleton: blocks are the full candidate bbox from docs §7; no
+    block-materials are restored at start because the exact seal is not verified. See docs/三图_地图探索_BadBlood.md §4/§7.'
+- id: door_library
+  name: Library
+  area: library
+  cost: 750
+  trigger:
+    x: -9
+    y: 73
+    z: -27
+  blocks:
+  - - -11
+    - 73
+    - -27
+  - - -11
+    - 74
+    - -27
+  - - -10
+    - 73
+    - -27
+  - - -10
+    - 74
+    - -27
+  - - -9
+    - 73
+    - -27
+  - - -9
+    - 74
+    - -27
+  - - -8
+    - 73
+    - -27
+  - - -8
+    - 74
+    - -27
+  confirmed: false
+  evidence: 'one of three z=-27 gaps (x-48..-45 / -34..-32 / -11..-8); P7 skeleton: blocks are the full candidate bbox from
+    docs §7; no block-materials are restored at start because the exact seal is not verified. See docs/三图_地图探索_BadBlood.md
+    §4/§7.'
+- id: door_dungeon
+  name: Dungeon
+  area: dungeon
+  cost: 750
+  trigger:
+    x: -4
+    y: 68
+    z: -37
+  blocks:
+  - - -5
+    - 68
+    - -44
+  - - -5
+    - 68
+    - -43
+  - - -5
+    - 68
+    - -42
+  - - -5
+    - 68
+    - -41
+  - - -5
+    - 68
+    - -40
+  - - -5
+    - 68
+    - -39
+  - - -5
+    - 68
+    - -38
+  - - -5
+    - 68
+    - -37
+  - - -5
+    - 68
+    - -36
+  - - -5
+    - 68
+    - -35
+  - - -5
+    - 68
+    - -34
+  - - -5
+    - 68
+    - -33
+  - - -5
+    - 68
+    - -32
+  - - -5
+    - 68
+    - -31
+  - - -5
+    - 69
+    - -44
+  - - -5
+    - 69
+    - -43
+  - - -5
+    - 69
+    - -42
+  - - -5
+    - 69
+    - -41
+  - - -5
+    - 69
+    - -40
+  - - -5
+    - 69
+    - -39
+  - - -5
+    - 69
+    - -38
+  - - -5
+    - 69
+    - -37
+  - - -5
+    - 69
+    - -36
+  - - -5
+    - 69
+    - -35
+  - - -5
+    - 69
+    - -34
+  - - -5
+    - 69
+    - -33
+  - - -5
+    - 69
+    - -32
+  - - -5
+    - 69
+    - -31
+  confirmed: false
+  evidence: 'Crypt-Dungeon wall x=-5 gaps z-44..-39 / -36..-31; P7 skeleton: blocks are the full candidate bbox from docs
+    §7; no block-materials are restored at start because the exact seal is not verified. See docs/三图_地图探索_BadBlood.md §4/§7.'
+- id: door_balcony
+  name: Balcony
+  area: balcony
+  cost: 1000
+  trigger:
+    x: -37
+    y: 73
+    z: -6
+  blocks:
+  - - -38
+    - 73
+    - -8
+  - - -38
+    - 73
+    - -7
+  - - -38
+    - 73
+    - -6
+  - - -38
+    - 73
+    - -5
+  - - -38
+    - 73
+    - -4
+  - - -38
+    - 74
+    - -8
+  - - -38
+    - 74
+    - -7
+  - - -38
+    - 74
+    - -6
+  - - -38
+    - 74
+    - -5
+  - - -38
+    - 74
+    - -4
+  confirmed: false
+  evidence: 'GreatHall/Crypt-Balcony wall x=-38 gap z-8..-4; P7 skeleton: blocks are the full candidate bbox from docs §7;
+    no block-materials are restored at start because the exact seal is not verified. See docs/三图_地图探索_BadBlood.md §4/§7.'
+- id: door_graveyard
+  name: Graveyard
+  area: graveyard
+  cost: 750
+  trigger:
+    x: -25
+    y: 68
+    z: 32
+  blocks:
+  - - -30
+    - 68
+    - 31
+  - - -30
+    - 69
+    - 31
+  - - -29
+    - 68
+    - 31
+  - - -29
+    - 69
+    - 31
+  - - -28
+    - 68
+    - 31
+  - - -28
+    - 69
+    - 31
+  - - -27
+    - 68
+    - 31
+  - - -27
+    - 69
+    - 31
+  - - -26
+    - 68
+    - 31
+  - - -26
+    - 69
+    - 31
+  - - -25
+    - 68
+    - 31
+  - - -25
+    - 69
+    - 31
+  - - -24
+    - 68
+    - 31
+  - - -24
+    - 69
+    - 31
+  - - -23
+    - 68
+    - 31
+  - - -23
+    - 69
+    - 31
+  - - -22
+    - 68
+    - 31
+  - - -22
+    - 69
+    - 31
+  - - -21
+    - 68
+    - 31
+  - - -21
+    - 69
+    - 31
+  - - -20
+    - 68
+    - 31
+  - - -20
+    - 69
+    - 31
+  - - -19
+    - 68
+    - 31
+  - - -19
+    - 69
+    - 31
+  confirmed: false
+  evidence: 'Crypt-Graveyard wall z=31 gap x-30..-19 (12 wide); P7 skeleton: blocks are the full candidate bbox from docs
+    §7; no block-materials are restored at start because the exact seal is not verified. See docs/三图_地图探索_BadBlood.md §4/§7.'
+- id: door_great_hall
+  name: Great Hall
+  area: great_hall
+  cost: 100000
+  trigger:
+    x: -14
+    y: 73
+    z: 6
+  blocks:
+  - - -15
+    - 73
+    - -2
+  - - -15
+    - 73
+    - -1
+  - - -15
+    - 73
+    - 0
+  - - -15
+    - 73
+    - 1
+  - - -15
+    - 73
+    - 2
+  - - -15
+    - 73
+    - 3
+  - - -15
+    - 73
+    - 4
+  - - -15
+    - 73
+    - 5
+  - - -15
+    - 73
+    - 6
+  - - -15
+    - 73
+    - 7
+  - - -15
+    - 73
+    - 8
+  - - -15
+    - 73
+    - 9
+  - - -15
+    - 73
+    - 10
+  - - -15
+    - 73
+    - 11
+  - - -15
+    - 73
+    - 12
+  - - -15
+    - 73
+    - 13
+  - - -15
+    - 73
+    - 14
+  - - -15
+    - 74
+    - -2
+  - - -15
+    - 74
+    - -1
+  - - -15
+    - 74
+    - 0
+  - - -15
+    - 74
+    - 1
+  - - -15
+    - 74
+    - 2
+  - - -15
+    - 74
+    - 3
+  - - -15
+    - 74
+    - 4
+  - - -15
+    - 74
+    - 5
+  - - -15
+    - 74
+    - 6
+  - - -15
+    - 74
+    - 7
+  - - -15
+    - 74
+    - 8
+  - - -15
+    - 74
+    - 9
+  - - -15
+    - 74
+    - 10
+  - - -15
+    - 74
+    - 11
+  - - -15
+    - 74
+    - 12
+  - - -15
+    - 74
+    - 13
+  - - -15
+    - 74
+    - 14
+  confirmed: false
+  evidence: 'Mansion-GreatHall wall x=-15 gaps z-2..2 / z11..14; wiki price is a trap, auto-opens at R20; P7 skeleton: blocks
+    are the full candidate bbox from docs §7; no block-materials are restored at start because the exact seal is not verified.
+    See docs/三图_地图探索_BadBlood.md §4/§7.'
+windows:
+- id: win_courtyard_25
+  area: courtyard
+  trigger:
+    x: 20
+    y: 70
+    z: -13
+  blocks:
+  - - 19
+    - 70
+    - -14
+  - - 19
+    - 71
+    - -14
+  - - 20
+    - 70
+    - -14
+  - - 20
+    - 71
+    - -14
+  - - 21
+    - 70
+    - -14
+  - - 21
+    - 71
+    - -14
+  board-block: minecraft:spruce_slab
+  confirmed: false
+  evidence: 'docs §7 candidate: blocks-bbox=[19, 70, -14, 21, 71, -14]; bb_scan window signature A/B.'
+- id: win_courtyard_26
+  area: courtyard
+  trigger:
+    x: 9
+    y: 70
+    z: -12
+  blocks:
+  - - 8
+    - 70
+    - -13
+  - - 8
+    - 71
+    - -13
+  - - 9
+    - 70
+    - -13
+  - - 9
+    - 71
+    - -13
+  board-block: minecraft:spruce_slab
+  confirmed: false
+  evidence: 'docs §7 candidate: blocks-bbox=[8, 70, -13, 9, 71, -13]; bb_scan window signature A/B.'
+- id: win_courtyard_27
+  area: courtyard
+  trigger:
+    x: 26
+    y: 70
+    z: 7
+  blocks:
+  - - 26
+    - 70
+    - 6
+  - - 26
+    - 70
+    - 7
+  - - 26
+    - 71
+    - 6
+  - - 26
+    - 71
+    - 7
+  board-block: minecraft:spruce_slab
+  confirmed: false
+  evidence: 'docs §7 candidate: blocks-bbox=[26, 70, 6, 26, 71, 7]; bb_scan window signature A/B.'
+- id: win_courtyard_28
+  area: courtyard
+  trigger:
+    x: 14
+    y: 70
+    z: 13
+  blocks:
+  - - 13
+    - 70
+    - 13
+  - - 13
+    - 71
+    - 13
+  - - 14
+    - 70
+    - 13
+  - - 14
+    - 71
+    - 13
+  - - 15
+    - 70
+    - 13
+  - - 15
+    - 71
+    - 13
+  board-block: minecraft:spruce_slab
+  confirmed: false
+  evidence: 'docs §7 candidate: blocks-bbox=[13, 70, 13, 15, 71, 13]; bb_scan window signature A/B.'
+- id: win_mansion_36
+  area: mansion
+  trigger:
+    x: -2
+    y: 74
+    z: -13
+  blocks:
+  - - -2
+    - 75
+    - -14
+  - - -2
+    - 75
+    - -13
+  - - -2
+    - 76
+    - -14
+  - - -2
+    - 76
+    - -13
+  board-block: minecraft:spruce_slab
+  confirmed: false
+  evidence: 'docs §7 candidate: blocks-bbox=[-2, 75, -14, -2, 76, -13]; bb_scan window signature A/B.'
+- id: win_mansion_37
+  area: mansion
+  trigger:
+    x: -2
+    y: 74
+    z: 14
+  blocks:
+  - - -2
+    - 75
+    - 13
+  - - -2
+    - 75
+    - 14
+  - - -2
+    - 75
+    - 15
+  - - -2
+    - 76
+    - 13
+  - - -2
+    - 76
+    - 14
+  - - -2
+    - 76
+    - 15
+  board-block: minecraft:spruce_slab
+  confirmed: false
+  evidence: 'docs §7 candidate: blocks-bbox=[-2, 75, 13, -2, 76, 15]; bb_scan window signature A/B.'
+- id: win_mansion_29
+  area: mansion
+  trigger:
+    x: -16
+    y: 74
+    z: 25
+  blocks:
+  - - -18
+    - 74
+    - 25
+  - - -18
+    - 75
+    - 25
+  - - -17
+    - 74
+    - 25
+  - - -17
+    - 75
+    - 25
+  - - -16
+    - 74
+    - 25
+  - - -16
+    - 75
+    - 25
+  board-block: minecraft:spruce_slab
+  confirmed: false
+  evidence: 'docs §7 candidate: blocks-bbox=[-18, 74, 25, -16, 75, 25]; bb_scan window signature A/B.'
+- id: win_library_30
+  area: library
+  trigger:
+    x: -37
+    y: 74
+    z: -48
+  blocks:
+  - - -39
+    - 75
+    - -50
+  - - -39
+    - 76
+    - -50
+  - - -38
+    - 75
+    - -50
+  - - -38
+    - 76
+    - -50
+  - - -37
+    - 75
+    - -50
+  - - -37
+    - 76
+    - -50
+  board-block: minecraft:spruce_slab
+  confirmed: false
+  evidence: 'docs §7 candidate: blocks-bbox=[-39, 75, -50, -37, 76, -50]; bb_scan window signature A/B.'
+- id: win_library_31
+  area: library
+  trigger:
+    x: -49
+    y: 74
+    z: -43
+  blocks:
+  - - -51
+    - 75
+    - -44
+  - - -51
+    - 75
+    - -43
+  - - -51
+    - 76
+    - -44
+  - - -51
+    - 76
+    - -43
+  board-block: minecraft:spruce_slab
+  confirmed: false
+  evidence: 'docs §7 candidate: blocks-bbox=[-51, 75, -44, -51, 76, -43]; bb_scan window signature A/B.'
+- id: win_library_32
+  area: library
+  trigger:
+    x: -3
+    y: 74
+    z: -40
+  blocks:
+  - - -3
+    - 75
+    - -42
+  - - -3
+    - 75
+    - -41
+  - - -3
+    - 75
+    - -40
+  - - -3
+    - 76
+    - -42
+  - - -3
+    - 76
+    - -41
+  - - -3
+    - 76
+    - -40
+  board-block: minecraft:spruce_slab
+  confirmed: false
+  evidence: 'docs §7 candidate: blocks-bbox=[-3, 75, -42, -3, 76, -40]; bb_scan window signature A/B.'
+- id: win_library_33
+  area: library
+  trigger:
+    x: -36
+    y: 74
+    z: -33
+  blocks:
+  - - -38
+    - 75
+    - -35
+  - - -38
+    - 75
+    - -34
+  - - -38
+    - 75
+    - -33
+  - - -38
+    - 76
+    - -35
+  - - -38
+    - 76
+    - -34
+  - - -38
+    - 76
+    - -33
+  board-block: minecraft:spruce_slab
+  confirmed: false
+  evidence: 'docs §7 candidate: blocks-bbox=[-38, 75, -35, -38, 76, -33]; bb_scan window signature A/B.'
+- id: win_library_34
+  area: library
+  trigger:
+    x: -14
+    y: 74
+    z: -32
+  blocks:
+  - - -16
+    - 75
+    - -34
+  - - -16
+    - 75
+    - -33
+  - - -16
+    - 75
+    - -32
+  - - -16
+    - 76
+    - -34
+  - - -16
+    - 76
+    - -33
+  - - -16
+    - 76
+    - -32
+  board-block: minecraft:spruce_slab
+  confirmed: false
+  evidence: 'docs §7 candidate: blocks-bbox=[-16, 75, -34, -16, 76, -32]; bb_scan window signature A/B.'
+- id: win_library_35
+  area: library
+  trigger:
+    x: -48
+    y: 74
+    z: -29
+  blocks:
+  - - -50
+    - 75
+    - -31
+  - - -50
+    - 75
+    - -30
+  - - -50
+    - 75
+    - -29
+  - - -50
+    - 76
+    - -31
+  - - -50
+    - 76
+    - -30
+  - - -50
+    - 76
+    - -29
+  board-block: minecraft:spruce_slab
+  confirmed: false
+  evidence: 'docs §7 candidate: blocks-bbox=[-50, 75, -31, -50, 76, -29]; bb_scan window signature A/B.'
+- id: win_dungeon_17
+  area: dungeon
+  trigger:
+    x: -7
+    y: 69
+    z: -44
+  blocks:
+  - - -9
+    - 69
+    - -45
+  - - -9
+    - 70
+    - -45
+  - - -8
+    - 69
+    - -45
+  - - -8
+    - 70
+    - -45
+  - - -7
+    - 69
+    - -45
+  - - -7
+    - 70
+    - -45
+  board-block: minecraft:spruce_slab
+  confirmed: false
+  evidence: 'docs §7 candidate: blocks-bbox=[-9, 69, -45, -7, 70, -45]; bb_scan window signature A/B.'
+- id: win_dungeon_18
+  area: dungeon
+  trigger:
+    x: -24
+    y: 69
+    z: -29
+  blocks:
+  - - -26
+    - 69
+    - -30
+  - - -26
+    - 70
+    - -30
+  - - -25
+    - 69
+    - -30
+  - - -25
+    - 70
+    - -30
+  - - -24
+    - 69
+    - -30
+  - - -24
+    - 70
+    - -30
+  board-block: minecraft:spruce_slab
+  confirmed: false
+  evidence: 'docs §7 candidate: blocks-bbox=[-26, 69, -30, -24, 70, -30]; bb_scan window signature A/B.'
+- id: win_dungeon_19
+  area: dungeon
+  trigger:
+    x: -13
+    y: 69
+    z: -25
+  blocks:
+  - - -14
+    - 69
+    - -26
+  - - -14
+    - 69
+    - -25
+  - - -14
+    - 70
+    - -26
+  - - -14
+    - 70
+    - -25
+  board-block: minecraft:spruce_slab
+  confirmed: false
+  evidence: 'docs §7 candidate: blocks-bbox=[-14, 69, -26, -14, 70, -25]; bb_scan window signature A/B.'
+- id: win_dungeon_20
+  area: dungeon
+  trigger:
+    x: -13
+    y: 69
+    z: -15
+  blocks:
+  - - -14
+    - 69
+    - -17
+  - - -14
+    - 69
+    - -16
+  - - -14
+    - 69
+    - -15
+  - - -14
+    - 70
+    - -17
+  - - -14
+    - 70
+    - -16
+  - - -14
+    - 70
+    - -15
+  board-block: minecraft:spruce_slab
+  confirmed: false
+  evidence: 'docs §7 candidate: blocks-bbox=[-14, 69, -17, -14, 70, -15]; bb_scan window signature A/B.'
+- id: win_dungeon_21
+  area: dungeon
+  trigger:
+    x: -33
+    y: 69
+    z: -15
+  blocks:
+  - - -34
+    - 69
+    - -16
+  - - -34
+    - 69
+    - -15
+  - - -34
+    - 70
+    - -16
+  - - -34
+    - 70
+    - -15
+  board-block: minecraft:spruce_slab
+  confirmed: false
+  evidence: 'docs §7 candidate: blocks-bbox=[-34, 69, -16, -34, 70, -15]; bb_scan window signature A/B.'
+- id: win_crypts_22
+  area: crypts
+  trigger:
+    x: -7
+    y: 68
+    z: 2
+  blocks:
+  - - -9
+    - 69
+    - 1
+  - - -9
+    - 70
+    - 1
+  - - -8
+    - 69
+    - 1
+  - - -8
+    - 70
+    - 1
+  - - -7
+    - 69
+    - 1
+  - - -7
+    - 70
+    - 1
+  board-block: minecraft:spruce_slab
+  confirmed: false
+  evidence: 'docs §7 candidate: blocks-bbox=[-9, 69, 1, -7, 70, 1]; bb_scan window signature A/B.'
+- id: win_crypts_23
+  area: crypts
+  trigger:
+    x: -19
+    y: 68
+    z: 4
+  blocks:
+  - - -20
+    - 69
+    - 3
+  - - -20
+    - 70
+    - 3
+  - - -19
+    - 69
+    - 3
+  - - -19
+    - 70
+    - 3
+  board-block: minecraft:spruce_slab
+  confirmed: false
+  evidence: 'docs §7 candidate: blocks-bbox=[-20, 69, 3, -19, 70, 3]; bb_scan window signature A/B.'
+- id: win_crypts_24
+  area: crypts
+  trigger:
+    x: -31
+    y: 68
+    z: 16
+  blocks:
+  - - -33
+    - 69
+    - 17
+  - - -33
+    - 70
+    - 17
+  - - -32
+    - 69
+    - 17
+  - - -32
+    - 70
+    - 17
+  - - -31
+    - 69
+    - 17
+  - - -31
+    - 70
+    - 17
+  board-block: minecraft:spruce_slab
+  confirmed: false
+  evidence: 'docs §7 candidate: blocks-bbox=[-33, 69, 17, -31, 70, 17]; bb_scan window signature A/B.'
+- id: win_graveyard_01
+  area: graveyard
+  trigger:
+    x: -32
+    y: 69
+    z: 36
+  blocks:
+  - - -33
+    - 69
+    - 35
+  - - -33
+    - 69
+    - 36
+  - - -33
+    - 69
+    - 37
+  - - -33
+    - 70
+    - 35
+  - - -33
+    - 70
+    - 36
+  - - -33
+    - 70
+    - 37
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: 'docs §7 candidate: blocks-bbox=[-33, 69, 35, -33, 70, 37]; bb_scan window signature A/B.'
+- id: win_graveyard_02
+  area: graveyard
+  trigger:
+    x: -9
+    y: 69
+    z: 38
+  blocks:
+  - - -10
+    - 69
+    - 37
+  - - -10
+    - 69
+    - 38
+  - - -10
+    - 70
+    - 37
+  - - -10
+    - 70
+    - 38
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: 'docs §7 candidate: blocks-bbox=[-10, 69, 37, -10, 70, 38]; bb_scan window signature A/B.'
+- id: win_graveyard_03
+  area: graveyard
+  trigger:
+    x: -20
+    y: 69
+    z: 43
+  blocks:
+  - - -21
+    - 69
+    - 43
+  - - -21
+    - 70
+    - 43
+  - - -20
+    - 69
+    - 43
+  - - -20
+    - 70
+    - 43
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: 'docs §7 candidate: blocks-bbox=[-21, 69, 43, -20, 70, 43]; bb_scan window signature A/B.'
+- id: win_balcony_05
+  area: balcony
+  trigger:
+    x: -37
+    y: 75
+    z: -15
+  blocks:
+  - - -38
+    - 75
+    - -17
+  - - -38
+    - 75
+    - -16
+  - - -38
+    - 75
+    - -15
+  - - -38
+    - 76
+    - -17
+  - - -38
+    - 76
+    - -16
+  - - -38
+    - 76
+    - -15
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: 'docs §7 candidate: blocks-bbox=[-38, 75, -17, -38, 76, -15]; bb_scan window signature A/B.'
+- id: win_balcony_07
+  area: balcony
+  trigger:
+    x: -53
+    y: 75
+    z: -4
+  blocks:
+  - - -54
+    - 75
+    - -6
+  - - -54
+    - 75
+    - -5
+  - - -54
+    - 75
+    - -4
+  - - -54
+    - 76
+    - -6
+  - - -54
+    - 76
+    - -5
+  - - -54
+    - 76
+    - -4
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: 'docs §7 candidate: blocks-bbox=[-54, 75, -6, -54, 76, -4]; bb_scan window signature A/B.'
+- id: win_balcony_04
+  area: balcony
+  trigger:
+    x: -49
+    y: 73
+    z: 9
+  blocks:
+  - - -50
+    - 73
+    - 8
+  - - -50
+    - 73
+    - 9
+  - - -50
+    - 74
+    - 8
+  - - -50
+    - 74
+    - 9
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: 'docs §7 candidate: blocks-bbox=[-50, 73, 8, -50, 74, 9]; bb_scan window signature A/B.'
+- id: win_balcony_00
+  area: balcony
+  trigger:
+    x: -46
+    y: 69
+    z: 24
+  blocks:
+  - - -47
+    - 69
+    - 24
+  - - -47
+    - 70
+    - 24
+  - - -46
+    - 69
+    - 24
+  - - -46
+    - 70
+    - 24
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: 'docs §7 candidate: blocks-bbox=[-47, 69, 24, -46, 70, 24]; bb_scan window signature A/B.'
+- id: win_great_hall_06
+  area: great_hall
+  trigger:
+    x: -23
+    y: 75
+    z: -9
+  blocks:
+  - - -25
+    - 75
+    - -10
+  - - -25
+    - 76
+    - -10
+  - - -24
+    - 75
+    - -10
+  - - -24
+    - 76
+    - -10
+  - - -23
+    - 75
+    - -10
+  - - -23
+    - 76
+    - -10
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: 'docs §7 candidate: blocks-bbox=[-25, 75, -10, -23, 76, -10]; bb_scan window signature A/B.'
+- id: win_great_hall_09
+  area: great_hall
+  trigger:
+    x: -34
+    y: 77
+    z: 9
+  blocks:
+  - - -36
+    - 77
+    - 9
+  - - -36
+    - 78
+    - 9
+  - - -35
+    - 77
+    - 9
+  - - -35
+    - 78
+    - 9
+  - - -34
+    - 77
+    - 9
+  - - -34
+    - 78
+    - 9
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: 'docs §7 candidate: blocks-bbox=[-36, 77, 9, -34, 78, 9]; bb_scan window signature A/B.'
+- id: win_great_hall_08
+  area: great_hall
+  trigger:
+    x: -23
+    y: 75
+    z: 10
+  blocks:
+  - - -25
+    - 75
+    - 10
+  - - -25
+    - 76
+    - 10
+  - - -24
+    - 75
+    - 10
+  - - -24
+    - 76
+    - 10
+  - - -23
+    - 75
+    - 10
+  - - -23
+    - 76
+    - 10
+  board-block: minecraft:oak_slab
+  confirmed: false
+  evidence: 'docs §7 candidate: blocks-bbox=[-25, 75, 10, -23, 76, 10]; bb_scan window signature A/B.'
+spawn-points:
+- x: 24.5
+  y: 69.0
+  z: -18.5
+  window: win_courtyard_25
+  confirmed: false
+  note: 'B: zombiesutils windowdata; scan win_25 (A).'
+- x: 12.5
+  y: 69.0
+  z: -17.5
+  window: win_courtyard_26
+  confirmed: false
+  note: 'B: zombiesutils windowdata; scan win_26 (A).'
+- x: 30.5
+  y: 69.0
+  z: 10.5
+  window: win_courtyard_27
+  confirmed: false
+  note: 'B: zombiesutils windowdata; scan win_27 (A).'
+- x: 19.5
+  y: 69.0
+  z: 20.5
+  window: win_courtyard_28
+  confirmed: false
+  note: 'B: zombiesutils windowdata; scan win_28 (A).'
+- x: 0.5
+  y: 74.0
+  z: -17.5
+  window: win_mansion_36
+  confirmed: false
+  note: 'B: zombiesutils windowdata; scan win_36 (A).'
+- x: 0.5
+  y: 74.0
+  z: 18.5
+  window: win_mansion_37
+  confirmed: false
+  note: 'B: zombiesutils windowdata; scan win_37 (A).'
+- x: -12.5
+  y: 73.0
+  z: 28.5
+  window: win_mansion_29
+  confirmed: false
+  note: 'B: zombiesutils windowdata; scan win_29 (A).'
+- x: -39.5
+  y: 74.0
+  z: -57.5
+  window: win_library_30
+  confirmed: false
+  note: 'B: zombiesutils windowdata; scan win_30 (A).'
+- x: -54.5
+  y: 74.0
+  z: -46.5
+  window: win_library_31
+  confirmed: false
+  note: 'B: zombiesutils windowdata; scan win_31 (A).'
+- x: 1.5
+  y: 74.0
+  z: -44.5
+  window: win_library_32
+  confirmed: false
+  note: 'B: zombiesutils windowdata; scan win_32 (A).'
+- x: -40.5
+  y: 74.0
+  z: -30.5
+  window: win_library_33
+  confirmed: false
+  note: 'B: zombiesutils windowdata; scan win_33 (A).'
+- x: -20.5
+  y: 74.0
+  z: -29.5
+  window: win_library_34
+  confirmed: false
+  note: 'B: zombiesutils windowdata; scan win_34 (A).'
+- x: -53.5
+  y: 74.0
+  z: -33.5
+  window: win_library_35
+  confirmed: false
+  note: 'B: zombiesutils windowdata; scan win_35 (A).'
+- x: -10.5
+  y: 68.0
+  z: -49.5
+  window: win_dungeon_17
+  confirmed: false
+  note: 'B: zombiesutils windowdata; scan win_17 (A).'
+- x: -28.5
+  y: 68.0
+  z: -34.5
+  window: win_dungeon_18
+  confirmed: false
+  note: 'B: zombiesutils windowdata; scan win_18 (A).'
+- x: -9.5
+  y: 68.0
+  z: -22.5
+  window: win_dungeon_19
+  confirmed: false
+  note: 'B: zombiesutils windowdata; scan win_19 (A).'
+- x: -9.5
+  y: 68.0
+  z: -18.5
+  window: win_dungeon_20
+  confirmed: false
+  note: 'B: zombiesutils windowdata; scan win_20 (A).'
+- x: -36.5
+  y: 68.0
+  z: -11.5
+  window: win_dungeon_21
+  confirmed: false
+  note: 'B: zombiesutils windowdata; scan win_21 (A).'
+- x: -3.5
+  y: 68.0
+  z: -2.5
+  window: win_crypts_22
+  confirmed: false
+  note: 'B: zombiesutils windowdata; scan win_22 (A).'
+- x: -15.5
+  y: 68.0
+  z: 0.5
+  window: win_crypts_23
+  confirmed: false
+  note: 'B: zombiesutils windowdata; scan win_23 (A).'
+- x: -28.5
+  y: 68.0
+  z: 20.5
+  window: win_crypts_24
+  confirmed: false
+  note: 'B: zombiesutils windowdata; scan win_24 (A).'
+- x: -35.5
+  y: 68.0
+  z: 31.5
+  window: win_graveyard_01
+  confirmed: false
+  note: 'B: zombiesutils windowdata; scan win_01 (A).'
+- x: -6.5
+  y: 68.0
+  z: 33.5
+  window: win_graveyard_02
+  confirmed: false
+  note: 'B: zombiesutils windowdata; scan win_02 (A).'
+- x: -16.5
+  y: 68.0
+  z: 50.5
+  window: win_graveyard_03
+  confirmed: false
+  note: 'B: zombiesutils windowdata; scan win_03 (A).'
+- x: -32.5
+  y: 74.0
+  z: -18.5
+  window: win_balcony_05
+  confirmed: false
+  note: 'B: zombiesutils windowdata; scan win_05 (A).'
+- x: -56.5
+  y: 74.0
+  z: 2.5
+  window: win_balcony_07
+  confirmed: false
+  note: 'B: zombiesutils windowdata; scan win_07 (A).'
+- x: -53.5
+  y: 72.0
+  z: 12.5
+  window: win_balcony_04
+  confirmed: false
+  note: 'B: zombiesutils windowdata; scan win_04 (A).'
+- x: -41.5
+  y: 68.0
+  z: 27.5
+  window: win_balcony_00
+  confirmed: false
+  note: 'B: zombiesutils windowdata; scan win_00 (A).'
+- x: -19.5
+  y: 74.0
+  z: -13.5
+  window: win_great_hall_06
+  confirmed: false
+  note: 'B: zombiesutils windowdata; scan win_06 (A).'
+- x: -31.5
+  y: 76.0
+  z: 15.5
+  window: win_great_hall_09
+  confirmed: false
+  note: 'B: zombiesutils windowdata; scan win_09 (A).'
+- x: -27.5
+  y: 74.0
+  z: 15.5
+  window: win_great_hall_08
+  confirmed: false
+  note: 'B: zombiesutils windowdata; scan win_08 (A).'
+components:
+- id: courtyard_perkMachine
+  type: perk_machine
+  name: Fast Revive
+  trigger:
+    x: 1
+    y: 68
+    z: 10
+  confirmed: false
+  perk: quick_revive
+  cost: 500
+  note: 'wiki §2.2 room assignment (Fast Revive, price 500); anchor: 3x3 iron_block backboard at x=1,y67-69,z10-12, inside
+    Courtyard (open side -x)'
+- id: mansion_perkMachine
+  type: perk_machine
+  name: Quick Fire
+  trigger:
+    x: -4
+    y: 74
+    z: -6
+  confirmed: false
+  perk: quick_fire
+  cost: 1000
+  note: 'wiki §2.2 room assignment (Quick Fire, price 1000); anchor: double chest (-4,73,-6)/(-4,73,-7) in Mansion/Great Hall
+    corridor'
+- id: crypts_weaponShop
+  type: weapon_shop
+  name: Rifle
+  trigger:
+    x: -37
+    y: 68
+    z: 7
+  confirmed: false
+  weapon: rifle
+  cost: 500
+  note: 'wiki §2.2 room assignment (Rifle); anchor: 3x3 iron_block backboard on Crypt west wall x=-37,y67-69,z6-8 (open side
+    +x)'
+- id: crypts_perkMachine
+  type: perk_machine
+  name: Speed
+  trigger:
+    x: -21
+    y: 68
+    z: 13
+  confirmed: false
+  perk: speed
+  cost: 500
+  note: 'wiki §2.2 room assignment (Speed, price 500); anchor: double chest (-21,67,13)/(-21,67,14) in Crypt'
+- id: library_weaponShop
+  type: weapon_shop
+  name: Shotgun
+  trigger:
+    x: -25
+    y: 74
+    z: -45
+  confirmed: false
+  weapon: shotgun
+  cost: 500
+  note: 'wiki §2.2 room assignment (Shotgun); anchor: 3x3 iron_block backboard in Library x=-25,y73-75,z-46..-44'
+- id: dungeon_perkMachine
+  type: perk_machine
+  name: Extra Health
+  trigger:
+    x: -20
+    y: 68
+    z: -32
+  confirmed: false
+  perk: extra_health
+  cost: 1000
+  note: 'wiki §2.2 room assignment (Extra Health, price 1000); anchor: double chest (-20,67,-32)/(-20,67,-33) in Dungeon;
+    possible perk/lucky anchor (no sign/button)'
+- id: balcony_powerSwitch
+  type: power_switch
+  name: Power Switch
+  trigger:
+    x: -49
+    y: 74
+    z: 1
+  confirmed: false
+  cost: 1000
+  note: 'wiki §2.2 room assignment (Power Switch, price 1000); anchor: single lever in Balcony at (-49,74,1); wiki: Power
+    Switch 1000 G in Balcony'
+- id: balcony_perkMachine
+  type: perk_machine
+  name: Frozen Bullets
+  trigger:
+    x: -49
+    y: 68
+    z: 20
+  confirmed: false
+  perk: frozen_bullets
+  cost: 1000
+  note: 'wiki §2.2 room assignment (Frozen Bullets, price 1000); anchor: double chest (-49,67,20)/(-49,67,21) in Balcony'
+- id: graveyard_ultimateMachine
+  type: ultimate_machine
+  name: Ultimate Weapon Machine
+  trigger:
+    x: -15
+    y: 68
+    z: 32
+  confirmed: false
+  cost: 1500
+  note: 'wiki §2.2 room assignment (Strengthening / Ultimate, price 1500); anchor: two anvils at (-16,67,32)/(-14,67,32) +
+    stone_button (-16,68,33) in Graveyard (AA Ultimate = anvil + button)'
+- id: great_hall_teamMachine
+  type: team_machine
+  name: Team Machine
+  trigger:
+    x: -17
+    y: 74
+    z: 7
+  confirmed: false
+  note: 'wiki §2.2 room assignment (Ammo Supply / Full Revive / Dragon''s Wrath); anchor: two diamond_block at (-17,73,7)/(-17,74,7)
+    + stone_button (-18,74,7) inside Great Hall'
+- id: lucky_chest_0
+  type: lucky_chest
+  name: Lucky Chest
+  trigger:
+    x: -49
+    y: 67
+    z: 21
+  confirmed: false
+  cost: 1000
+  note: double chest pair at [(-49, 67, 20), (-49, 67, 21)], inventory empty (map captured outside a game); likely Lucky Chest
+    candidate; trigger integer-aligned from float candidate [-48.5, 67.5, 21.0] to [-49, 67, 21] (chest/button anchor)
+- id: lucky_chest_1
+  type: lucky_chest
+  name: Lucky Chest
+  trigger:
+    x: -21
+    y: 67
+    z: 14
+  confirmed: false
+  cost: 1000
+  note: double chest pair at [(-21, 67, 13), (-21, 67, 14)], inventory empty (map captured outside a game); likely Lucky Chest
+    candidate; trigger integer-aligned from float candidate [-20.5, 67.5, 14.0] to [-21, 67, 14] (chest/button anchor)
+- id: lucky_chest_2
+  type: lucky_chest
+  name: Lucky Chest
+  trigger:
+    x: -20
+    y: 67
+    z: -32
+  confirmed: false
+  cost: 1000
+  note: double chest pair at [(-20, 67, -33), (-20, 67, -32)], inventory empty (map captured outside a game); likely Lucky
+    Chest candidate; trigger integer-aligned from float candidate [-19.5, 67.5, -32.0] to [-20, 67, -32] (chest/button anchor)
+- id: lucky_chest_3
+  type: lucky_chest
+  name: Lucky Chest
+  trigger:
+    x: -13
+    y: 73
+    z: -44
+  confirmed: false
+  cost: 1000
+  note: double chest pair at [(-14, 73, -44), (-13, 73, -44)], inventory empty (map captured outside a game); likely Lucky
+    Chest candidate; trigger integer-aligned from float candidate [-13.0, 73.5, -43.5] to [-13, 73, -44] (chest/button anchor)
+- id: lucky_chest_4
+  type: lucky_chest
+  name: Lucky Chest
+  trigger:
+    x: -4
+    y: 73
+    z: -6
+  confirmed: false
+  cost: 1000
+  note: double chest pair at [(-4, 73, -7), (-4, 73, -6)], inventory empty (map captured outside a game); likely Lucky Chest
+    candidate; trigger integer-aligned from float candidate [-3.5, 73.5, -6.0] to [-4, 73, -6] (chest/button anchor)
+- id: lucky_chest_5
+  type: lucky_chest
+  name: Lucky Chest
+  trigger:
+    x: 21
+    y: 68
+    z: 12
+  confirmed: false
+  cost: 1000
+  note: double chest pair at [(20, 68, 12), (21, 68, 12)], inventory empty (map captured outside a game); likely Lucky Chest
+    candidate
+- id: lucky_chest_6
+  type: lucky_chest
+  name: Lucky Chest
+  trigger:
+    x: 33
+    y: 75
+    z: 54
+  confirmed: false
+  cost: 1000
+  note: double chest pair at [(33, 75, 53), (33, 75, 54)], inventory empty (map captured outside a game); likely Lucky Chest
+    candidate
+- id: lucky_chest_7
+  type: lucky_chest
+  name: Lucky Chest
+  trigger:
+    x: 39
+    y: 75
+    z: 66
+  confirmed: false
+  cost: 1000
+  note: double chest pair at [(39, 75, 65), (39, 75, 66)], inventory empty (map captured outside a game); likely Lucky Chest
+    candidate
+- id: lucky_chest_armoured_transport
+  type: lucky_chest
+  name: Lucky Chest (Armoured Transport)
+  trigger:
+    x: 23
+    y: 69
+    z: 35
+  confirmed: false
+  cost: 1000
+  note: sign 'Armoured | Transport' at (25,70,35) + 2 chests (23,69,35)/(23,70,35) + empty signs (25,68,35/36) + buttons (21,68,35),(24,70,37)
+    + lever (23,72,35) + 3x3 iron_block backboard (23,68-70,32-34); trigger integer-aligned from float candidate [24.0, 69.5,
+    35.0] to [23, 69, 35] (chest/button anchor)
+lucky-chest-pool:
+- skill:heal
+- skill:lightning_rod
+- weapon:flamethrower
+- weapon:gold_digger
+- weapon:puncher
+- weapon:zapper
+- weapon:rainbow_rifle
+- weapon:double_barrel_shotgun
+rounds-by-difficulty:
+  ez:
+  - round: 1
+    total: 9
+    waves:
+    - at: 10
+      zombies:
+        alien: 5
+    - at: 22
+      zombies:
+        alien: 4
+  - round: 2
+    total: 11
+    waves:
+    - at: 10
+      zombies:
+        alien: 4
+        space_grunt: 2
+    - at: 22
+      zombies:
+        alien: 3
+        space_grunt: 2
+  - round: 3
+    total: 16
+    waves:
+    - at: 10
+      zombies:
+        alien: 5
+        blob: 2
+        space_grunt: 2
+    - at: 22
+      zombies:
+        alien: 4
+        blob: 1
+        space_grunt: 2
+  - round: 4
+    total: 18
+    waves:
+    - at: 10
+      zombies:
+        alien: 4
+        blob: 1
+        clown: 1
+        space_grunt: 2
+    - at: 22
+      zombies:
+        alien: 3
+        blob: 1
+        clown: 1
+        space_grunt: 1
+    - at: 34
+      zombies:
+        alien: 3
+        space_grunt: 1
+  - round: 5
+    total: 13
+    waves:
+    - at: 10
+      zombies:
+        pig_zombie: 1
+        space_grunt: 2
+        zombie_wolf: 3
+    - at: 22
+      zombies:
+        pig_zombie: 1
+        space_grunt: 1
+        zombie_wolf: 2
+    - at: 34
+      zombies:
+        space_grunt: 1
+        zombie_wolf: 2
+  - round: 6
+    total: 17
+    waves:
+    - at: 10
+      zombies:
+        alien: 4
+        clown: 2
+    - at: 22
+      zombies:
+        alien: 4
+        clown: 2
+    - at: 34
+      zombies:
+        alien: 3
+        clown: 2
+  - round: 7
+    total: 18
+    waves:
+    - at: 10
+      zombies:
+        clown: 2
+        space_grunt: 4
+    - at: 22
+      zombies:
+        clown: 2
+        space_grunt: 4
+    - at: 34
+      zombies:
+        clown: 2
+        space_grunt: 4
+  - round: 8
+    total: 17
+    waves:
+    - at: 10
+      zombies:
+        alien: 4
+        pig_zombie: 2
+    - at: 22
+      zombies:
+        alien: 4
+        pig_zombie: 2
+    - at: 34
+      zombies:
+        alien: 3
+        pig_zombie: 2
+  - round: 9
+    total: 22
+    waves:
+    - at: 10
+      zombies:
+        blob: 3
+        space_grunt: 5
+    - at: 22
+      zombies:
+        blob: 3
+        space_grunt: 5
+    - at: 34
+      zombies:
+        blob: 2
+        space_grunt: 4
+  - round: 10
+    total: 25
+    waves:
+    - at: 10
+      zombies:
+        alien: 5
+        clown: 2
+        space_grunt: 3
+    - at: 22
+      zombies:
+        alien: 4
+        clown: 1
+        space_grunt: 2
+    - at: 34
+      zombies:
+        alien: 4
+        blob: 1
+        clown: 1
+        space_grunt: 2
+  - round: 11
+    total: 27
+    waves:
+    - at: 10
+      zombies:
+        alien: 6
+        world_ender: 3
+    - at: 22
+      zombies:
+        alien: 6
+        world_ender: 3
+    - at: 34
+      zombies:
+        alien: 6
+        world_ender: 3
+  - round: 12
+    total: 29
+    waves:
+    - at: 10
+      zombies:
+        alien: 7
+        world_ender: 4
+    - at: 22
+      zombies:
+        alien: 6
+        world_ender: 3
+    - at: 34
+      zombies:
+        alien: 6
+        world_ender: 3
+  - round: 13
+    total: 29
+    waves:
+    - at: 10
+      zombies:
+        world_ender: 10
+    - at: 22
+      zombies:
+        world_ender: 10
+    - at: 34
+      zombies:
+        world_ender: 9
+  - round: 14
+    total: 33
+    waves:
+    - at: 10
+      zombies:
+        alien: 6
+        clown: 3
+        world_ender: 2
+    - at: 22
+      zombies:
+        alien: 6
+        clown: 3
+        world_ender: 2
+    - at: 34
+      zombies:
+        alien: 6
+        clown: 3
+        world_ender: 2
+  - round: 15
+    total: 33
+    waves:
+    - at: 10
+      zombies:
+        zombie_wolf: 11
+    - at: 22
+      zombies:
+        zombie_wolf: 11
+    - at: 34
+      zombies:
+        zombie_wolf: 11
+  - round: 16
+    total: 31
+    waves:
+    - at: 10
+      zombies:
+        alien: 7
+        world_ender: 4
+    - at: 22
+      zombies:
+        alien: 7
+        world_ender: 4
+    - at: 34
+      zombies:
+        alien: 6
+        world_ender: 3
+  - round: 17
+    total: 33
+    waves:
+    - at: 10
+      zombies:
+        clown: 7
+        world_ender: 4
+    - at: 22
+      zombies:
+        clown: 7
+        world_ender: 4
+    - at: 34
+      zombies:
+        clown: 7
+        world_ender: 4
+  - round: 18
+    total: 30
+    waves:
+    - at: 10
+      zombies:
+        alien: 7
+        pig_zombie: 4
+    - at: 22
+      zombies:
+        alien: 7
+        pig_zombie: 3
+    - at: 34
+      zombies:
+        alien: 6
+        pig_zombie: 3
+  - round: 19
+    total: 36
+    waves:
+    - at: 10
+      zombies:
+        world_ender: 12
+    - at: 22
+      zombies:
+        world_ender: 12
+    - at: 34
+      zombies:
+        world_ender: 12
+  - round: 20
+    total: 37
+    waves:
+    - at: 10
+      zombies:
+        alien: 8
+        world_ender: 5
+    - at: 22
+      zombies:
+        alien: 8
+        world_ender: 5
+    - at: 34
+      zombies:
+        alien: 7
+        world_ender: 4
+  - round: 21
+    total: 39
+    waves:
+    - at: 10
+      zombies:
+        alien: 13
+    - at: 22
+      zombies:
+        alien: 13
+    - at: 34
+      zombies:
+        alien: 13
+  - round: 22
+    total: 39
+    waves:
+    - at: 10
+      zombies:
+        charged_creeper: 13
+    - at: 22
+      zombies:
+        charged_creeper: 13
+    - at: 34
+      zombies:
+        charged_creeper: 13
+  - round: 23
+    total: 42
+    waves:
+    - at: 10
+      zombies:
+        alien: 9
+        charged_creeper: 5
+    - at: 22
+      zombies:
+        alien: 9
+        charged_creeper: 5
+    - at: 34
+      zombies:
+        alien: 9
+        charged_creeper: 5
+  - round: 24
+    total: 42
+    waves:
+    - at: 10
+      zombies:
+        alien: 9
+        space_grunt: 5
+    - at: 22
+      zombies:
+        alien: 9
+        space_grunt: 5
+    - at: 34
+      zombies:
+        alien: 9
+        space_grunt: 5
+  - round: 25
+    total: 48
+    waves:
+    - at: 10
+      zombies:
+        zombie_wolf: 16
+    - at: 22
+      zombies:
+        zombie_wolf: 16
+    - at: 34
+      zombies:
+        zombie_wolf: 16
+  - round: 26
+    total: 36
+    waves:
+    - at: 10
+      zombies:
+        space_grunt: 12
+    - at: 24
+      zombies:
+        space_grunt: 12
+    - at: 38
+      zombies:
+        space_grunt: 12
+  - round: 27
+    total: 42
+    waves:
+    - at: 10
+      zombies:
+        alien: 9
+        zombie_wolf: 5
+    - at: 24
+      zombies:
+        alien: 9
+        zombie_wolf: 5
+    - at: 38
+      zombies:
+        alien: 9
+        zombie_wolf: 5
+  - round: 28
+    total: 54
+    waves:
+    - at: 10
+      zombies:
+        alien: 12
+        pig_zombie: 7
+    - at: 22
+      zombies:
+        alien: 12
+        pig_zombie: 6
+    - at: 34
+      zombies:
+        alien: 11
+        pig_zombie: 6
+  - round: 29
+    total: 63
+    waves:
+    - at: 10
+      zombies:
+        alien: 12
+        charged_creeper: 6
+        space_grunt: 4
+    - at: 24
+      zombies:
+        alien: 12
+        charged_creeper: 6
+        space_grunt: 3
+    - at: 38
+      zombies:
+        alien: 11
+        charged_creeper: 6
+        space_grunt: 3
+  - round: 30
+    total: 70
+    waves:
+    - at: 10
+      zombies:
+        alien: 15
+        space_grunt: 8
+    - at: 22
+      zombies:
+        alien: 15
+        space_grunt: 8
+        world_ender: 1
+    - at: 34
+      zombies:
+        alien: 15
+        space_grunt: 8
+  normal:
+  - round: 1
+    total: 11
+    waves:
+    - at: 10
+      zombies:
+        alien: 6
+    - at: 22
+      zombies:
+        alien: 5
+  - round: 2
+    total: 14
+    waves:
+    - at: 10
+      zombies:
+        alien: 5
+        space_grunt: 3
+    - at: 22
+      zombies:
+        alien: 4
+        space_grunt: 2
+  - round: 3
+    total: 20
+    waves:
+    - at: 10
+      zombies:
+        alien: 6
+        blob: 2
+        space_grunt: 3
+    - at: 22
+      zombies:
+        alien: 5
+        blob: 1
+        space_grunt: 3
+  - round: 4
+    total: 19
+    waves:
+    - at: 10
+      zombies:
+        alien: 4
+        blob: 1
+        clown: 1
+        space_grunt: 2
+    - at: 22
+      zombies:
+        alien: 3
+        blob: 1
+        clown: 1
+        space_grunt: 1
+    - at: 34
+      zombies:
+        alien: 3
+        clown: 1
+        space_grunt: 1
+  - round: 5
+    total: 24
+    waves:
+    - at: 10
+      zombies:
+        pig_zombie: 2
+        space_grunt: 3
+        zombie_wolf: 5
+    - at: 22
+      zombies:
+        pig_zombie: 1
+        space_grunt: 2
+        zombie_wolf: 4
+    - at: 34
+      zombies:
+        pig_zombie: 1
+        space_grunt: 2
+        zombie_wolf: 4
+  - round: 6
+    total: 24
+    waves:
+    - at: 10
+      zombies:
+        alien: 6
+        clown: 3
+    - at: 22
+      zombies:
+        alien: 5
+        clown: 3
+    - at: 34
+      zombies:
+        alien: 5
+        clown: 2
+  - round: 7
+    total: 23
+    waves:
+    - at: 10
+      zombies:
+        clown: 3
+        space_grunt: 5
+    - at: 22
+      zombies:
+        clown: 3
+        space_grunt: 5
+    - at: 34
+      zombies:
+        clown: 2
+        space_grunt: 5
+  - round: 8
+    total: 22
+    waves:
+    - at: 10
+      zombies:
+        alien: 5
+        pig_zombie: 3
+    - at: 22
+      zombies:
+        alien: 5
+        pig_zombie: 3
+    - at: 34
+      zombies:
+        alien: 4
+        pig_zombie: 2
+  - round: 9
+    total: 30
+    waves:
+    - at: 10
+      zombies:
+        blob: 4
+        space_grunt: 7
+    - at: 22
+      zombies:
+        blob: 3
+        space_grunt: 7
+    - at: 34
+      zombies:
+        blob: 3
+        space_grunt: 6
+  - round: 10
+    total: 31
+    waves:
+    - at: 10
+      zombies:
+        alien: 6
+        clown: 2
+        space_grunt: 3
+    - at: 22
+      zombies:
+        alien: 5
+        clown: 2
+        space_grunt: 3
+    - at: 34
+      zombies:
+        alien: 5
+        blob: 1
+        clown: 2
+        space_grunt: 2
+  - round: 11
+    total: 36
+    waves:
+    - at: 10
+      zombies:
+        alien: 8
+        world_ender: 5
+    - at: 22
+      zombies:
+        alien: 8
+        world_ender: 4
+    - at: 34
+      zombies:
+        alien: 7
+        world_ender: 4
+  - round: 12
+    total: 34
+    waves:
+    - at: 10
+      zombies:
+        alien: 8
+        world_ender: 4
+    - at: 22
+      zombies:
+        alien: 7
+        world_ender: 4
+    - at: 34
+      zombies:
+        alien: 7
+        world_ender: 4
+  - round: 13
+    total: 33
+    waves:
+    - at: 10
+      zombies:
+        world_ender: 11
+    - at: 22
+      zombies:
+        world_ender: 11
+    - at: 34
+      zombies:
+        world_ender: 11
+  - round: 14
+    total: 36
+    waves:
+    - at: 10
+      zombies:
+        alien: 7
+        clown: 4
+        world_ender: 2
+    - at: 22
+      zombies:
+        alien: 7
+        clown: 3
+        world_ender: 2
+    - at: 34
+      zombies:
+        alien: 6
+        clown: 3
+        world_ender: 2
+  - round: 15
+    total: 35
+    waves:
+    - at: 10
+      zombies:
+        zombie_wolf: 12
+    - at: 22
+      zombies:
+        zombie_wolf: 12
+    - at: 34
+      zombies:
+        zombie_wolf: 11
+  - round: 16
+    total: 37
+    waves:
+    - at: 10
+      zombies:
+        alien: 8
+        world_ender: 5
+    - at: 22
+      zombies:
+        alien: 8
+        world_ender: 4
+    - at: 34
+      zombies:
+        alien: 8
+        world_ender: 4
+  - round: 17
+    total: 42
+    waves:
+    - at: 10
+      zombies:
+        clown: 9
+        world_ender: 5
+    - at: 22
+      zombies:
+        clown: 9
+        world_ender: 5
+    - at: 34
+      zombies:
+        clown: 9
+        world_ender: 5
+  - round: 18
+    total: 33
+    waves:
+    - at: 10
+      zombies:
+        alien: 7
+        pig_zombie: 4
+    - at: 22
+      zombies:
+        alien: 7
+        pig_zombie: 4
+    - at: 34
+      zombies:
+        alien: 7
+        pig_zombie: 4
+  - round: 19
+    total: 42
+    waves:
+    - at: 10
+      zombies:
+        world_ender: 14
+    - at: 22
+      zombies:
+        world_ender: 14
+    - at: 34
+      zombies:
+        world_ender: 14
+  - round: 20
+    total: 41
+    waves:
+    - at: 10
+      zombies:
+        alien: 9
+        world_ender: 5
+    - at: 22
+      zombies:
+        alien: 9
+        world_ender: 6
+    - at: 34
+      zombies:
+        alien: 8
+        world_ender: 4
+  - round: 21
+    total: 45
+    waves:
+    - at: 10
+      zombies:
+        alien: 15
+    - at: 22
+      zombies:
+        alien: 15
+    - at: 34
+      zombies:
+        alien: 15
+  - round: 22
+    total: 45
+    waves:
+    - at: 10
+      zombies:
+        charged_creeper: 15
+    - at: 22
+      zombies:
+        charged_creeper: 15
+    - at: 34
+      zombies:
+        charged_creeper: 15
+  - round: 23
+    total: 48
+    waves:
+    - at: 10
+      zombies:
+        alien: 11
+        charged_creeper: 6
+    - at: 22
+      zombies:
+        alien: 10
+        charged_creeper: 6
+    - at: 34
+      zombies:
+        alien: 10
+        charged_creeper: 5
+  - round: 24
+    total: 45
+    waves:
+    - at: 10
+      zombies:
+        alien: 10
+        space_grunt: 6
+    - at: 22
+      zombies:
+        alien: 10
+        space_grunt: 5
+    - at: 34
+      zombies:
+        alien: 9
+        space_grunt: 5
+  - round: 25
+    total: 51
+    waves:
+    - at: 10
+      zombies:
+        zombie_wolf: 17
+    - at: 22
+      zombies:
+        zombie_wolf: 17
+    - at: 34
+      zombies:
+        zombie_wolf: 17
+  - round: 26
+    total: 39
+    waves:
+    - at: 10
+      zombies:
+        space_grunt: 13
+    - at: 24
+      zombies:
+        space_grunt: 13
+    - at: 38
+      zombies:
+        space_grunt: 13
+  - round: 27
+    total: 51
+    waves:
+    - at: 10
+      zombies:
+        alien: 11
+        zombie_wolf: 6
+    - at: 24
+      zombies:
+        alien: 11
+        zombie_wolf: 6
+    - at: 38
+      zombies:
+        alien: 11
+        zombie_wolf: 6
+  - round: 28
+    total: 62
+    waves:
+    - at: 10
+      zombies:
+        alien: 14
+        pig_zombie: 8
+    - at: 22
+      zombies:
+        alien: 13
+        pig_zombie: 7
+    - at: 34
+      zombies:
+        alien: 13
+        pig_zombie: 7
+  - round: 29
+    total: 69
+    waves:
+    - at: 10
+      zombies:
+        alien: 13
+        charged_creeper: 7
+        space_grunt: 4
+    - at: 24
+      zombies:
+        alien: 13
+        charged_creeper: 6
+        space_grunt: 4
+    - at: 38
+      zombies:
+        alien: 12
+        charged_creeper: 6
+        space_grunt: 4
+  - round: 30
+    total: 76
+    waves:
+    - at: 10
+      zombies:
+        alien: 17
+        space_grunt: 9
+    - at: 22
+      zombies:
+        alien: 16
+        space_grunt: 9
+        world_ender: 1
+    - at: 34
+      zombies:
+        alien: 16
+        space_grunt: 8
+  rip:
+  - round: 1
+    total: 13
+    waves:
+    - at: 10
+      zombies:
+        alien: 7
+    - at: 22
+      zombies:
+        alien: 6
+  - round: 2
+    total: 20
+    waves:
+    - at: 10
+      zombies:
+        alien: 7
+        space_grunt: 4
+    - at: 22
+      zombies:
+        alien: 6
+        space_grunt: 3
+  - round: 3
+    total: 25
+    waves:
+    - at: 10
+      zombies:
+        alien: 7
+        blob: 2
+        space_grunt: 4
+    - at: 22
+      zombies:
+        alien: 7
+        blob: 2
+        space_grunt: 3
+  - round: 4
+    total: 27
+    waves:
+    - at: 10
+      zombies:
+        alien: 5
+        blob: 1
+        clown: 1
+        space_grunt: 2
+    - at: 22
+      zombies:
+        alien: 5
+        blob: 1
+        clown: 1
+        space_grunt: 2
+    - at: 34
+      zombies:
+        alien: 5
+        blob: 1
+        clown: 1
+        space_grunt: 2
+  - round: 5
+    total: 22
+    waves:
+    - at: 10
+      zombies:
+        pig_zombie: 2
+        space_grunt: 2
+        zombie_wolf: 4
+    - at: 22
+      zombies:
+        pig_zombie: 1
+        space_grunt: 2
+        zombie_wolf: 4
+    - at: 34
+      zombies:
+        pig_zombie: 1
+        space_grunt: 2
+        zombie_wolf: 4
+  - round: 6
+    total: 30
+    waves:
+    - at: 10
+      zombies:
+        alien: 7
+        clown: 4
+    - at: 22
+      zombies:
+        alien: 7
+        clown: 3
+    - at: 34
+      zombies:
+        alien: 6
+        clown: 3
+  - round: 7
+    total: 32
+    waves:
+    - at: 10
+      zombies:
+        clown: 4
+        space_grunt: 7
+    - at: 22
+      zombies:
+        clown: 4
+        space_grunt: 7
+    - at: 34
+      zombies:
+        clown: 3
+        space_grunt: 7
+  - round: 8
+    total: 29
+    waves:
+    - at: 10
+      zombies:
+        alien: 7
+        pig_zombie: 4
+    - at: 22
+      zombies:
+        alien: 6
+        pig_zombie: 3
+    - at: 34
+      zombies:
+        alien: 6
+        pig_zombie: 3
+  - round: 9
+    total: 30
+    waves:
+    - at: 10
+      zombies:
+        blob: 4
+        space_grunt: 7
+    - at: 22
+      zombies:
+        blob: 3
+        space_grunt: 7
+    - at: 34
+      zombies:
+        blob: 3
+        space_grunt: 6
+  - round: 10
+    total: 38
+    waves:
+    - at: 10
+      zombies:
+        alien: 7
+        clown: 2
+        space_grunt: 4
+    - at: 22
+      zombies:
+        alien: 7
+        clown: 2
+        space_grunt: 3
+    - at: 34
+      zombies:
+        alien: 6
+        blob: 2
+        clown: 2
+        space_grunt: 3
+  - round: 11
+    total: 36
+    waves:
+    - at: 10
+      zombies:
+        alien: 8
+        world_ender: 5
+    - at: 22
+      zombies:
+        alien: 8
+        world_ender: 4
+    - at: 34
+      zombies:
+        alien: 7
+        world_ender: 4
+  - round: 12
+    total: 36
+    waves:
+    - at: 10
+      zombies:
+        alien: 8
+        world_ender: 5
+    - at: 22
+      zombies:
+        alien: 8
+        world_ender: 4
+    - at: 34
+      zombies:
+        alien: 7
+        world_ender: 4
+  - round: 13
+    total: 36
+    waves:
+    - at: 10
+      zombies:
+        world_ender: 12
+    - at: 22
+      zombies:
+        world_ender: 12
+    - at: 34
+      zombies:
+        world_ender: 12
+  - round: 14
+    total: 37
+    waves:
+    - at: 10
+      zombies:
+        alien: 7
+        clown: 4
+        world_ender: 3
+    - at: 22
+      zombies:
+        alien: 7
+        clown: 3
+        world_ender: 2
+    - at: 34
+      zombies:
+        alien: 6
+        clown: 3
+        world_ender: 2
+  - round: 15
+    total: 42
+    waves:
+    - at: 10
+      zombies:
+        blob: 3
+        zombie_wolf: 13
+    - at: 22
+      zombies:
+        zombie_wolf: 13
+    - at: 34
+      zombies:
+        zombie_wolf: 13
+  - round: 16
+    total: 39
+    waves:
+    - at: 10
+      zombies:
+        alien: 9
+        world_ender: 5
+    - at: 22
+      zombies:
+        alien: 8
+        world_ender: 5
+    - at: 34
+      zombies:
+        alien: 8
+        world_ender: 4
+  - round: 17
+    total: 48
+    waves:
+    - at: 10
+      zombies:
+        clown: 11
+        world_ender: 6
+    - at: 22
+      zombies:
+        clown: 10
+        world_ender: 6
+    - at: 34
+      zombies:
+        clown: 10
+        world_ender: 5
+  - round: 18
+    total: 39
+    waves:
+    - at: 10
+      zombies:
+        alien: 9
+        pig_zombie: 5
+    - at: 22
+      zombies:
+        alien: 8
+        pig_zombie: 5
+    - at: 34
+      zombies:
+        alien: 8
+        pig_zombie: 4
+  - round: 19
+    total: 42
+    waves:
+    - at: 10
+      zombies:
+        world_ender: 14
+    - at: 22
+      zombies:
+        world_ender: 14
+    - at: 34
+      zombies:
+        world_ender: 14
+  - round: 20
+    total: 44
+    waves:
+    - at: 10
+      zombies:
+        alien: 9
+        world_ender: 6
+    - at: 22
+      zombies:
+        alien: 9
+        world_ender: 5
+    - at: 34
+      zombies:
+        alien: 9
+        world_ender: 6
+  - round: 21
+    total: 54
+    waves:
+    - at: 10
+      zombies:
+        alien: 18
+    - at: 22
+      zombies:
+        alien: 18
+    - at: 34
+      zombies:
+        alien: 18
+  - round: 22
+    total: 54
+    waves:
+    - at: 10
+      zombies:
+        charged_creeper: 18
+    - at: 22
+      zombies:
+        charged_creeper: 18
+    - at: 34
+      zombies:
+        charged_creeper: 18
+  - round: 23
+    total: 52
+    waves:
+    - at: 10
+      zombies:
+        alien: 12
+        charged_creeper: 6
+    - at: 22
+      zombies:
+        alien: 11
+        charged_creeper: 6
+    - at: 34
+      zombies:
+        alien: 11
+        charged_creeper: 6
+  - round: 24
+    total: 51
+    waves:
+    - at: 10
+      zombies:
+        alien: 11
+        space_grunt: 6
+    - at: 22
+      zombies:
+        alien: 11
+        space_grunt: 6
+    - at: 34
+      zombies:
+        alien: 11
+        space_grunt: 6
+  - round: 25
+    total: 66
+    waves:
+    - at: 10
+      zombies:
+        zombie_wolf: 21
+    - at: 22
+      zombies:
+        zombie_wolf: 20
+    - at: 34
+      zombies:
+        blob: 5
+        zombie_wolf: 20
+  - round: 26
+    total: 45
+    waves:
+    - at: 10
+      zombies:
+        space_grunt: 15
+    - at: 24
+      zombies:
+        space_grunt: 15
+    - at: 38
+      zombies:
+        space_grunt: 15
+  - round: 27
+    total: 60
+    waves:
+    - at: 10
+      zombies:
+        alien: 13
+        zombie_wolf: 7
+    - at: 24
+      zombies:
+        alien: 13
+        zombie_wolf: 7
+    - at: 38
+      zombies:
+        alien: 13
+        zombie_wolf: 7
+  - round: 28
+    total: 78
+    waves:
+    - at: 10
+      zombies:
+        alien: 17
+        pig_zombie: 9
+    - at: 22
+      zombies:
+        alien: 17
+        pig_zombie: 9
+    - at: 34
+      zombies:
+        alien: 17
+        pig_zombie: 9
+  - round: 29
+    total: 81
+    waves:
+    - at: 10
+      zombies:
+        alien: 15
+        charged_creeper: 8
+        space_grunt: 5
+    - at: 24
+      zombies:
+        alien: 15
+        charged_creeper: 8
+        space_grunt: 4
+    - at: 38
+      zombies:
+        alien: 15
+        charged_creeper: 7
+        space_grunt: 4
+  - round: 30
+    total: 83
+    waves:
+    - at: 10
+      zombies:
+        alien: 18
+        space_grunt: 10
+        world_ender: 1
+    - at: 22
+      zombies:
+        alien: 18
+        space_grunt: 9
+        world_ender: 1
+    - at: 34
+      zombies:
+        alien: 17
+        space_grunt: 9
