@@ -631,11 +631,11 @@ public final class MapDataModelSelfTest {
         check(runtime.contains("host.activeMap() == null") && runtime.contains("area.equalsIgnoreCase(\"park_entrance\")"),
                 "MapService keeps the no-active-map park_entrance legacy fallback");
 
-        // R4-01: the updateHud sidebar logic moved from hud/HudManager to
-        // runtime/hud/HudService; the activeMap reads are unchanged in content.
-        final String hud = source(Path.of("runtime", "hud", "HudService.java").toString());
+        // R4-01/P5: the sidebar logic moved from hud/HudManager to
+        // runtime/hud/SidebarService (called by HudService); the activeMap reads are unchanged in content.
+        final String hud = source(Path.of("runtime", "hud", "SidebarService.java").toString());
         check(hud.contains("activeMap != null") && hud.contains("activeMap.areaNameAt("),
-                "HudService sidebar reads area from activeMap.areaNameAt (legacy fallback otherwise)");
+                "SidebarService reads area from activeMap.areaNameAt (legacy fallback otherwise)");
         final String revive = source(Path.of("components", "ReviveService.java").toString());
         check(revive.contains("host.game.currentMap()") && revive.contains("map.areaNameAt(areaX, areaZ, lang)"),
                 "ReviveService knocked-down broadcast reads the active map's area name");

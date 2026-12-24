@@ -136,6 +136,26 @@ public final class HudServiceSelfTest {
         return names;
     }
 
+    private static Set<String> instanceFieldNames(final Class<?> type) {
+        final Set<String> names = new LinkedHashSet<>();
+        for (final Field field : type.getDeclaredFields()) {
+            if (!Modifier.isStatic(field.getModifiers())) {
+                names.add(field.getName());
+            }
+        }
+        return names;
+    }
+
+    private static Set<String> staticFieldNames(final Class<?> type) {
+        final Set<String> names = new LinkedHashSet<>();
+        for (final Field field : type.getDeclaredFields()) {
+            if (Modifier.isStatic(field.getModifiers())) {
+                names.add(field.getName());
+            }
+        }
+        return names;
+    }
+
     // ------------------------------------------------- 1. inheritance chain / utility
 
     private static void testInheritanceChain() {
@@ -288,8 +308,13 @@ public final class HudServiceSelfTest {
         final Class<?> service = load("io.github.zombiesaa.runtime.hud.HudService");
         final Class<?> host = load("io.github.zombiesaa.runtime.hud.HudHost");
         final Class<?> base = load(GRB);
+        final Class<?> sidebar = load("io.github.zombiesaa.runtime.hud.SidebarService");
+        final Class<?> bossBars = load("io.github.zombiesaa.runtime.hud.BossBarService");
+        final Class<?> tabNames = load("io.github.zombiesaa.runtime.hud.TabNameService");
+        final Class<?> playerStatus = load("io.github.zombiesaa.runtime.hud.PlayerStatusHudService");
 
-        // Exactly the seven HUD fields moved from HudManager; nothing else is stored.
+        // P5/R5-03: the facade keeps only orchestration + reload-indicator state;
+        // the former HudManager fields now live in their focused collaborators.
         final Set<String> instanceFields = new LinkedHashSet<>();
         final Set<String> staticFields = new LinkedHashSet<>();
         for (final Field field : service.getDeclaredFields()) {
@@ -301,26 +326,37 @@ public final class HudServiceSelfTest {
             }
         }
         eq(new LinkedHashSet<>(Arrays.asList(
-                        "host", "powerUpBars", "powerUpBarTask", "introBars",
-                        "tabNameUsers", "reloadingIndicatorPlayers", "reloadIndicatorSession")),
+                        "host", "sidebar", "bossBars", "tabNames", "playerStatus",
+                        "reloadingIndicatorPlayers", "reloadIndicatorSession")),
                 instanceFields,
-                "HudService owns exactly host + the former HudManager instance fields");
-        eq(new LinkedHashSet<>(Arrays.asList(
-                        "SIDEBAR_DATE", "SIDEBAR_BLANK_ROW_0", "SIDEBAR_BLANK_ROW_1", "SIDEBAR_BLANK_ROW_2")),
-                staticFields, "HudService static fields are only immutable formatting constants");
+                "HudService facade owns host + four collaborators + reload-indicator bookkeeping");
+        eq(new LinkedHashSet<String>(), staticFields, "HudService facade declares no static fields");
 
         try {
             final Field f = service.getDeclaredField("host");
             eq(host, f.getType(), "HudService.host has type HudHost");
             check(Modifier.isFinal(f.getModifiers()), "HudService.host is final");
-            eq(host, service.getDeclaredField("host").getType(), "HudService.host type check");
-            // Field types used by the moved HUD state.
-            eq(java.util.Map.class, service.getDeclaredField("powerUpBars").getType(), "powerUpBars is a Map");
-            eq(BukkitTask.class, service.getDeclaredField("powerUpBarTask").getType(), "powerUpBarTask is a BukkitTask");
-            eq(java.util.Map.class, service.getDeclaredField("introBars").getType(), "introBars is a Map");
-            eq(java.util.Set.class, service.getDeclaredField("tabNameUsers").getType(), "tabNameUsers is a Set");
             eq(java.util.Set.class, service.getDeclaredField("reloadingIndicatorPlayers").getType(), "reloadingIndicatorPlayers is a Set");
             eq(GameSession.class, service.getDeclaredField("reloadIndicatorSession").getType(), "reloadIndicatorSession is a GameSession marker");
+            eq(sidebar, service.getDeclaredField("sidebar").getType(), "HudService.sidebar type is SidebarService");
+            eq(bossBars, service.getDeclaredField("bossBars").getType(), "HudService.bossBars type is BossBarService");
+            eq(tabNames, service.getDeclaredField("tabNames").getType(), "HudService.tabNames type is TabNameService");
+            eq(playerStatus, service.getDeclaredField("playerStatus").getType(), "HudService.playerStatus type is PlayerStatusHudService");
+            // Collaborator ownership: each former HudManager field has exactly one new owner.
+            eq(new LinkedHashSet<>(Arrays.asList("host", "powerUpBars", "powerUpBarTask", "introBars")),
+                    instanceFieldNames(bossBars), "BossBarService owns host + powerUpBars/powerUpBarTask/introBars");
+            eq(new LinkedHashSet<>(Arrays.asList(
+                            "SIDEBAR_DATE", "SIDEBAR_BLANK_ROW_0", "SIDEBAR_BLANK_ROW_1", "SIDEBAR_BLANK_ROW_2")),
+                    staticFieldNames(sidebar), "SidebarService owns the immutable formatting constants");
+            eq(new LinkedHashSet<>(Arrays.asList("host")), instanceFieldNames(sidebar), "SidebarService holds only host");
+            eq(new LinkedHashSet<>(Arrays.asList("host", "tabNameUsers")), instanceFieldNames(tabNames),
+                    "TabNameService owns host + tabNameUsers");
+            eq(new LinkedHashSet<>(Arrays.asList("host")), instanceFieldNames(playerStatus),
+                    "PlayerStatusHudService holds only host");
+            eq(java.util.Map.class, bossBars.getDeclaredField("powerUpBars").getType(), "powerUpBars is a Map");
+            eq(BukkitTask.class, bossBars.getDeclaredField("powerUpBarTask").getType(), "powerUpBarTask is a BukkitTask");
+            eq(java.util.Map.class, bossBars.getDeclaredField("introBars").getType(), "introBars is a Map");
+            eq(java.util.Set.class, tabNames.getDeclaredField("tabNameUsers").getType(), "tabNameUsers is a Set");
         } catch (final NoSuchFieldException ex) {
             throw new AssertionError("FAIL: missing HudService field: " + ex);
         }
@@ -343,6 +379,12 @@ public final class HudServiceSelfTest {
         final Path root = sourceRoot();
         final String baseSource = readSource(root.resolve("game").resolve("RuntimeSupport.java"));
         final String serviceSource = readSource(root.resolve("runtime").resolve("hud").resolve("HudService.java"));
+        final String sidebarSource = readSource(root.resolve("runtime").resolve("hud").resolve("SidebarService.java"));
+        final String bossBarsSource = readSource(root.resolve("runtime").resolve("hud").resolve("BossBarService.java"));
+        final String tabNamesSource = readSource(root.resolve("runtime").resolve("hud").resolve("TabNameService.java"));
+        final String playerStatusSource = readSource(root.resolve("runtime").resolve("hud").resolve("PlayerStatusHudService.java"));
+        final String allHudSources = serviceSource + "\n" + sidebarSource + "\n" + bossBarsSource
+                + "\n" + tabNamesSource + "\n" + playerStatusSource;
         final String hostSource = readSource(root.resolve("runtime").resolve("hud").resolve("HudHost.java"));
         // R4-02b: the interaction-hint logic lives in the focused MapInteractionService.
         final String mapServiceSource = readSource(root.resolve("runtime").resolve("map").resolve("MapInteractionService.java"));
@@ -435,10 +477,10 @@ public final class HudServiceSelfTest {
                 "startHudTask still starts the power-up bar refresh through startPowerUpBarTask()");
         eq(2, countOccurrences(cleanupSource, "cancelPowerUpBarTask();"),
                 "ZombieCleanupService cleanup paths cancel the power-up bar refresh through cancelPowerUpBarTask() (2 sites)");
-        check(serviceSource.contains("Bukkit.getScheduler().runTaskTimer(host.plugin(), this::tickPowerUpBars, 2L, 2L);"),
-                "HudService.startPowerUpBarTask keeps the original scheduler call shape (plugin host, 2-tick period)");
-        check(serviceSource.contains("powerUpBarTask = null;"),
-                "HudService.cancelPowerUpBarTask resets its own task field");
+        check(bossBarsSource.contains("Bukkit.getScheduler().runTaskTimer(host.plugin(), this::tickPowerUpBars, 2L, 2L);"),
+                "BossBarService.startPowerUpBarTask keeps the original scheduler call shape (plugin host, 2-tick period)");
+        check(bossBarsSource.contains("powerUpBarTask = null;"),
+                "BossBarService.cancelPowerUpBarTask resets its own task field");
 
         // Single construction / initialization order.
         eq(1, countOccurrences(gmSource, "new HudService(this)"), "GameManager constructs HudService exactly once");
@@ -485,7 +527,7 @@ public final class HudServiceSelfTest {
         for (final String forbidden : new String[]{
                 "new GameManager(", "new M4Runtime(", "new HudService(", "new DebugCommands(",
                 "extends ", "implements "}) {
-            check(!serviceSource.contains(forbidden), "HudService source must not contain: " + forbidden);
+            check(!allHudSources.contains(forbidden), "HUD service sources must not contain: " + forbidden);
         }
         for (final String access : new String[]{
                 "host.session()", "host.activeMap()", "host.plugin()", "host.weaponItems()",
@@ -493,7 +535,7 @@ public final class HudServiceSelfTest {
                 "host.roundTransitionPending()", "host.wavesSpawned()", "host.wavesTotal()",
                 "host.hud(", "host.putHud(", "host.actionBarUntil(", "host.clearActionBarUntil(",
                 "host.hudInteractionHint("}) {
-            check(serviceSource.contains(access), "HudService reads live runtime via " + access);
+            check(allHudSources.contains(access), "HUD services read live runtime via " + access);
         }
         check(!hostSource.contains("setSession") && !hostSource.contains("setActiveMap")
                         && !hostSource.contains("setMaps") && !hostSource.contains("setHuds"),
@@ -503,12 +545,12 @@ public final class HudServiceSelfTest {
         for (final String helper : new String[]{
                 "powerUpBarView", "reloadingActionBar", "lockHunger", "tabNameComponent",
                 "introBossBarTitle", "difficultyLabel"}) {
-            check(serviceSource.contains("import static io.github.zombiesaa.hud.HudManager." + helper + ";"),
-                    "HudService reuses HudManager." + helper + " through a static import");
+            check(allHudSources.contains("import static io.github.zombiesaa.hud.HudManager." + helper + ";"),
+                    "HUD services reuse HudManager." + helper + " through a static import");
         }
-        check(!serviceSource.contains("import io.github.zombiesaa.hud.HudManager;\n")
-                        || serviceSource.contains("import io.github.zombiesaa.hud.HudManager.PowerUpBarView;"),
-                "HudService's plain HudManager import is only for the nested PowerUpBarView type");
+        check(!allHudSources.contains("import io.github.zombiesaa.hud.HudManager;\n")
+                        || allHudSources.contains("import io.github.zombiesaa.hud.HudManager.PowerUpBarView;"),
+                "HUD services' plain HudManager import is only for the nested PowerUpBarView type");
 
         // Production-wide: exactly one HudManager-less chain, one service construction, one runtime.
         int extendsHud = 0;
