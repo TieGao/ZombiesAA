@@ -271,12 +271,13 @@ public final class WeaponServiceSelfTest {
         check(load("io.github.zombiesaa.runtime.map.MapHost").isAssignableFrom(weaponHost),
                 "WeaponHost extends MapHost");
         check(weaponHost.isAssignableFrom(gameManager), "GameManager implements WeaponHost");
-        eq(18, weaponHost.getDeclaredMethods().length, "WeaponHost declares exactly 18 operations");
+        eq(20, weaponHost.getDeclaredMethods().length, "WeaponHost declares exactly 20 operations");
         eq(new LinkedHashSet<>(Arrays.asList(
                         "updateXpBar", "handleDoorClick", "doorForInteraction", "floatingShopLookingAt",
                         "applyKnockback", "isZombieOrOwnedProjectile", "damageZombieFromSession",
                         "isInstaKillActiveFor", "withInstaKill", "awardWeaponHitGoldFor", "sendGoldChat",
-                        "feedback", "tickRainbowArmor", "burnUntil", "internalDamageVictims",
+                        "feedback", "tickRainbowArmor", "isExtraWeaponTarget", "extraWeaponTargets",
+                        "burnUntil", "internalDamageVictims",
                         "activeBursts", "burstTasks")),
                 publicMethodNames(weaponHost), "WeaponHost operation names");
 
@@ -460,6 +461,8 @@ public final class WeaponServiceSelfTest {
         check(combatSource.contains("fx.reloadPitch(") , "WeaponCombatService delegates reloadPitch to WeaponFxService");
         check(hostSource.contains("void updateXpBar(Player player, GamePlayer gp, long now);")
                         && hostSource.contains("boolean isInstaKillActiveFor(LivingEntity target, long now);")
+                        && hostSource.contains("boolean isExtraWeaponTarget(Entity entity);")
+                        && hostSource.contains("List<LivingEntity> extraWeaponTargets();")
                         && hostSource.contains("Set<UUID> activeBursts();")
                         && hostSource.contains("Set<BukkitTask> burstTasks();")
                         && hostSource.contains("Map<UUID, Long> burnUntil();")
@@ -467,6 +470,12 @@ public final class WeaponServiceSelfTest {
                 "WeaponHost exposes the needed runtime helpers/live collections");
         check(!hostSource.contains("setSession") && !hostSource.contains("setActiveMap") && !hostSource.contains("setMaps"),
                 "WeaponHost adds no session/map setters");
+        check(fxSource.contains("host.isExtraWeaponTarget(entity)")
+                        && fxSource.contains("host.extraWeaponTargets()"),
+                "WeaponFxService hitscan and cone target queries both consult the extra-target port");
+        check(gmSource.contains("lifecycleService.practiceDummies().isDummy(entity)")
+                        && gmSource.contains("lifecycleService.practiceDummies().liveDummies()"),
+                "GameManager exposes the COUNTDOWN Practice Dummies through WeaponHost");
         check(fxSource.contains("import io.github.zombiesaa.weapon.WeaponFxHost;")
                         && fxSource.contains("import io.github.zombiesaa.weapon.WeaponFx;"),
                 "WeaponFxService imports the weapon-package Fx port/strategy types");
@@ -705,6 +714,58 @@ public final class WeaponServiceSelfTest {
         testServiceStateOwnership();
         testStaticHelpers();
         testIndependentConstruction();
+        testPracticeDummyTargets();
         System.out.println("WEAPON_SERVICE_SELFTEST_PASS=" + passed);
+    }
+
+    /**
+     * 2026-12-24 regression: the P4-04 extraction moved tracePellet into the
+     * final WeaponFxService, so GameManager's old practice-dummy override of
+     * isHitscanTarget stopped being called. Verify the new WeaponHost port
+     * really lets a non-tracked Practice Dummy through while ordinary mobs
+     * outside zombies() stay unshootable.
+     */
+    private static void testPracticeDummyTargets() {
+        final java.util.UUID dummyId = java.util.UUID.fromString("00000000-0000-0000-0000-000000000001");
+        final java.util.UUID mobId = java.util.UUID.fromString("00000000-0000-0000-0000-000000000002");
+        final org.bukkit.entity.LivingEntity dummy = dummyProxy(dummyId, 20.0, "Practice Dummy");
+        final org.bukkit.entity.LivingEntity strayMob = dummyProxy(mobId, 20.0, "Stray Zombie");
+        final WeaponHost host = (WeaponHost) java.lang.reflect.Proxy.newProxyInstance(
+                WeaponServiceSelfTest.class.getClassLoader(), new Class<?>[]{WeaponHost.class},
+                (proxy, method, args) -> {
+                    if (method.getName().equals("isExtraWeaponTarget")) {
+                        return args[0] == dummy;
+                    }
+                    if (method.getName().equals("extraWeaponTargets")) {
+                        return List.of(dummy);
+                    }
+                    if (java.util.Map.class.isAssignableFrom(method.getReturnType())) {
+                        return new java.util.HashMap<>();
+                    }
+                    if (method.getReturnType() == boolean.class) {
+                        return false;
+                    }
+                    return null;
+                });
+        final WeaponFxService fx = new WeaponFxService(host);
+        check(fx.isHitscanTarget(dummy), "COUNTDOWN Practice Dummy passes WeaponFxService.isHitscanTarget");
+        check(!fx.isHitscanTarget(strayMob), "untracked ordinary mob is still rejected by isHitscanTarget");
+        check(!fx.isHitscanTarget(null), "null entity is still rejected by isHitscanTarget");
+    }
+
+    private static org.bukkit.entity.LivingEntity dummyProxy(final java.util.UUID id, final double health,
+                                                             final String name) {
+        return (org.bukkit.entity.LivingEntity) java.lang.reflect.Proxy.newProxyInstance(
+                WeaponServiceSelfTest.class.getClassLoader(),
+                new Class<?>[]{org.bukkit.entity.LivingEntity.class},
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "isValid" -> true;
+                    case "isDead" -> false;
+                    case "getHealth" -> health;
+                    case "getUniqueId" -> id;
+                    case "getName" -> name;
+                    case "toString" -> name;
+                    default -> null;
+                });
     }
 }

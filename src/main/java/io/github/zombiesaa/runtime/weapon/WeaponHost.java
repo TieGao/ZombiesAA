@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.List;
 
 /**
  * Narrow operations host for the three weapon services (R4-04):
@@ -79,6 +80,12 @@ public interface WeaponHost extends MapHost {
 
     /** Existing rainbow-armour palette tick (ZombieManager). */
     void tickRainbowArmor();
+
+    /** True for a non-tracked extra weapon target (the COUNTDOWN Practice Dummies). */
+    boolean isExtraWeaponTarget(Entity entity);
+
+    /** Live non-tracked extra weapon targets (the COUNTDOWN Practice Dummies). */
+    List<LivingEntity> extraWeaponTargets();
 
     /** Live fire-burn deadline map ({@code RuntimeSupport.burnUntil}). */
     Map<UUID, Long> burnUntil();

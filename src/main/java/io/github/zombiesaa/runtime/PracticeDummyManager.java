@@ -22,6 +22,7 @@ import org.bukkit.util.BoundingBox;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -150,6 +151,18 @@ public final class PracticeDummyManager implements Listener {
         }
         final String tag = entity.getPersistentDataContainer().get(dummyKey, PersistentDataType.STRING);
         return "dummy".equals(tag);
+    }
+
+    /** Live dummy entities for the weapon-target port (COUNTDOWN shooting range). */
+    public List<LivingEntity> liveDummies() {
+        final List<LivingEntity> result = new ArrayList<>();
+        for (final UUID id : promptIds.keySet()) {
+            final Entity entity = org.bukkit.Bukkit.getEntity(id);
+            if (entity instanceof LivingEntity living && living.isValid() && !living.isDead()) {
+                result.add(living);
+            }
+        }
+        return result;
     }
 
     private boolean isDummyTagged(final Entity entity) {

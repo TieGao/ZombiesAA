@@ -537,6 +537,18 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
     }
 
     @Override
+    public boolean isExtraWeaponTarget(final Entity entity) {
+        return lifecycleService.practiceDummies() != null
+                && lifecycleService.practiceDummies().isDummy(entity);
+    }
+
+    @Override
+    public List<LivingEntity> extraWeaponTargets() {
+        return lifecycleService.practiceDummies() == null
+                ? List.of() : lifecycleService.practiceDummies().liveDummies();
+    }
+
+    @Override
     public Map<UUID, Long> burnUntil() {
         return support.burnUntil;
     }

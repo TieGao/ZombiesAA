@@ -283,33 +283,49 @@ public final class WeaponFxService implements WeaponFxHost {
                                                 final boolean pointBlankRelaxed) {
         final List<ShotgunTarget> result = new ArrayList<>();
         for (final TrackedZombie tracked : host.zombies().values()) {
-            final LivingEntity entity = tracked.entity();
-            if (!entity.isValid() || entity.isDead() || entity.getHealth() <= 0.0) {
+            addConeTarget(result, tracked.entity(), tracked.kind().displayName(),
+                    eye, aim, halfAngleDegrees, range, pointBlankRelaxed);
+        }
+        // 2026-12-24 regression fix: COUNTDOWN Practice Dummies are not tracked
+        // session zombies(), but cone weapons must still be able to hit them.
+        for (final LivingEntity extra : host.extraWeaponTargets()) {
+            if (extra == null) {
                 continue;
             }
-            final List<ShotgunConeRules.ConeHit> ranked = ShotgunConeRules.rankHits(
-                    eye.getX(), eye.getY(), eye.getZ(),
-                    aim.getX(), aim.getY(), aim.getZ(),
-                    halfAngleDegrees, range, pointBlankRelaxed,
-                    SHOTGUN_POINT_BLANK_RADIUS, SHOTGUN_POINT_BLANK_MIN_DOT,
-                    entityBox(entity));
-            if (ranked.isEmpty()) {
-                continue;
-            }
-            final ShotgunConeRules.ConeHit hit = ShotgunConeRules.firstVisible(ranked,
-                    candidate -> coneHitVisible(eye, candidate));
-            if (hit == null) {
-                continue;
-            }
-            final Location hitPoint = new Location(entity.getWorld(), hit.x(), hit.y(), hit.z());
-            result.add(new ShotgunTarget(entity, tracked.kind().displayName(),
-                    hit.distance(), hit.angleDegrees(), hitPoint));
+            final String name = extra.getName() == null ? "Practice Dummy" : extra.getName();
+            addConeTarget(result, extra, name, eye, aim, halfAngleDegrees, range, pointBlankRelaxed);
         }
         result.sort((a, b) -> {
             final int byAngle = Double.compare(a.angleDegrees(), b.angleDegrees());
             return byAngle != 0 ? byAngle : Double.compare(a.distance(), b.distance());
         });
         return result;
+    }
+
+    private void addConeTarget(final List<ShotgunTarget> result, final LivingEntity entity,
+                               final String displayName, final Location eye, final Vector aim,
+                               final double halfAngleDegrees, final double range,
+                               final boolean pointBlankRelaxed) {
+        if (entity == null || !entity.isValid() || entity.isDead() || entity.getHealth() <= 0.0) {
+            return;
+        }
+        final List<ShotgunConeRules.ConeHit> ranked = ShotgunConeRules.rankHits(
+                eye.getX(), eye.getY(), eye.getZ(),
+                aim.getX(), aim.getY(), aim.getZ(),
+                halfAngleDegrees, range, pointBlankRelaxed,
+                SHOTGUN_POINT_BLANK_RADIUS, SHOTGUN_POINT_BLANK_MIN_DOT,
+                entityBox(entity));
+        if (ranked.isEmpty()) {
+            return;
+        }
+        final ShotgunConeRules.ConeHit hit = ShotgunConeRules.firstVisible(ranked,
+                candidate -> coneHitVisible(eye, candidate));
+        if (hit == null) {
+            return;
+        }
+        final Location hitPoint = new Location(entity.getWorld(), hit.x(), hit.y(), hit.z());
+        result.add(new ShotgunTarget(entity, displayName,
+                hit.distance(), hit.angleDegrees(), hitPoint));
     }
 
     /**
@@ -382,8 +398,9 @@ public final class WeaponFxService implements WeaponFxHost {
 
     /**
      * Hitscan trace with an explicit maximum range and entity hitbox radius.
-     * Only live tracked zombies() are candidates: dead or zero-health entities are
-     * filtered out so a pellet can never land on a corpse.
+     * Only live tracked session zombies() and live extra weapon targets (the
+     * COUNTDOWN Practice Dummies) are candidates: dead or zero-health entities
+     * are filtered out so a pellet can never land on a corpse.
      */
     public PelletTrace tracePellet(final Location eye, final Vector direction, final double maxRange,
                                    final double hitbox) {
@@ -412,14 +429,16 @@ public final class WeaponFxService implements WeaponFxHost {
     }
 
     /**
-     * Hitscan target predicate: live tracked session() zombies(), plus any extra
-     * targets supplied by a subclass (the pre-game Practice Dummies in
-     * {@code GameManager}). Other live mobs in the world are never shot.
+     * Hitscan target predicate: live tracked session() zombies(), plus the
+     * non-tracked Practice Dummies exposed by {@link WeaponHost#isExtraWeaponTarget(Entity)}
+     * (the P4-04 extraction had dropped the old {@code GameManager} override,
+     * making the pre-game targets unshootable). Other live mobs are never shot.
      */
     public boolean isHitscanTarget(final Entity entity) {
         return entity != null && entity.isValid() && !entity.isDead()
                 && entity instanceof LivingEntity living && living.getHealth() > 0.0
-                && host.zombies().containsKey(entity.getUniqueId());
+                && (host.zombies().containsKey(entity.getUniqueId())
+                    || host.isExtraWeaponTarget(entity));
     }
 
     /**
