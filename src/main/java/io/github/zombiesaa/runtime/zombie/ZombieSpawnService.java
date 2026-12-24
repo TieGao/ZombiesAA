@@ -401,6 +401,16 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
         final ZombieAppearance appearance = ZombieAppearance.of(kind);
         final EntityType entityType = appearance != null ? appearance.entityType()
                 : (kind == ZombieKind.ALIEN ? EntityType.ZOMBIE : EntityType.SKELETON);
+        // tofix3 (16:59): Alien HP follows the round anchors (R8 22, R11 25,
+        // R15 30, R17 34, R50 80); other kinds use their ZombieKind value.
+        final int round = host.session() == null ? 1 : host.session().getRound();
+        // 2026-12-20 endgame G-01: R102-R105's Old One is the "paper Old One"
+        // (archived: 900 HP, almost no attack): [remake] attack 1.0.
+        // R2-04: the paper-Old-One stat override is AA Endgame behaviour
+        // and is gated by the active rules' endgame flag.
+        final boolean paperOldOne = kind == ZombieKind.THE_OLD_ONE
+                && host.currentMapRules().endgameEnabled()
+                && EndgameRules.isPaperOldOneRound(round);
         LivingEntity spawned = null;
         try {
             // 2026-12-22 user: remove every vanilla special variant (chicken
@@ -409,7 +419,25 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
             // conversion, ...). World#spawnEntity() randomizes spawn data and
             // calls Zombie#finalizeSpawn; use the randomizeData=false overload
             // so finalizeSpawn never runs, then sanitize as a second line.
-            final Entity created = VanillaMobVariants.spawnUnrandomized(host.activeWorld(), location, entityType);
+            //
+            // 2026-12-24 baby zombie clothing regression: the whole appearance
+            // (body age + sanitizer + equipment loadout + hand overrides) is
+            // applied inside Paper's spawn callback, i.e. BEFORE the entity is
+            // added to the world/tracking. Paper 26.2's
+            // CraftRegionAccessor#addEntity runs the consumer before
+            // addEntityToWorld, so the initial pairing bundle (add entity +
+            // non-default synched data incl. the baby flag + attributes +
+            // equipment) already carries the baby body and its clothes - the
+            // same order a vanilla finalizeSpawn spawn has. Writing setBaby() /
+            // applyEquipment() after world.spawn() returned paired the entity
+            // as an adult with empty hands and pushed the real state into later
+            // tick-driven sync rounds (dirty metadata at the end of the tick;
+            // equipment only on the next tick's LivingEntity.tick() ->
+            // detectEquipmentUpdates(), because slot writes never broadcast by
+            // themselves). That is the "baby zombie without clothes" (head
+            // visible, body armour missing) regression.
+            final Entity created = VanillaMobVariants.spawnUnrandomized(host.activeWorld(), location,
+                    entityType, living -> applySpawnLoadout(living, kind, appearance, paperOldOne));
             if (!(created instanceof LivingEntity living)) {
                 if (created != null) {
                     created.remove();
@@ -417,27 +445,6 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
                 return null;
             }
             spawned = living;
-            if (appearance != null) {
-                appearance.applyBody(living);
-            } else if (living instanceof Zombie zombie) {
-                // World/capture state can produce a baby Zombie variant; M2
-                // Alien must always be an adult (fast babies break pacing/aim).
-                zombie.setAdult();
-                zombie.setShouldBurnInDay(false);
-            } else if (living instanceof AbstractSkeleton skeleton) {
-                skeleton.setShouldBurnInDay(false);
-            }
-            // Belt-and-braces removal of any vanilla spawn randomness that
-            // could still have applied to the body (including a chicken mount
-            // spawned before Bukkit returned the entity to us).
-            VanillaMobVariants.sanitize(living);
-            if (living instanceof PigZombie pig && kind == ZombieKind.PIG_ZOMBIE) {
-                // 2026-12-23 user: Pig Zombies are always actively angry and
-                // attack players in every difficulty (EZ/Normal/RIP). Anger is
-                // NOT the RIP half-health special effect: that is only the
-                // extra +0.05 BASE speed applied in maintainZombies.
-                pig.setAngry(true);
-            }
             // Paper 26.2: Slime and MagmaCube are siblings, both extend
             // AbstractCubeMob (MagmaCube is NOT a Slime here) — use the common
             // cube type so magma blob children get their size too. Ordinary
@@ -452,16 +459,6 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
             }
             final int finalCubeSize = slimeSizeOverride >= 0 ? slimeSizeOverride
                     : (appearance != null ? appearance.slimeSize() : 0);
-            // tofix3 (16:59): Alien HP follows the round anchors (R8 22, R11 25,
-            // R15 30, R17 34, R50 80); other kinds use their ZombieKind value.
-            final int round = host.session() == null ? 1 : host.session().getRound();
-            // 2026-12-20 endgame G-01: R102-R105's Old One is the "paper Old One"
-            // (archived: 900 HP, almost no attack): [remake] attack 1.0.
-            // R2-04: the paper-Old-One stat override is AA Endgame behaviour
-            // and is gated by the active rules' endgame flag.
-            final boolean paperOldOne = kind == ZombieKind.THE_OLD_ONE
-                    && host.currentMapRules().endgameEnabled()
-                    && EndgameRules.isPaperOldOneRound(round);
             // 2026-12-21 Iron Golem authoritative per-round / per-wave table:
             // pass the spawn wave context so HP is resolved by the same
             // wave-aware lookup as speed and melee (R41 W1 150 vs W2/W3 200,
@@ -673,65 +670,11 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
             living.setCanPickupItems(false);
             living.setPersistent(true);
             living.setFireTicks(0);
-            final EntityEquipment equipment = living.getEquipment();
-            if (equipment != null) {
-                // Vanilla spawn equipment (random armor pieces, swords, or the
-                // new spear/trident variants) must never leak onto our mobs:
-                // clear EVERY slot and zero all drop chances, then apply only
-                // the intended loadout from the zombie skin table: Alien wears
-                // the Green Alien Plushie player head, Eye Hunter the Eye of
-                // Ender head plus its bow.
-                equipment.clear();
-                for (final EquipmentSlot slot : EquipmentSlot.values()) {
-                    equipment.setDropChance(slot, 0.0f);
-                }
-                if (appearance != null) {
-                    appearance.applyEquipment(equipment);
-                } else if (kind == ZombieKind.ALIEN) {
-                    equipment.setHelmet(new ItemStack(Material.LEATHER_HELMET));
-                } else {
-                    equipment.setItemInMainHand(new ItemStack(Material.BOW));
-                }
-            }
-            // tofix3: round-dependent melee weapon for Alien / Space Grunt
-            // (wood axe → R8 stone axe → R9 iron axe; stone sword → R18 iron → R29 diamond).
-            // 2026-12-20 task-29: Rainbow Giant golden sword by default, diamond
-            // sword for R85's last Giant (wave index 5 / 30 s), R95's last two
-            // (wave indices 4–5 / 26 s, 30 s) and all R90/R100 (spawningWave*
-            // is the wave context set by spawnWave around its spawn loop).
-            // Ordinary Giants keep their empty main hand (no override).
-            if (equipment != null) {
-                final String weaponName = ZombieRoundStats.mainHandForRound(kind,
-                        host.session() == null ? 1 : host.session().getRound(),
-                        spawningWaveIndex, spawningWaveAtSeconds);
-                if (weaponName != null) {
-                    equipment.setItemInMainHand(new ItemStack(Material.valueOf(weaponName)));
-                }
-            }
-            // 2026-12-20 endgame G-01: the R102-R105 "paper Old One" holds PAPER
-            // instead of the appearance's diamond sword (same head/armour/skin).
-            if (equipment != null && paperOldOne) {
-                equipment.setItemInMainHand(new ItemStack(Material.PAPER));
-            }
-            // 2026-12-23 combined feedback: a RIP The Old One has a 6.66%
-            // chance to hold a diamond axe instead of its usual sword. The
-            // R102-R105 paper Old One keeps its PAPER override.
-            if (equipment != null && kind == ZombieKind.THE_OLD_ONE && !paperOldOne
-                    && host.session() != null
-                    && DifficultyRules.oldOneDiamondAxeChance(host.session().getDifficulty()) > 0.0
-                    && ThreadLocalRandom.current().nextDouble()
-                            < DifficultyRules.oldOneDiamondAxeChance(host.session().getDifficulty())) {
-                equipment.setItemInMainHand(new ItemStack(Material.DIAMOND_AXE));
-            }
-            // 彩虹皮革盔甲: these leather pieces are re-dyed every 2 ticks, and
-            // each slot change replays the item's vanilla
-            // equippable.equip_sound — with several Rainbow Zombies that is a
-            // constant machine-gun of equip sounds (xAlign, 2026-12-19 18:14:
-            // "没移除掉equippable.equip_sound组件"). Mute the equip sound on the
-            // spawn items as well, so even the first frames are silent.
-            if (equipment != null && appearance != null && appearance.rainbowArmor()) {
-                ZombieFxService.muteRainbowArmorEquipSounds(equipment);
-            }
+            // Equipment, the vanilla-spawn sanitizer, the intended baby/adult
+            // age and the spawn-time hand overrides are all applied earlier, in
+            // the spawn callback (applySpawnLoadout), so they are part of the
+            // entity's initial tracking state. Nothing here rewrites slots
+            // after the entity is already tracked.
             // 2026-12-22 user: "彻底移除怪物头上的名字 ... 使用tag".
             // CustomNameVisible=false is NOT enough: MobRenderer still draws a
             // custom-named mob's name tag while it is the crosshair pick. Every
@@ -877,6 +820,104 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
                 spawned.remove();
             }
             return null;
+        }
+    }
+
+    /**
+     * Spawn-callback loadout, run by Paper's spawn consumer <b>before</b> the
+     * entity is added to the world/tracking (see
+     * {@link VanillaMobVariants#spawnUnrandomized(org.bukkit.World, org.bukkit.Location, org.bukkit.entity.EntityType, java.util.function.Consumer)}).
+     *
+     * <p>Applies the body age, the vanilla-spawn sanitizer, the equipment
+     * loadout and the spawn-time hand overrides in one place, so the entity's
+     * initial pairing bundle already carries the intended (baby) body + clothes
+     * - vanilla {@code finalizeSpawn} order. Everything that needs the live host
+     * state (attributes, AI, target, PDC, tracking) stays in
+     * {@link #spawnZombieAt}.</p>
+     */
+    private void applySpawnLoadout(final LivingEntity living, final ZombieKind kind,
+                                   final ZombieAppearance appearance, final boolean paperOldOne) {
+        if (appearance != null) {
+            // applyBody (baby/adult) + sanitize + cleared equipment loadout
+            // (chest/legs/boots first, head last) in one call.
+            appearance.applySpawnState(living);
+        } else {
+            // Fallback for an unconfigured kind (none of the 31 kinds today).
+            if (living instanceof Zombie zombie) {
+                // World/capture state can produce a baby Zombie variant; M2
+                // Alien must always be an adult (fast babies break pacing/aim).
+                zombie.setAdult();
+                zombie.setShouldBurnInDay(false);
+            } else if (living instanceof AbstractSkeleton skeleton) {
+                skeleton.setShouldBurnInDay(false);
+            }
+            // Belt-and-braces removal of any vanilla spawn randomness that
+            // could still have applied to the body.
+            VanillaMobVariants.sanitize(living);
+            final EntityEquipment equipment = living.getEquipment();
+            if (equipment != null) {
+                // Vanilla spawn equipment (random armor pieces, swords, or the
+                // new spear/trident variants) must never leak onto our mobs:
+                // clear EVERY slot and zero all drop chances, then apply only
+                // the intended loadout.
+                equipment.clear();
+                for (final EquipmentSlot slot : EquipmentSlot.values()) {
+                    equipment.setDropChance(slot, 0.0f);
+                }
+                if (kind == ZombieKind.ALIEN) {
+                    equipment.setHelmet(new ItemStack(Material.LEATHER_HELMET));
+                } else {
+                    equipment.setItemInMainHand(new ItemStack(Material.BOW));
+                }
+            }
+        }
+        if (living instanceof PigZombie pig && kind == ZombieKind.PIG_ZOMBIE) {
+            // 2026-12-23 user: Pig Zombies are always actively angry and
+            // attack players in every difficulty (EZ/Normal/RIP). Anger is
+            // NOT the RIP half-health special effect: that is only the
+            // extra +0.05 BASE speed applied in maintainZombies.
+            pig.setAngry(true);
+        }
+        final EntityEquipment equipment = living.getEquipment();
+        if (equipment == null) {
+            return;
+        }
+        // tofix3: round-dependent melee weapon for Alien / Space Grunt
+        // (wood axe → R8 stone axe → R9 iron axe; stone sword → R18 iron → R29 diamond).
+        // 2026-12-20 task-29: Rainbow Giant golden sword by default, diamond
+        // sword for R85's last Giant (wave index 5 / 30 s), R95's last two
+        // (wave indices 4–5 / 26 s, 30 s) and all R90/R100 (spawningWave*
+        // is the wave context set by spawnWave around its spawn loop).
+        // Ordinary Giants keep their empty main hand (no override).
+        final String weaponName = ZombieRoundStats.mainHandForRound(kind,
+                host.session() == null ? 1 : host.session().getRound(),
+                spawningWaveIndex, spawningWaveAtSeconds);
+        if (weaponName != null) {
+            equipment.setItemInMainHand(new ItemStack(Material.valueOf(weaponName)));
+        }
+        // 2026-12-20 endgame G-01: the R102-R105 "paper Old One" holds PAPER
+        // instead of the appearance's diamond sword (same head/armour/skin).
+        if (paperOldOne) {
+            equipment.setItemInMainHand(new ItemStack(Material.PAPER));
+        }
+        // 2026-12-23 combined feedback: a RIP The Old One has a 6.66%
+        // chance to hold a diamond axe instead of its usual sword. The
+        // R102-R105 paper Old One keeps its PAPER override.
+        if (kind == ZombieKind.THE_OLD_ONE && !paperOldOne
+                && host.session() != null
+                && DifficultyRules.oldOneDiamondAxeChance(host.session().getDifficulty()) > 0.0
+                && ThreadLocalRandom.current().nextDouble()
+                        < DifficultyRules.oldOneDiamondAxeChance(host.session().getDifficulty())) {
+            equipment.setItemInMainHand(new ItemStack(Material.DIAMOND_AXE));
+        }
+        // 彩虹皮革盔甲: these leather pieces are re-dyed every 2 ticks, and
+        // each slot change replays the item's vanilla
+        // equippable.equip_sound — with several Rainbow Zombies that is a
+        // constant machine-gun of equip sounds (xAlign, 2026-12-19 18:14:
+        // "没移除掉equippable.equip_sound组件"). Mute the equip sound on the
+        // spawn items as well, so even the first frames are silent.
+        if (appearance != null && appearance.rainbowArmor()) {
+            ZombieFxService.muteRainbowArmorEquipSounds(equipment);
         }
     }
 

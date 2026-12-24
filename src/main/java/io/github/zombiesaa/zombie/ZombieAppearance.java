@@ -433,6 +433,42 @@ public final class ZombieAppearance {
     }
 
     /**
+     * Applies the complete spawn-time appearance: body shape, the vanilla-spawn
+     * sanitizer and the cleared + rewritten equipment loadout, in that order.
+     *
+     * <p>Must be called from Paper's spawn callback, i.e. <b>before</b> the
+     * entity is added to the world/tracking - see
+     * {@link VanillaMobVariants#spawnUnrandomized(org.bukkit.World, org.bukkit.Location, org.bukkit.entity.EntityType, java.util.function.Consumer)}.
+     * Paper 26.2 runs that callback before {@code addEntityToWorld}, so the
+     * entity's initial pairing bundle (add entity + non-default synched data
+     * incl. the baby flag + attributes + equipment) is built from this state:
+     * a baby kind is tracked as baby + dressed from the very first packet
+     * instead of entering tracking as an adult with empty hands and being
+     * "fixed up" by later sync rounds (the baby flag travels via
+     * {@code ServerEntity.sendDirtyEntityData()}, equipment only through
+     * {@code LivingEntity.tick() -> detectEquipmentUpdates()} on a later tick,
+     * because slot writes do not broadcast by themselves).</p>
+     */
+    public void applySpawnState(final LivingEntity living) {
+        if (living == null) {
+            return;
+        }
+        // Deliberate order: age first (baby kinds), then the vanilla-spawn
+        // sanitizer, then the equipment loadout (body pieces, head last).
+        applyBody(living);
+        VanillaMobVariants.sanitize(living);
+        final EntityEquipment equipment = living.getEquipment();
+        if (equipment == null) {
+            return;
+        }
+        equipment.clear();
+        for (final EquipmentSlot slot : EquipmentSlot.values()) {
+            equipment.setDropChance(slot, 0.0f);
+        }
+        applyEquipment(equipment);
+    }
+
+    /**
      * Fills the equipment slots with the table's loadout. The caller has
      * already cleared every slot and zeroed all drop chances.
      */

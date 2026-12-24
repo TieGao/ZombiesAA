@@ -102,6 +102,59 @@ public final class ZombieAppearanceSelfTest {
                         && rainbowGiant.boots() == Material.LEATHER_BOOTS,
                 "Rainbow Giant wears the full 4-piece rainbow leather set including a leather hat");
 
+        // 2026-12-24 baby zombie clothing regression: pin EVERY baby kind's
+        // outfit from the table, so "baby zombie without clothes" cannot come
+        // back through a dropped/renamed appearance entry. The four baby kinds
+        // are Da Bomb (black leather 3/4), The Old One (green leather 3/4),
+        // Mini Space Blaster (iron 3/4) and Earthworm (Sandworm head only -
+        // the table gives it no armour, so an empty body is the expected
+        // state, not a regression).
+        final java.util.List<String> babyIds = new java.util.ArrayList<>();
+        for (final ZombieAppearance a : ZombieAppearance.all().values()) {
+            if (a.baby()) {
+                babyIds.add(a.id());
+            }
+        }
+        java.util.Collections.sort(babyIds);
+        check(babyIds.equals(java.util.Arrays.asList("da_bomb", "earthworm", "mini_space_blaster", "the_old_one")),
+                "exactly the four table baby kinds exist: " + babyIds);
+        final ZombieAppearance earthworm = ZombieAppearance.byId("earthworm");
+        check(earthworm != null && earthworm.baby() && earthworm.head() == ZombieHead.SANDWORM
+                        && earthworm.helmetMaterial() == null
+                        && earthworm.chestplate() == null && earthworm.leggings() == null
+                        && earthworm.boots() == null && earthworm.mainHand() == null,
+                "Earthworm is a baby zombie with the Sandworm head and no armour (table)");
+        check(daBomb != null && daBomb.baby() && daBomb.head() == ZombieHead.BOB_OMB
+                        && daBomb.helmetMaterial() == null
+                        && daBomb.chestplate() == Material.LEATHER_CHESTPLATE
+                        && daBomb.leggings() == Material.LEATHER_LEGGINGS
+                        && daBomb.boots() == Material.LEATHER_BOOTS,
+                "Da Bomb is a baby zombie with the Bob-Omb head + full 3/4 leather armour");
+        check(oldOne != null && oldOne.baby() && oldOne.head() == ZombieHead.SHELDON_J_PLANKTON
+                        && oldOne.chestplate() == Material.LEATHER_CHESTPLATE
+                        && oldOne.leggings() == Material.LEATHER_LEGGINGS
+                        && oldOne.boots() == Material.LEATHER_BOOTS
+                        && oldOne.mainHand() == Material.DIAMOND_SWORD,
+                "The Old One is a baby zombie with the Plankton head + full 3/4 green leather + diamond sword");
+        check(mini != null && mini.baby() && mini.head() == ZombieHead.SPACE_CORE
+                        && mini.mainHand() == Material.IRON_HORSE_ARMOR
+                        && mini.chestplate() == Material.IRON_CHESTPLATE
+                        && mini.leggings() == Material.IRON_LEGGINGS
+                        && mini.boots() == Material.IRON_BOOTS,
+                "Mini Space Blaster is a baby zombie with the Space Core head + full 3/4 iron + iron horse armour");
+        // Adult forms must not regress: every adult kind that wears a chestplate
+        // wears a complete 3/4 set (no half-dressed adult from a table edit).
+        boolean adultsArmoredOk = true;
+        for (final ZombieAppearance a : ZombieAppearance.all().values()) {
+            if (a.baby()) {
+                continue;
+            }
+            if (a.chestplate() != null && (a.leggings() == null || a.boots() == null)) {
+                adultsArmoredOk = false;
+            }
+        }
+        check(adultsArmoredOk, "every armoured adult kind keeps a complete chest+legs+boots set");
+
         System.out.println("ZOMBIE_APPEARANCE_SELFTEST_PASS=" + passed);
     }
 }

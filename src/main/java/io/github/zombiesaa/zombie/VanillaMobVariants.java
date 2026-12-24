@@ -16,6 +16,7 @@ import org.bukkit.event.entity.CreatureSpawnEvent;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Consumer;
 
 /**
  * Vanilla-spawn-variant guards for every monster the plugin creates.
@@ -84,9 +85,39 @@ public final class VanillaMobVariants {
      * call {@code finalizeSpawn}. Returns null when the type is not a living
      * entity type or the world/location is missing.
      */
-    @SuppressWarnings("unchecked")
     public static LivingEntity spawnUnrandomized(final World world, final Location location,
                                                  final EntityType type) {
+        return spawnUnrandomized(world, location, type, null);
+    }
+
+    /**
+     * Spawns {@code type} with {@code randomizeData = false} and applies
+     * {@code beforeAdd} inside Paper's spawn callback.
+     *
+     * <p>Paper 26.2's {@code CraftRegionAccessor.addEntity(entity, reason,
+     * consumer, randomizeData)} runs the consumer <b>before</b>
+     * {@code addEntityToWorld(entity, reason)}: the entity is not in the world,
+     * not ticked and not tracked while the callback runs. Everything the
+     * callback sets (age / equipment / attributes) is therefore already part of
+     * the entity's initial tracking state, and {@code ServerEntity}'s first
+     * {@code ClientboundBundlePacket} (add entity + non-default synched data +
+     * attributes + equipment, built by {@code sendPairingData} from the state
+     * at pairing time) carries it atomically - the same order a vanilla
+     * {@code finalizeSpawn} spawn has.</p>
+     *
+     * <p>This matters for the baby zombie kinds: if the age and the equipment
+     * are written <b>after</b> {@code world.spawn} returned, the entity enters
+     * tracking as an adult with no equipment and the real state has to arrive
+     * in later, separate sync rounds (the baby flag via
+     * {@code ServerEntity.sendDirtyEntityData()}, the equipment only through
+     * {@code LivingEntity.tick() -> detectEquipmentUpdates()} on a following
+     * tick, because {@code setItemSlot} never broadcasts by itself). The
+     * spawn callback keeps the appearance in the initial bundle instead.</p>
+     */
+    @SuppressWarnings("unchecked")
+    public static LivingEntity spawnUnrandomized(final World world, final Location location,
+                                                 final EntityType type,
+                                                 final Consumer<? super LivingEntity> beforeAdd) {
         if (world == null || location == null || type == null) {
             return null;
         }
@@ -95,9 +126,16 @@ public final class VanillaMobVariants {
             return null;
         }
         try {
-            return world.spawn(location, (Class<? extends LivingEntity>) rawClass,
-                    CreatureSpawnEvent.SpawnReason.CUSTOM, false, null);
+            final Class<LivingEntity> spawnClass = (Class<LivingEntity>) rawClass;
+            final Consumer<LivingEntity> callback = beforeAdd == null ? null : beforeAdd::accept;
+            return world.spawn(location, spawnClass,
+                    CreatureSpawnEvent.SpawnReason.CUSTOM, false, callback);
         } catch (final RuntimeException ex) {
+            // Covers both a World#spawn failure and an exception thrown by the
+            // before-add callback (e.g. the appearance/equipment loadout): log
+            // it instead of silently reporting "no zombie spawned".
+            org.bukkit.Bukkit.getLogger().log(java.util.logging.Level.WARNING,
+                    "Failed to spawn unrandomized " + type + " at " + location, ex);
             return null;
         }
     }

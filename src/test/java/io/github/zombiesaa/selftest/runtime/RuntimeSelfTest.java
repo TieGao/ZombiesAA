@@ -1523,12 +1523,17 @@ public final class RuntimeSelfTest {
                     continue;
                 }
                 probe = living;
-                skin.applyBody(living);
-                // Production spawn order: apply appearance, then sanitize.
+                // Production spawn callback: applySpawnState = applyBody (age)
+                // + VanillaMobVariants.sanitize + cleared equipment loadout.
+                // This is the exact call ZombieSpawnService passes to
+                // VanillaMobVariants.spawnUnrandomized, which Paper runs BEFORE
+                // addEntityToWorld (2026-12-24 baby zombie clothing regression:
+                // baby flag + armour must be part of the initial pairing
+                // bundle, not of later tick-driven sync rounds).
                 // Running the real sanitizer here makes the runtime selftest
                 // catch Paper API incompatibilities (e.g. 26.2's unsupported
                 // CraftZombie#setVillager) instead of only spawning raw bodies.
-                VanillaMobVariants.sanitize(living);
+                skin.applySpawnState(living);
                 if (living instanceof Squid squid) {
                     squid.setGravity(false);
                 }
@@ -1546,13 +1551,6 @@ public final class RuntimeSelfTest {
                     speed.setBaseValue(kind.movementSpeed());
                 }
                 final EntityEquipment eq = living.getEquipment();
-                if (eq != null) {
-                    eq.clear();
-                    for (final EquipmentSlot slot : EquipmentSlot.values()) {
-                        eq.setDropChance(slot, 0.0f);
-                    }
-                    skin.applyEquipment(eq);
-                }
                 // Vanilla baby Zombies get an extra SPEED_MODIFIER_BABY (+0.05)
                 // on MOVEMENT_SPEED when setBaby() runs inside applyBody, so a
                 // baby kind (EARTHWORM) reads kind.movementSpeed() + 0.05.
@@ -1572,6 +1570,30 @@ public final class RuntimeSelfTest {
                             && helmet.getItemMeta() instanceof SkullMeta sm && sm.getPlayerProfile() != null
                             && sm.getPlayerProfile().getProperties().stream().anyMatch(pr ->
                             "textures".equals(pr.getName()) && skin.head().textureValue().equals(pr.getValue()));
+                }
+                // 2026-12-24 baby zombie clothing regression: the BODY armour
+                // slots (chest/legs/boots) must hold the table's pieces for
+                // every kind that configures them - the four baby kinds
+                // (Da Bomb black leather 3/4, The Old One green leather 3/4,
+                // Mini Space Blaster iron 3/4, Earthworm head-only) and every
+                // armoured adult (e.g. Space Blaster's white leather 3/4).
+                // Before this check only the head slot was asserted, so a
+                // regression that dropped the body pieces went unnoticed here.
+                final Material[] expectedArmor = {skin.chestplate(), skin.leggings(), skin.boots()};
+                final ItemStack[] actualArmor = eq == null ? null
+                        : new ItemStack[] {eq.getChestplate(), eq.getLeggings(), eq.getBoots()};
+                for (int a = 0; a < expectedArmor.length; a++) {
+                    final Material want = expectedArmor[a];
+                    final ItemStack got = actualArmor == null ? null : actualArmor[a];
+                    final boolean slotOk = want == null
+                            ? (got == null || got.getType().isAir())
+                            : (got != null && got.getType() == want);
+                    if (!slotOk) {
+                        ok = false;
+                        spawnProblems.append(kind.id()).append(":armor[").append(a).append("]=")
+                                .append(got == null ? "null" : got.getType()).append("(want ")
+                                .append(want).append(") ");
+                    }
                 }
                 if (ZombieCollisionTeams.usesGiantTeam(kind)
                         || ZombieCollisionTeams.usesSlimeTeam(kind)) {
