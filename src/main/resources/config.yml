@@ -6,7 +6,7 @@
 # Missing/empty falls back to [aa] (legacy config compatibility). Add future
 # maps here (e.g. deadend / badblood / prison); a broken map is logged as a
 # warning and skipped without blocking the others.
-maps: [aa]
+maps: [aa, deadend]
 worlds:
   lobby:
     world: ArcadeLobby
