@@ -1,6 +1,6 @@
 package io.github.zombiesaa.command;
 
-import io.github.zombiesaa.ZombiesAAPlugin;
+import org.bukkit.plugin.Plugin;
 import io.github.zombiesaa.game.GameManager;
 import io.github.zombiesaa.game.GamePhase;
 import io.github.zombiesaa.game.GamePlayer;
@@ -93,7 +93,7 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
     /** Player UUID -> the exact top inventory opened by this menu. */
     private final Map<UUID, Inventory> openMenus = new HashMap<>();
 
-    public QuickMenu(final ZombiesAAPlugin plugin, final GameManager game) {
+    public QuickMenu(final Plugin plugin, final GameManager game) {
         this.game = game;
         this.weaponItems = new WeaponItemFactory(plugin);
         this.skillItems = new SkillItemFactory(plugin);

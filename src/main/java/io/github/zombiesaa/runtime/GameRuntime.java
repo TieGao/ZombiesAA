@@ -7,7 +7,7 @@ import java.util.Optional;
  * Composition-root skeleton for the new runtime (R3-01/R3-03).
  *
  * <p>Constructed from the <b>existing single</b> {@code GameManager} instance
- * (which implements {@link GameContext}) by {@code ZombiesAAPlugin}; this
+ * (which implements {@link GameContext}) by {@code Plugin}; this
  * class never creates a manager, a session, a map cache, a listener or an
  * {@code M4Runtime}. It only owns:</p>
  * <ul>
@@ -24,7 +24,7 @@ import java.util.Optional;
  * registry.</p>
  *
  * <p>Deliberate dependency direction: this class imports neither
- * {@code ZombiesAAPlugin} nor {@code GameManager}; the plugin wires the
+ * {@code Plugin} nor {@code GameManager}; the plugin wires the
  * runtime. (The transitional package cycle {@code game <-> runtime} and
  * {@code root <-> runtime} comes from {@code RuntimeSupport implements
  * GameContext} and the plugin field, not from this class.)</p>

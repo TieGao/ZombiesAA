@@ -1,6 +1,6 @@
 name: ZombiesAA
 version: '0.1.0'
-main: io.github.zombiesaa.ZombiesAAPlugin
+main: io.github.zombiesaa.bootstrap.ZombiesAAPlugin
 # Lowest API version of the supported range (26.1.1 / 26.1.2 – 26.4.1).
 # Higher servers accept a lower api-version; 26.1.x would reject '26.2'.
 api-version: '26.1'

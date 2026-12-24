@@ -1,7 +1,7 @@
 package io.github.zombiesaa.game;
 
-import io.github.zombiesaa.WorldManager;
-import io.github.zombiesaa.ZombiesAAPlugin;
+import io.github.zombiesaa.platform.WorldView;
+import org.bukkit.plugin.Plugin;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.World;
@@ -59,8 +59,8 @@ public final class HealthRegenManager implements Listener {
     /** The effect/timer sweep runs once per second. */
     private static final long TICK_PERIOD_TICKS = 20L;
 
-    private final ZombiesAAPlugin plugin;
-    private final WorldManager worldManager;
+    private final Plugin plugin;
+    private final WorldView worldManager;
     private final GameManager gameManager;
     /** Last real damage time per participant; drives the 3 s out-of-combat rule. */
     private final Map<UUID, Long> lastDamageAt = new HashMap<>();
@@ -69,7 +69,7 @@ public final class HealthRegenManager implements Listener {
 
     private BukkitTask healTask;
 
-    public HealthRegenManager(final ZombiesAAPlugin plugin, final WorldManager worldManager,
+    public HealthRegenManager(final Plugin plugin, final WorldView worldManager,
                               final GameManager gameManager) {
         this.plugin = plugin;
         this.worldManager = worldManager;

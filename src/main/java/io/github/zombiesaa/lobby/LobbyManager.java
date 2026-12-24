@@ -1,7 +1,7 @@
 package io.github.zombiesaa.lobby;
 
-import io.github.zombiesaa.WorldManager;
-import io.github.zombiesaa.ZombiesAAPlugin;
+import io.github.zombiesaa.platform.WorldView;
+import org.bukkit.plugin.Plugin;
 import io.github.zombiesaa.game.GameManager;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
@@ -46,13 +46,13 @@ public final class LobbyManager implements Listener {
     private static final long REFRESH_PERIOD_TICKS = 20L;
     private static final float FULL_SATURATION = 20.0f;
 
-    private final ZombiesAAPlugin plugin;
-    private final WorldManager worldManager;
+    private final Plugin plugin;
+    private final WorldView worldManager;
     private final GameManager gameManager;
     private final Set<UUID> buffed = new HashSet<>();
     private BukkitTask refreshTask;
 
-    public LobbyManager(final ZombiesAAPlugin plugin, final WorldManager worldManager,
+    public LobbyManager(final Plugin plugin, final WorldView worldManager,
                         final GameManager gameManager) {
         this.plugin = plugin;
         this.worldManager = worldManager;

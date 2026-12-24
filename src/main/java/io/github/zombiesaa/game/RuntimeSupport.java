@@ -9,8 +9,8 @@ import io.github.zombiesaa.game.HotbarLayout;
 import io.github.zombiesaa.components.M4Runtime;
 import io.github.zombiesaa.game.PlayerSnapshot;
 
-import io.github.zombiesaa.WorldManager;
-import io.github.zombiesaa.ZombiesAAPlugin;
+import io.github.zombiesaa.platform.WorldView;
+import org.bukkit.plugin.Plugin;
 import io.github.zombiesaa.components.ArmorTier;
 import io.github.zombiesaa.components.M4Runtime;
 import io.github.zombiesaa.components.ComponentType;
@@ -180,7 +180,7 @@ import io.github.zombiesaa.zombie.ZombieManager;
 
 public final class RuntimeSupport implements GameContext, GameLifecycleState {
 
-    protected RuntimeSupport(final ZombiesAAPlugin plugin, final WorldManager worldManager,
+    protected RuntimeSupport(final Plugin plugin, final WorldView worldManager,
                              final GameManager owner) {
         this.plugin = plugin;
         this.worldManager = worldManager;
@@ -381,9 +381,9 @@ public final class RuntimeSupport implements GameContext, GameLifecycleState {
         }
     }
 
-    protected final ZombiesAAPlugin plugin;
+    protected final Plugin plugin;
 
-    protected final WorldManager worldManager;
+    protected final WorldView worldManager;
 
     protected final WeaponItemFactory weaponItems;
 
@@ -584,12 +584,12 @@ public final class RuntimeSupport implements GameContext, GameLifecycleState {
     // GameManager / GameSession / feature-layer paths in P3.
 
     @Override
-    public ZombiesAAPlugin plugin() {
+    public Plugin plugin() {
         return plugin;
     }
 
     @Override
-    public WorldManager worldManager() {
+    public WorldView worldManager() {
         return worldManager;
     }
 

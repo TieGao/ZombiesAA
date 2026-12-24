@@ -1,5 +1,6 @@
-package io.github.zombiesaa;
+package io.github.zombiesaa.bootstrap;
 
+import io.github.zombiesaa.platform.WorldView;
 import org.bukkit.Bukkit;
 import org.bukkit.GameRule;
 import org.bukkit.Location;
@@ -21,7 +22,7 @@ import java.util.Map;
  * is loaded from a populated folder in the server container, in the same way
  * the TowerWars remake loads its extra arenas.
  */
-public final class WorldManager {
+public final class WorldManager implements WorldView {
     /**
      * Fixed time of day for every configured world (18000 ticks = midnight).
      * The user confirmed in game on 2026-12-19 ("现在游戏里的时间就是我想要的了")

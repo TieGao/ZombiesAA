@@ -1,6 +1,6 @@
 package io.github.zombiesaa.game;
 
-import io.github.zombiesaa.ZombiesAAPlugin;
+import org.bukkit.plugin.Plugin;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
@@ -42,11 +42,11 @@ public final class PracticeDummyManager implements Listener {
     private static final double DUMMY_MAX_HEALTH = 20.0;
 
     private final GameManager game;
-    private final ZombiesAAPlugin plugin;
+    private final Plugin plugin;
     private final NamespacedKey dummyKey;
     private final Map<UUID, UUID> promptIds = new LinkedHashMap<>();
 
-    public PracticeDummyManager(final GameManager game, final ZombiesAAPlugin plugin) {
+    public PracticeDummyManager(final GameManager game, final Plugin plugin) {
         this.game = game;
         this.plugin = plugin;
         this.dummyKey = new NamespacedKey(plugin, "practice_dummy");

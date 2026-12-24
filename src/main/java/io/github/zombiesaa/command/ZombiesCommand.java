@@ -1,7 +1,7 @@
 package io.github.zombiesaa.command;
 
-import io.github.zombiesaa.ZombiesAAPlugin;
-import io.github.zombiesaa.WorldManager;
+import org.bukkit.plugin.Plugin;
+import io.github.zombiesaa.platform.WorldView;
 import io.github.zombiesaa.game.GameManager;
 import io.github.zombiesaa.i18n.LocalizedText;
 import io.github.zombiesaa.i18n.TextLang;
@@ -27,13 +27,13 @@ import java.util.stream.Collectors;
 
 /** /zombies and its alias /zb: admin/map commands. */
 public final class ZombiesCommand implements CommandExecutor, TabCompleter {
-    private final ZombiesAAPlugin plugin;
-    private final WorldManager worldManager;
+    private final Plugin plugin;
+    private final WorldView worldManager;
     private final GameManager gameManager;
     private final QuickMenu quickMenu;
     private final io.github.zombiesaa.party.PartyManager partyManager;
 
-    public ZombiesCommand(final ZombiesAAPlugin plugin, final WorldManager worldManager,
+    public ZombiesCommand(final Plugin plugin, final WorldView worldManager,
                           final GameManager gameManager, final QuickMenu quickMenu,
                           final io.github.zombiesaa.party.PartyManager partyManager) {
         this.plugin = plugin;

@@ -795,7 +795,7 @@ public final class ZombieServicesSelfTest {
                 "        this.adminDebugService = new AdminDebugService(this);",
                 "        this.lifecycleService = new GameLifecycleService(this, support);",
         };
-        int cursor = gmSrc.indexOf("    public GameManager(final ZombiesAAPlugin plugin, final WorldManager worldManager) {");
+        int cursor = gmSrc.indexOf("    public GameManager(final Plugin plugin, final WorldView worldManager) {");
         check(cursor >= 0, "GameManager constructor found");
         for (final String line : ordered) {
             final int at = gmSrc.indexOf(line, cursor);

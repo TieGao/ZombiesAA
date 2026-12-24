@@ -1,7 +1,6 @@
 package io.github.zombiesaa.runtime;
 
-import io.github.zombiesaa.WorldManager;
-import io.github.zombiesaa.ZombiesAAPlugin;
+import io.github.zombiesaa.platform.WorldView;
 import io.github.zombiesaa.components.M4Runtime;
 import io.github.zombiesaa.components.SkillItemFactory;
 import io.github.zombiesaa.core.map.MapRules;
@@ -17,6 +16,7 @@ import io.github.zombiesaa.runtime.state.ZombieState;
 import io.github.zombiesaa.weapon.WeaponItemFactory;
 import org.bukkit.Location;
 import org.bukkit.World;
+import org.bukkit.plugin.Plugin;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -70,12 +70,12 @@ public final class RuntimeSkeletonSelfTest {
      */
     private static final class FakeContext implements GameContext {
         @Override
-        public ZombiesAAPlugin plugin() {
+        public Plugin plugin() {
             return null;
         }
 
         @Override
-        public WorldManager worldManager() {
+        public WorldView worldManager() {
             return null;
         }
 
@@ -885,7 +885,7 @@ public final class RuntimeSkeletonSelfTest {
         // scripts/test.ps1 pushes the project directory (09_AA复刻) as the cwd.
         final Path root = Path.of("plugin", "src", "main", "java", "io", "github", "zombiesaa");
         check(Files.isDirectory(root), "production source root resolves from the project root: " + root.toAbsolutePath());
-        final String pluginSource = readSource(root.resolve("ZombiesAAPlugin.java"));
+        final String pluginSource = readSource(root.resolve("bootstrap").resolve("ZombiesAAPlugin.java"));
         final String baseSource = readSource(root.resolve("game").resolve("RuntimeSupport.java"));
         final String runtimeSource = readSource(root.resolve("runtime").resolve("GameRuntime.java"));
 

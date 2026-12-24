@@ -16,8 +16,8 @@ import io.github.zombiesaa.runtime.combat.PlayerCombatService;
 import io.github.zombiesaa.game.PlayerSnapshot;
 import io.github.zombiesaa.game.GameDifficulty;
 
-import io.github.zombiesaa.WorldManager;
-import io.github.zombiesaa.ZombiesAAPlugin;
+import io.github.zombiesaa.platform.WorldView;
+import org.bukkit.plugin.Plugin;
 import io.github.zombiesaa.components.ArmorTier;
 import io.github.zombiesaa.components.ComponentType;
 import io.github.zombiesaa.components.PerkType;
@@ -225,7 +225,7 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
     /** Pig Zombie UUID -> CSV base MOVEMENT_SPEED chosen at spawn (before the RIP-only half-health +0.05 base bump). */
     private final Map<UUID, Double> pigZombieBaseSpeed = new HashMap<>();
 
-    public GameManager(final ZombiesAAPlugin plugin, final WorldManager worldManager) {
+    public GameManager(final Plugin plugin, final WorldView worldManager) {
         this.support = new RuntimeSupport(plugin, worldManager, this);
         // R4-03e: the former ZombieManager constructor created the Blaze fireball
         // PDC key before any zombie service was installed. GameManager now owns it
@@ -797,7 +797,7 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
     /**
      * The M4 component runtime, which is also a Bukkit {@link Listener} for its
      * own events (lucky-chest claim clicks, machine menu inventory clicks,
-     * power-up pickups, revive armor-stand clicks). {@code ZombiesAAPlugin}
+     * power-up pickups, revive armor-stand clicks). {@code Plugin}
      * registers it via this accessor.
      */
     public M4Runtime m4Runtime() {
@@ -1641,11 +1641,11 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
         return support.currentMapRules();
     }
 
-    public ZombiesAAPlugin plugin() {
+    public Plugin plugin() {
         return support.plugin();
     }
 
-    public WorldManager worldManager() {
+    public WorldView worldManager() {
         return support.worldManager();
     }
 

@@ -1,4 +1,4 @@
-package io.github.zombiesaa;
+package io.github.zombiesaa.bootstrap;
 
 import io.github.zombiesaa.game.GameListener;
 import io.github.zombiesaa.game.GameManager;

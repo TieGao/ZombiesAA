@@ -1,7 +1,7 @@
 package io.github.zombiesaa.runtime;
 
-import io.github.zombiesaa.WorldManager;
-import io.github.zombiesaa.ZombiesAAPlugin;
+import io.github.zombiesaa.platform.WorldView;
+import org.bukkit.plugin.Plugin;
 import io.github.zombiesaa.components.M4Runtime;
 import io.github.zombiesaa.components.SkillItemFactory;
 import io.github.zombiesaa.core.map.MapRules;
@@ -50,10 +50,10 @@ import java.util.UUID;
 public interface GameContext {
 
     /** The owning plugin instance (live reference). */
-    ZombiesAAPlugin plugin();
+    Plugin plugin();
 
     /** The single world manager created by the plugin (live reference). */
-    WorldManager worldManager();
+    WorldView worldManager();
 
     /**
      * Live read-only view of the loaded maps, keyed by configured map id in

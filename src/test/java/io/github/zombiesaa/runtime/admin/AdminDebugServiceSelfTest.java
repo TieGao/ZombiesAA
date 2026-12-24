@@ -1,7 +1,6 @@
 package io.github.zombiesaa.runtime.admin;
 
-import io.github.zombiesaa.WorldManager;
-import io.github.zombiesaa.ZombiesAAPlugin;
+import io.github.zombiesaa.platform.WorldView;
 import io.github.zombiesaa.components.PerkType;
 import io.github.zombiesaa.game.GamePlayer;
 import io.github.zombiesaa.game.GameSession;
@@ -16,6 +15,7 @@ import org.bukkit.World;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
+import org.bukkit.plugin.Plugin;
 
 import java.io.IOException;
 import java.lang.reflect.Constructor;
@@ -220,8 +220,8 @@ public final class AdminDebugServiceSelfTest {
 
         // Constructor/host wiring stays as specified.
         try {
-            final Constructor<?> ctor = gameManager.getConstructor(ZombiesAAPlugin.class, WorldManager.class);
-            check(Modifier.isPublic(ctor.getModifiers()), "GameManager(ZombiesAAPlugin, WorldManager) constructor is public");
+        final Constructor<?> ctor = gameManager.getConstructor(Plugin.class, WorldView.class);
+        check(Modifier.isPublic(ctor.getModifiers()), "GameManager(Plugin, WorldView) constructor is public");
             final Constructor<?> hostCtor = service.getConstructor(AdminDebugHost.class);
             check(Modifier.isPublic(hostCtor.getModifiers()), "AdminDebugService(AdminDebugHost) constructor is public");
             check(debugCommands.getConstructor(AdminDebugHost.class) != null,

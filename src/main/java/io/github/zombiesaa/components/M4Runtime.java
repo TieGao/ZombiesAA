@@ -1,6 +1,6 @@
 package io.github.zombiesaa.components;
 
-import io.github.zombiesaa.ZombiesAAPlugin;
+import org.bukkit.plugin.Plugin;
 import io.github.zombiesaa.game.GameManager;
 import io.github.zombiesaa.game.GamePhase;
 import io.github.zombiesaa.game.GamePlayer;
@@ -56,7 +56,7 @@ import java.util.UUID;
  */
 public final class M4Runtime implements Listener {
     final GameManager game;
-    final ZombiesAAPlugin plugin;
+    final Plugin plugin;
     final WeaponItemFactory weaponItems;
     final SkillItemFactory skillItems;
 
@@ -79,7 +79,7 @@ public final class M4Runtime implements Listener {
     private static final long FLOATING_SHOP_THROTTLE_MILLIS = 200L;
     private final Map<UUID, Long> lastFloatingShopAt = new HashMap<>();
 
-    public M4Runtime(final GameManager game, final ZombiesAAPlugin plugin,
+    public M4Runtime(final GameManager game, final Plugin plugin,
                      final WeaponItemFactory weaponItems, final SkillItemFactory skillItems) {
         this.game = game;
         this.plugin = plugin;
@@ -100,7 +100,7 @@ public final class M4Runtime implements Listener {
         handlers.put(ComponentType.ULTIMATE_MACHINE, new UltimateMachine());
         handlers.put(ComponentType.AMMO_REFILL, new AmmoRefillMachine());
         handlers.put(ComponentType.WEAPON_SHOP, new WeaponShopMachine());
-        // NOTE: do NOT register this listener here. ZombiesAAPlugin.onEnable
+        // NOTE: do NOT register this listener here. Plugin.onEnable
         // registers it once; registering in both places made every
         // @EventHandler fire twice (2026-12-19 21:0x feedback: a picked-up
         // power-up printed its chat message twice).

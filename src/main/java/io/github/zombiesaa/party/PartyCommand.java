@@ -1,6 +1,6 @@
 package io.github.zombiesaa.party;
 
-import io.github.zombiesaa.WorldManager;
+import io.github.zombiesaa.platform.WorldView;
 import io.github.zombiesaa.game.GameManager;
 import io.github.zombiesaa.i18n.LocalizedText;
 import io.github.zombiesaa.i18n.TextLang;
@@ -32,11 +32,11 @@ public final class PartyCommand implements CommandExecutor, TabCompleter {
     private static final List<String> SUBCOMMANDS = List.of(
             "invite", "accept", "leave", "kick", "list", "disband", "join", "help");
 
-    private final WorldManager worldManager;
+    private final WorldView worldManager;
     private final PartyManager partyManager;
     private final GameManager gameManager;
 
-    public PartyCommand(final WorldManager worldManager, final PartyManager partyManager,
+    public PartyCommand(final WorldView worldManager, final PartyManager partyManager,
                         final GameManager gameManager) {
         this.worldManager = worldManager;
         this.partyManager = partyManager;
