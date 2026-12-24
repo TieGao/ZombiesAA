@@ -10,6 +10,7 @@ import io.github.zombiesaa.core.session.GameSession;
 import io.github.zombiesaa.map.BlockPos;
 import io.github.zombiesaa.map.WindowRepairRules;
 import io.github.zombiesaa.core.content.ZombieKind;
+import io.github.zombiesaa.zombie.AaDamageRules;
 import org.bukkit.Bukkit;
 import org.bukkit.FluidCollisionMode;
 import org.bukkit.GameMode;
@@ -609,7 +610,7 @@ public final class ZombieAiService implements ZombieOperations.AiOperations {
      *       eye/head location every tick — never the feet/legs. Inside
      *       {@link #GIANT_ATTACK_RANGE}
      *       (horizontal centre distance, 4.5 blocks) it lands a manual hit for
-     *       {@link ZombieRoundStats#GIANT_MELEE_DAMAGE} (18.0 = 50.0 base
+     *       the AA spawn budget (legacy fallback 18.0 = 50.0 base
      *       Attack Power − 8 × 4.0 Weakness) once per
      *       {@link #GIANT_ATTACK_COOLDOWN_MILLIS} on <b>every</b> surviving
      *       participant in range whose chest-to-eye ray is unobstructed
@@ -787,12 +788,13 @@ public final class ZombieAiService implements ZombieOperations.AiOperations {
                 continue;
             }
             host.giantNextAttackAt().put(entity.getUniqueId(), now + GIANT_ATTACK_COOLDOWN_MILLIS);
-            // xAlign: base Attack 50.0 with Weakness 8 -> effective 18.0
-            // (Weakness is a status level, not flat damage; raw 50 would
-            // one-shot players). Each eligible player is damaged once; the
-            // list is a snapshot because a hit can down a player, flip the
-            // session() to GAME_OVER and clear the session() state synchronously.
+            // Snapshot the spawn-time budget once for the entire sweep. This
+            // includes the wave's weapon roll and any configured attack override.
             final GameSession sweepSession = host.session();
+            final AttributeInstance attack = entity.getAttribute(Attribute.ATTACK_DAMAGE);
+            final double swing = !sweepSession.isAlienArcadium() ? ZombieRoundStats.GIANT_MELEE_DAMAGE
+                    : attack != null ? attack.getBaseValue()
+                    : AaDamageRules.attack(kind, sweepSession.getRound(), "AIR");
             for (final int hitIndex : hitIndexes) {
                 if (host.session() == null || host.session() != sweepSession
                         || host.session().getPhase() != GamePhase.RUNNING) {
@@ -806,7 +808,7 @@ public final class ZombieAiService implements ZombieOperations.AiOperations {
                         || victim.getWorld() != entity.getWorld()) {
                     continue;
                 }
-                victim.damage(ZombieRoundStats.GIANT_MELEE_DAMAGE, entity);
+                victim.damage(swing, entity);
             }
         }
         host.giantNextAttackAt().keySet().removeIf(id -> !host.zombies().containsKey(id));

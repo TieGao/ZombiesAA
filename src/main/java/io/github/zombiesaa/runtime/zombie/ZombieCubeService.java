@@ -7,6 +7,7 @@ import io.github.zombiesaa.core.session.GamePhase;
 import io.github.zombiesaa.core.session.GamePlayer;
 import io.github.zombiesaa.map.SpawnPointDefinition;
 import io.github.zombiesaa.core.content.ZombieKind;
+import io.github.zombiesaa.zombie.AaDamageRules;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
@@ -15,6 +16,8 @@ import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Entity;
+import org.bukkit.damage.DamageSource;
+import org.bukkit.damage.DamageType;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Zombie;
@@ -104,9 +107,7 @@ public final class ZombieCubeService implements ZombieOperations.CubeOperations 
      * from its centre that a plain 2.2 check could never pass and the manual
      * melee would never land. The reach is therefore widened by the extra
      * hitbox half-width, keeping the same ~1.4-block surface gap as the Size-1
-     * baseline. Fixed Magma Cubes use the same formula at Size 2; Mega Blob,
-     * chain Slime children and other non-growing Slime uses keep the plain
-     * {@link #SLIME_ATTACK_RANGE}.</p>
+     * baseline. All AA cubes use this reach, including large split children.</p>
      */
     private static double cubeAttackRange(final int size) {
         final double halfWidth = 0.5 * CubeSpawnSafety.HITBOX_PER_SIZE * (Math.max(0, size) + 1);
@@ -484,7 +485,11 @@ public final class ZombieCubeService implements ZombieOperations.CubeOperations 
             return;
         }
         final long now = System.currentTimeMillis();
-        for (final TrackedZombie tracked : host.zombies().values()) {
+        final boolean aa = host.session().isAlienArcadium();
+        for (final TrackedZombie tracked : new ArrayList<>(host.zombies().values())) {
+            if (host.session() == null || host.session().getPhase() != GamePhase.RUNNING) {
+                return;
+            }
             final LivingEntity entity = tracked.entity();
             if (!CubeMobCompat.isCube(entity) || entity.isDead() || !entity.isValid()) {
                 continue;
@@ -514,8 +519,8 @@ public final class ZombieCubeService implements ZombieOperations.CubeOperations 
             final boolean growingSlime = !magma && !stationary && !chainCube
                     && kind == ZombieKind.BLOB;
             final int cubeSize = CubeSplitRules.nbtSize(CubeMobCompat.getApiSize(cube));
-            final double attackRange = magma ? cubeAttackRange(cubeSize)
-                    : growingSlime ? cubeAttackRange(cubeSize) : SLIME_ATTACK_RANGE;
+            final double attackRange = (aa || magma || growingSlime)
+                    ? cubeAttackRange(cubeSize) : SLIME_ATTACK_RANGE;
             if (delta.lengthSquared() > attackRange * attackRange) {
                 continue;
             }
@@ -530,25 +535,26 @@ public final class ZombieCubeService implements ZombieOperations.CubeOperations 
                 continue;
             }
             slimeNextAttackAt.put(cube.getUniqueId(), now + SLIME_ATTACK_COOLDOWN_MILLIS);
-            // xAlign gives blob/magma_blob Attack Power 0.0, so manual melee
-            // uses the independent cube values. Task-37 grows damage and flat
-            // hit knockback per stage for ordinary blobs; fixed Magma Cubes
-            // use their fixed 2/3 damage + 0.45 knockback; Mega chain children,
-            // Mega Magma and stationary Mega Blob keep their previous values.
-            final double damage;
-            final double knockback;
-            if (fixedMagmaCube) {
-                damage = CubeSplitRules.MAGMA_CUBE_MELEE_DAMAGE;
-                knockback = CubeSplitRules.MAGMA_CUBE_KNOCKBACK;
-            } else if (chainCube || kind == ZombieKind.MEGA_MAGMA || stationary) {
-                damage = CubeSplitRules.meleeAttackDamage(kind);
-                knockback = 0.0;
+            final boolean splitOrBoss = chainCube || kind == ZombieKind.MEGA_MAGMA || stationary;
+            final double knockback = fixedMagmaCube ? CubeSplitRules.MAGMA_CUBE_KNOCKBACK
+                    : splitOrBoss ? 0 : CubeSplitRules.growthKnockback(kind, cubeSize);
+            if (aa) {
+                // Same difficulty scaling and attribution as mob_attack, but
+                // distinguish our 1 s swing from vanilla per-tick contact.
+                final DamageSource source = DamageSource.builder(DamageType.MOB_ATTACK_NO_AGGRO)
+                        .withDirectEntity(cube).withCausingEntity(cube).build();
+                target.damage(AaDamageRules.cube(kind, host.session().getRound(),
+                        cubeSize, chainCube, fixedMagmaCube), source);
             } else {
-                damage = CubeSplitRules.growthAttackDamage(kind, cubeSize);
-                knockback = CubeSplitRules.growthKnockback(kind, cubeSize);
+                final double damage = fixedMagmaCube ? CubeSplitRules.MAGMA_CUBE_MELEE_DAMAGE
+                        : splitOrBoss ? CubeSplitRules.meleeAttackDamage(kind)
+                        : CubeSplitRules.growthAttackDamage(kind, cubeSize);
+                target.damage(damage, cube);
             }
-            target.damage(damage, cube);
-            if (knockback > 0.0 && host.session().getPhase() == GamePhase.RUNNING
+            if (host.session() == null || host.session().getPhase() != GamePhase.RUNNING) {
+                return;
+            }
+            if (knockback > 0.0
                     && target.isOnline() && !target.isDead()
                     && target.getGameMode() != GameMode.SPECTATOR && target.getGameMode() != GameMode.CREATIVE
                     && target.getWorld() == cube.getWorld()) {

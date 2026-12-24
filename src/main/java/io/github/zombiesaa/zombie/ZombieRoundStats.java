@@ -122,7 +122,7 @@ public final class ZombieRoundStats {
             - GIANT_WEAKNESS_LEVEL * WEAKNESS_DAMAGE_PER_LEVEL;
 
     /**
- * Attack damage actually applied by a kind's melee path / written to the
+ * Legacy fallback outside AA. See AaDamageRules for the AA attack written to the
  * {@code ATTACK_DAMAGE} attribute. Equal to
  * {@link ZombieKind#attackDamage()} except:
  * <ul>
@@ -302,10 +302,7 @@ public static double effectiveAttackDamage(final ZombieKind kind) {
      * 74 / 84 / 94; Baby Worm 0 / 0 / 30 / 100 / 120 / 140 / 160.
      * Base attack damage is 3.0 and defence 8.0 for both variants.
      *
-     * <p>Data accessor only: the user's table gives Strength_Power but no
-     * worm-melee damage formula (unlike Clown {@code 3×(1+S/20)} or Iron Golem
-     * {@code max(1,S/100)}), so the current Attack Power 3.0 melee is unchanged
-     * until that formula is confirmed.</p>
+     * The AA attack budget consumes these values without applying potion effects.
      */
     private static final int[] WORM_STRENGTH_ROUNDS = {5, 28, 38, 64, 74, 84, 94};
     private static final double[] WORM_STRENGTH_VALUES = {0.0, 15.0, 25.0, 100.0, 130.0, 150.0, 200.0};
@@ -327,8 +324,7 @@ public static double effectiveAttackDamage(final ZombieKind kind) {
      * Strength_Power (AA-specific attack-scaling Strength level, NOT a vanilla
      * Strength potion amplifier — applying it as a potion level would one-shot
      * players) for Pig Zombie, from the 2026-12-23 CSV. 0 for other kinds.
-     * The vanilla melee damage stays Attack Power 5.0; no Strength potion
-     * effect is applied.
+     * AaDamageRules converts the table to damage without applying a potion.
      */
     public static double pigZombieStrengthPower(final ZombieKind kind, final int roundNumber) {
         if (kind != ZombieKind.PIG_ZOMBIE) {

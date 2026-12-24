@@ -13,6 +13,7 @@ import io.github.zombiesaa.i18n.TextLang;
 import io.github.zombiesaa.map.MapInterfaceText;
 import io.github.zombiesaa.map.RoundDefinition;
 import io.github.zombiesaa.core.content.ZombieKind;
+import io.github.zombiesaa.zombie.AaDamageRules;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
@@ -846,12 +847,13 @@ public final class ZombieLifecycleService implements ZombieOperations.LifecycleO
                 continue;
             }
             player.setFireTicks(Math.max(player.getFireTicks(), SpecialMobRules.FIRE_LORD_AURA_FIRE_TICKS));
-            // Reset hurt immunity so the once-per-second aura tick lands even
-            // if something else hit the player in the same second.
-            player.setNoDamageTicks(0);
+            // Overlapping AA auras must not repeatedly clear the hurt window.
+            if (!host.session().isAlienArcadium()) {
+                player.setNoDamageTicks(0);
+            }
             player.damage(SpecialMobRules.FIRE_LORD_AURA_DAMAGE, fireLord);
             hit++;
-            if (host.session().getPhase() != GamePhase.RUNNING) {
+            if (host.session() == null || host.session().getPhase() != GamePhase.RUNNING) {
                 break;
             }
         }
@@ -990,10 +992,15 @@ public final class ZombieLifecycleService implements ZombieOperations.LifecycleO
         world.spawnParticle(Particle.END_ROD, aim, 6, 0.16, 0.20, 0.16, 0.01);
         world.playSound(eye, Sound.ENTITY_GUARDIAN_ATTACK,
                 SpecialMobRules.GUARDIAN_LASER_SOUND_VOLUME, SpecialMobRules.GUARDIAN_LASER_SOUND_PITCH);
-        target.setNoDamageTicks(0);
-        target.damage(SpecialMobRules.GUARDIAN_LASER_DAMAGE, guardian);
+        final boolean aa = host.session().isAlienArcadium();
+        if (!aa) {
+            target.setNoDamageTicks(0);
+        }
+        final double damage = aa ? AaDamageRules.bolt(ZombieKind.GUARDIAN_ZOMBIE, host.session().getRound())
+                : SpecialMobRules.GUARDIAN_LASER_DAMAGE;
+        target.damage(damage, guardian);
         host.plugin().getLogger().fine("[guardian] laser hit " + target.getName() + " for "
-                + SpecialMobRules.GUARDIAN_LASER_DAMAGE + " (remake, range "
+                + damage + " (remake, range "
                 + SpecialMobRules.GUARDIAN_LASER_RANGE + ")");
         return true;
     }
@@ -1210,7 +1217,14 @@ public final class ZombieLifecycleService implements ZombieOperations.LifecycleO
                 && host.zombies().containsKey(living.getUniqueId())) {
             shooter = living;
         }
-        host.damagePlayersAround(center, FireballRules::ghastFireballDamage, shooter);
+        if (host.session().isAlienArcadium()) {
+            // Generic damage from a missing owner would bypass difficulty and armor.
+            if (shooter != null) {
+                host.damagePlayersAround(center, AaDamageRules::ghast, shooter);
+            }
+        } else {
+            host.damagePlayersAround(center, FireballRules::ghastFireballDamage, shooter);
+        }
         world.playSound(center, Sound.ENTITY_GENERIC_EXPLODE, 1.0f, 1.25f);
     }
 
@@ -1348,8 +1362,11 @@ public final class ZombieLifecycleService implements ZombieOperations.LifecycleO
             return;
         }
         final GameDifficulty difficulty = host.session().getDifficulty();
-        final int hit = host.damagePlayersAround(center,
-                distance -> FireballRules.creeperExplosionDamage(distance, difficulty), creeper);
+        final int round = host.session().getRound();
+        final boolean aa = host.session().isAlienArcadium();
+        final int hit = host.damagePlayersAround(center, distance -> aa
+                ? AaDamageRules.creeper(round, difficulty, distance)
+                : FireballRules.creeperExplosionDamage(distance, difficulty), creeper);
         world.playSound(center, Sound.ENTITY_GENERIC_EXPLODE, 1.0f, 0.9f);
         ZombieCollisionTeams.leave(creeper);
         creeper.remove();
