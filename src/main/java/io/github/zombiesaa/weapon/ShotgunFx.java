@@ -25,9 +25,9 @@ public final class ShotgunFx implements WeaponFx {
     public void hitSound(final Player player, final boolean critical) {
         final Location at = player.getLocation();
         // Critical = base pitch; normal = raised variant (2026-12-24 swap).
-        player.playSound(at, Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.32f,
+        player.playSound(at, Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.64f,
                 WeaponFx.hitPitch(1.30f, critical));
-        player.playSound(at, Sound.ITEM_CROSSBOW_HIT, 0.20f,
+        player.playSound(at, Sound.ITEM_CROSSBOW_HIT, 0.40f,
                 WeaponFx.hitPitch(1.10f, critical));
     }
 

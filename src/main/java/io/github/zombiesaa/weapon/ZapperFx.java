@@ -23,9 +23,9 @@ public final class ZapperFx implements WeaponFx {
     public void hitSound(final Player player, final boolean critical) {
         final Location at = player.getLocation();
         // Critical = base pitch; normal = raised variant (2026-12-24 swap).
-        player.playSound(at, Sound.ENTITY_LIGHTNING_BOLT_THUNDER, 0.26f,
+        player.playSound(at, Sound.ENTITY_LIGHTNING_BOLT_THUNDER, 0.52f,
                 WeaponFx.hitPitch(1.55f, critical));
-        player.playSound(at, Sound.ENTITY_LIGHTNING_BOLT_IMPACT, 0.18f,
+        player.playSound(at, Sound.ENTITY_LIGHTNING_BOLT_IMPACT, 0.36f,
                 WeaponFx.hitPitch(1.45f, critical));
     }
 

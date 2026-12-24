@@ -25,9 +25,9 @@ public final class GoldDiggerFx implements WeaponFx {
     public void hitSound(final Player player, final boolean critical) {
         final Location at = player.getLocation();
         // Critical = base pitch; normal = raised variant (2026-12-24 swap).
-        player.playSound(at, Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.25f,
+        player.playSound(at, Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.50f,
                 WeaponFx.hitPitch(1.50f, critical));
-        player.playSound(at, Sound.ITEM_CROSSBOW_HIT, 0.15f,
+        player.playSound(at, Sound.ITEM_CROSSBOW_HIT, 0.30f,
                 WeaponFx.hitPitch(1.40f, critical));
     }
 
