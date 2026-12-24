@@ -47,10 +47,12 @@ public final class FlameStreamBehavior implements WeaponBehavior {
         final double range = type.getFlameRange();
         final PelletTrace trace = ctx.tracePellet(eye, aim, range);
         LivingEntity target = null;
+        Location targetPoint = null;
         final Entity directHit = trace.entityHit() == null ? null : trace.entityHit().getHitEntity();
         if (directHit instanceof LivingEntity living && living.isValid()
                 && !living.isDead() && living.getHealth() > 0.0) {
             target = living;
+            targetPoint = trace.endpoint();
         }
         if (target == null) {
             // Narrow aim-assist fan: still resolves at most ONE target.
@@ -58,6 +60,7 @@ public final class FlameStreamBehavior implements WeaponBehavior {
                     range, true);
             if (!candidates.isEmpty()) {
                 target = candidates.get(0).entity();
+                targetPoint = candidates.get(0).center();
             }
         }
         final Location endpoint;
@@ -84,13 +87,18 @@ public final class FlameStreamBehavior implements WeaponBehavior {
         final Vector jetDirection = spreadRadians > 0.0
                 ? ctx.coneDirection(aim, spreadRadians) : aim;
         final double jetDirectionY = jetDirection.getY();
-        final boolean critical = CombatRules.isCriticalShot(jetDirectionY);
+        // 2026-12-24 low-target headshot fix: the sampled jet spray keeps its
+        // own launch-direction roll, and pointing the crosshair into a short
+        // target's head region also crits even while aiming downward.
+        final boolean critical = CombatRules.isCriticalShot(jetDirectionY)
+                || CriticalHitResolver.isLowTargetHeadshot(target, eye, aim, targetPoint, range);
         final GameplayOptions rules = ctx.gameplayOptions();
-        final double damage = CombatRules.pelletDamageFor(type.getDamage(), jetDirectionY, rules);
+        final double damage = critical
+                ? CombatRules.criticalDamage(type.getDamage(), rules) : type.getDamage();
         // 2026-12-20 10:42 task-40: critical = 1.5x damage (2 -> 3) and that
-        // full 1.5x damage bypasses armor; non-critical = 2 with flat 1.8 armor.
-        final double armorBypass = CombatRules.pelletArmorBypassFor(
-                type.getDamage(), jetDirectionY, rules);
+        // full 1.5x damage ignores armor; non-critical = 2 with flat 1.8 armor.
+        final double armorBypass = CombatRules.armorBypassDamage(damage, critical, rules);
+        final long perJetGold = CombatRules.hitGold(type.getHitGold(), critical, false);
         // 2026-12-19 Insta Kill: the jet is lethal and pays the flat +50 kill
         // reward (credited + announced inside damageZombieFromSession) instead
         // of the Flamethrower's per-hit / critical hit gold.
@@ -98,8 +106,7 @@ public final class FlameStreamBehavior implements WeaponBehavior {
         // Bosses) keeps its normal per-hit / critical hit gold and takes only
         // the normal jet damage while Insta Kill is active.
         final boolean instaKill = ctx.instaKillActiveFor(target, now);
-        final long gold = ctx.awardHitGold(player, target,
-                CombatRules.pelletHitGoldFor(type.getHitGold(), jetDirectionY), now);
+        final long gold = ctx.awardHitGold(player, target, perJetGold, now);
         ctx.damageZombieFromSession(target, player, damage, armorBypass);
         final boolean killed = !target.isValid() || target.isDead() || target.getHealth() <= 0.0;
         if (!killed) {

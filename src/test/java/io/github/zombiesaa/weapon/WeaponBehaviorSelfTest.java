@@ -1,4 +1,6 @@
 package io.github.zombiesaa.weapon;
+import io.github.zombiesaa.runtime.weapon.CriticalHitResolver;
+import io.github.zombiesaa.runtime.weapon.FlameStreamBehavior;
 import io.github.zombiesaa.runtime.weapon.HitscanBehavior;
 import io.github.zombiesaa.runtime.RuntimeSupport;
 import io.github.zombiesaa.core.session.GameplayOptions;
@@ -207,6 +209,10 @@ public final class WeaponBehaviorSelfTest {
                     return height;
                 case "getWidth":
                     return width;
+                case "getBoundingBox":
+                    return new org.bukkit.util.BoundingBox(
+                            x - width * 0.5, y, z - width * 0.5,
+                            x + width * 0.5, y + height, z + width * 0.5);
                 case "getName":
                     return name;
                 case "isValid":
@@ -892,10 +898,142 @@ public final class WeaponBehaviorSelfTest {
         eq(0, missCtx.chainSounds.size(), "missed Zapper shot plays no discharge sound");
     }
 
+    /**
+     * 2026-12-24 low-target headshot fix ("目前低矮僵尸被打击是无法爆头的"):
+     * downward shots landing in a short mob's head region crit (1.5x damage +
+     * full armor bypass + 1.5x gold + crit sound in Official preset), while
+     * downward body shots on short mobs and downward head shots on standing
+     * zombies keep the non-crit direction rule.
+     */
+    private static void testLowTargetHeadshots() {
+        final World world = fakeWorld();
+        final GameplayOptions official = GameplayOptions.OFFICIAL;
+        final Location eye = new Location(world, 0.0, 1.62, -4.0);
+        // Baby zombie 0.975 m tall: head zone is top 30% -> [0.6825, 0.975].
+        final Vector babyHeadAim = new Vector(0.0, 0.85 - 1.62, 4.0).normalize();
+        final Vector babyBodyAim = new Vector(0.0, 0.25 - 1.62, 4.0).normalize();
+        check(babyHeadAim.getY() < 0.0 && babyBodyAim.getY() < 0.0,
+                "both baby head and body aims from eye 1.62 are downward");
+        check(!CombatRules.isCriticalShot(babyHeadAim.getY()),
+                "baby head aim fails the old pure directionY >= 0.03 rule (root cause)");
+
+        // 1) Hitscan Pistol headshot on baby zombie -> critical + bypass + crit gold + crit sound.
+        final FakeWeaponContext pistolHead = new FakeWeaponContext(world, runningSession(official));
+        final FakeZombie baby1 = pistolHead.spawn("Baby", 0.0, 0.0, 0.0, 0.3, 0.975, 100.0);
+        pistolHead.pelletEntity = baby1.proxy;
+        pistolHead.pelletEndpoint = new Location(world, 0.0, 0.88, -0.15);
+        new HitscanBehavior().fire(pistolHead, fakePlayer(), null, WeaponType.PISTOL,
+                eye, babyHeadAim, eye, 1_000L, 0);
+        eq(1, pistolHead.damageTargets.size(), "Pistol headshot hits baby once");
+        close(9.0, pistolHead.damageAmounts.get(0), "Official Pistol headshot on baby deals 6 x 1.5 = 9");
+        close(9.0, pistolHead.damageBypasses.get(0), "Baby headshot bypasses its full 9 armor damage");
+        eq(List.of(15L), pistolHead.feedbackGold, "Baby headshot pays 15 crit gold");
+        eq(List.of(Boolean.TRUE), pistolHead.feedbackCritical, "Baby headshot gold line tagged Critical Hit");
+        eq(List.of(Boolean.TRUE), pistolHead.hitSoundCritical, "Baby headshot plays high-pitch crit sound");
+        close(91.0, baby1.health, "Baby 100 HP - 9 headshot = 91 HP");
+
+        // 2) Hitscan Pistol body shot on the same baby -> still non-critical.
+        final FakeWeaponContext pistolBody = new FakeWeaponContext(world, runningSession(official));
+        final FakeZombie baby2 = pistolBody.spawn("Baby", 0.0, 0.0, 0.0, 0.3, 0.975, 100.0);
+        pistolBody.pelletEntity = baby2.proxy;
+        pistolBody.pelletEndpoint = new Location(world, 0.0, 0.30, -0.15);
+        new HitscanBehavior().fire(pistolBody, fakePlayer(), null, WeaponType.PISTOL,
+                eye, babyBodyAim, eye, 1_000L, 0);
+        close(6.0, pistolBody.damageAmounts.get(0), "Downward body shot on baby deals base 6, not crit");
+        close(0.0, pistolBody.damageBypasses.get(0), "Downward body shot on baby bypasses 0 armor");
+        eq(List.of(10L), pistolBody.feedbackGold, "Baby body shot pays base 10 gold");
+        eq(List.of(Boolean.FALSE), pistolBody.feedbackCritical, "Baby body shot has no Critical Hit tag");
+
+        // 3) Standing zombie (1.95 m > 1.40 m) downward head hit keeps old rule (non-crit).
+        final FakeWeaponContext adultDown = new FakeWeaponContext(world, runningSession(official));
+        final FakeZombie adult = adultDown.spawn("Adult", 0.0, 0.0, 0.0, 0.6, 1.95, 100.0);
+        adultDown.pelletEntity = adult.proxy;
+        final Location highEye = new Location(world, 0.0, 3.0, -4.0);
+        final Vector downAtAdultHead = new Vector(0.0, 1.80 - 3.0, 4.0).normalize();
+        adultDown.pelletEndpoint = new Location(world, 0.0, 1.89, -0.3);
+        new HitscanBehavior().fire(adultDown, fakePlayer(), null, WeaponType.PISTOL,
+                highEye, downAtAdultHead, highEye, 1_000L, 0);
+        close(6.0, adultDown.damageAmounts.get(0),
+                "Downward shot at adult zombie head stays non-crit (tall target rule unchanged)");
+        close(0.0, adultDown.damageBypasses.get(0), "Downward adult head shot bypasses 0");
+
+        // 4) Zapper direct headshot on baby -> primary crit flag shared with chain as before.
+        final FakeWeaponContext zapHead = new FakeWeaponContext(world, runningSession(official));
+        final FakeZombie zapBaby = zapHead.spawn("ZapBaby", 0.0, 0.0, 0.0, 0.3, 0.975, 100.0);
+        final Vector zapAim = new Vector(0.0, 0.85 - 1.62, 2.0).normalize(); // fireZapper eye z = -2
+        fireZapper(zapHead, WeaponType.ZAPPER, zapBaby, zapAim);
+        check(zapHead.damageTargets.size() >= 1, "Zapper lands at least the primary hit on baby");
+        final double zapCrit = CombatRules.criticalDamage(WeaponType.ZAPPER.getDamage(), official);
+        for (int i = 0; i < zapHead.damageAmounts.size(); i++) {
+            close(zapCrit, zapHead.damageAmounts.get(i), "Zapper bounce " + i + " uses critical damage");
+            close(zapCrit, zapHead.damageBypasses.get(i), "Zapper bounce " + i + " bypasses armor");
+        }
+        eq(List.of(Boolean.TRUE), zapHead.feedbackCritical, "Zapper volley reports critical gold feedback");
+
+        // 5) Shotgun official per-pellet rays: head-aimed blast on baby crits its landed pellets.
+        final FakeWeaponContext sgHead = new FakeWeaponContext(world, runningSession(official));
+        final FakeZombie sgBaby = sgHead.spawn("SgBaby", 0.0, 0.0, 0.0, 0.3, 0.975, 1_000.0);
+        sgHead.pelletEntity = sgBaby.proxy;
+        sgHead.pelletEndpoint = new Location(world, 0.0, 0.88, -0.15);
+        new ShotgunBehavior().fire(sgHead, fakePlayer(), null, WeaponType.SHOTGUN,
+                eye, babyHeadAim, eye, 1_000L, 0);
+        eq(1, sgHead.damageTargets.size(), "Shotgun head blast settles baby once");
+        close(67.5, sgHead.damageAmounts.get(0),
+                "10 headshot Shotgun pellets x 6.75 = 67.5 (baby 1000 HP keeps all 10 landed)");
+        close(67.5, sgHead.damageBypasses.get(0), "All 10 critical pellets bypass armor");
+        eq(10, sgHead.feedbackGold.size(), "10 landed pellets pay gold");
+        for (int i = 0; i < sgHead.feedbackGold.size(); i++) {
+            eq(12L, sgHead.feedbackGold.get(i).longValue(), "Headshot pellet pays 12 crit gold");
+            check(sgHead.feedbackCritical.get(i), "Pellet " + i + " tagged critical");
+        }
+        eq(List.of(Boolean.TRUE), sgHead.hitSoundCritical, "Surviving baby plays crit hit sound");
+
+        // 6) Flamethrower pointed at baby head: crosshair head zone crits even though jet sample aims down.
+        final FakeWeaponContext flameHead = new FakeWeaponContext(world, runningSession(official));
+        final FakeZombie flBaby = flameHead.spawn("FlBaby", 0.0, 0.0, 0.0, 0.3, 0.975, 100.0);
+        flameHead.pelletEntity = flBaby.proxy;
+        flameHead.pelletEndpoint = new Location(world, 0.0, 0.88, -0.15);
+        new FlameStreamBehavior().fire(flameHead, fakePlayer(), null, WeaponType.FLAMETHROWER,
+                eye, babyHeadAim, eye, 1_000L, 0);
+        eq(1, flameHead.damageTargets.size(), "Flamethrower jet hits baby once");
+        final double flameCrit = CombatRules.criticalDamage(WeaponType.FLAMETHROWER.getDamage(), official);
+        close(flameCrit, flameHead.damageAmounts.get(0), "Flamethrower headshot deals critical damage");
+        close(flameCrit, flameHead.damageBypasses.get(0), "Flamethrower headshot bypasses armor");
+        eq(List.of(Boolean.TRUE), flameHead.feedbackCritical, "Flamethrower headshot tagged critical");
+
+        // 7) Forgiveness-shell fallback vs strict along-ray check for pellets that miss the real box.
+        final FakeZombie baby3 = pistolHead.spawn("GrazeBaby", 0.0, 0.0, 0.0, 0.3, 0.975, 100.0);
+        final Vector overHeadAim = new Vector(0.0, 1.05 - 1.62, 4.0).normalize(); // enters z plane above 0.975
+        check(Double.isNaN(CombatRules.rayBoxEntryY(eye.getX(), eye.getY(), eye.getZ(),
+                        overHeadAim.getX(), overHeadAim.getY(), overHeadAim.getZ(),
+                        CriticalHitResolver.boundsOf(baby3.proxy), 32.0)),
+                "over-head graze ray misses unexpanded baby box");
+        check(CriticalHitResolver.isLowTargetHeadshot(baby3.proxy, eye, overHeadAim,
+                        new Location(world, 0.0, 0.96, -0.3), 32.0),
+                "trace endpoint at head height via 0.35 shell counts as headshot for direct hits");
+        check(!CriticalHitResolver.isLowTargetHeadshotAlongRay(baby3.proxy, eye, overHeadAim, 32.0),
+                "strict cone-pellet check ignores rays that miss the real head box (keeps pellet mix)");
+
+        // 8) boundsOf fallback when getBoundingBox() is unavailable.
+        final LivingEntity noBoxProxy = (LivingEntity) Proxy.newProxyInstance(
+                LivingEntity.class.getClassLoader(), new Class<?>[]{LivingEntity.class},
+                (p, m, a) -> switch (m.getName()) {
+                    case "getLocation" -> new Location(world, 0.0, 0.0, 0.0);
+                    case "getHeight" -> 0.975;
+                    case "getWidth" -> 0.30;
+                    default -> defaultReturn(m.getReturnType());
+                });
+        close(0.975, CriticalHitResolver.boundsOf(noBoxProxy).height(),
+                "boundsOf falls back to location/height/width when getBoundingBox is null");
+        check(CriticalHitResolver.isLowTargetHeadshot(noBoxProxy, eye, babyHeadAim, null, 32.0),
+                "boundsOf fallback box still supports headshot geometry");
+    }
+
     public static void main(final String[] args) throws Exception {
         testShotgunBehaviorHitPoints();
         testZapperBounceBehavior();
         testGameplayRuleVariants();
+        testLowTargetHeadshots();
         System.out.println("WEAPON_BEHAVIOR_SELFTEST_PASS=" + passed);
     }
 }

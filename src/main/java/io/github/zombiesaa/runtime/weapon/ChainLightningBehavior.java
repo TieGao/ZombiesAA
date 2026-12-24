@@ -62,8 +62,9 @@ import java.util.UUID;
  * and Guardian laser paths use).</p>
  *
  * <p><b>Critical (2026-12-20):</b> the Zombie Zapper has no spread, so the
- * projectile's own direction equals the aim vector; the critical roll keeps
- * using {@code aim.getY()} (== {@code direction.getY()}) and applies the same
+ * projectile's own direction equals the aim vector; the critical roll uses
+ * {@code aim.getY()} (== {@code direction.getY()}), plus the 2026-12-24
+ * low-target head-region rule on the primary target, and applies the same
  * critical outcome to every chained target: 1.5x damage (base × 1.5) that
  * ignores armor, and 1.5x gold (2026-12-20 10:42 task-40).</p>
  */
@@ -75,10 +76,12 @@ public final class ChainLightningBehavior implements WeaponBehavior {
         final GameplayOptions rules = ctx.gameplayOptions();
         final PelletTrace primaryTrace = ctx.tracePellet(eye, aim);
         LivingEntity primary = null;
+        Location primaryHitPoint = null;
         final Entity hitEntity = primaryTrace.entityHit() == null ? null : primaryTrace.entityHit().getHitEntity();
         if (hitEntity instanceof LivingEntity living && living.isValid()
                 && !living.isDead() && living.getHealth() > 0.0) {
             primary = living;
+            primaryHitPoint = primaryTrace.endpoint();
         }
         if (primary == null && rules.zapperAutoAim()) {
             // Optional legacy fallback (off in both presets): if the crosshair
@@ -96,6 +99,7 @@ public final class ChainLightningBehavior implements WeaponBehavior {
             }
             if (nearest != null) {
                 primary = nearest.entity();
+                primaryHitPoint = nearest.center();
             }
         }
         if (primary == null || !primary.isValid() || primary.isDead() || primary.getHealth() <= 0.0) {
@@ -134,8 +138,10 @@ public final class ChainLightningBehavior implements WeaponBehavior {
 
         // Zero-spread weapon: direction == aim, so aim.getY() IS the projectile
         // direction's y (2026-12-20 critical follows the projectile's own
-        // launch direction; identical to the previous aim-based result here).
-        final boolean critical = CombatRules.isCriticalShot(aim.getY());
+        // launch direction). 2026-12-24: OR'd with a head-region hit on a
+        // low/short primary target; chained targets keep sharing primary's flag.
+        final boolean critical = CriticalHitResolver.isCriticalShot(
+                primary, eye, aim, primaryHitPoint, RuntimeSupport.WEAPON_RANGE);
         // 2026-12-20 10:42 task-40: critical = 1.5x base damage, and that full
         // 1.5x damage ignores armor for every chained target; non-critical =
         // base damage with flat 1.8 armor. Gold is 1.5x too.

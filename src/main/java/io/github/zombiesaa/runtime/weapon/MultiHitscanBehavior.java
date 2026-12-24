@@ -134,16 +134,6 @@ public final class MultiHitscanBehavior implements WeaponBehavior {
         final Location muzzle = eye.clone().add(aim.clone().multiply(0.75));
         final Vector direction = type.getSpreadDegrees() > 0.0
                 ? ctx.coneDirection(aim, Math.toRadians(type.getSpreadDegrees())) : aim;
-        // 2026-12-20: this round's critical follows THIS round's own launch
-        // direction (after the spread fan), not the player's crosshair aim.
-        final boolean critical = CombatRules.isCriticalShot(direction.getY());
-        // 2026-12-20 10:42 task-40: critical = 1.5x base damage, and that full
-        // 1.5x damage ignores armor; non-critical = base damage with flat 1.8
-        // armor. Gold is 1.5x too.
-        final GameplayOptions rules = ctx.gameplayOptions();
-        final double damage = critical
-                ? CombatRules.criticalDamage(type.getDamage(), rules) : type.getDamage();
-        final long perGold = CombatRules.hitGold(type.getHitGold(), critical, false);
         final PelletTrace trace = ctx.tracePellet(eye, direction);
         final Entity hitEntity = trace.entityHit() == null ? null : trace.entityHit().getHitEntity();
         if (!firstShot) {
@@ -160,6 +150,18 @@ public final class MultiHitscanBehavior implements WeaponBehavior {
         }
         if (hitEntity instanceof LivingEntity target && target.isValid()
                 && !target.isDead() && target.getHealth() > 0.0) {
+            // 2026-12-20: this round's critical follows THIS round's own launch
+            // direction (after the spread fan), plus the 2026-12-24 low-target
+            // head-region rule when this round lands in a short mob's head.
+            final boolean critical = CriticalHitResolver.isCriticalShot(target, eye, direction,
+                    trace.endpoint(), io.github.zombiesaa.runtime.RuntimeSupport.WEAPON_RANGE);
+            // 2026-12-20 10:42 task-40: critical = 1.5x base damage, and that full
+            // 1.5x damage ignores armor; non-critical = base damage with flat 1.8
+            // armor. Gold is 1.5x too.
+            final GameplayOptions rules = ctx.gameplayOptions();
+            final double damage = critical
+                    ? CombatRules.criticalDamage(type.getDamage(), rules) : type.getDamage();
+            final long perGold = CombatRules.hitGold(type.getHitGold(), critical, false);
             final TrackedZombie tracked = ctx.zombies().get(target.getUniqueId());
             final String targetName = tracked == null ? target.getName() : tracked.kind().displayName();
             // 2026-12-19 Insta Kill: each projectile that kills a zombie pays the

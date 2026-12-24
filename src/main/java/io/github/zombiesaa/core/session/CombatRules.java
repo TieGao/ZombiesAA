@@ -44,6 +44,20 @@ import io.github.zombiesaa.core.content.UltimatePerkRules;
  * direction per trigger pull</b>; zero-spread weapons (Pistol, Rifle, Gold
  * Digger, Zombie Zapper) have {@code direction == aim}, so their direction's
  * y component equals the aim's y component.</p>
+ *
+ * <p><b>Low-target headshot rule (2026-12-24 user report: "目前低矮僵尸被打击是无法爆头的"):</b>
+ * a pure {@code directionY >= 0.03} rule can <i>never</i> fire on a short mob such as a baby
+ * zombie (hitbox height ~0.975 m): a standing player's eye is at 1.62 m, so every trajectory
+ * that intersects the short mob travels <b>downward</b> ({@code directionY < 0}). To make
+ * headshots on short mobs possible without changing the accepted direction rule on normal
+ * mobs, a projectile that lands in the <b>head region</b> (top
+ * {@link #HEADSHOT_HEAD_ZONE_FRACTION} of the bounding-box height) of a <b>short target</b>
+ * (bounding-box height {@code <=} {@link #HEADSHOT_MAX_TARGET_HEIGHT}, i.e. 1.40 m) is also a
+ * critical hit, even when its direction is downward. Body hits on short targets and any hit
+ * on taller targets (standing zombies 1.95 m, creepers 1.7 m, Giants, etc.) keep the pure
+ * {@code directionY >= 0.03} rule. Spread weapons (Shotgun per pellet, Rainbow per round)
+ * still roll per projectile, so hitting a short target can still mix critical head hits and
+ * non-critical body hits.</p>
  */
 public final class CombatRules {
     /**
@@ -56,6 +70,22 @@ public final class CombatRules {
 
     /** Minimum upward y component of the projectile's own direction (after spread) for a critical hit (about 1.72 degrees up). */
     public static final double CRIT_MIN_AIM_Y = 0.03;
+
+    /**
+     * Bounding-box height (blocks) at or below which a target counts as a
+     * short / low mob for head-zone critical hits ({@code [remake]}). Covers
+     * baby zombies (~0.975), zombie wolves (~0.85) and small slimes / magma
+     * cubes (size 1 = 0.51, size 2 = 1.02), while standing zombies (1.95),
+     * creepers (1.7), iron golems (2.7) and Giants stay on the direction rule.
+     */
+    public static final double HEADSHOT_MAX_TARGET_HEIGHT = 1.40;
+
+    /**
+     * Top fraction of a short target's bounding box that counts as its head
+     * region ({@code [remake]}). For a 0.975 m baby zombie 0.30 is the top
+     * 0.2925 m, covering its 0.25 m head cube plus a small margin.
+     */
+    public static final double HEADSHOT_HEAD_ZONE_FRACTION = 0.30;
 
     /**
      * Critical <b>gold</b> multiplier in percent (150 = 1.5x, floored). Gold
@@ -97,6 +127,111 @@ public final class CombatRules {
      */
     public static boolean isCriticalShot(final double directionY) {
         return directionY >= CRIT_MIN_AIM_Y;
+    }
+
+    /** Axis-aligned bounding box in world coordinates (pure JDK value). */
+    public record BoxBounds(double minX, double minY, double minZ,
+                            double maxX, double maxY, double maxZ) {
+        public double height() {
+            return maxY - minY;
+        }
+
+        public boolean valid() {
+            return Double.isFinite(minX) && Double.isFinite(maxX)
+                    && Double.isFinite(minY) && Double.isFinite(maxY)
+                    && Double.isFinite(minZ) && Double.isFinite(maxZ)
+                    && maxX >= minX && maxY >= minY && maxZ >= minZ;
+        }
+    }
+
+    /** Whether a bounding-box height belongs to a short / low crit-eligible target. */
+    public static boolean isLowCritTarget(final double targetHeight) {
+        return Double.isFinite(targetHeight) && targetHeight > 0.0
+                && targetHeight <= HEADSHOT_MAX_TARGET_HEIGHT;
+    }
+
+    /**
+     * Whether {@code hitY} lies inside the head region (top
+     * {@link #HEADSHOT_HEAD_ZONE_FRACTION} of the box height) of {@code box}.
+     * Points above the box top or below its bottom never count as head hits.
+     */
+    public static boolean isHeadshotZone(final double hitY, final BoxBounds box) {
+        if (box == null || !box.valid() || !Double.isFinite(hitY) || box.height() <= 0.0) {
+            return false;
+        }
+        final double headMinY = box.maxY() - box.height() * HEADSHOT_HEAD_ZONE_FRACTION;
+        return hitY >= headMinY - 1.0e-6 && hitY <= box.maxY() + 1.0e-6
+                && hitY >= box.minY() - 1.0e-6;
+    }
+
+    /**
+     * Full critical decision for a projectile landing at height {@code hitY}
+     * on a target with bounding box {@code box}: true when the projectile's
+     * own direction is upward ({@link #isCriticalShot(double)}) OR the target
+     * is short and the hit lands in its head region.
+     */
+    public static boolean isCriticalShot(final double directionY, final double hitY,
+                                         final BoxBounds box) {
+        if (isCriticalShot(directionY)) {
+            return true;
+        }
+        return box != null && isLowCritTarget(box.height()) && isHeadshotZone(hitY, box);
+    }
+
+    /**
+     * World Y of the point where the ray from {@code (originX, originY, originZ)}
+     * along {@code (dirX, dirY, dirZ)} first enters {@code box}, or
+     * {@code Double.NaN} when the ray misses the real (unexpanded) box within
+     * {@code maxDistance} blocks. The direction is normalised internally, so
+     * non-unit vectors yield the same entry point; if the origin is already
+     * inside the box the entry height is the origin's own Y.
+     */
+    public static double rayBoxEntryY(final double originX, final double originY, final double originZ,
+                                      final double dirX, final double dirY, final double dirZ,
+                                      final BoxBounds box, final double maxDistance) {
+        if (box == null || !box.valid() || !(maxDistance > 0.0) || !Double.isFinite(maxDistance)) {
+            return Double.NaN;
+        }
+        if (!Double.isFinite(originX) || !Double.isFinite(originY) || !Double.isFinite(originZ)
+                || !Double.isFinite(dirX) || !Double.isFinite(dirY) || !Double.isFinite(dirZ)) {
+            return Double.NaN;
+        }
+        final double length = Math.sqrt(dirX * dirX + dirY * dirY + dirZ * dirZ);
+        if (!(length > 1.0e-12) || !Double.isFinite(length)) {
+            return Double.NaN;
+        }
+        final double[] o = {originX, originY, originZ};
+        final double[] d = {dirX / length, dirY / length, dirZ / length};
+        final double[] min = {box.minX(), box.minY(), box.minZ()};
+        final double[] max = {box.maxX(), box.maxY(), box.maxZ()};
+        double tMin = 0.0;
+        double tMax = maxDistance;
+        for (int axis = 0; axis < 3; axis++) {
+            if (Math.abs(d[axis]) < 1.0e-12) {
+                if (o[axis] < min[axis] || o[axis] > max[axis]) {
+                    return Double.NaN;
+                }
+                continue;
+            }
+            double t1 = (min[axis] - o[axis]) / d[axis];
+            double t2 = (max[axis] - o[axis]) / d[axis];
+            if (t1 > t2) {
+                final double swap = t1;
+                t1 = t2;
+                t2 = swap;
+            }
+            if (t1 > tMin) {
+                tMin = t1;
+            }
+            if (t2 < tMax) {
+                tMax = t2;
+            }
+            if (tMin > tMax) {
+                return Double.NaN;
+            }
+        }
+        final double y = o[1] + d[1] * tMin;
+        return Math.max(min[1], Math.min(max[1], y));
     }
 
     /**

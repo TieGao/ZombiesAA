@@ -1360,11 +1360,63 @@ public final class RuntimeSelfTest {
                         + "Giant 50 base -> 18 effective (Weakness 8)");
 
         // 2026-12-20 10:42 task-40: critical hit = 1.5x base damage that
-        // ignores armor (the full 1.5x lands) + 1.5x gold. Pure assertions only
-        // (no server state); armorModifierAfterBypass is a kept legacy helper
-        // (runtime now builds the flat ARMOR modifier itself).
-        final boolean critArmorBypassOk =
-                Math.abs(CombatRules.pelletDamageFor(4.5, 0.06) - 6.75) < 1e-9
+        // ignores armor (the full 1.5x lands) + 1.5x gold. Pure assertions plus
+        // (2026-12-24) a temporary live baby-zombie bounding-box headshot probe
+        // (spawned with setBaby in Paper's spawn callback, removed in finally),
+        // folded into this single check so the selftest count stays unchanged.
+        boolean lowHeadshotOk = false;
+        String lowHeadshotDetail = "not run";
+        Zombie headProbeBaby = null;
+        try {
+            final SpawnPointDefinition hsPoint = map.spawnPoints().get(0);
+            final Location hsLoc = new Location(world, hsPoint.x(), hsPoint.y(), hsPoint.z());
+            world.getChunkAt(hsLoc);
+            final LivingEntity spawnedBaby = VanillaMobVariants.spawnUnrandomized(
+                    world, hsLoc, EntityType.ZOMBIE, e -> ((Zombie) e).setBaby());
+            if (spawnedBaby instanceof Zombie babyZombie) {
+                headProbeBaby = babyZombie;
+                final var bb = babyZombie.getBoundingBox();
+                final double h = bb.getMaxY() - bb.getMinY();
+                final CombatRules.BoxBounds bounds = new CombatRules.BoxBounds(
+                        bb.getMinX(), bb.getMinY(), bb.getMinZ(),
+                        bb.getMaxX(), bb.getMaxY(), bb.getMaxZ());
+                final double cx = (bb.getMinX() + bb.getMaxX()) * 0.5;
+                final double cz = (bb.getMinZ() + bb.getMaxZ()) * 0.5;
+                // Eye 1.62 above floor, 4 blocks south of baby center, aiming at 88% head height.
+                final double floorY = bb.getMinY();
+                final double eyeY = floorY + 1.62;
+                final double targetY = floorY + h * 0.88;
+                final Vector dir = new Vector(cx - cx, targetY - eyeY, cz - (cz - 4.0)).normalize();
+                final double entryY = CombatRules.rayBoxEntryY(
+                        cx, eyeY, cz - 4.0, dir.getX(), dir.getY(), dir.getZ(), bounds, 32.0);
+                final double bodyEntryY = CombatRules.rayBoxEntryY(
+                        cx, eyeY, cz - 4.0, 0.0, (floorY + h * 0.2 - eyeY), 4.0, bounds, 32.0);
+                lowHeadshotOk = babyZombie.isBaby()
+                        && CombatRules.isLowCritTarget(h)
+                        && dir.getY() < 0.0
+                        && Double.isFinite(entryY)
+                        && CombatRules.isCriticalShot(dir.getY(), entryY, bounds)
+                        && Double.isFinite(bodyEntryY)
+                        && !CombatRules.isCriticalShot(
+                                (floorY + h * 0.2 - eyeY) / Math.sqrt(Math.pow(floorY + h * 0.2 - eyeY, 2.0) + 16.0),
+                                bodyEntryY, bounds)
+                        && !CombatRules.isCriticalShot(-0.2, 1.85,
+                                new CombatRules.BoxBounds(-0.3, 0.0, -0.3, 0.3, 1.95, 0.3));
+                lowHeadshotDetail = String.format(java.util.Locale.ROOT,
+                        "liveBabyHeight=%.4f dirY=%.3f headEntryY=%.3f (minY=%.3f maxY=%.3f) bodyEntryY=%.3f",
+                        h, dir.getY(), entryY, bb.getMinY(), bb.getMaxY(), bodyEntryY);
+            } else {
+                lowHeadshotDetail = "baby spawn returned " + (spawnedBaby == null ? "null" : spawnedBaby.getType());
+            }
+        } catch (final Exception ex) {
+            lowHeadshotDetail = ex.toString();
+        } finally {
+            if (headProbeBaby != null) {
+                headProbeBaby.remove();
+            }
+        }
+        final boolean critArmorBypassOk = lowHeadshotOk
+                && Math.abs(CombatRules.pelletDamageFor(4.5, 0.06) - 6.75) < 1e-9
                 && Math.abs(CombatRules.pelletArmorBypassFor(4.5, 0.06) - 6.75) < 1e-9
                 && Math.abs(CombatRules.pelletArmorBypassFor(4.5, 0.0)) < 1e-9
                 && CombatRules.hitGold(8L, true, false) == 12L
@@ -1375,7 +1427,8 @@ public final class RuntimeSelfTest {
                 && Math.abs(DamageReductionRules.applyArmorWithBypass(90.0, 6.0, 0.0, 0.0) - 1.2) < 1e-9;
         check(lines, counts, "combat.crit_armor_bypass", critArmorBypassOk,
                 "crit = 1.5x dmg 6.75 + bypass 6.75 (gold 8 -> 12); legacy ARMOR mod (9,9,-5) -> 0 / (9,4.5,-5) -> -2.5; "
-                        + "flat armor 8/90 with bypass 9 -> 9.0, Mega Magma normal 6 -> 1.2");
+                        + "flat armor 8/90 with bypass 9 -> 9.0, Mega Magma normal 6 -> 1.2; low-headshot: "
+                        + lowHeadshotDetail);
 
         // Real zombie spawn with the same shape of configuration as production.
         final SpawnPointDefinition point = map.spawnPoints().get(0);

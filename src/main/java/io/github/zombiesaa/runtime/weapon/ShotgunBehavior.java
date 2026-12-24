@@ -176,10 +176,15 @@ public final class ShotgunBehavior implements WeaponBehavior {
                 // non-critical pellets.
                 final Vector direction = ctx.coneDirection(aim, coneRadians);
                 final double directionY = direction.getY();
-                final boolean pelletCritical = CombatRules.isCriticalShot(directionY);
-                final double pelletDamage = CombatRules.pelletDamageFor(
-                        type.getDamage(), directionY, rules);
-                final long pelletGold = CombatRules.pelletHitGoldFor(type.getHitGold(), directionY);
+                // 2026-12-24: only spread directions whose own ray crosses the
+                // low target's head region get the headshot crit, so a single
+                // cone blast still mixes head-crit and body/non-crit pellets.
+                final boolean pelletCritical = CombatRules.isCriticalShot(directionY)
+                        || CriticalHitResolver.isLowTargetHeadshotAlongRay(
+                                zombie, eye, direction, SHOTGUN_RANGE);
+                final double pelletDamage = pelletCritical
+                        ? CombatRules.criticalDamage(type.getDamage(), rules) : type.getDamage();
+                final long pelletGold = CombatRules.hitGold(type.getHitGold(), pelletCritical, false);
                 final double pelletBypass = CombatRules.armorBypassDamage(
                         pelletDamage, pelletCritical, rules);
                 if (!ledger.recordHit(zombie.getUniqueId(), target.name(), zombie.getHealth(),
@@ -298,10 +303,15 @@ public final class ShotgunBehavior implements WeaponBehavior {
                     }
                 } else {
                     final double directionY = direction.getY();
-                    final boolean pelletCritical = CombatRules.isCriticalShot(directionY);
-                    final double pelletDamage = CombatRules.pelletDamageFor(
-                            type.getDamage(), directionY, rules);
-                    final long pelletGold = CombatRules.pelletHitGoldFor(type.getHitGold(), directionY);
+                    // 2026-12-24: each independent pellet ray also crits when it
+                    // enters a low target's head region (downward headshots on
+                    // baby zombies); body pellets keep the direction rule.
+                    final boolean pelletCritical = CombatRules.isCriticalShot(directionY)
+                            || CriticalHitResolver.isLowTargetHeadshot(
+                                    target, eye, direction, hitPoint, SHOTGUN_RANGE);
+                    final double pelletDamage = pelletCritical
+                            ? CombatRules.criticalDamage(type.getDamage(), rules) : type.getDamage();
+                    final long pelletGold = CombatRules.hitGold(type.getHitGold(), pelletCritical, false);
                     if (ledger.recordHit(target.getUniqueId(), targetName, target.getHealth(),
                             pelletDamage * outgoingDamageScale, pelletGold)) {
                         rawDamageByTarget.merge(target.getUniqueId(), pelletDamage, Double::sum);

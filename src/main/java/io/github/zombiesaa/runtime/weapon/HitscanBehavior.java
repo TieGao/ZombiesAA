@@ -19,6 +19,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 
+import static io.github.zombiesaa.runtime.RuntimeSupport.WEAPON_RANGE;
+
 /**
  * HITSCAN: one precise crosshair ray per trigger pull (Pistol, Rifle, Gold
  * Digger, Ultimate Rifle and their forms). These weapons have no spread, so
@@ -28,6 +30,9 @@ import java.util.UUID;
  * gold (2026-12-20 10:42 task-40).
  * (2026-12-20: critical is defined on the projectile's own post-spread
  * direction; for zero-spread weapons direction.y == aim.y.)
+ * <p>2026-12-24 low-target headshot fix: a shot landing in the head region of
+ * a short / low mob (e.g. a baby zombie) also crits even though hitting it
+ * requires aiming downward from the player's eye height.</p>
  */
 public final class HitscanBehavior implements WeaponBehavior {
     @Override
@@ -39,20 +44,23 @@ public final class HitscanBehavior implements WeaponBehavior {
         final Map<UUID, HitAccumulator> hits = new LinkedHashMap<>();
         // Zero-spread weapon: the projectile's own direction equals the aim
         // vector, so aim.getY() IS the projectile direction's y (2026-12-20
-        // critical follows the projectile's own launch direction).
-        final boolean critical = CombatRules.isCriticalShot(aim.getY());
+        // critical follows the projectile's own launch direction). Inside
+        // the hit branch it is OR'd with the low-target headshot rule.
+        boolean critical = CombatRules.isCriticalShot(aim.getY());
         final GameplayOptions rules = ctx.gameplayOptions();
-        // 2026-12-20 10:42 task-40: a critical hit deals 1.5x base damage and
-        // that full 1.5x damage ignores armor; non-critical hits take the flat
-        // 1.8 armor. Gold is 1.5x too.
-        final double damage = critical
-                ? CombatRules.criticalDamage(type.getDamage(), rules) : type.getDamage();
-        final long baseGold = CombatRules.hitGold(type.getHitGold(), critical, false);
         long shotGold = 0L;
         int killCount = 0;
         boolean instaKillHit = false;
         if (hitEntity instanceof LivingEntity target && target.isValid()
                 && !target.isDead() && target.getHealth() > 0.0) {
+            critical = CriticalHitResolver.isCriticalShot(target, eye, aim,
+                    trace.endpoint(), WEAPON_RANGE);
+            // 2026-12-20 10:42 task-40: a critical hit deals 1.5x base damage and
+            // that full 1.5x damage ignores armor; non-critical hits take the flat
+            // 1.8 armor. Gold is 1.5x too.
+            final double damage = critical
+                    ? CombatRules.criticalDamage(type.getDamage(), rules) : type.getDamage();
+            final long baseGold = CombatRules.hitGold(type.getHitGold(), critical, false);
             final UUID targetId = target.getUniqueId();
             final TrackedZombie tracked = ctx.zombies().get(targetId);
             final String targetName = tracked == null ? target.getName() : tracked.kind().displayName();

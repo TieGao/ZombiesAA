@@ -838,6 +838,91 @@ public final class WeaponCombatSelfTest {
                 "Flamethrower 12° cone yields both upward (crit) and flat/down (non-crit) directions");
     }
 
+    /**
+     * 2026-12-24 low-target headshot fix ("目前低矮僵尸被打击是无法爆头的"):
+     * short targets (bbox height <= 1.40) can be crit by hitting the top 30 %
+     * head region even on a downward trajectory, while body hits on short
+     * targets and all hits on tall targets keep the pure direction rule.
+     */
+    private static void testLowTargetHeadshotRules() {
+        final CombatRules.BoxBounds baby = new CombatRules.BoxBounds(
+                -0.15, 0.0, -0.15, 0.15, 0.975, 0.15);
+        final CombatRules.BoxBounds adult = new CombatRules.BoxBounds(
+                -0.30, 0.0, -0.30, 0.30, 1.95, 0.30);
+
+        check(baby.valid() && Math.abs(baby.height() - 0.975) < 1e-9, "baby BoxBounds valid with 0.975 height");
+        check(CombatRules.isLowCritTarget(0.975), "baby zombie 0.975 m is a low target");
+        check(CombatRules.isLowCritTarget(1.40), "1.40 m boundary is still a low target");
+        check(!CombatRules.isLowCritTarget(1.401), "1.401 m is above the low-target threshold");
+        check(!CombatRules.isLowCritTarget(1.95), "standing zombie 1.95 m is NOT a low target");
+        check(!CombatRules.isLowCritTarget(0.0) && !CombatRules.isLowCritTarget(-1.0)
+                && !CombatRules.isLowCritTarget(Double.NaN), "non-positive / NaN heights are not low targets");
+
+        // Head region = top 30% of 0.975 -> [0.6825, 0.975].
+        check(CombatRules.isHeadshotZone(0.975, baby), "top of baby box is in head zone");
+        check(CombatRules.isHeadshotZone(0.85, baby), "mid-head 0.85 is in baby head zone");
+        check(CombatRules.isHeadshotZone(0.6825, baby), "head-zone lower boundary 0.6825 is included");
+        check(!CombatRules.isHeadshotZone(0.6824, baby), "just below 0.6825 is body, not head");
+        check(!CombatRules.isHeadshotZone(0.9751, baby), "point above box maxY is not a head hit");
+        check(!CombatRules.isHeadshotZone(0.30, baby), "baby legs at 0.30 are body, not head");
+        check(!CombatRules.isHeadshotZone(Double.NaN, baby), "NaN hitY is never a headshot");
+
+        check(CombatRules.isCriticalShot(-0.19, 0.88, baby),
+                "downward head shot on baby zombie is critical (the fix)");
+        check(!CombatRules.isCriticalShot(-0.19, 0.30, baby),
+                "downward body shot on baby zombie is NOT critical");
+        check(CombatRules.isCriticalShot(0.03, 0.10, baby),
+                "upward direction on baby legs still crits (upward rule unchanged)");
+        check(!CombatRules.isCriticalShot(-0.19, 1.85, adult),
+                "downward shot even into adult zombie head region stays non-critical");
+        check(CombatRules.isCriticalShot(0.05, 1.0, adult),
+                "upward shot on adult zombie still crits");
+
+        // Ray / unexpanded-box entry height.
+        final Vector toHead = new Vector(0.0, 0.88 - 1.62, 4.0);
+        final Vector norm = toHead.clone().normalize();
+        final double entryScaled = CombatRules.rayBoxEntryY(
+                0.0, 1.62, -4.0, toHead.getX(), toHead.getY(), toHead.getZ(), baby, 32.0);
+        final double entryUnit = CombatRules.rayBoxEntryY(
+                0.0, 1.62, -4.0, norm.getX(), norm.getY(), norm.getZ(), baby, 32.0);
+        check(Double.isFinite(entryScaled) && Math.abs(entryScaled - entryUnit) < 1e-9,
+                "rayBoxEntryY normalises direction internally");
+        close(entryUnit, CombatRules.rayBoxEntryY(
+                0.0, 1.62, -4.0, norm.getX(), norm.getY(), norm.getZ(), baby, 32.0),
+                "rayBoxEntryY is deterministic");
+        check(entryUnit >= 0.6825 && entryUnit <= 0.975,
+                "aiming at baby head 0.88 enters real box inside head zone: " + entryUnit);
+        check(Double.isNaN(CombatRules.rayBoxEntryY(0.0, 1.62, -4.0, 0.0, 0.0, 1.0, baby, 32.0)),
+                "horizontal ray above baby maxY misses unexpanded box (NaN)");
+        check(Double.isNaN(CombatRules.rayBoxEntryY(0.0, 1.62, -4.0, 0.0, 0.0, 1.0, baby, 2.0)),
+                "ray entering box beyond maxDistance returns NaN");
+        close(0.80, CombatRules.rayBoxEntryY(0.0, 0.80, 0.0, 0.0, -1.0, 0.0, baby, 32.0),
+                "origin inside box uses its own Y as entry point");
+
+        // Spread pellets around a downward aim on a baby still mix head crits and body non-crits.
+        int critPellets = 0;
+        int bodyPellets = 0;
+        for (int i = 0; i <= 16; i++) {
+            final double dy = -0.70 - i * 0.05; // -0.70 .. -1.50
+            final double dirY = dy / Math.sqrt(dy * dy + 9.0);
+            final double entryY = CombatRules.rayBoxEntryY(
+                    0.0, 1.62, -3.0, 0.0, dy, 3.0, baby, 32.0);
+            if (Double.isNaN(entryY)) {
+                continue;
+            }
+            check(entryY >= baby.minY() && entryY <= baby.maxY(),
+                    "entry point of intersecting pellet ray lies on box: " + entryY);
+            if (CombatRules.isCriticalShot(dirY, entryY, baby)) {
+                critPellets++;
+            } else {
+                bodyPellets++;
+            }
+        }
+        check(critPellets > 0 && bodyPellets > 0,
+                "downward shotgun-style fan on baby mixes head-crit and body non-crit pellets: crit="
+                        + critPellets + " body=" + bodyPellets);
+    }
+
     public static void main(final String[] args) throws Exception {
         testCombatRules();
         testInstaKillGold();
@@ -845,6 +930,7 @@ public final class WeaponCombatSelfTest {
         testInstaKillImmunityAndArmorReduction();
         testPerProjectileCritical();
         testBurstSounds();
+        testLowTargetHeadshotRules();
         System.out.println("WEAPON_COMBAT_SELFTEST_PASS=" + passed);
     }
 }
