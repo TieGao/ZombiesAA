@@ -14,6 +14,7 @@ import io.github.zombiesaa.weapon.PuncherFx;
 import io.github.zombiesaa.weapon.RainbowRifleFx;
 import io.github.zombiesaa.weapon.RifleFx;
 import io.github.zombiesaa.weapon.RocketLauncherFx;
+import io.github.zombiesaa.weapon.NailGunFx;
 import io.github.zombiesaa.weapon.ShotgunConeRules;
 import io.github.zombiesaa.weapon.ShotgunFx;
 import io.github.zombiesaa.weapon.ZapperFx;
@@ -87,6 +88,8 @@ public final class WeaponFxService implements WeaponFxHost {
         familyFx.put(WeaponFamily.ZOMBIE_SOAKER, new ZombieSoakerFx());
         // Weapon-first phase: map-only Standard30 Blow Dart presentation.
         familyFx.put(WeaponFamily.BLOW_DART, new BlowDartFx());
+        // Weapon-first phase: Prison Nail Gun presentation.
+        familyFx.put(WeaponFamily.NAIL_GUN, new NailGunFx());
     }
 
 /** The presentation strategy for a weapon form's family, or null for unknown families. */

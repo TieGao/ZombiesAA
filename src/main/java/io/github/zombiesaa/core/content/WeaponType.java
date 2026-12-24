@@ -331,6 +331,29 @@ public enum WeaponType {
     BLOW_DART_ULTIMATE("blow_dart_ultimate", "Ultimate Blow Dart",
             WeaponFamily.BLOW_DART, 1, "Ultimate",
             10.0, 1, 20L, 10, 150, 300L, 1800L, false, false, 0.0,
+            ShotBehavior.HITSCAN, 0, 0L, 0.0, false, 0.0),
+    /**
+     * Nail Gun base (Prison-only, 820 G). Published damage tiers are
+     * 1.5/2.5/3.5/5 and total ammo is 1200. Very short range is enforced by
+     * {@link NailGunRules#EFFECTIVE_RANGE}. The 100 ms cadence is derived from
+     * the published III instantaneous DPS 50 at damage 5; magazine 32, reserve
+     * 1200, reload times 1.5/1.4/1.3/1.2 s and hit gold 3 are documented
+     * {@code [remake]} placeholders where the source gives no value.
+     */
+    NAIL_GUN("nail_gun", "Nail Gun", WeaponFamily.NAIL_GUN, 0, "Base",
+            1.5, 1, 3L, 32, 1200, 100L, 1500L, false, false, 0.0,
+            ShotBehavior.HITSCAN, 0, 0L, 0.0, false, 0.0),
+    /** Nail Gun I: published damage 2.5; other stats as base [remake]. */
+    NAIL_GUN_I("nail_gun_i", "Nail Gun I", WeaponFamily.NAIL_GUN, 1, "I",
+            2.5, 1, 3L, 32, 1200, 100L, 1400L, false, false, 0.0,
+            ShotBehavior.HITSCAN, 0, 0L, 0.0, false, 0.0),
+    /** Nail Gun II: published damage 3.5; other stats as base [remake]. */
+    NAIL_GUN_II("nail_gun_ii", "Nail Gun II", WeaponFamily.NAIL_GUN, 2, "II",
+            3.5, 1, 3L, 32, 1200, 100L, 1300L, false, false, 0.0,
+            ShotBehavior.HITSCAN, 0, 0L, 0.0, false, 0.0),
+    /** Nail Gun III: published damage 5, DPS anchor 50 -> 100 ms cadence [remake other fields]. */
+    NAIL_GUN_III("nail_gun_iii", "Nail Gun III", WeaponFamily.NAIL_GUN, 3, "III",
+            5.0, 1, 3L, 32, 1200, 100L, 1200L, false, false, 0.0,
             ShotBehavior.HITSCAN, 0, 0L, 0.0, false, 0.0);
 
     /** Gold cost of one Ultimate Machine upgrade step (1500 G per the AA data). */

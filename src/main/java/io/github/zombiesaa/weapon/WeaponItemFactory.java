@@ -135,6 +135,9 @@ public final class WeaponItemFactory {
             case ZOMBIE_SOAKER -> Material.DIAMOND_HOE;
             // Weapon-first phase: CPS/C-grade recorded material for Blow Dart.
             case BLOW_DART -> Material.STONE_SHOVEL;
+            // Weapon-first phase: no source material for Nail Gun; iron shovel
+            // is a documented [remake] damageable stand-in (reload bar needs it).
+            case NAIL_GUN -> Material.IRON_SHOVEL;
         };
     }
 

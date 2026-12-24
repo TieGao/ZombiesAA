@@ -79,6 +79,10 @@ public final class TextNames {
             case "zombie_soaker_ultimate" -> "终极灭僵水枪";
             case "blow_dart" -> "吹箭";
             case "blow_dart_ultimate" -> "终极吹箭";
+            case "nail_gun" -> "钉枪";
+            case "nail_gun_i" -> "钉枪 I";
+            case "nail_gun_ii" -> "钉枪 II";
+            case "nail_gun_iii" -> "钉枪 III";
             default -> type.getDisplayName();
         };
     }
@@ -107,6 +111,7 @@ public final class TextNames {
             case "elder_gun" -> "长者之枪";
             case "zombie_soaker" -> "灭僵水枪";
             case "blow_dart" -> "吹箭";
+            case "nail_gun" -> "钉枪";
             default -> family.getDisplayName();
         };
     }

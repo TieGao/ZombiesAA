@@ -111,11 +111,11 @@ public final class WeaponCatalogSelfTest {
         eq(27, WeaponType.aaEntries().size(), "27 AA weapon forms");
         eq(10, WeaponFamily.aaFamilies().size(), "10 AA weapon families");
         eq(10, WeaponType.aaBaseTypes().size(), "one AA base form per AA family");
-        eq(37, WeaponType.values().length, "27 AA forms + 5 map-only families x 2 forms");
-        eq(37, WeaponType.entries().size(), "entries() has all 37 forms");
-        eq(37, WeaponType.entriesById().size(), "entriesById() has all 37 forms");
-        eq(15, WeaponFamily.values().length, "10 AA families + 5 map-only families");
-        eq(15, WeaponType.baseTypes().size(), "one base form per family (AA + map-only)");
+        eq(41, WeaponType.values().length, "27 AA forms + 5 x 2 map-only + Nail Gun 4 forms");
+        eq(41, WeaponType.entries().size(), "entries() has all 41 forms");
+        eq(41, WeaponType.entriesById().size(), "entriesById() has all 41 forms");
+        eq(16, WeaponFamily.values().length, "10 AA families + 6 map-only families");
+        eq(16, WeaponType.baseTypes().size(), "one base form per family (AA + map-only)");
         eq(8, ShotBehavior.values().length, "8 shot behaviors");
         eq(1, WeaponFamily.KNIFE.getForms().size(), "Knife family has 1 form");
         eq(2, WeaponFamily.PISTOL.getForms().size(), "Pistol family has 2 forms");
@@ -145,7 +145,7 @@ public final class WeaponCatalogSelfTest {
             check(type.getFamily() != null, type.name() + " has a family");
             check(type.getShotBehavior() != null, type.name() + " has a shot behavior");
         }
-        eq(37, ids.size(), "all 37 ids are unique");
+        eq(41, ids.size(), "all 41 ids are unique");
         eq(idOrder, List.copyOf(WeaponType.entriesById().keySet()), "entriesById keeps enum order");
     }
 
@@ -501,7 +501,7 @@ public final class WeaponCatalogSelfTest {
                         WeaponFamily.FLAMETHROWER, WeaponFamily.GOLD_DIGGER, WeaponFamily.PUNCHER,
                         WeaponFamily.ZAPPER, WeaponFamily.RAINBOW_RIFLE, WeaponFamily.DOUBLE_BARREL_SHOTGUN,
                         WeaponFamily.SNIPER, WeaponFamily.ROCKET_LAUNCHER, WeaponFamily.ELDER_GUN,
-                        WeaponFamily.ZOMBIE_SOAKER, WeaponFamily.BLOW_DART),
+                        WeaponFamily.ZOMBIE_SOAKER, WeaponFamily.BLOW_DART, WeaponFamily.NAIL_GUN),
                 List.of(WeaponFamily.values()), "family enum order");
         eq(10, WeaponFamily.aaFamilies().size(), "ten AA families in the AA catalog view");
 
@@ -528,6 +528,8 @@ public final class WeaponCatalogSelfTest {
         expected.put(WeaponFamily.ZOMBIE_SOAKER,
                 List.of(WeaponType.ZOMBIE_SOAKER, WeaponType.ZOMBIE_SOAKER_ULTIMATE));
         expected.put(WeaponFamily.BLOW_DART, List.of(WeaponType.BLOW_DART, WeaponType.BLOW_DART_ULTIMATE));
+        expected.put(WeaponFamily.NAIL_GUN, List.of(WeaponType.NAIL_GUN, WeaponType.NAIL_GUN_I,
+                WeaponType.NAIL_GUN_II, WeaponType.NAIL_GUN_III));
 
         final List<WeaponType> expectedBases = new ArrayList<>();
         for (final WeaponFamily family : WeaponFamily.values()) {
@@ -645,9 +647,9 @@ public final class WeaponCatalogSelfTest {
                 maxed++;
             }
         }
-        eq(22L, upgradable, "22 forms have a next upgrade (17 AA + 5 map-only base forms)");
-        eq(14L, maxed, "14 upgraded forms are maxed (9 AA + 5 map-only Ultimates)");
-        eq(22L * 1500L, totalCatalogUpgradeCost(), "catalog-wide upgrade cost 22 x 1500");
+        eq(25L, upgradable, "25 forms have a next upgrade (17 AA + 5 map-only base forms + Nail I/II/III)");
+        eq(15L, maxed, "15 upgraded forms are maxed (9 AA + 5 map-only Ultimates + Nail Gun III)");
+        eq(25L * 1500L, totalCatalogUpgradeCost(), "catalog-wide upgrade cost 25 x 1500");
     }
 
     private static void checkChain(final WeaponType... chain) {

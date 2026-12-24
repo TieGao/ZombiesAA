@@ -1,6 +1,7 @@
 package io.github.zombiesaa.runtime.weapon;
 import io.github.zombiesaa.weapon.*;
 import io.github.zombiesaa.core.content.ElderGunRules;
+import io.github.zombiesaa.core.content.NailGunRules;
 import io.github.zombiesaa.core.content.WeaponFamily;
 import io.github.zombiesaa.core.content.WeaponType;
 import io.github.zombiesaa.core.content.ZombieSoakerRules;
@@ -61,11 +62,13 @@ public final class HitscanBehavior implements WeaponBehavior {
         final boolean elder = type.getFamily() == WeaponFamily.ELDER_GUN;
         final boolean soaker = type.getFamily() == WeaponFamily.ZOMBIE_SOAKER;
         final boolean blowDart = type.getFamily() == WeaponFamily.BLOW_DART;
+        final boolean nailGun = type.getFamily() == WeaponFamily.NAIL_GUN;
+        final double hitRange = nailGun ? NailGunRules.EFFECTIVE_RANGE : WEAPON_RANGE;
         final boolean piercing = type.getFamily() == WeaponFamily.SNIPER || elder;
         final List<PelletTrace> traces = elder
                 ? ctx.tracePelletPiercing(eye, aim, ElderGunRules.UNLIMITED_PIERCE_TARGETS)
                 : piercing ? ctx.tracePelletPiercing(eye, aim)
-                : List.of(ctx.tracePellet(eye, aim));
+                : List.of(ctx.tracePellet(eye, aim, hitRange));
         final Map<UUID, HitAccumulator> hits = new LinkedHashMap<>();
         // Zero-spread weapon: the projectile's own direction equals the aim
         // vector, so aim.getY() IS the projectile direction's y (2026-12-20
@@ -84,7 +87,7 @@ public final class HitscanBehavior implements WeaponBehavior {
                     && !target.isDead() && target.getHealth() > 0.0) {
                 anyEntityHit = true;
                 critical = CriticalHitResolver.isCriticalShot(target, eye, aim,
-                        trace.endpoint(), WEAPON_RANGE);
+                        trace.endpoint(), hitRange);
                 anyCritical |= critical;
                 // 2026-12-20 10:42 task-40: a critical hit deals 1.5x base damage and
                 // that full 1.5x damage ignores armor; non-critical hits take the flat

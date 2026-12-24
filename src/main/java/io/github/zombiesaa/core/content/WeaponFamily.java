@@ -67,7 +67,12 @@ public enum WeaponFamily {
      * Chest weapon (Dead End / Bad Blood): poison every 0.5 s + Slowness on
      * hit; Pig Zombie is immune to the poison.
      */
-    BLOW_DART("blow_dart", "Blow Dart");
+    BLOW_DART("blow_dart", "Blow Dart"),
+    /**
+     * Nail Gun family (Base + I/II/III) — <b>map-only</b> Prison weapon sold
+     * for 820 G: very short range, low damage, 1200 ammo (highest reserve).
+     */
+    NAIL_GUN("nail_gun", "Nail Gun");
 
     private final String id;
     private final String displayName;
@@ -121,8 +126,8 @@ public enum WeaponFamily {
      * Whether this family belongs to the original Alien Arcadium 27-form
      * catalog. Families appended after the ten AA families (currently
      * {@link #SNIPER}, {@link #ROCKET_LAUNCHER}, {@link #ELDER_GUN},
-     * {@link #ZOMBIE_SOAKER} and {@link #BLOW_DART}) return false; every AA
-     * ordinal and behaviour is unchanged.
+     * {@link #ZOMBIE_SOAKER}, {@link #BLOW_DART} and {@link #NAIL_GUN})
+     * return false; every AA ordinal and behaviour is unchanged.
      */
     public boolean isAlienArcadium() {
         return ordinal() < SNIPER.ordinal();
