@@ -246,6 +246,16 @@ public final class WeaponCombatService implements WeaponContext {
     }
 
     @Override
+    public void spawnProjectileEffect(final WeaponType type, final Location at) {
+        fx.spawnProjectileEffect(at, type);
+    }
+
+    @Override
+    public void spawnGravityFieldEffect(final WeaponType type, final Location center) {
+        fx.spawnGravityFieldEffect(center, type);
+    }
+
+    @Override
     public void drawWeaponTracer(final WeaponType type, final Location from, final Location to,
                                   final double spacing) {
         fx.drawWeaponTracer(type, from, to, spacing);
@@ -1356,6 +1366,20 @@ public void tickWeaponItems() {
 
     @Override
     public void cancelBurstTask(final BukkitTask task) {
+        cancelTask(task);
+        host.burstTasks().remove(task);
+    }
+
+    @Override
+    public BukkitTask scheduleWeaponTask(final Runnable task, final long periodTicks) {
+        final long period = Math.max(1L, periodTicks);
+        final BukkitTask scheduled = Bukkit.getScheduler().runTaskTimer(host.plugin(), task, period, period);
+        host.burstTasks().add(scheduled);
+        return scheduled;
+    }
+
+    @Override
+    public void cancelWeaponTask(final BukkitTask task) {
         cancelTask(task);
         host.burstTasks().remove(task);
     }

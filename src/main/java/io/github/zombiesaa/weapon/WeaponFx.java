@@ -81,6 +81,14 @@ public interface WeaponFx {
     default void explosion(final WeaponFxHost host, final World world, final Location center) {
     }
 
+    /** Moving projectile trail sampled by the runtime each collision substep. */
+    default void projectile(final WeaponFxHost host, final World world, final Location at) {
+    }
+
+    /** Ongoing gravity-well particle pulse (the Black Hole Gun's seven-second field). */
+    default void field(final WeaponFxHost host, final World world, final Location center) {
+    }
+
     /** Bullet trail from {@code from} to {@code to} (spacing already clamped >= 0.25). */
     void tracer(WeaponFxHost host, Location from, Location to, double spacing);
 

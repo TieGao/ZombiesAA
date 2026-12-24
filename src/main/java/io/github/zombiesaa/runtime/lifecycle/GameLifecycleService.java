@@ -230,7 +230,8 @@ public final class GameLifecycleService {
         final GameplayPreset preset = state.session().getRuleSet().preset();
         final StringBuilder enabledOptions = new StringBuilder();
         for (final GameplayOption option : GameplayOption.values()) {
-            if (!state.session().getGameplayOptions().isEnabled(option)) {
+            if (!option.appliesTo(state.session().getMapId())
+                    || !state.session().getGameplayOptions().isEnabled(option)) {
                 continue;
             }
             if (enabledOptions.length() > 0) {

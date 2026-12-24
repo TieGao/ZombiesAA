@@ -182,6 +182,28 @@ public final class WeaponFxService implements WeaponFxHost {
         }
     }
 
+    /** Presentation-only moving Black Hole projectile trail. */
+    public void spawnProjectileEffect(final Location at, final WeaponType type) {
+        if (host.activeWorld() == null || at == null) {
+            return;
+        }
+        final WeaponFx fx = fx(type);
+        if (fx != null) {
+            fx.projectile(this, host.activeWorld(), at);
+        }
+    }
+
+    /** Presentation-only ongoing Black Hole field pulse. */
+    public void spawnGravityFieldEffect(final Location center, final WeaponType type) {
+        if (host.activeWorld() == null || center == null) {
+            return;
+        }
+        final WeaponFx fx = fx(type);
+        if (fx != null) {
+            fx.field(this, host.activeWorld(), center);
+        }
+    }
+
     public void drawWeaponTracer(final WeaponType type, final Location from, final Location to,
                                   final double spacingHint) {
         if (from == null || to == null || from.getWorld() == null || to.getWorld() != from.getWorld()) {

@@ -406,12 +406,12 @@ public final class GameSession {
 
     /**
      * Replaces one gameplay switch while the game is still in COUNTDOWN.
-     * Returns {@code false} (changing nothing) for a null option, an unknown
-     * phase, or the same value. The frozen snapshot is read by all runtime
-     * subsystems once RUNNING begins.
+     * Returns {@code false} (changing nothing) for a null option, an option
+     * that is not available on this map, an unknown phase, or the same value.
+     * The frozen snapshot is read by all runtime subsystems once RUNNING begins.
      */
     public boolean setGameplayOption(final GameplayOption option, final boolean enabled) {
-        if (option == null || phase != GamePhase.COUNTDOWN) {
+        if (option == null || !option.appliesTo(mapId) || phase != GamePhase.COUNTDOWN) {
             return false;
         }
         final GameplayOptions next = ruleSet.options().with(option, enabled);

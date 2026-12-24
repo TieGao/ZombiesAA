@@ -36,9 +36,9 @@ No data pack or resource pack is required: the plugin clears the vanilla hurt-in
 
 - **Full Alien Arcadium loop**: lobby queue and party flow, COUNTDOWN → RUNNING → GAME OVER, 105 rounds on `aa`, block restoration, player snapshots and rejoin.
 - **Mobs**: 31 kinds — regular zombies, Alien, Eye Hunter, ranged / charged / explosive specials, Iron Golem, Giants, cube mobs and the R102–105 finale — with per-round health, speed, armour, weapons and special rules.
-- **Weapons**: 10 families / 27 forms (melee, firearms, Flamethrower, Gold Digger, Puncher, Zapper, Rainbow Rifle, Double Barrel Shotgun), upgrades, crits, shared reload / ammo rules and the Ultimate Machine.
+- **Weapons**: 10 AA families / 27 forms, plus map-only families (Sniper, Rocket Launcher, Elder Gun, Zombie Soaker, Blow Dart, Nail Gun, Rail Gun, Black Hole Gun, Bowler/Baller), with upgrades, crits, shared reload / ammo rules and the Ultimate Machine.
 - **Progression & economy**: gold drops, 7 armour tiers, 6 Bumper Cars perks including the Ultimate Perk, Lucky Chest, Power-Ups, Team Machine, Ammo Refill, Armour Shop, and their holograms.
-- **Game setup**: Official / Enhanced gameplay presets and EZ / Normal / RIP difficulty choice in the preparation phase (the leader and team-size rules apply).
+- **Game setup**: Official / Enhanced gameplay presets, map-scoped Enhanced switches (including the two independent Prison Black Hole Gun remake-only options: hit gold and straight trajectory), and EZ / Normal / RIP difficulty choice in the preparation phase (the leader and team-size rules apply).
 - **Bilingual**: English and Simplified Chinese text selected from the player's client locale.
 - **Live-game comfort**: `/rejoin`, `/forcejoin`, `/skipround`, `/party`, inventory guards, practice targets, the guide book, revive holograms and an admin `/zombies debug ...` toolkit.
 

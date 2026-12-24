@@ -378,8 +378,14 @@ public enum WeaponType {
      * Black Hole Gun (Prison secret weapon, 2150 G, non-upgradable).
      * NamuWiki B-level table: 20 damage, total ammo 8 (magazine 1 + reserve
      * 7), 2.0 s fire interval, 3.0 s reload, no hit gold (0), roots/pulls
-     * enemies ~7 s including bosses. Pull radius/strength live in
-     * {@link BlackHoleRules} ({@code [remake]}).
+     * enemies ~7 s including bosses. The official 2024-06-26 patch and NamuWiki
+     * describe a projectile with initial velocity that explodes once for 20 HP
+     * and then pulls/roots enemies; the moving projectile, one-time explosion
+     * and sustained seven-second pull are implemented in the runtime. Pull
+     * radius/strength and flight speed live in {@link BlackHoleRules}
+     * ({@code [remake]}). Hit gold stays 0 officially; the optional Enhanced
+     * convenience is {@code GameplayOption.BLACK_HOLE_HIT_GOLD}
+     * ({@code [remake only]}).
      */
     BLACK_HOLE_GUN("black_hole_gun", "Black Hole Gun", WeaponFamily.BLACK_HOLE_GUN, 0, "Base",
             20.0, 1, 0L, 1, 7, 2000L, 3000L, false, false, 0.0,

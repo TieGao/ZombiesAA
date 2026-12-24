@@ -47,9 +47,9 @@ import java.util.UUID;
  *
  * <p>A right-clickable settings item is placed in the centre slot
  * {@link HotbarLayout#CENTER_SLOT}
- * during COUNTDOWN. The 36-slot menu renders the current session snapshot,
- * offers Official / Enhanced preset buttons and nine independently toggleable
- * options. Every change mutates only {@link GameSession} while still in
+ * during COUNTDOWN. The 45-slot menu renders the current session snapshot,
+ * offers Official / Enhanced preset buttons and the independently toggleable
+ * options applicable to this map. Every change mutates only {@link GameSession} while still in
  * COUNTDOWN; once round one starts the item is removed, the menu is closed and
  * {@link GameSession} freezes the snapshot. All clicks in the menu, including
  * bottom-inventory/shift/number/drop actions, are cancelled.</p>
@@ -180,11 +180,13 @@ public final class GameSettingsMenu implements Listener {
             inventory.setItem(slot, filler());
         }
         inventory.setItem(INFO_SLOT, infoItem(session, currentPreset, lang));
-        inventory.setItem(OFFICIAL_SLOT, presetItem(GameplayPreset.OFFICIAL, currentPreset, lang));
-        inventory.setItem(ENHANCED_SLOT, presetItem(GameplayPreset.ENHANCED, currentPreset, lang));
-        final GameplayOption[] values = GameplayOption.values();
-        for (int i = 0; i < values.length && OPTIONS_START + i < MENU_SIZE; i++) {
-            final GameplayOption option = values[i];
+        inventory.setItem(OFFICIAL_SLOT, presetItem(GameplayPreset.OFFICIAL, currentPreset, lang,
+                session.getMapId()));
+        inventory.setItem(ENHANCED_SLOT, presetItem(GameplayPreset.ENHANCED, currentPreset, lang,
+                session.getMapId()));
+        final List<GameplayOption> values = GameplayOption.forMap(session.getMapId());
+        for (int i = 0; i < values.size() && OPTIONS_START + i < MENU_SIZE; i++) {
+            final GameplayOption option = values.get(i);
             inventory.setItem(OPTIONS_START + i, optionItem(option, options.isEnabled(option), lang));
         }
         renderDifficulty(inventory, session, viewer, lang);
@@ -225,7 +227,8 @@ public final class GameSettingsMenu implements Listener {
     }
 
     private static ItemStack presetItem(final GameplayPreset preset,
-                                        final GameplayPreset active, final String lang) {
+                                        final GameplayPreset active, final String lang,
+                                        final String mapId) {
         final boolean selected = preset == active;
         final String name = preset == GameplayPreset.OFFICIAL
                 ? TextLang.pick(lang, "Official (default)", "官方（默认）")
@@ -257,6 +260,22 @@ public final class GameSettingsMenu implements Listener {
                             + "终极 Perk 开启；暴击 2.0×；暴击破甲开；电击枪自瞄关；\n"
                             + "显示幸运箱剩余次数。"),
                     NamedTextColor.GRAY);
+        }
+        if (GameplayOption.BLACK_HOLE_HIT_GOLD.appliesTo(mapId)) {
+            lore.add(Component.text(TextLang.pick(lang,
+                    preset == GameplayPreset.ENHANCED
+                            ? "Black Hole Gun hit gold: on (remake-only)."
+                            : "Black Hole Gun hit gold: off (official).",
+                    preset == GameplayPreset.ENHANCED
+                            ? "黑洞枪命中金币：开启（仅 remake）。"
+                            : "黑洞枪命中金币：关闭（官方）。"), NamedTextColor.GRAY));
+            lore.add(Component.text(TextLang.pick(lang,
+                    preset == GameplayPreset.ENHANCED
+                            ? "Black Hole trajectory: straight line (remake-only)."
+                            : "Black Hole trajectory: ballistic projectile.",
+                    preset == GameplayPreset.ENHANCED
+                            ? "黑洞枪弹道：直线（仅 remake）。"
+                            : "黑洞枪弹道：抛射物弧线。"), NamedTextColor.GRAY));
         }
         return menuItem(selected ? Material.ENCHANTED_BOOK : Material.BOOK,
                 (selected ? "▶ " : "") + name, lore);
@@ -393,6 +412,12 @@ public final class GameSettingsMenu implements Listener {
                     "Critical Armor Bypass", "暴击无视护甲");
             case LUCKY_CHEST_USES_HINT -> TextLang.pick(lang,
                     "Show Lucky Chest Draws Left", "显示幸运箱剩余次数");
+            case BLACK_HOLE_HIT_GOLD -> TextLang.pick(lang,
+                    "Black Hole Gun Hit Gold (Remake-only)",
+                    "黑洞枪命中金币（仅 remake）");
+            case BLACK_HOLE_STRAIGHT_TRAJECTORY -> TextLang.pick(lang,
+                    "Black Hole Gun Straight Trajectory (Remake-only)",
+                    "黑洞枪直线弹道（仅 remake）");
         };
     }
 
@@ -464,6 +489,20 @@ public final class GameSettingsMenu implements Listener {
                     : TextLang.pick(lang,
                             "Official: no remaining-draw hint is shown,\nnot even for AA's unlimited chest.",
                             "官方：不提示剩余可抽取次数，\nAA 无限抽取宝箱同样不提示。");
+            case BLACK_HOLE_HIT_GOLD -> enabled
+                    ? TextLang.pick(lang,
+                            "Remake-only extra, Prison only: each enemy hit\nby the Black Hole explosion grants 20 gold.",
+                            "仅 remake / 仅 Prison：黑洞爆炸命中的每个敌人\n额外给予 20 金币。")
+                    : TextLang.pick(lang,
+                            "Official: the Black Hole Gun grants no hit gold.",
+                            "官方：黑洞枪不给予命中金币。");
+            case BLACK_HOLE_STRAIGHT_TRAJECTORY -> enabled
+                    ? TextLang.pick(lang,
+                            "Remake-only extra, Prison only: no gravity or drag;\nthe projectile flies straight at constant speed.",
+                            "仅 remake / 仅 Prison：无重力、无阻力，\n抛射物保持恒速沿直线飞行。")
+                    : TextLang.pick(lang,
+                            "Official-style approximation: gravity and drag bend\nthe projectile [remake values].",
+                            "官方风格近似：抛射物受重力和阻力影响\n（数值为 remake）。");
         };
     }
 
@@ -512,9 +551,13 @@ public final class GameSettingsMenu implements Listener {
             changed = session.applyGameplayPreset(GameplayPreset.OFFICIAL);
         } else if (slot == ENHANCED_SLOT) {
             changed = session.applyGameplayPreset(GameplayPreset.ENHANCED);
-        } else if (slot >= OPTIONS_START && slot < OPTIONS_START + GameplayOption.values().length) {
-            final GameplayOption option = GameplayOption.values()[slot - OPTIONS_START];
-            changed = session.toggleGameplayOption(option);
+        } else if (slot >= OPTIONS_START
+                && slot < OPTIONS_START + GameplayOption.forMap(session.getMapId()).size()) {
+            final List<GameplayOption> options = GameplayOption.forMap(session.getMapId());
+            final int optionIndex = slot - OPTIONS_START;
+            if (optionIndex < options.size()) {
+                changed = session.toggleGameplayOption(options.get(optionIndex));
+            }
         } else if (slot == DIFFICULTY_EZ_SLOT || slot == DIFFICULTY_NORMAL_SLOT
                 || slot == DIFFICULTY_RIP_SLOT) {
             final GameDifficulty target = slot == DIFFICULTY_EZ_SLOT

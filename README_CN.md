@@ -36,9 +36,9 @@
 
 - **完整 Alien Arcadium 流程**：大厅排队与组队、COUNTDOWN → RUNNING → GAME OVER、`aa` 的 105 回合、方块恢复、玩家快照与重连。
 - **怪物**：31 种——普通僵尸、Alien、Eye Hunter、远程/蓄力/爆炸型特殊怪、Iron Golem、Giant、立方体怪与 R102–105 终局——均有逐回合生命、速度、护甲、武器与特殊规则。
-- **武器**：10 个家族 / 27 种形态（近战、枪械、Flamethrower、Gold Digger、Puncher、Zapper、Rainbow Rifle、Double Barrel Shotgun），含升级、暴击、统一换弹/弹药规则与 Ultimate Machine。
+- **武器**：AA 10 个家族 / 27 种形态，另有三图专属家族（Sniper、Rocket Launcher、Elder Gun、Zombie Soaker、Blow Dart、Nail Gun、Rail Gun、Black Hole Gun、Bowler/Baller），含升级、暴击、统一换弹/弹药规则与 Ultimate Machine。
 - **成长与经济**：金币掉落、7 阶护甲、6 种 Bumper Cars Perk（含 Ultimate Perk）、Lucky Chest、Power-Up、Team Machine、Ammo Refill、Armour Shop 及其全息字。
-- **对局设置**：准备阶段的 Official / Enhanced 玩法预设与 EZ / Normal / RIP 难度选择（遵循队长与人数规则）。
+- **对局设置**：准备阶段的 Official / Enhanced 玩法预设、按地图限定的 Enhanced 选项（如仅 Prison 的两个独立黑洞枪 remake-only 开关：命中金币、直线弹道）与 EZ / Normal / RIP 难度选择（遵循队长与人数规则）。
 - **双语**：根据玩家客户端语言自动使用英文或简体中文。
 - **对局便利**：`/rejoin`、`/forcejoin`、`/skipround`、`/party`、物品栏保护、练习靶、指南书、倒地救援悬浮字，以及管理员 `/zombies debug ...` 工具集。
 

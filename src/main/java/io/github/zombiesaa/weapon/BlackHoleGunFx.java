@@ -13,7 +13,9 @@ import org.bukkit.entity.Player;
  * <p>The source explicitly says black particles are fired and surrounding
  * enemies are drawn into them, but gives no particle ids, colours, pitches or
  * volumes. All numeric choices here are documented {@code [remake]}
- * placeholders using squid-ink / reverse-portal / smoke visual layers.</p>
+ * placeholders using squid-ink / reverse-portal / smoke visual layers. The
+ * runtime calls {@link #projectile} while the shot travels and {@link #field}
+ * while the seven-second gravity well is active.</p>
  */
 public final class BlackHoleGunFx implements WeaponFx {
     private static final Color HOLE_DUST = Color.fromRGB(24, 22, 36);
@@ -63,5 +65,19 @@ public final class BlackHoleGunFx implements WeaponFx {
         world.spawnParticle(Particle.REVERSE_PORTAL, center, 20, 1.4, 0.8, 1.4, 0.04);
         world.spawnParticle(Particle.LARGE_SMOKE, center, 14, 1.2, 0.6, 1.2, 0.03);
         world.playSound(center, Sound.ENTITY_ENDERMAN_TELEPORT, 1.0f, 0.55f);
+    }
+
+    @Override
+    public void projectile(final WeaponFxHost host, final World world, final Location at) {
+        // Moving black-particle trail [remake]: ids/counts/spreads are placeholders.
+        world.spawnParticle(Particle.SQUID_INK, at, 2, 0.05, 0.05, 0.05, 0.0);
+        world.spawnParticle(Particle.REVERSE_PORTAL, at, 1, 0.04, 0.04, 0.04, 0.0);
+    }
+
+    @Override
+    public void field(final WeaponFxHost host, final World world, final Location center) {
+        // Light five-tick pulse around the persistent well [remake].
+        world.spawnParticle(Particle.SQUID_INK, center, 2, 0.9, 0.35, 0.9, 0.01);
+        world.spawnParticle(Particle.REVERSE_PORTAL, center, 1, 0.65, 0.3, 0.65, 0.01);
     }
 }

@@ -59,6 +59,15 @@ public interface WeaponContext {
     /** Cancels a burst task and removes it from the tracked burst set. */
     void cancelBurstTask(BukkitTask task);
 
+    /**
+     * Schedules a weapon-owned repeating task (for example the Black Hole Gun
+     * projectile / seven-second field) and tracks it for session cleanup.
+     */
+    BukkitTask scheduleWeaponTask(Runnable task, long periodTicks);
+
+    /** Cancels a weapon-owned repeating task and removes it from cleanup tracking. */
+    void cancelWeaponTask(BukkitTask task);
+
     void damageZombieFromSession(LivingEntity target, Player attacker, double amount);
 
     /**
@@ -141,6 +150,14 @@ public interface WeaponContext {
      * Default is a no-op so lightweight behaviour-test contexts stay valid.
      */
     default void spawnExplosionEffect(final WeaponType type, final Location center) {
+    }
+
+    /** Presentation-only moving projectile trail (Black Hole Gun). */
+    default void spawnProjectileEffect(final WeaponType type, final Location at) {
+    }
+
+    /** Presentation-only ongoing field pulse (Black Hole Gun's seven-second well). */
+    default void spawnGravityFieldEffect(final WeaponType type, final Location center) {
     }
 
     void drawParticleLine(Location from, Location to, double spacing, Particle particle);

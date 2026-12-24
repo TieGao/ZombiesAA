@@ -1,7 +1,7 @@
 package io.github.zombiesaa.core.session;
 
 /**
- * Immutable snapshot of the nine per-session gameplay switches.
+ * Immutable snapshot of the eleven per-session gameplay switches.
  *
  * <p>Defaults intentionally match {@link GameplayPreset#OFFICIAL}. The two
  * preset constants are the only places that define quick-switch defaults; all
@@ -16,7 +16,9 @@ public record GameplayOptions(
         boolean ultimatePerk,
         boolean enhancedCritDamage,
         boolean critArmorBypass,
-        boolean luckyChestUsesHint) {
+        boolean luckyChestUsesHint,
+        boolean blackHoleHitGold,
+        boolean blackHoleStraightTrajectory) {
 
     /** Official/default: all local conveniences off; critical armor bypass stays on. */
     public static final GameplayOptions OFFICIAL = fromPreset(GameplayPreset.OFFICIAL);
@@ -34,7 +36,9 @@ public record GameplayOptions(
                 GameplayOption.ULTIMATE_PERK.valueIn(resolved),
                 GameplayOption.ENHANCED_CRIT_DAMAGE.valueIn(resolved),
                 GameplayOption.CRIT_ARMOR_BYPASS.valueIn(resolved),
-                GameplayOption.LUCKY_CHEST_USES_HINT.valueIn(resolved));
+                GameplayOption.LUCKY_CHEST_USES_HINT.valueIn(resolved),
+                GameplayOption.BLACK_HOLE_HIT_GOLD.valueIn(resolved),
+                GameplayOption.BLACK_HOLE_STRAIGHT_TRAJECTORY.valueIn(resolved));
     }
 
     public boolean isEnabled(final GameplayOption option) {
@@ -51,6 +55,8 @@ public record GameplayOptions(
             case ENHANCED_CRIT_DAMAGE -> enhancedCritDamage;
             case CRIT_ARMOR_BYPASS -> critArmorBypass;
             case LUCKY_CHEST_USES_HINT -> luckyChestUsesHint;
+            case BLACK_HOLE_HIT_GOLD -> blackHoleHitGold;
+            case BLACK_HOLE_STRAIGHT_TRAJECTORY -> blackHoleStraightTrajectory;
         };
     }
 
@@ -62,31 +68,48 @@ public record GameplayOptions(
         return switch (option) {
             case ENHANCED_SWORD_BLOCK -> new GameplayOptions(enabled, zapperRepeatHits,
                     shotgunAutoAim, repeatRoundPowerUps, zapperAutoAim, ultimatePerk,
-                    enhancedCritDamage, critArmorBypass, luckyChestUsesHint);
+                    enhancedCritDamage, critArmorBypass, luckyChestUsesHint, blackHoleHitGold,
+                    blackHoleStraightTrajectory);
             case ZAPPER_REPEAT_HITS -> new GameplayOptions(enhancedSwordBlock, enabled,
                     shotgunAutoAim, repeatRoundPowerUps, zapperAutoAim, ultimatePerk,
-                    enhancedCritDamage, critArmorBypass, luckyChestUsesHint);
+                    enhancedCritDamage, critArmorBypass, luckyChestUsesHint, blackHoleHitGold,
+                    blackHoleStraightTrajectory);
             case SHOTGUN_AUTO_AIM -> new GameplayOptions(enhancedSwordBlock, zapperRepeatHits,
                     enabled, repeatRoundPowerUps, zapperAutoAim, ultimatePerk,
-                    enhancedCritDamage, critArmorBypass, luckyChestUsesHint);
+                    enhancedCritDamage, critArmorBypass, luckyChestUsesHint, blackHoleHitGold,
+                    blackHoleStraightTrajectory);
             case REPEAT_ROUND_POWER_UPS -> new GameplayOptions(enhancedSwordBlock, zapperRepeatHits,
                     shotgunAutoAim, enabled, zapperAutoAim, ultimatePerk,
-                    enhancedCritDamage, critArmorBypass, luckyChestUsesHint);
+                    enhancedCritDamage, critArmorBypass, luckyChestUsesHint, blackHoleHitGold,
+                    blackHoleStraightTrajectory);
             case ZAPPER_AUTO_AIM -> new GameplayOptions(enhancedSwordBlock, zapperRepeatHits,
                     shotgunAutoAim, repeatRoundPowerUps, enabled, ultimatePerk,
-                    enhancedCritDamage, critArmorBypass, luckyChestUsesHint);
+                    enhancedCritDamage, critArmorBypass, luckyChestUsesHint, blackHoleHitGold,
+                    blackHoleStraightTrajectory);
             case ULTIMATE_PERK -> new GameplayOptions(enhancedSwordBlock, zapperRepeatHits,
                     shotgunAutoAim, repeatRoundPowerUps, zapperAutoAim, enabled,
-                    enhancedCritDamage, critArmorBypass, luckyChestUsesHint);
+                    enhancedCritDamage, critArmorBypass, luckyChestUsesHint, blackHoleHitGold,
+                    blackHoleStraightTrajectory);
             case ENHANCED_CRIT_DAMAGE -> new GameplayOptions(enhancedSwordBlock, zapperRepeatHits,
                     shotgunAutoAim, repeatRoundPowerUps, zapperAutoAim, ultimatePerk,
-                    enabled, critArmorBypass, luckyChestUsesHint);
+                    enabled, critArmorBypass, luckyChestUsesHint, blackHoleHitGold,
+                    blackHoleStraightTrajectory);
             case CRIT_ARMOR_BYPASS -> new GameplayOptions(enhancedSwordBlock, zapperRepeatHits,
                     shotgunAutoAim, repeatRoundPowerUps, zapperAutoAim, ultimatePerk,
-                    enhancedCritDamage, enabled, luckyChestUsesHint);
+                    enhancedCritDamage, enabled, luckyChestUsesHint, blackHoleHitGold,
+                    blackHoleStraightTrajectory);
             case LUCKY_CHEST_USES_HINT -> new GameplayOptions(enhancedSwordBlock, zapperRepeatHits,
                     shotgunAutoAim, repeatRoundPowerUps, zapperAutoAim, ultimatePerk,
-                    enhancedCritDamage, critArmorBypass, enabled);
+                    enhancedCritDamage, critArmorBypass, enabled, blackHoleHitGold,
+                    blackHoleStraightTrajectory);
+            case BLACK_HOLE_HIT_GOLD -> new GameplayOptions(enhancedSwordBlock, zapperRepeatHits,
+                    shotgunAutoAim, repeatRoundPowerUps, zapperAutoAim, ultimatePerk,
+                    enhancedCritDamage, critArmorBypass, luckyChestUsesHint, enabled,
+                    blackHoleStraightTrajectory);
+            case BLACK_HOLE_STRAIGHT_TRAJECTORY -> new GameplayOptions(enhancedSwordBlock,
+                    zapperRepeatHits, shotgunAutoAim, repeatRoundPowerUps, zapperAutoAim,
+                    ultimatePerk, enhancedCritDamage, critArmorBypass, luckyChestUsesHint,
+                    blackHoleHitGold, enabled);
         };
     }
 

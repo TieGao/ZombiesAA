@@ -23,8 +23,9 @@ package io.github.zombiesaa.core.content;
  *   <li>{@link #EXPLOSIVE} - a single rocket that detonates at its impact
  *       point, damaging every visible zombie in a small blast radius
  *       (Rocket Launcher). Never scores a critical hit.</li>
- *   <li>{@link #BLACK_HOLE} - a shot creates a temporary gravity well that
- *       pulls and roots nearby enemies, including bosses (Black Hole Gun).</li>
+ *   <li>{@link #BLACK_HOLE} - a projectile with initial velocity explodes
+ *       once, then creates a temporary gravity well that pulls and roots
+ *       nearby enemies, including bosses (Black Hole Gun).</li>
  * </ul>
  *
  * <p>Source for the behaviors: {@code 02_数值表/武器资料与机制全解.md}
@@ -48,6 +49,10 @@ public enum ShotBehavior {
     PUNCHER,
     /** One rocket that detonates at the impact point (Rocket Launcher). */
     EXPLOSIVE,
-    /** Pulls and roots nearby enemies around the impact point (Black Hole Gun). */
+    /**
+     * A moving projectile explodes once for 20 HP, then pulls and roots
+     * nearby enemies around the impact point for about seven seconds
+     * (Black Hole Gun).
+     */
     BLACK_HOLE
 }
