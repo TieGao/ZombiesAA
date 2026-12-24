@@ -333,67 +333,65 @@ public enum WeaponType {
             10.0, 1, 20L, 10, 150, 300L, 1800L, false, false, 0.0,
             ShotBehavior.HITSCAN, 0, 0L, 0.0, false, 0.0),
     /**
-     * Nail Gun base (Prison-only, 820 G). Published damage tiers are
-     * 1.5/2.5/3.5/5 and total ammo is 1200. Very short range is enforced by
-     * {@link NailGunRules#EFFECTIVE_RANGE}. The 100 ms cadence is derived from
-     * the published III instantaneous DPS 50 at damage 5; magazine 32, reserve
-     * 1200, reload times 1.5/1.4/1.3/1.2 s and hit gold 3 are documented
-     * {@code [remake]} placeholders where the source gives no value.
+     * Nail Gun base (Prison-only, 820 G). NamuWiki B-level per-tier table
+     * (2026-12-24 verification): damage 1.5, reserve 350, magazine 16,
+     * 0.30 s fire, 2.0 s reload, hit gold 3. Very short range is enforced by
+     * {@link NailGunRules#EFFECTIVE_RANGE} ({@code [remake]}, no published
+     * numeric range). Other tiers use their exact table rows below.
      */
     NAIL_GUN("nail_gun", "Nail Gun", WeaponFamily.NAIL_GUN, 0, "Base",
-            1.5, 1, 3L, 32, 1200, 100L, 1500L, false, false, 0.0,
+            1.5, 1, 3L, 16, 350, 300L, 2000L, false, false, 0.0,
             ShotBehavior.HITSCAN, 0, 0L, 0.0, false, 0.0),
-    /** Nail Gun I: published damage 2.5; other stats as base [remake]. */
+    /** Nail Gun I (NamuWiki B): damage 2.5, reserve 650, magazine 36, 0.20 s fire, 1.7 s reload, hit gold 3. */
     NAIL_GUN_I("nail_gun_i", "Nail Gun I", WeaponFamily.NAIL_GUN, 1, "I",
-            2.5, 1, 3L, 32, 1200, 100L, 1400L, false, false, 0.0,
+            2.5, 1, 3L, 36, 650, 200L, 1700L, false, false, 0.0,
             ShotBehavior.HITSCAN, 0, 0L, 0.0, false, 0.0),
-    /** Nail Gun II: published damage 3.5; other stats as base [remake]. */
+    /** Nail Gun II (NamuWiki B): damage 3.5, reserve 900, magazine 42, 0.15 s fire, 1.4 s reload, hit gold 3. */
     NAIL_GUN_II("nail_gun_ii", "Nail Gun II", WeaponFamily.NAIL_GUN, 2, "II",
-            3.5, 1, 3L, 32, 1200, 100L, 1300L, false, false, 0.0,
+            3.5, 1, 3L, 42, 900, 150L, 1400L, false, false, 0.0,
             ShotBehavior.HITSCAN, 0, 0L, 0.0, false, 0.0),
-    /** Nail Gun III: published damage 5, DPS anchor 50 -> 100 ms cadence [remake other fields]. */
+    /** Nail Gun III (NamuWiki B): damage 5, reserve 1200, magazine 64, 0.10 s fire, 1.1 s reload, hit gold 3. */
     NAIL_GUN_III("nail_gun_iii", "Nail Gun III", WeaponFamily.NAIL_GUN, 3, "III",
-            5.0, 1, 3L, 32, 1200, 100L, 1200L, false, false, 0.0,
+            5.0, 1, 3L, 64, 1200, 100L, 1100L, false, false, 0.0,
             ShotBehavior.HITSCAN, 0, 0L, 0.0, false, 0.0),
     /**
-     * Rail Gun base (Prison-only, 820 G): published 5 damage x 10 bullets per
-     * shot, total ammo 24, fully piercing volley. Magazine 2, 600 ms cadence,
-     * 2.0 s reload and 10 hit gold per pierced target are [remake] values
-     * where no source value exists; III's magazine 2 and the 600 ms cadence
-     * derived from its published DPS anchor 150 are the calibration points.
+     * Rail Gun base (Prison-only, 820 G), NamuWiki B-level per-tier table:
+     * 5 damage x 10 bullets per shot, reserve 12, magazine 1, 1.0 s fire,
+     * 5.0 s reload, hit gold 5. Fully piercing volley.
      */
     RAIL_GUN("rail_gun", "Rail Gun", WeaponFamily.RAIL_GUN, 0, "Base",
-            5.0, 10, 10L, 2, 24, 600L, 2000L, false, false, 0.0,
+            5.0, 10, 5L, 1, 12, 1000L, 5000L, false, false, 0.0,
             ShotBehavior.HITSCAN, 0, 0L, 0.0, false, 0.0),
-    /** Rail Gun I: published 6 damage x 10 bullets; other stats as base [remake]. */
+    /** Rail Gun I (NamuWiki B): 6 x 10, reserve 18, magazine 2, 0.9 s fire, 4.0 s reload, hit gold 5. */
     RAIL_GUN_I("rail_gun_i", "Rail Gun I", WeaponFamily.RAIL_GUN, 1, "I",
-            6.0, 10, 10L, 2, 24, 600L, 2000L, false, false, 0.0,
+            6.0, 10, 5L, 2, 18, 900L, 4000L, false, false, 0.0,
             ShotBehavior.HITSCAN, 0, 0L, 0.0, false, 0.0),
-    /** Rail Gun II: published 7 damage x 10 bullets; other stats as base [remake]. */
+    /** Rail Gun II (NamuWiki B): 7 x 10, reserve 24, magazine 2, 0.8 s fire, 3.2 s reload, hit gold 5. */
     RAIL_GUN_II("rail_gun_ii", "Rail Gun II", WeaponFamily.RAIL_GUN, 2, "II",
-            7.0, 10, 10L, 2, 24, 600L, 2000L, false, false, 0.0,
+            7.0, 10, 5L, 2, 24, 800L, 3200L, false, false, 0.0,
             ShotBehavior.HITSCAN, 0, 0L, 0.0, false, 0.0),
-    /** Rail Gun III: published 9 damage x 10 bullets, magazine 2, DPS 150 @ 600 ms [remake gold/reload]. */
+    /** Rail Gun III (NamuWiki B): 9 x 10, reserve 24, magazine 2, 0.6 s fire, 2.0 s reload, hit gold 5. */
     RAIL_GUN_III("rail_gun_iii", "Rail Gun III", WeaponFamily.RAIL_GUN, 3, "III",
-            9.0, 10, 10L, 2, 24, 600L, 2000L, false, false, 0.0,
+            9.0, 10, 5L, 2, 24, 600L, 2000L, false, false, 0.0,
             ShotBehavior.HITSCAN, 0, 0L, 0.0, false, 0.0),
     /**
      * Black Hole Gun (Prison secret weapon, 2150 G, non-upgradable).
-     * Published: 20 damage, 8 ammo, pulls/roots enemies ~7 s including
-     * bosses. Magazine 8 / reserve 0 (total 8 shots), 1.5 s fire interval,
-     * 2.0 s reload and 20 hit gold are documented {@code [remake]} values
-     * where the source publishes no separate fields. Pull radius/strength
-     * live in {@link BlackHoleRules}.
+     * NamuWiki B-level table: 20 damage, total ammo 8 (magazine 1 + reserve
+     * 7), 2.0 s fire interval, 3.0 s reload, no hit gold (0), roots/pulls
+     * enemies ~7 s including bosses. Pull radius/strength live in
+     * {@link BlackHoleRules} ({@code [remake]}).
      */
     BLACK_HOLE_GUN("black_hole_gun", "Black Hole Gun", WeaponFamily.BLACK_HOLE_GUN, 0, "Base",
-            20.0, 1, 20L, 8, 0, 1500L, 2000L, false, false, 0.0,
+            20.0, 1, 0L, 1, 7, 2000L, 3000L, false, false, 0.0,
             ShotBehavior.BLACK_HOLE, 0, 0L, 0.0, false, 0.0),
     /**
      * Bowler base (Prison-only melee slot 1, 1200 G). Published: damage 4,
      * hit stun/slow 1.0 s; upgraded Baller deals 6 and slows 1.5 s. It is a
-     * melee weapon (infinite ammo, 0.5 s swing like Knife/Puncher). Hit gold
-     * 10 is a documented {@code [remake]} placeholder; the high-level
-     * Slowness root is implemented through {@link BowlerRules}.
+     * melee weapon (infinite ammo). Hit gold 10, stun 1.0 s and single-target
+     * behaviour are confirmed by the 2026-12-24 NamuWiki B table. The 0.5 s
+     * swing follows the project's Knife/Puncher melee convention (NamuWiki
+     * computes DPS using 1.2 s for melee); the high-level Slowness root is a
+     * {@code [remake]} implementation detail in {@link BowlerRules}.
      */
     BOWLER("bowler", "Bowler", WeaponFamily.BOWLER, 0, "Base",
             4.0, 1, 10L, 0, 0, 500L, 0L, true, true, 0.0,

@@ -694,9 +694,9 @@ public final class RuntimeSelfTest {
                 case ROCKET_LAUNCHER -> Material.STONE_SHOVEL;
                 case ELDER_GUN -> Material.SHEARS;
                 case ZOMBIE_SOAKER -> Material.DIAMOND_HOE;
-                case BLOW_DART -> Material.STONE_SHOVEL;
+                case BLOW_DART -> Material.IRON_SHOVEL;
                 case NAIL_GUN -> Material.IRON_SHOVEL;
-                case RAIL_GUN -> Material.DIAMOND_SHOVEL;
+                case RAIL_GUN -> Material.DIAMOND_HOE;
                 case BLACK_HOLE_GUN -> Material.NETHERITE_SHOVEL;
                 case BOWLER -> Material.WOODEN_SHOVEL;
             };

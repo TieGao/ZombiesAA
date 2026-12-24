@@ -3,14 +3,14 @@ package io.github.zombiesaa.core.content;
 /**
  * Pure rules for the Prison-only Rail Gun family.
  *
- * <p>Published by {@code 02_数值表/武器资料与机制全解.md}: each trigger fires
+ * <p>2026-12-24 NamuWiki B-level per-tier table: each trigger fires
  * <b>10 bullets per shot</b> and the volley penetrates many enemies; damage
- * is 5/6/7/9 per bullet at Base/I/II/III, total ammo 24 and III's magazine is
- * 2. No source gives an official target cap for the penetration; "many" is
- * modelled as the same effectively-unlimited ray walk used by the Elder Gun
- * (it ends at the first blocking wall or when no further target lies on the
- * ray). Non-III magazine sizes, fire cadence, reload times and hit gold are
- * documented {@code [remake]} in the catalog.</p>
+ * is 5/6/7/9 per bullet at Base/I/II/III, reserve 12/18/24/24, magazine
+ * 1/2/2/2, fire 1.0/0.9/0.8/0.6 s, reload 5.0/4.0/3.2/2.0 s and hit gold 5
+ * (crit 10). No source gives an official target cap for the penetration;
+ * "many" is modelled as the same effectively-unlimited ray walk used by the
+ * Elder Gun (it ends at the first blocking wall or when no further target
+ * lies on the ray).</p>
  */
 public final class RailGunRules {
     /** Published: each Rail Gun trigger fires ten bullets. */

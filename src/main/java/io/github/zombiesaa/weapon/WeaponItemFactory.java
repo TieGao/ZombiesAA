@@ -133,14 +133,13 @@ public final class WeaponItemFactory {
             case ELDER_GUN -> Material.SHEARS;
             // Weapon-first phase: CPS/C-grade recorded material for Zombie Soaker.
             case ZOMBIE_SOAKER -> Material.DIAMOND_HOE;
-            // Weapon-first phase: CPS/C-grade recorded material for Blow Dart.
-            case BLOW_DART -> Material.STONE_SHOVEL;
+            // 2026-12-24 material table (C-level, matches A-level gun capture system): Blow Dart = IRON_SHOVEL.
+            case BLOW_DART -> Material.IRON_SHOVEL;
             // Weapon-first phase: no source material for Nail Gun; iron shovel
             // is a documented [remake] damageable stand-in (reload bar needs it).
             case NAIL_GUN -> Material.IRON_SHOVEL;
-            // Weapon-first phase: no source material for Rail Gun; diamond
-            // shovel is a documented [remake] damageable stand-in.
-            case RAIL_GUN -> Material.DIAMOND_SHOVEL;
+            // NamuWiki B: Rail Gun looks the same as Zombie Soaker = DIAMOND_HOE.
+            case RAIL_GUN -> Material.DIAMOND_HOE;
             // Weapon-first phase: no source material for Black Hole Gun;
             // netherite shovel is a documented [remake] damageable stand-in.
             case BLACK_HOLE_GUN -> Material.NETHERITE_SHOVEL;

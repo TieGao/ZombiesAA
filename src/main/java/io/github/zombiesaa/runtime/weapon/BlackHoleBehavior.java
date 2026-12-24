@@ -86,7 +86,9 @@ public final class BlackHoleBehavior implements WeaponBehavior {
             if (anySurvived) {
                 ctx.playHitSound(player, type, false);
             }
-            if (!anyInstaKill) {
+            // NamuWiki B table: no hit gold for the Black Hole Gun (hitGold=0);
+            // do not print a "+0 Gold" line when nothing was awarded.
+            if (totalGold > 0L && !anyInstaKill) {
                 ctx.goldFeedback(player, totalGold, false);
             }
         }

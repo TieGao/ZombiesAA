@@ -1995,8 +1995,6 @@ lucky-chest-pool:
 - weapon:gold_digger
 - weapon:puncher
 - weapon:zapper
-- weapon:rainbow_rifle
-- weapon:double_barrel_shotgun
 rounds-by-difficulty:
   ez:
   - round: 1
