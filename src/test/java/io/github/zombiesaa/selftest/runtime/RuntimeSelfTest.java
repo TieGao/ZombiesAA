@@ -694,6 +694,7 @@ public final class RuntimeSelfTest {
                 case ROCKET_LAUNCHER -> Material.STONE_SHOVEL;
                 case ELDER_GUN -> Material.SHEARS;
                 case ZOMBIE_SOAKER -> Material.DIAMOND_HOE;
+                case BLOW_DART -> Material.STONE_SHOVEL;
             };
             if (WeaponItemFactory.materialFor(type) != want) {
                 explicitMaterials = false;

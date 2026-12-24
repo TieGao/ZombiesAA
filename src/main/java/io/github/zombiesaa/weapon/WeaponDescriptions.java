@@ -59,6 +59,7 @@ public final class WeaponDescriptions {
                 case ROCKET_LAUNCHER -> List.of("发射火箭，命中时爆炸。");
                 case ELDER_GUN -> List.of("发射一道长光束，可穿透多个敌人并使其眩晕。");
                 case ZOMBIE_SOAKER -> List.of("对火焰僵尸造成额外伤害！");
+                case BLOW_DART -> List.of("射出毒镖，使命中的敌人中毒并减速！");
             };
         }
         return switch (type.getFamily()) {
@@ -83,6 +84,7 @@ public final class WeaponDescriptions {
             case ROCKET_LAUNCHER -> List.of("Launches fire rockets that explode in impact.");
             case ELDER_GUN -> List.of("Shoots a long beam that can penetrate multiple enemies, stunning them.");
             case ZOMBIE_SOAKER -> List.of("Deals bonus damage to fire zombies!");
+            case BLOW_DART -> List.of("Shoots poisonous darts, briefly poisoning enemies and slowing any hit enemies!");
         };
     }
 

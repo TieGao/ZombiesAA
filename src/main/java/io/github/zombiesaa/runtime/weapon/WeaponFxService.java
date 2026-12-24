@@ -4,6 +4,7 @@ import io.github.zombiesaa.runtime.RuntimeSupport.PelletTrace;
 import io.github.zombiesaa.runtime.RuntimeSupport.ShotgunTarget;
 import io.github.zombiesaa.runtime.RuntimeSupport.TrackedZombie;
 import io.github.zombiesaa.weapon.DoubleBarrelShotgunFx;
+import io.github.zombiesaa.weapon.BlowDartFx;
 import io.github.zombiesaa.weapon.ElderGunFx;
 import io.github.zombiesaa.weapon.FlamethrowerFx;
 import io.github.zombiesaa.weapon.GoldDiggerFx;
@@ -84,6 +85,8 @@ public final class WeaponFxService implements WeaponFxHost {
         familyFx.put(WeaponFamily.ELDER_GUN, new ElderGunFx());
         // Weapon-first phase: map-only Standard30 Zombie Soaker presentation.
         familyFx.put(WeaponFamily.ZOMBIE_SOAKER, new ZombieSoakerFx());
+        // Weapon-first phase: map-only Standard30 Blow Dart presentation.
+        familyFx.put(WeaponFamily.BLOW_DART, new BlowDartFx());
     }
 
 /** The presentation strategy for a weapon form's family, or null for unknown families. */

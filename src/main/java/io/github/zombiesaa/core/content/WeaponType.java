@@ -314,6 +314,23 @@ public enum WeaponType {
     ZOMBIE_SOAKER_ULTIMATE("zombie_soaker_ultimate", "Ultimate Zombie Soaker",
             WeaponFamily.ZOMBIE_SOAKER, 1, "Ultimate",
             8.0, 1, 5L, 32, 320, 200L, 1000L, false, false, 0.0,
+            ShotBehavior.HITSCAN, 0, 0L, 0.0, false, 0.0),
+    /**
+     * Blow Dart (map-only Standard30 Lucky Chest weapon, Dead End / Bad
+     * Blood). Published Wiki main table: 10 damage, 100 reserve / 10
+     * magazine, 0.5 s fire interval, 3.0 s reload, 20 hit gold. A hit poisons
+     * (1 HP / 0.5 s, [remake] 4 s duration) and slows.
+     */
+    BLOW_DART("blow_dart", "Blow Dart", WeaponFamily.BLOW_DART, 0, "Base",
+            10.0, 1, 20L, 10, 100, 500L, 3000L, false, false, 0.0,
+            ShotBehavior.HITSCAN, 0, 0L, 0.0, false, 0.0),
+    /**
+     * Ultimate Blow Dart: damage/hit gold unchanged (NamuWiki detail row),
+     * reserve 100 -> 150, fire 0.5 s -> 0.3 s, reload 3.0 s -> 1.8 s.
+     */
+    BLOW_DART_ULTIMATE("blow_dart_ultimate", "Ultimate Blow Dart",
+            WeaponFamily.BLOW_DART, 1, "Ultimate",
+            10.0, 1, 20L, 10, 150, 300L, 1800L, false, false, 0.0,
             ShotBehavior.HITSCAN, 0, 0L, 0.0, false, 0.0);
 
     /** Gold cost of one Ultimate Machine upgrade step (1500 G per the AA data). */

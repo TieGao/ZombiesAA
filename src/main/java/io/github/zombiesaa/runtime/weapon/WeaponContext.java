@@ -190,6 +190,13 @@ public interface WeaponContext {
     }
 
     /**
+     * Blow Dart hit rider: periodic poison damage + Slowness on a surviving
+     * target. No-op by default for lightweight behaviour-test contexts.
+     */
+    default void applyBlowDartEffects(final Player attacker, final LivingEntity target, final long now) {
+    }
+
+    /**
      * Frontal cone / point-blank blast query (Shotgun AOE, Flamethrower and
      * Lightning Rod aim-assist). Since 2026-12-20 task-44 each zombie is judged
      * by its whole bounding box (direct crosshair-ray entry or bbox

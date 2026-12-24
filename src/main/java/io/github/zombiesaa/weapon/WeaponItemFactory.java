@@ -133,6 +133,8 @@ public final class WeaponItemFactory {
             case ELDER_GUN -> Material.SHEARS;
             // Weapon-first phase: CPS/C-grade recorded material for Zombie Soaker.
             case ZOMBIE_SOAKER -> Material.DIAMOND_HOE;
+            // Weapon-first phase: CPS/C-grade recorded material for Blow Dart.
+            case BLOW_DART -> Material.STONE_SHOVEL;
         };
     }
 

@@ -12,6 +12,7 @@ import io.github.zombiesaa.core.session.PreGameRules;
 import io.github.zombiesaa.i18n.LocalizedText;
 import io.github.zombiesaa.i18n.TextLang;
 import io.github.zombiesaa.core.content.ComponentType;
+import io.github.zombiesaa.core.content.BlowDartRules;
 import io.github.zombiesaa.core.content.ElderGunRules;
 import io.github.zombiesaa.core.content.PerkType;
 import io.github.zombiesaa.core.content.SkillType;
@@ -65,6 +66,7 @@ import org.bukkit.util.Vector;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -164,6 +166,13 @@ public final class WeaponCombatService implements WeaponContext {
      */
     /** Counts 1-tick task runs; the rainbow armour palette advances every 2 ticks (100 ms). */
     private int rainbowArmorTickCounter;
+
+    /**
+     * Active Blow Dart poison DoTs (UUID -> deadline + next 0.5 s pulse).
+     * Cleared when the tick loop sees no active session; targets that die or
+     * leave {@code host.zombies()} are dropped on the next pulse.
+     */
+    private final Map<UUID, PoisonState> poisonDots = new HashMap<>();
 
     // ---------------------------------------------------------------- bridges
     // Explicit delegations to the FX / skill services and the one live host.
@@ -294,6 +303,7 @@ public final class WeaponCombatService implements WeaponContext {
 
 public void tickWeaponItems() {
         if (host.session() == null || host.cleaningUp()) {
+            poisonDots.clear();
             return;
         }
         // 彩虹皮革盔甲 (DYE_AURORA): one palette frame every 2 ticks (100 ms).
@@ -301,6 +311,7 @@ public void tickWeaponItems() {
             host.tickRainbowArmor();
         }
         final long now = System.currentTimeMillis();
+        tickPoisonDots(now);
         for (final GamePlayer gp : host.session().getPlayers()) {
             if (gp.isDowned()) {
                 continue;
@@ -911,6 +922,92 @@ public void tickWeaponItems() {
         target.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS,
                 ElderGunRules.STUN_DURATION_TICKS, ElderGunRules.STUN_SLOWNESS_AMPLIFIER,
                 false, false, false));
+    }
+
+    /**
+     * Blow Dart hit rider. Every surviving target is slowed; tracked targets
+     * also enter/refresh a poison window that pulses 1 HP every 0.5 s. The DE
+     * Pig Zombie profile (and the base PIG_ZOMBIE slot) is poison-immune but
+     * still receives the separate slow effect (source: "immune to poison").
+     */
+    @Override
+    public void applyBlowDartEffects(final Player attacker, final LivingEntity target, final long now) {
+        if (attacker == null || target == null || !target.isValid()
+                || target.isDead() || target.getHealth() <= 0.0) {
+            return;
+        }
+        target.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS,
+                (int) (BlowDartRules.SLOW_DURATION_MILLIS / 50L),
+                BlowDartRules.SLOW_AMPLIFIER, false, false, true));
+        final TrackedZombie tracked = host.zombies().get(target.getUniqueId());
+        if (tracked == null) {
+            return; // practice dummies have no poison-tick tracking
+        }
+        final String profileId = ZombieTags.profileIdFromTags(target.getScoreboardTags());
+        if (BlowDartRules.isPoisonImmune(tracked.kind(), profileId)) {
+            return;
+        }
+        final long untilAt = now + BlowDartRules.POISON_DURATION_MILLIS;
+        final PoisonState existing = poisonDots.get(target.getUniqueId());
+        if (existing != null && existing.untilAt > now) {
+            existing.untilAt = Math.max(existing.untilAt, untilAt);
+            existing.attackerId = attacker.getUniqueId();
+        } else {
+            poisonDots.put(target.getUniqueId(), new PoisonState(untilAt,
+                    now + BlowDartRules.POISON_TICK_INTERVAL_MILLIS, attacker.getUniqueId()));
+        }
+    }
+
+    /** Drives the 0.5 s Blow Dart poison pulses from the existing 1-tick weapon task. */
+    private void tickPoisonDots(final long now) {
+        if (poisonDots.isEmpty()) {
+            return;
+        }
+        final Iterator<Map.Entry<UUID, PoisonState>> iterator = poisonDots.entrySet().iterator();
+        while (iterator.hasNext()) {
+            final Map.Entry<UUID, PoisonState> entry = iterator.next();
+            final PoisonState state = entry.getValue();
+            if (now >= state.untilAt) {
+                iterator.remove();
+                continue;
+            }
+            if (now < state.nextTickAt) {
+                continue;
+            }
+            final TrackedZombie tracked = host.zombies().get(entry.getKey());
+            final LivingEntity target = tracked == null ? null : tracked.entity();
+            if (target == null || !target.isValid() || target.isDead() || target.getHealth() <= 0.0) {
+                iterator.remove();
+                continue;
+            }
+            final Player attacker = Bukkit.getPlayer(state.attackerId);
+            if (attacker == null || !attacker.isOnline()) {
+                iterator.remove();
+                continue;
+            }
+            host.damageZombieFromSession(target, attacker, BlowDartRules.POISON_TICK_DAMAGE);
+            state.nextTickAt += BlowDartRules.POISON_TICK_INTERVAL_MILLIS;
+            if (state.nextTickAt <= now) {
+                // Never burst-catch-up after a lag spike; resume the cadence.
+                state.nextTickAt = now + BlowDartRules.POISON_TICK_INTERVAL_MILLIS;
+            }
+            if (!target.isValid() || target.isDead() || target.getHealth() <= 0.0) {
+                iterator.remove();
+            }
+        }
+    }
+
+    /** Per-target Blow Dart poison deadline and next pulse time. */
+    private static final class PoisonState {
+        long untilAt;
+        long nextTickAt;
+        UUID attackerId;
+
+        PoisonState(final long untilAt, final long nextTickAt, final UUID attackerId) {
+            this.untilAt = untilAt;
+            this.nextTickAt = nextTickAt;
+            this.attackerId = attackerId;
+        }
     }
 
     /**

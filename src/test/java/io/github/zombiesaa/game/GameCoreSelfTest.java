@@ -136,11 +136,11 @@ public final class GameCoreSelfTest {
         // aaFamilies); the map-only Standard30 Sniper family is appended.
         eq(27, WeaponType.aaEntries().size(), "27 AA weapon forms across 10 AA families");
         eq(10L, io.github.zombiesaa.core.content.WeaponFamily.aaFamilies().size(), "10 AA weapon families");
-        eq(35L, WeaponType.values().length, "27 AA forms + 4 map-only families x 2 forms");
-        eq(14L, io.github.zombiesaa.core.content.WeaponFamily.values().length,
-                "10 AA weapon families + Sniper + Rocket + Elder + Soaker");
-        eq(35, WeaponType.entries().size(), "WeaponType.entries has all 35 forms");
-        eq(14, WeaponType.baseTypes().size(), "WeaponType.baseTypes has the 14 base forms");
+        eq(37L, WeaponType.values().length, "27 AA forms + 5 map-only families x 2 forms");
+        eq(15L, io.github.zombiesaa.core.content.WeaponFamily.values().length,
+                "10 AA weapon families + 5 map-only families");
+        eq(37, WeaponType.entries().size(), "WeaponType.entries has all 37 forms");
+        eq(15, WeaponType.baseTypes().size(), "WeaponType.baseTypes has the 15 base forms");
         eq(WeaponType.KNIFE, WeaponType.values()[0], "KNIFE is the first constant");
         eq(WeaponType.PISTOL, WeaponType.values()[1], "PISTOL is the second constant");
         eq(WeaponType.RIFLE, WeaponType.values()[2], "RIFLE is the third constant");
@@ -217,6 +217,8 @@ public final class GameCoreSelfTest {
                 "byId(elder_gun) resolves the map-only Standard30 weapon");
         check(WeaponType.byId("zombie_soaker") == WeaponType.ZOMBIE_SOAKER,
                 "byId(zombie_soaker) resolves the map-only Standard30 weapon");
+        check(WeaponType.byId("blow_dart") == WeaponType.BLOW_DART,
+                "byId(blow_dart) resolves the map-only Standard30 weapon");
         check(WeaponType.byId(null) == null, "byId(null) is null");
     }
 

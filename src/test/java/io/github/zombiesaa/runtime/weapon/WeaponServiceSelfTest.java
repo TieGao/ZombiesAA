@@ -338,7 +338,7 @@ public final class WeaponServiceSelfTest {
         eq(fxService, fieldType(skillService, "fx"), "WeaponSkillService.fx type is WeaponFxService");
         // WeaponCombatService: host/fx/skillService + the 5 former WeaponCombat instance fields.
         eq(new LinkedHashSet<>(Arrays.asList("host", "fx", "skillService", "behaviors", "doorRefusalAt",
-                        "outOfAmmoMessageAt", "armorShopHintAt", "rainbowArmorTickCounter")),
+                        "outOfAmmoMessageAt", "armorShopHintAt", "rainbowArmorTickCounter", "poisonDots")),
                 instanceFieldNames(combatService),
                 "WeaponCombatService owns host + fx/skill collaborators + the 5 former WeaponCombat fields");
         eq(new LinkedHashSet<>(Arrays.asList("DOOR_REFUSAL_THROTTLE_MILLIS", "OUT_OF_AMMO_FEEDBACK_THROTTLE_MILLIS",
@@ -405,7 +405,7 @@ public final class WeaponServiceSelfTest {
                 publicMethodNames(skillService), "WeaponSkillService public responsibilities");
         eq(new LinkedHashSet<>(Arrays.asList("tickWeaponItems", "tickHeldFire", "syncWeaponItems", "handleItemHeld",
                         "handleInteract", "handleFire", "fireShot", "applyBulletEffects", "autoReloadAfterEmpty",
-                        "applyBurn", "applyStun", "sendHitGold", "handleReload", "handleEntityDamageByEntity",
+                        "applyBurn", "applyStun", "applyBlowDartEffects", "sendHitGold", "handleReload", "handleEntityDamageByEntity",
                         "handlePlayerItemDamage", "handlePlayerItemConsume", "maybeAutoReload",
                         "session", "isCleaningUp", "activeWorld", "zombies", "weaponItems", "beginBurst", "endBurst",
                         "scheduleBurst", "cancelBurstTask", "instaKillActiveFor", "awardHitGold", "goldFeedback",

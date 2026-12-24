@@ -60,6 +60,7 @@ public final class HitscanBehavior implements WeaponBehavior {
                      final Location muzzle, final long now, final int firedRounds) {
         final boolean elder = type.getFamily() == WeaponFamily.ELDER_GUN;
         final boolean soaker = type.getFamily() == WeaponFamily.ZOMBIE_SOAKER;
+        final boolean blowDart = type.getFamily() == WeaponFamily.BLOW_DART;
         final boolean piercing = type.getFamily() == WeaponFamily.SNIPER || elder;
         final List<PelletTrace> traces = elder
                 ? ctx.tracePelletPiercing(eye, aim, ElderGunRules.UNLIMITED_PIERCE_TARGETS)
@@ -120,6 +121,9 @@ public final class HitscanBehavior implements WeaponBehavior {
                     ctx.applyBulletEffects(target, gp, type, now);
                     if (elder) {
                         ctx.applyStun(target, now);
+                    }
+                    if (blowDart) {
+                        ctx.applyBlowDartEffects(player, target, now);
                     }
                 }
                 instaKillHit |= instaKill;

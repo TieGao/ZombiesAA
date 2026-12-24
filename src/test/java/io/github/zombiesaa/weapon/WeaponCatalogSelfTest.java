@@ -111,11 +111,11 @@ public final class WeaponCatalogSelfTest {
         eq(27, WeaponType.aaEntries().size(), "27 AA weapon forms");
         eq(10, WeaponFamily.aaFamilies().size(), "10 AA weapon families");
         eq(10, WeaponType.aaBaseTypes().size(), "one AA base form per AA family");
-        eq(35, WeaponType.values().length, "27 AA forms + 4 map-only families x 2 forms");
-        eq(35, WeaponType.entries().size(), "entries() has all 35 forms");
-        eq(35, WeaponType.entriesById().size(), "entriesById() has all 35 forms");
-        eq(14, WeaponFamily.values().length, "10 AA families + Sniper + Rocket + Elder + Soaker");
-        eq(14, WeaponType.baseTypes().size(), "one base form per family (AA + map-only)");
+        eq(37, WeaponType.values().length, "27 AA forms + 5 map-only families x 2 forms");
+        eq(37, WeaponType.entries().size(), "entries() has all 37 forms");
+        eq(37, WeaponType.entriesById().size(), "entriesById() has all 37 forms");
+        eq(15, WeaponFamily.values().length, "10 AA families + 5 map-only families");
+        eq(15, WeaponType.baseTypes().size(), "one base form per family (AA + map-only)");
         eq(8, ShotBehavior.values().length, "8 shot behaviors");
         eq(1, WeaponFamily.KNIFE.getForms().size(), "Knife family has 1 form");
         eq(2, WeaponFamily.PISTOL.getForms().size(), "Pistol family has 2 forms");
@@ -132,6 +132,7 @@ public final class WeaponCatalogSelfTest {
                 "Rocket Launcher family has 2 forms (base + Ultimate)");
         eq(2, WeaponFamily.ELDER_GUN.getForms().size(), "Elder Gun family has 2 forms (base + Ultimate)");
         eq(2, WeaponFamily.ZOMBIE_SOAKER.getForms().size(), "Zombie Soaker family has 2 forms (base + Ultimate)");
+        eq(2, WeaponFamily.BLOW_DART.getForms().size(), "Blow Dart family has 2 forms (base + Ultimate)");
 
         eq(List.of(WeaponType.values()), WeaponType.entries(), "entries() is in enum order");
         final Set<String> ids = new HashSet<>();
@@ -144,7 +145,7 @@ public final class WeaponCatalogSelfTest {
             check(type.getFamily() != null, type.name() + " has a family");
             check(type.getShotBehavior() != null, type.name() + " has a shot behavior");
         }
-        eq(35, ids.size(), "all 35 ids are unique");
+        eq(37, ids.size(), "all 37 ids are unique");
         eq(idOrder, List.copyOf(WeaponType.entriesById().keySet()), "entriesById keeps enum order");
     }
 
@@ -226,6 +227,8 @@ public final class WeaponCatalogSelfTest {
                 "byId(elder_gun) resolves the map-only weapon");
         check(WeaponType.byId("zombie_soaker") == WeaponType.ZOMBIE_SOAKER,
                 "byId(zombie_soaker) resolves the map-only weapon");
+        check(WeaponType.byId("blow_dart") == WeaponType.BLOW_DART,
+                "byId(blow_dart) resolves the map-only weapon");
         check(WeaponType.byId(null) == null, "byId(null) is null");
     }
 
@@ -428,6 +431,20 @@ public final class WeaponCatalogSelfTest {
                         && !io.github.zombiesaa.core.content.ZombieSoakerRules.isSoaker(WeaponType.ELDER_GUN),
                 "only Zombie Soaker forms use soaker rules");
 
+        // Map-only Blow Dart rows: published Wiki base + NamuWiki ultimate detail.
+        checkForm(WeaponType.BLOW_DART, "blow_dart", "Blow Dart", WeaponFamily.BLOW_DART, 0, "Base",
+                10.0, 1, 20L, 10, 100, 500L, 3000L, false, false, 0.0,
+                ShotBehavior.HITSCAN, 0, 0L, 0.0, false, 0.0);
+        checkForm(WeaponType.BLOW_DART_ULTIMATE, "blow_dart_ultimate", "Ultimate Blow Dart",
+                WeaponFamily.BLOW_DART, 1, "Ultimate",
+                10.0, 1, 20L, 10, 150, 300L, 1800L, false, false, 0.0,
+                ShotBehavior.HITSCAN, 0, 0L, 0.0, false, 0.0);
+        check(!WeaponType.BLOW_DART.isAlienArcadium() && !WeaponType.BLOW_DART_ULTIMATE.isAlienArcadium(),
+                "Blow Dart forms are map-only, not AA catalog entries");
+        check(io.github.zombiesaa.core.content.BlowDartRules.isBlowDart(WeaponType.BLOW_DART)
+                        && !io.github.zombiesaa.core.content.BlowDartRules.isBlowDart(WeaponType.ZOMBIE_SOAKER),
+                "only Blow Dart forms use blow-dart rules");
+
         // Behavior coverage: every ShotBehavior constant is used by at least one form.
         final Set<ShotBehavior> usedBehaviors = new HashSet<>();
         for (final WeaponType type : WeaponType.values()) {
@@ -484,7 +501,7 @@ public final class WeaponCatalogSelfTest {
                         WeaponFamily.FLAMETHROWER, WeaponFamily.GOLD_DIGGER, WeaponFamily.PUNCHER,
                         WeaponFamily.ZAPPER, WeaponFamily.RAINBOW_RIFLE, WeaponFamily.DOUBLE_BARREL_SHOTGUN,
                         WeaponFamily.SNIPER, WeaponFamily.ROCKET_LAUNCHER, WeaponFamily.ELDER_GUN,
-                        WeaponFamily.ZOMBIE_SOAKER),
+                        WeaponFamily.ZOMBIE_SOAKER, WeaponFamily.BLOW_DART),
                 List.of(WeaponFamily.values()), "family enum order");
         eq(10, WeaponFamily.aaFamilies().size(), "ten AA families in the AA catalog view");
 
@@ -510,6 +527,7 @@ public final class WeaponCatalogSelfTest {
         expected.put(WeaponFamily.ELDER_GUN, List.of(WeaponType.ELDER_GUN, WeaponType.ELDER_GUN_ULTIMATE));
         expected.put(WeaponFamily.ZOMBIE_SOAKER,
                 List.of(WeaponType.ZOMBIE_SOAKER, WeaponType.ZOMBIE_SOAKER_ULTIMATE));
+        expected.put(WeaponFamily.BLOW_DART, List.of(WeaponType.BLOW_DART, WeaponType.BLOW_DART_ULTIMATE));
 
         final List<WeaponType> expectedBases = new ArrayList<>();
         for (final WeaponFamily family : WeaponFamily.values()) {
@@ -541,6 +559,8 @@ public final class WeaponCatalogSelfTest {
                 "WeaponFamily.byId(elder_gun) resolves the map-only family");
         check(WeaponFamily.byId("zombie_soaker") == WeaponFamily.ZOMBIE_SOAKER,
                 "WeaponFamily.byId(zombie_soaker) resolves the map-only family");
+        check(WeaponFamily.byId("blow_dart") == WeaponFamily.BLOW_DART,
+                "WeaponFamily.byId(blow_dart) resolves the map-only family");
         check(WeaponFamily.byId(null) == null, "WeaponFamily.byId(null) is null");
 
         check(WeaponType.byId("pistol_ultimate") == WeaponType.PISTOL_ULTIMATE, "byId(pistol_ultimate)");
@@ -598,6 +618,7 @@ public final class WeaponCatalogSelfTest {
         checkChain(WeaponType.ROCKET_LAUNCHER, WeaponType.ROCKET_LAUNCHER_ULTIMATE);
         checkChain(WeaponType.ELDER_GUN, WeaponType.ELDER_GUN_ULTIMATE);
         checkChain(WeaponType.ZOMBIE_SOAKER, WeaponType.ZOMBIE_SOAKER_ULTIMATE);
+        checkChain(WeaponType.BLOW_DART, WeaponType.BLOW_DART_ULTIMATE);
 
         eq(0L, totalUpgradeCost(WeaponFamily.KNIFE), "Knife total upgrade cost");
         eq(1500L, totalUpgradeCost(WeaponFamily.PISTOL), "Pistol total upgrade cost");
@@ -624,9 +645,9 @@ public final class WeaponCatalogSelfTest {
                 maxed++;
             }
         }
-        eq(21L, upgradable, "21 forms have a next upgrade (17 AA + 4 map-only base forms)");
-        eq(13L, maxed, "13 upgraded forms are maxed (9 AA + 4 map-only Ultimates)");
-        eq(21L * 1500L, totalCatalogUpgradeCost(), "catalog-wide upgrade cost 21 x 1500");
+        eq(22L, upgradable, "22 forms have a next upgrade (17 AA + 5 map-only base forms)");
+        eq(14L, maxed, "14 upgraded forms are maxed (9 AA + 5 map-only Ultimates)");
+        eq(22L * 1500L, totalCatalogUpgradeCost(), "catalog-wide upgrade cost 22 x 1500");
     }
 
     private static void checkChain(final WeaponType... chain) {
