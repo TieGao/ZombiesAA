@@ -32,6 +32,7 @@ import io.github.zombiesaa.map.SpawnPos;
 import io.github.zombiesaa.map.WindowDefinition;
 import io.github.zombiesaa.runtime.GameContext;
 import io.github.zombiesaa.runtime.lifecycle.GameLifecycleState;
+import io.github.zombiesaa.runtime.state.LifecycleState;
 import io.github.zombiesaa.weapon.HeldFireCadence;
 import io.github.zombiesaa.weapon.WeaponItemFactory;
 import io.github.zombiesaa.weapon.WeaponFamily;
@@ -544,7 +545,6 @@ public final class RuntimeSupport implements GameContext, GameLifecycleState {
      * {@code ZombieManager.spawnRound}). 0 means no round is in progress.
      * Reset by {@link #resetWaveState()} on game over / session cleanup.
      */
-    protected long roundStartedAtMillis;
 
     /**
      * Wall-clock ms when round 1 of the current game started (set once by
@@ -557,7 +557,6 @@ public final class RuntimeSupport implements GameContext, GameLifecycleState {
      * game over / session cleanup / abort / shutdown so each new game starts
      * from a fresh clock.
      */
-    protected long roundsClockStartedAtMillis;
 
     /**
      * Pure rule set of the active map (R2-04): parsed from {@link #activeMap}
@@ -666,7 +665,12 @@ public final class RuntimeSupport implements GameContext, GameLifecycleState {
 
     @Override
     public boolean cleaningUp() {
-        return cleaningUp;
+        return lifecycleState.isCleaningUp();
+    }
+
+    /** Writes the live lifecycle flag; used by GameManager's legacy setter wrapper. */
+    public void setCleaningUp(final boolean value) {
+        lifecycleState.setCleaningUp(value);
     }
 
     // ------------------------------------------------- HUD forwarding layer (R4-01)
@@ -918,14 +922,17 @@ public final class RuntimeSupport implements GameContext, GameLifecycleState {
     /** Delayed burst tasks, cancelled with the session. */
     protected final Set<BukkitTask> burstTasks = new HashSet<>();
 
-    protected boolean roundTransitionPending;
+    /**
+     * R4-07: the lifecycle counters/flags live in the P3 LifecycleState holder,
+     * owned once here. RuntimeSupport's accessors below delegate to it; there
+     * are no duplicate primitive fields left.
+     */
+    final LifecycleState lifecycleState = new LifecycleState();
 
-    protected int countdownLeft;
 
-    protected boolean cleaningUp;
+
 
     /** Default matches config game.countdown-seconds=30; readTimingConfig overrides per session. */
-    protected int countdownSeconds = 30;
 
     /**
      * Legacy {@code game.round-gap-seconds} value. Since the 2026-12-20
@@ -933,9 +940,7 @@ public final class RuntimeSupport implements GameContext, GameLifecycleState {
      * used to delay the round transition; it is kept only for config
      * compatibility and the GAME_TIMING status line.
      */
-    protected int roundGapSeconds = 3;
 
-    protected int gameOverDelaySeconds = 3;
 
     protected long windowBreakIntervalMillis = 1500L;
 
@@ -1618,8 +1623,8 @@ public final class RuntimeSupport implements GameContext, GameLifecycleState {
         wavesSpawned = 0;
         wavesTotal = 0;
         wavesReleased = new boolean[0];
-        roundStartedAtMillis = 0L;
-        roundsClockStartedAtMillis = 0L;
+        lifecycleState.setRoundStartedAtMillis(0L);
+        lifecycleState.setRoundsClockStartedAtMillis(0L);
     }
 
     // ------------------------------------------------ R4-06/07 lifecycle state port
@@ -1694,72 +1699,72 @@ public final class RuntimeSupport implements GameContext, GameLifecycleState {
 
     @Override
     public int countdownLeft() {
-        return countdownLeft;
+        return lifecycleState.getCountdownLeft();
     }
 
     @Override
     public void setCountdownLeft(final int countdownLeft) {
-        this.countdownLeft = countdownLeft;
+        lifecycleState.setCountdownLeft(countdownLeft);
     }
 
     @Override
     public int countdownSeconds() {
-        return countdownSeconds;
+        return lifecycleState.getCountdownSeconds();
     }
 
     @Override
     public void setCountdownSeconds(final int countdownSeconds) {
-        this.countdownSeconds = countdownSeconds;
+        lifecycleState.setCountdownSeconds(countdownSeconds);
     }
 
     @Override
     public int roundGapSeconds() {
-        return roundGapSeconds;
+        return lifecycleState.getRoundGapSeconds();
     }
 
     @Override
     public void setRoundGapSeconds(final int roundGapSeconds) {
-        this.roundGapSeconds = roundGapSeconds;
+        lifecycleState.setRoundGapSeconds(roundGapSeconds);
     }
 
     @Override
     public int gameOverDelaySeconds() {
-        return gameOverDelaySeconds;
+        return lifecycleState.getGameOverDelaySeconds();
     }
 
     @Override
     public void setGameOverDelaySeconds(final int gameOverDelaySeconds) {
-        this.gameOverDelaySeconds = gameOverDelaySeconds;
+        lifecycleState.setGameOverDelaySeconds(gameOverDelaySeconds);
     }
 
     @Override
     public boolean roundTransitionPending() {
-        return roundTransitionPending;
+        return lifecycleState.isRoundTransitionPending();
     }
 
     @Override
     public void setRoundTransitionPending(final boolean roundTransitionPending) {
-        this.roundTransitionPending = roundTransitionPending;
+        lifecycleState.setRoundTransitionPending(roundTransitionPending);
     }
 
     @Override
     public long roundStartedAtMillis() {
-        return roundStartedAtMillis;
+        return lifecycleState.getRoundStartedAtMillis();
     }
 
     @Override
     public void setRoundStartedAtMillis(final long roundStartedAtMillis) {
-        this.roundStartedAtMillis = roundStartedAtMillis;
+        lifecycleState.setRoundStartedAtMillis(roundStartedAtMillis);
     }
 
     @Override
     public long roundsClockStartedAtMillis() {
-        return roundsClockStartedAtMillis;
+        return lifecycleState.getRoundsClockStartedAtMillis();
     }
 
     @Override
     public void setRoundsClockStartedAtMillis(final long roundsClockStartedAtMillis) {
-        this.roundsClockStartedAtMillis = roundsClockStartedAtMillis;
+        lifecycleState.setRoundsClockStartedAtMillis(roundsClockStartedAtMillis);
     }
 
     @Override

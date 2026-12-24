@@ -297,12 +297,12 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
 
     @Override
     public int countdownLeft() {
-        return support.countdownLeft;
+        return support.countdownLeft();
     }
 
     @Override
     public boolean roundTransitionPending() {
-        return support.roundTransitionPending;
+        return support.roundTransitionPending();
     }
 
     @Override
@@ -1002,7 +1002,7 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
      * damage -> {@link #handleEntityDamage} / vanilla direct-hit handling.
      */
     public void handleEntityDamageByEntity(final EntityDamageByEntityEvent event) {
-        if (support.session != null && !support.cleaningUp && event.getDamager() instanceof final Fireball fireball
+        if (support.session != null && !support.cleaningUp() && event.getDamager() instanceof final Fireball fireball
                 && isGhastFireball(fireball) && isSessionMonster(event.getEntity())) {
             event.setCancelled(true);
             return;
@@ -1013,7 +1013,7 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
         // rewards, a player-caused hit on a live tracked Charged Creeper
         // cancels the ordinary damage and self-detonates immediately (the
         // chain is settled inside detonateChargedCreeper).
-        if (event != null && !event.isCancelled() && support.session != null && !support.cleaningUp
+        if (event != null && !event.isCancelled() && support.session != null && !support.cleaningUp()
                 && support.session.getPhase() == GamePhase.RUNNING
                 && event.getEntity() instanceof LivingEntity living
                 && isPlayerCausedDamage(event)
@@ -1070,7 +1070,7 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
         if (event == null) {
             return;
         }
-        if (support.session != null && !support.cleaningUp && isSessionMonster(event.getEntity())) {
+        if (support.session != null && !support.cleaningUp() && isSessionMonster(event.getEntity())) {
             final Entity target = event.getTarget();
             if (target != null && isSessionMonster(target)) {
                 event.setCancelled(true);
@@ -1082,7 +1082,7 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
 
     /** Called at HIGHEST priority for all damage: intercept lethal damage before death. */
     public void handleEntityDamage(final EntityDamageEvent event) {
-        if (event == null || event.isCancelled() || support.session == null || support.cleaningUp) {
+        if (event == null || event.isCancelled() || support.session == null || support.cleaningUp()) {
             return;
         }
         // Task-36 fallback for any player-caused damage that does not settle
@@ -1168,7 +1168,7 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
      * clear in {@code maintainZombies} would otherwise extinguish it anyway).</p>
      */
     private boolean handleSessionMonsterDamage(final EntityDamageEvent event) {
-        if (event == null || event.isCancelled() || support.session == null || support.cleaningUp) {
+        if (event == null || event.isCancelled() || support.session == null || support.cleaningUp()) {
             return false;
         }
         final Entity victim = event.getEntity();
@@ -1346,7 +1346,7 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
      * (RESISTANCE etc.) are zero for session zombies and left alone.</p>
      */
     public void applySessionArmorRules(final EntityDamageEvent event) {
-        if (event == null || event.isCancelled() || support.session == null || support.cleaningUp) {
+        if (event == null || event.isCancelled() || support.session == null || support.cleaningUp()) {
             return;
         }
         final double base = event.getDamage();
@@ -1453,7 +1453,7 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
     /** Fallback if something bypasses EntityDamageEvent and fires PlayerDeathEvent. */
     public void handlePlayerDeath(final PlayerDeathEvent event) {
         final Player player = event.getEntity();
-        if (support.session == null || support.cleaningUp || support.session.getPlayer(player.getUniqueId()) == null) {
+        if (support.session == null || support.cleaningUp() || support.session.getPlayer(player.getUniqueId()) == null) {
             return;
         }
         event.setCancelled(true);
@@ -1524,7 +1524,7 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
     // ------------------------------------------------------------------ quit
 
     public void handlePlayerQuit(final Player player) {
-        if (support.session == null || support.cleaningUp) {
+        if (support.session == null || support.cleaningUp()) {
             return;
         }
         final UUID id = player.getUniqueId();
@@ -2206,11 +2206,11 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
 
 
     public void setRoundTransitionPending(final boolean pending) {
-        support.roundTransitionPending = pending;
+        support.setRoundTransitionPending(pending);
     }
 
     public int gameOverDelaySeconds() {
-        return support.gameOverDelaySeconds;
+        return support.gameOverDelaySeconds();
     }
 
     public void resetWaveState() {
@@ -2246,11 +2246,11 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
     }
 
     public void setRoundStartedAtMillis(final long value) {
-        support.roundStartedAtMillis = value;
+        support.setRoundStartedAtMillis(value);
     }
 
     public long roundsClockStartedAtMillis() {
-        return support.roundsClockStartedAtMillis;
+        return support.roundsClockStartedAtMillis();
     }
 
     public double powerUpDropChance() {
@@ -2267,11 +2267,11 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
     }
 
     public void setRoundsClockStartedAtMillis(final long value) {
-        support.roundsClockStartedAtMillis = value;
+        support.setRoundsClockStartedAtMillis(value);
     }
 
     public long roundStartedAtMillis() {
-        return support.roundStartedAtMillis;
+        return support.roundStartedAtMillis();
     }
 
     public List<BukkitTask> waveTasks() {
@@ -2524,7 +2524,7 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
     }
 
     public void setCleaningUp(final boolean value) {
-        support.cleaningUp = value;
+        support.setCleaningUp(value);
     }
 
     public void clearSession() {
@@ -2544,7 +2544,7 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
     }
 
     public void resetCountdownLeft() {
-        support.countdownLeft = 0;
+        support.setCountdownLeft(0);
     }
 
     public Map<UUID, PlayerHud> huds() {

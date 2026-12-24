@@ -474,7 +474,7 @@ public final class HudServiceSelfTest {
             eq(port.getReturnType(), impl.getReturnType(), "GameManager." + port.getName() + " return type matches HudHost");
         }
         for (final String call : new String[]{
-                "return support.countdownLeft;", "return support.roundTransitionPending;", "return support.wavesSpawned;", "return support.wavesTotal;",
+                "return support.countdownLeft();", "return support.roundTransitionPending();", "return support.wavesSpawned;", "return support.wavesTotal;",
                 "return support.huds.get(playerId);", "support.huds.put(playerId, hud);",
                 "return support.actionBarUntil.get(playerId);", "support.actionBarUntil.remove(playerId);",
                 "return support.mapService.hasInteractionHint(playerId);"}) {
