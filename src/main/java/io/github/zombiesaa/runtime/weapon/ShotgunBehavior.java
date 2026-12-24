@@ -10,14 +10,12 @@ import io.github.zombiesaa.runtime.RuntimeSupport.ShotgunTarget;
 import io.github.zombiesaa.runtime.RuntimeSupport.TrackedZombie;
 import io.github.zombiesaa.core.session.ShotgunPelletLedger;
 import io.github.zombiesaa.core.session.ShotgunPelletLedger.TargetHit;
-import org.bukkit.FluidCollisionMode;
 import org.bukkit.Location;
 import org.bukkit.Particle;
 import org.bukkit.Sound;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
-import org.bukkit.util.RayTraceResult;
 import org.bukkit.util.Vector;
 
 import java.util.LinkedHashMap;
@@ -96,19 +94,18 @@ public final class ShotgunBehavior implements WeaponBehavior {
         // direction's y component (see the class Javadoc).
         final double coneRadians = Math.toRadians(type.getSpreadDegrees());
         if (usedTargets <= 0) {
-            // No zombie inside the blast: draw the spread as misses for feedback.
+            // No zombie inside the blast: draw the spread as misses through the
+            // same bullet block trace, so barriers/incomplete blocks never
+            // stop the visual ray or play a fake stone-hit sound.
             boolean blockSoundPlayed = false;
             for (int pellet = 0; pellet < pellets; pellet++) {
                 final Vector direction = ctx.coneDirection(aim, coneRadians);
-                final RayTraceResult blockHit = ctx.activeWorld().rayTraceBlocks(eye, direction, SHOTGUN_RANGE,
-                        FluidCollisionMode.NEVER, true);
-                Location endpoint = eye.clone().add(direction.clone().multiply(SHOTGUN_RANGE));
-                if (blockHit != null && blockHit.getHitPosition() != null) {
-                    endpoint = blockHit.getHitPosition().toLocation(ctx.activeWorld());
-                    if (!blockSoundPlayed) {
-                        player.playSound(endpoint, Sound.BLOCK_STONE_HIT, 0.4f, 1.8f);
-                        blockSoundPlayed = true;
-                    }
+                final PelletTrace trace = ctx.tracePellet(
+                        eye, direction, SHOTGUN_RANGE, SHOTGUN_PELLET_HITBOX);
+                final Location endpoint = trace.endpoint();
+                if (!blockSoundPlayed && trace.blockHit() != null) {
+                    player.playSound(endpoint, Sound.BLOCK_STONE_HIT, 0.4f, 1.8f);
+                    blockSoundPlayed = true;
                 }
                 ctx.drawWeaponTracer(type, muzzle, endpoint, 1.5);
             }

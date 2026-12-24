@@ -10,6 +10,11 @@ import io.github.zombiesaa.weapon.WeaponSkills;
 import io.github.zombiesaa.core.content.WeaponType;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import org.bukkit.util.RayTraceResult;
 import org.bukkit.util.Vector;
 
 import java.io.IOException;
@@ -317,11 +322,12 @@ public final class WeaponServiceSelfTest {
         final Class<?> skillService = load(WSK);
         final Class<?> combatService = load(WCB);
 
-        // WeaponFxService: host + familyFx only; static only the moved MAX_PENETRATION_PASSES constant.
+        // WeaponFxService: host + familyFx only; removing the 12-pass cap also
+        // removes the old static counter field.
         eq(new LinkedHashSet<>(Arrays.asList("host", "familyFx")), instanceFieldNames(fxService),
                 "WeaponFxService owns only host + familyFx");
-        eq(new LinkedHashSet<>(Arrays.asList("MAX_PENETRATION_PASSES")), staticFieldNames(fxService),
-                "WeaponFxService static fields are only the moved immutable MAX_PENETRATION_PASSES");
+        eq(Set.of(), staticFieldNames(fxService),
+                "WeaponFxService has no static fields after removing the penetration-pass cap");
         eq(weaponHost, fieldType(fxService, "host"), "WeaponFxService.host type is WeaponHost");
         eq(java.util.Map.class, fieldType(fxService, "familyFx"), "WeaponFxService.familyFx type is Map");
         // WeaponSkillService: host + explicit fx only, no state fields.
@@ -710,13 +716,88 @@ public final class WeaponServiceSelfTest {
                 "WeaponCombatService.zombies() delegates to the live host map");
     }
 
-    public static void main(final String[] args) {
+    public static void main(final String[] args) throws Exception {
         testInheritanceChain();
         testServiceStateOwnership();
         testStaticHelpers();
         testIndependentConstruction();
+        testBulletBlockPassThrough();
         testPracticeDummyTargets();
         System.out.println("WEAPON_SERVICE_SELFTEST_PASS=" + passed);
+    }
+
+    /**
+     * 2026-12-24: barrier + incomplete blocks are unconditionally shoot-through
+     * (no map-door or barrier exemption, no pass-count budget). The private
+     * trace is driven by a proxy World that returns 20 barrier hits before a
+     * real blocking hit, so the old 12-pass cut-off would fail this test.
+     */
+    private static void testBulletBlockPassThrough() throws Exception {
+        final Class<?> fxClass = load(WF);
+        final Method ignoresBullet = declared(fxClass, "ignoresBullet", Material.class);
+        ignoresBullet.setAccessible(true);
+        check(Boolean.TRUE.equals(ignoresBullet.invoke(null, Material.BARRIER)),
+                "BARRIER is bullet pass-through unconditionally");
+        check(Boolean.TRUE.equals(ignoresBullet.invoke(null, Material.OAK_PLANKS)),
+                "wooden planks remain bullet pass-through");
+        check(Boolean.TRUE.equals(ignoresBullet.invoke(null, Material.OAK_SLAB)),
+                "slabs remain bullet pass-through");
+        check(Boolean.FALSE.equals(ignoresBullet.invoke(null, new Object[]{null})),
+                "null material is not treated as pass-through");
+
+        final List<RayTraceResult> hits = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            hits.add(new RayTraceResult(new Vector(0.5, 64.5, 1.0 + i),
+                    fakeBlock(Material.BARRIER), BlockFace.NORTH));
+        }
+        // A null type stands in for a non-pass-through blocker: Material.isOccluding()
+        // needs Paper's live registry, which is unavailable in this pure-JDK test.
+        hits.add(new RayTraceResult(new Vector(0.5, 64.5, 21.0),
+                fakeBlock(null), BlockFace.NORTH));
+        final int[] rayCalls = {0};
+        final World world = (World) java.lang.reflect.Proxy.newProxyInstance(
+                World.class.getClassLoader(), new Class<?>[]{World.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("rayTraceBlocks")) {
+                        final int index = rayCalls[0]++;
+                        return index < hits.size() ? hits.get(index) : null;
+                    }
+                    return null;
+                });
+        final WeaponHost host = (WeaponHost) java.lang.reflect.Proxy.newProxyInstance(
+                WeaponHost.class.getClassLoader(), new Class<?>[]{WeaponHost.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("activeWorld")) {
+                        return world;
+                    }
+                    return null;
+                });
+        final WeaponFxService fx = new WeaponFxService(host);
+        final Method trace = declared(fxClass, "traceOccludingBlock",
+                Location.class, Vector.class, double.class);
+        trace.setAccessible(true);
+        final RayTraceResult result = (RayTraceResult) trace.invoke(fx,
+                new Location(null, 0.5, 64.5, 0.5), new Vector(0.0, 0.0, 1.0), 30.0);
+        check(result == hits.get(20) && result.getHitPosition().getZ() == 21.0,
+                "20 consecutive BARRIER hits are skipped and the real blocker behind them is found");
+        eq(21, rayCalls[0], "trace uses no 12-pass cap: it reaches the 21st block");
+    }
+
+    private static Block fakeBlock(final Material type) {
+        return (Block) java.lang.reflect.Proxy.newProxyInstance(
+                Block.class.getClassLoader(), new Class<?>[]{Block.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("getType")) {
+                        return type;
+                    }
+                    if (method.getName().equals("hashCode")) {
+                        return System.identityHashCode(proxy);
+                    }
+                    if (method.getName().equals("equals")) {
+                        return proxy == args[0];
+                    }
+                    if (method.getName().equals("toString")) {
+                        return "FakeBlock(" + type + ")";
+                    }
+                    return null;
+                });
     }
 
     /**

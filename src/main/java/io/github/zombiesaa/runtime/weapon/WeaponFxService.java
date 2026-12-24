@@ -3,8 +3,6 @@ package io.github.zombiesaa.runtime.weapon;
 import io.github.zombiesaa.runtime.RuntimeSupport.PelletTrace;
 import io.github.zombiesaa.runtime.RuntimeSupport.ShotgunTarget;
 import io.github.zombiesaa.runtime.RuntimeSupport.TrackedZombie;
-import io.github.zombiesaa.map.BlockPos;
-import io.github.zombiesaa.map.DoorDefinition;
 import io.github.zombiesaa.weapon.DoubleBarrelShotgunFx;
 import io.github.zombiesaa.weapon.FlamethrowerFx;
 import io.github.zombiesaa.weapon.GoldDiggerFx;
@@ -38,7 +36,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import io.github.zombiesaa.map.MapRuntime;
 import io.github.zombiesaa.weapon.WeaponFx;
 import io.github.zombiesaa.weapon.WeaponFxHost;
 import static io.github.zombiesaa.runtime.RuntimeSupport.WEAPON_RANGE;
@@ -79,9 +76,6 @@ public final class WeaponFxService implements WeaponFxHost {
         // P7 R7-02: map-only Standard30 Sniper presentation.
         familyFx.put(WeaponFamily.SNIPER, new io.github.zombiesaa.weapon.SniperFx());
     }
-
-    /** Maximum number of penetrable blocks one shot may pass before it stops. */
-    private static final int MAX_PENETRATION_PASSES = 12;
 
 /** The presentation strategy for a weapon form's family, or null for unknown families. */
     public WeaponFx fx(final WeaponType type) {
@@ -354,10 +348,9 @@ public final class WeaponFxService implements WeaponFxHost {
 
     /**
      * Line of sight from the eye to one ranked cone candidate (eye → actual
-     * candidate point). Keeps the pre-task-44 rules unchanged: a budget-exhausted
-     * block trace is "no line of sight" (2026-12-19 audit fix), and a real
-     * blocking hit closer than {@code distance - SHOTGUN_LINE_OF_SIGHT_MARGIN}
-     * hides the target.
+     * candidate point). Only a real blocking hit closer than
+     * {@code distance - SHOTGUN_LINE_OF_SIGHT_MARGIN} hides the target;
+     * barriers and incomplete blocks never stop the shared bullet trace.
      */
     private boolean coneHitVisible(final Location eye, final ShotgunConeRules.ConeHit candidate) {
         final Vector to = new Vector(candidate.x() - eye.getX(),
@@ -367,15 +360,7 @@ public final class WeaponFxService implements WeaponFxHost {
             return true;
         }
         final Vector toUnit = to.clone().multiply(1.0 / distance);
-        final BlockTrace blockTrace = traceOccludingBlock(eye, toUnit, distance);
-        if (blockTrace.budgetExhausted()) {
-            // 2026-12-19 audit fix: the penetration budget ran out before
-            // the target. That is "no line of sight", never "clear path" --
-            // the opaque wall behind the skipped blocks must still hide
-            // the zombie from a Shotgun blast.
-            return false;
-        }
-        final RayTraceResult blockHit = blockTrace.hit();
+        final RayTraceResult blockHit = traceOccludingBlock(eye, toUnit, distance);
         if (blockHit != null && blockHit.getHitPosition() != null) {
             final double blockDistance = blockHit.getHitPosition().distance(eye.toVector());
             if (blockDistance < distance - SHOTGUN_LINE_OF_SIGHT_MARGIN) {
@@ -388,7 +373,8 @@ public final class WeaponFxService implements WeaponFxHost {
     /**
      * Resolves one projectile's block and entity ray. For entities behind a
      * wall the block hit shortens the entity ray, so only the nearest valid
-     * target in front of the first solid block can be hit. Block-only hits
+     * target in front of the first blocking block can be hit. Barriers and
+     * incomplete blocks are never treated as blocking hits. Block-only hits
      * are reported only when the block is farther than 0.3 blocks (same
      * tolerance as the M2 Pistol implementation).
      */
@@ -410,15 +396,11 @@ public final class WeaponFxService implements WeaponFxHost {
     public PelletTrace tracePellet(final Location eye, final Vector direction, final double maxRange,
                                    final double hitbox) {
         double range = maxRange;
-        final BlockTrace blockTrace = traceOccludingBlock(eye, direction, range);
-        final RayTraceResult blockHit = blockTrace.hit();
+        final RayTraceResult blockHit = traceOccludingBlock(eye, direction, range);
         double blockDistance = -1.0;
         if (blockHit != null && blockHit.getHitPosition() != null) {
             blockDistance = blockHit.getHitPosition().distance(eye.toVector());
-            // 2026-12-19 audit fix: a budget-exhausted sentinel (the last block
-            // the shot was allowed to pass) always ends the trace, even in the
-            // theoretical case it sits within the 0.3 block-hit tolerance.
-            if (blockTrace.budgetExhausted() || blockDistance > 0.3) {
+            if (blockDistance > 0.3) {
                 range = Math.min(range, blockDistance);
             }
         }
@@ -480,111 +462,56 @@ public final class WeaponFxService implements WeaponFxHost {
     }
 
     /**
-     * Bullet-blocking rule (2026-12-19 19:38 "枪不应该能被木板半砖阻挡" + newest
-     * feedback "子弹允许穿过不完整方块，如楼梯、台阶等，速通玩家用这个穿墙打怪"):
-     * wooden planks / slabs (window barricades and sill) and every
-     * <b>non-occluding</b> block (stairs, slabs, fences, trapdoors, glass, ...)
-     * keep their collision box for movement but no longer terminate a hitscan
-     * ray. Full opaque cubes still block the shot.
+     * Blocks a bullet passes through unconditionally: {@link Material#BARRIER},
+     * wooden planks / slabs, and every <b>non-occluding</b> block (stairs,
+     * slabs, fences, trapdoors, glass, ...). They keep their collision box for
+     * movement but never terminate a hitscan ray. Other full occluding cubes
+     * still block the shot.
      *
-     * <p>2026-12-19 audit fix: this pass-through rule is only for window /
-     * structure decoration. {@link Material#BARRIER} and every block listed in
-     * a map door's body or trigger are never ignored, whatever their occlusion
-     * flag says -- see {@link #alwaysBlocksBullet(Block)}. That is what keeps
-     * closed doors (barrier + planks + slabs + stairs + stone bricks) solid
-     * against every gun and the Shotgun line-of-sight check while window
-     * planks, sills, stairs and other incomplete blocks stay shoot-through.</p>
+     * <p>2026-12-24 ruling: barrier and incomplete blocks are both
+     * shoot-through without exception. This supersedes the earlier
+     * barrier/map-door immunity: map doors and barriers also pass bullets
+     * when their material is accepted here. Only a material rejected by this
+     * predicate stops a shot.</p>
      */
     private static boolean ignoresBullet(final Material type) {
-        if (type == null || type == Material.BARRIER) {
+        if (type == null) {
             return false;
+        }
+        if (type == Material.BARRIER) {
+            return true;
         }
         final String name = type.name();
         return name.endsWith("_PLANKS") || name.endsWith("_SLAB") || !type.isOccluding();
     }
 
     /**
-     * Blocks that always stop a bullet regardless of their collision shape or
-     * {@code isOccluding()} value (2026-12-19 audit fix): {@link Material#BARRIER}
-     * (invisible map / door seals) and every block that belongs to a map door,
-     * i.e. one of {@link DoorDefinition#blocks()} or its
-     * {@link DoorDefinition#trigger()}. A closed AA door is built from barrier,
-     * mossy/stone bricks, mossy-stone-brick stairs, planks, slabs, gravel and
-     * cobblestone: without this rule the "non-occluding / planks / slabs are
-     * shoot-through" feature let every gun and the Shotgun line-of-sight test
-     * fire straight through the closed door. When a door is bought
-     * {@code MapRuntime.handleDoorClick} replaces exactly those body blocks
-     * with air, so this check can never block a shot through an opened doorway.
+     * First block along {@code direction} that actually stops a bullet.
+     * Barriers, planks, slabs and other non-occluding blocks are skipped and
+     * the trace continues just past them until a real blocking block or
+     * {@code maxRange}. There is no pass-count cap: any thickness of barrier
+     * or incomplete blocks is crossed without changing world collision.
      */
-    private boolean alwaysBlocksBullet(final Block block) {
-        if (block == null) {
-            return false;
-        }
-        if (block.getType() == Material.BARRIER) {
-            return true;
-        }
-        if (host.activeMap() == null) {
-            return false;
-        }
-        final BlockPos pos = new BlockPos(block.getX(), block.getY(), block.getZ());
-        for (final DoorDefinition door : host.activeMap().doors()) {
-            if (door.trigger().equals(pos) || door.blocks().contains(pos)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * Outcome of the block trace: either a real blocking hit, no hit at all
-     * ({@code hit == null, budgetExhausted == false}), or a budget-exhausted
-     * blocking sentinel ({@code budgetExhausted == true}, {@code hit} = the
-     * last penetrable block the shot was allowed to pass).
-     */
-    private record BlockTrace(RayTraceResult hit, boolean budgetExhausted) {
-    }
-
-    /**
-     * First block hit along {@code direction} that actually stops a bullet.
-     * Planks, slabs and other non-occluding decoration blocks are skipped: the
-     * trace continues just past them until a real occluder, {@code maxRange}
-     * or the {@link #MAX_PENETRATION_PASSES}-pass budget is reached. BARRIER
-     * and every door block always stop the shot immediately (see
-     * {@link #alwaysBlocksBullet(Block)}).
-     *
-     * <p><b>Budget exhausted (2026-12-19 audit fix):</b> when all 12 passes
-     * were consumed by penetrable blocks the last skipped block's real hit is
-     * returned with {@code budgetExhausted = true}. Callers must treat it as a
-     * blocking hit and end the trace there. Previously this method returned
-     * {@code null} after the 12th pass, which both callers read as "no block in
-     * the way", so a shot through 12 fences/slabs/panes ignored the opaque wall
-     * behind them and could hit zombies() on the other side.</p>
-     */
-    private BlockTrace traceOccludingBlock(final Location eye, final Vector direction,
-                                           final double maxRange) {
+    private RayTraceResult traceOccludingBlock(final Location eye, final Vector direction,
+                                               final double maxRange) {
         Location from = eye.clone();
         double travelled = 0.0;
-        RayTraceResult lastSkipped = null;
-        for (int pass = 0; pass < MAX_PENETRATION_PASSES; pass++) {
+        while (true) {
             final double remaining = maxRange - travelled;
             if (remaining <= 0.05) {
-                return new BlockTrace(null, false);
+                return null;
             }
             final RayTraceResult hit = host.activeWorld().rayTraceBlocks(from, direction, remaining,
                     FluidCollisionMode.NEVER, true);
             if (hit == null || hit.getHitPosition() == null || hit.getHitBlock() == null) {
-                return new BlockTrace(null, false);
+                return null;
             }
             final Block hitBlock = hit.getHitBlock();
-            if (alwaysBlocksBullet(hitBlock) || !ignoresBullet(hitBlock.getType())) {
-                return new BlockTrace(hit, false);
+            if (!ignoresBullet(hitBlock.getType())) {
+                return hit;
             }
-            lastSkipped = hit;
             from = hit.getHitPosition().toLocation(host.activeWorld()).add(direction.clone().multiply(0.02));
             travelled = from.toVector().distance(eye.toVector());
         }
-        // Out of budget: stop at the last block the shot was allowed through
-        // instead of reporting a clear path.
-        return new BlockTrace(lastSkipped, true);
     }
 }
