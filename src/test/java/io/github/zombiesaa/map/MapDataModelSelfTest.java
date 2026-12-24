@@ -5,7 +5,7 @@ import io.github.zombiesaa.core.map.MapKind;
 import io.github.zombiesaa.core.map.StartArea;
 import io.github.zombiesaa.core.map.ZombieStatOverride;
 import io.github.zombiesaa.game.GameDifficulty;
-import io.github.zombiesaa.i18n.TextNames;
+import io.github.zombiesaa.game.TextNames;
 import io.github.zombiesaa.zombie.ZombieKind;
 
 import java.io.InputStream;

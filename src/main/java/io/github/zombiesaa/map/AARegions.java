@@ -1,6 +1,6 @@
 package io.github.zombiesaa.map;
 
-import io.github.zombiesaa.i18n.TextNames;
+import io.github.zombiesaa.game.TextNames;
 
 import java.util.List;
 

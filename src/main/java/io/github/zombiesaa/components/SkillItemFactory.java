@@ -2,7 +2,7 @@ package io.github.zombiesaa.components;
 
 import io.github.zombiesaa.game.ItemLore;
 import io.github.zombiesaa.i18n.TextLang;
-import io.github.zombiesaa.i18n.TextNames;
+import io.github.zombiesaa.game.TextNames;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;

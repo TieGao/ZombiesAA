@@ -1,13 +1,13 @@
 package io.github.zombiesaa.components;
 
 import io.github.zombiesaa.game.GameIntroText;
+import io.github.zombiesaa.game.HungerLock;
 import io.github.zombiesaa.game.GamePhase;
 import io.github.zombiesaa.game.GamePlayer;
 import io.github.zombiesaa.game.GameSession;
-import io.github.zombiesaa.hud.HudManager;
 import io.github.zombiesaa.i18n.LocalizedText;
 import io.github.zombiesaa.i18n.TextLang;
-import io.github.zombiesaa.i18n.TextNames;
+import io.github.zombiesaa.game.TextNames;
 import io.github.zombiesaa.map.AARegions;
 import io.github.zombiesaa.map.MapDefinition;
 import io.github.zombiesaa.zombie.ZombieKind;
@@ -965,7 +965,10 @@ public final class ReviveService {
         // task-43: every revive path (Shift rescue, Team Machine Full Revive,
         // next-round auto revive) re-pins foodLevel=20 / saturation=20 in case
         // hunger drained while the player was downed or spectating.
-        HudManager.lockHunger(target);
+        if (!HungerLock.isLocked(target.getFoodLevel(), target.getSaturation())) {
+            target.setFoodLevel(HungerLock.FOOD_LEVEL);
+            target.setSaturation(HungerLock.SATURATION);
+        }
         host.applyArmor(target, gp);
         host.game.syncPerkEffects(target, gp);
     }

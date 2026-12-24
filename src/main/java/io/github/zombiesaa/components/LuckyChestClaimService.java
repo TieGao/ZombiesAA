@@ -8,7 +8,7 @@ import io.github.zombiesaa.game.GameplayOptions;
 import io.github.zombiesaa.game.HotbarLayout;
 import io.github.zombiesaa.i18n.LocalizedText;
 import io.github.zombiesaa.i18n.TextLang;
-import io.github.zombiesaa.i18n.TextNames;
+import io.github.zombiesaa.game.TextNames;
 import io.github.zombiesaa.map.BlockPos;
 import io.github.zombiesaa.map.ComponentDefinition;
 import io.github.zombiesaa.map.MapDefinition;

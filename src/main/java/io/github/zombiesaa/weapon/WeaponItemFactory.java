@@ -3,7 +3,7 @@ package io.github.zombiesaa.weapon;
 import io.github.zombiesaa.compat.SoundCompat;
 import io.github.zombiesaa.game.ItemLore;
 import io.github.zombiesaa.i18n.TextLang;
-import io.github.zombiesaa.i18n.TextNames;
+import io.github.zombiesaa.game.TextNames;
 import io.papermc.paper.datacomponent.DataComponentTypes;
 import io.papermc.paper.datacomponent.item.BlocksAttacks;
 import io.papermc.paper.datacomponent.item.Consumable;

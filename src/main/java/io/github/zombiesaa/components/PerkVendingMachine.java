@@ -7,7 +7,7 @@ import io.github.zombiesaa.game.GameSession;
 import io.github.zombiesaa.game.ItemLore;
 import io.github.zombiesaa.i18n.LocalizedText;
 import io.github.zombiesaa.i18n.TextLang;
-import io.github.zombiesaa.i18n.TextNames;
+import io.github.zombiesaa.game.TextNames;
 import io.github.zombiesaa.map.ComponentDefinition;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;

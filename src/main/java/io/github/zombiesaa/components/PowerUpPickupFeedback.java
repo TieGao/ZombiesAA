@@ -1,6 +1,6 @@
 package io.github.zombiesaa.components;
 
-import io.github.zombiesaa.i18n.TextNames;
+import io.github.zombiesaa.game.TextNames;
 
 /**
  * Pure-JDK pickup-feedback table for a power-up (2026-12-21 20:3x user ruling:

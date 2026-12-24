@@ -1,7 +1,7 @@
 package io.github.zombiesaa.game;
 
 import io.github.zombiesaa.i18n.TextLang;
-import io.github.zombiesaa.i18n.TextNames;
+import io.github.zombiesaa.game.TextNames;
 import io.github.zombiesaa.weapon.WeaponFamily;
 import io.github.zombiesaa.weapon.WeaponType;
 import io.github.zombiesaa.zombie.ZombieKind;

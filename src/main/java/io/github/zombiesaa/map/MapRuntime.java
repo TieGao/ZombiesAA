@@ -2,7 +2,7 @@ package io.github.zombiesaa.map;
 
 import io.github.zombiesaa.components.ComponentType;
 import io.github.zombiesaa.i18n.TextLang;
-import io.github.zombiesaa.i18n.TextNames;
+import io.github.zombiesaa.game.TextNames;
 import io.github.zombiesaa.weapon.WeaponItemFactory;
 import io.github.zombiesaa.weapon.WeaponType;
 import net.kyori.adventure.text.Component;

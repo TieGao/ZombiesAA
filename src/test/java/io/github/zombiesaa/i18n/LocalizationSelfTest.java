@@ -4,6 +4,7 @@ import io.github.zombiesaa.components.ArmorTier;
 import io.github.zombiesaa.components.ComponentHologramText;
 import io.github.zombiesaa.components.ComponentType;
 import io.github.zombiesaa.components.PerkType;
+import io.github.zombiesaa.game.TextNames;
 import io.github.zombiesaa.components.PowerUpType;
 import io.github.zombiesaa.components.SkillType;
 import io.github.zombiesaa.components.TeamService;

@@ -1,6 +1,7 @@
-package io.github.zombiesaa.i18n;
+package io.github.zombiesaa.game;
 
 import io.github.zombiesaa.components.ArmorTier;
+import io.github.zombiesaa.i18n.TextLang;
 import io.github.zombiesaa.components.PerkType;
 import io.github.zombiesaa.components.PowerUpType;
 import io.github.zombiesaa.components.SkillType;
@@ -163,6 +164,11 @@ public final class TextNames {
     // ----------------------------------------------------------------- skills
 
     /** Player-visible skill name. */
+    /** Localised Lightning Rod skill name (used by weapon feedback without importing the components enum). */
+    public static String lightningRodSkill(final String lang) {
+        return TextLang.isChinese(lang) ? "电击棒" : "Lightning Rod";
+    }
+
     public static String skill(final SkillType skill, final String lang) {
         if (skill == null) {
             return "";

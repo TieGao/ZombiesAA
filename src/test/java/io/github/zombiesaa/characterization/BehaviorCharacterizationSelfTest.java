@@ -18,7 +18,7 @@ import io.github.zombiesaa.game.GameplayOption;
 import io.github.zombiesaa.hud.SidebarPlayerStatus;
 import io.github.zombiesaa.hud.TabDisplayName;
 import io.github.zombiesaa.i18n.TextLang;
-import io.github.zombiesaa.i18n.TextNames;
+import io.github.zombiesaa.game.TextNames;
 import io.github.zombiesaa.map.BlockPos;
 import io.github.zombiesaa.map.ComponentDefinition;
 import io.github.zombiesaa.map.DoorDefinition;

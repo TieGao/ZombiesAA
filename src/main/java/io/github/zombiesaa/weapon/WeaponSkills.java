@@ -1,9 +1,8 @@
 package io.github.zombiesaa.weapon;
 
 import io.github.zombiesaa.game.GameFeedbackText;
-import io.github.zombiesaa.components.SkillType;
 import io.github.zombiesaa.i18n.TextLang;
-import io.github.zombiesaa.i18n.TextNames;
+import io.github.zombiesaa.game.TextNames;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
@@ -35,7 +34,7 @@ public final class WeaponSkills {
     public static Component lightningRodStrikeMessage(final int hit, final String singleTargetName,
                                                final String lang) {
         if (TextLang.isChinese(lang)) {
-            final String skill = TextNames.skill(SkillType.LIGHTNING_ROD, lang);
+            final String skill = TextNames.lightningRodSkill(lang);
             final Component zhMessage = Component.text("你用", NamedTextColor.GREEN)
                     .append(Component.text(skill, NamedTextColor.AQUA, TextDecoration.BOLD))
                     .append(Component.text("技能击中了", NamedTextColor.GREEN));
