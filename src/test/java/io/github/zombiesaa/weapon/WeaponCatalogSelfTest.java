@@ -111,11 +111,11 @@ public final class WeaponCatalogSelfTest {
         eq(27, WeaponType.aaEntries().size(), "27 AA weapon forms");
         eq(10, WeaponFamily.aaFamilies().size(), "10 AA weapon families");
         eq(10, WeaponType.aaBaseTypes().size(), "one AA base form per AA family");
-        eq(31, WeaponType.values().length, "27 AA forms + Sniper 2 + Rocket Launcher 2");
-        eq(31, WeaponType.entries().size(), "entries() has all 31 forms");
-        eq(31, WeaponType.entriesById().size(), "entriesById() has all 31 forms");
-        eq(12, WeaponFamily.values().length, "10 AA families + Sniper + Rocket Launcher");
-        eq(12, WeaponType.baseTypes().size(), "one base form per family (AA + map-only)");
+        eq(33, WeaponType.values().length, "27 AA forms + 3 map-only families x 2 forms");
+        eq(33, WeaponType.entries().size(), "entries() has all 33 forms");
+        eq(33, WeaponType.entriesById().size(), "entriesById() has all 33 forms");
+        eq(13, WeaponFamily.values().length, "10 AA families + Sniper + Rocket Launcher + Elder Gun");
+        eq(13, WeaponType.baseTypes().size(), "one base form per family (AA + map-only)");
         eq(8, ShotBehavior.values().length, "8 shot behaviors");
         eq(1, WeaponFamily.KNIFE.getForms().size(), "Knife family has 1 form");
         eq(2, WeaponFamily.PISTOL.getForms().size(), "Pistol family has 2 forms");
@@ -130,6 +130,7 @@ public final class WeaponCatalogSelfTest {
         eq(2, WeaponFamily.SNIPER.getForms().size(), "Sniper family has 2 forms (base + Ultimate)");
         eq(2, WeaponFamily.ROCKET_LAUNCHER.getForms().size(),
                 "Rocket Launcher family has 2 forms (base + Ultimate)");
+        eq(2, WeaponFamily.ELDER_GUN.getForms().size(), "Elder Gun family has 2 forms (base + Ultimate)");
 
         eq(List.of(WeaponType.values()), WeaponType.entries(), "entries() is in enum order");
         final Set<String> ids = new HashSet<>();
@@ -142,7 +143,7 @@ public final class WeaponCatalogSelfTest {
             check(type.getFamily() != null, type.name() + " has a family");
             check(type.getShotBehavior() != null, type.name() + " has a shot behavior");
         }
-        eq(31, ids.size(), "all 31 ids are unique");
+        eq(33, ids.size(), "all 33 ids are unique");
         eq(idOrder, List.copyOf(WeaponType.entriesById().keySet()), "entriesById keeps enum order");
     }
 
@@ -220,6 +221,8 @@ public final class WeaponCatalogSelfTest {
                 "byId(sniper) resolves the map-only Standard30 weapon");
         check(WeaponType.byId("rocket_launcher") == WeaponType.ROCKET_LAUNCHER,
                 "byId(rocket_launcher) resolves the map-only weapon");
+        check(WeaponType.byId("elder_gun") == WeaponType.ELDER_GUN,
+                "byId(elder_gun) resolves the map-only weapon");
         check(WeaponType.byId(null) == null, "byId(null) is null");
     }
 
@@ -392,6 +395,20 @@ public final class WeaponCatalogSelfTest {
                         && !io.github.zombiesaa.core.content.RocketLauncherRules.isRocket(WeaponType.SNIPER),
                 "only Rocket Launcher forms use rocket rules");
 
+        // Map-only Elder Gun rows: published Wiki main-table stats.
+        checkForm(WeaponType.ELDER_GUN, "elder_gun", "Elder Gun", WeaponFamily.ELDER_GUN, 0, "Base",
+                15.0, 1, 20L, 4, 60, 900L, 2000L, false, false, 0.0,
+                ShotBehavior.HITSCAN, 0, 0L, 0.0, false, 0.0);
+        checkForm(WeaponType.ELDER_GUN_ULTIMATE, "elder_gun_ultimate", "Ultimate Elder Gun",
+                WeaponFamily.ELDER_GUN, 1, "Ultimate",
+                20.0, 1, 20L, 4, 100, 800L, 2000L, false, false, 0.0,
+                ShotBehavior.HITSCAN, 0, 0L, 0.0, false, 0.0);
+        check(!WeaponType.ELDER_GUN.isAlienArcadium() && !WeaponType.ELDER_GUN_ULTIMATE.isAlienArcadium(),
+                "Elder Gun forms are map-only, not AA catalog entries");
+        check(io.github.zombiesaa.core.content.ElderGunRules.isElderGun(WeaponType.ELDER_GUN)
+                        && !io.github.zombiesaa.core.content.ElderGunRules.isElderGun(WeaponType.ROCKET_LAUNCHER),
+                "only Elder Gun forms use elder-gun rules");
+
         // Behavior coverage: every ShotBehavior constant is used by at least one form.
         final Set<ShotBehavior> usedBehaviors = new HashSet<>();
         for (final WeaponType type : WeaponType.values()) {
@@ -447,7 +464,7 @@ public final class WeaponCatalogSelfTest {
         eq(List.of(WeaponFamily.KNIFE, WeaponFamily.PISTOL, WeaponFamily.RIFLE, WeaponFamily.SHOTGUN,
                         WeaponFamily.FLAMETHROWER, WeaponFamily.GOLD_DIGGER, WeaponFamily.PUNCHER,
                         WeaponFamily.ZAPPER, WeaponFamily.RAINBOW_RIFLE, WeaponFamily.DOUBLE_BARREL_SHOTGUN,
-                        WeaponFamily.SNIPER, WeaponFamily.ROCKET_LAUNCHER),
+                        WeaponFamily.SNIPER, WeaponFamily.ROCKET_LAUNCHER, WeaponFamily.ELDER_GUN),
                 List.of(WeaponFamily.values()), "family enum order");
         eq(10, WeaponFamily.aaFamilies().size(), "ten AA families in the AA catalog view");
 
@@ -470,6 +487,7 @@ public final class WeaponCatalogSelfTest {
         expected.put(WeaponFamily.SNIPER, List.of(WeaponType.SNIPER, WeaponType.SNIPER_ULTIMATE));
         expected.put(WeaponFamily.ROCKET_LAUNCHER,
                 List.of(WeaponType.ROCKET_LAUNCHER, WeaponType.ROCKET_LAUNCHER_ULTIMATE));
+        expected.put(WeaponFamily.ELDER_GUN, List.of(WeaponType.ELDER_GUN, WeaponType.ELDER_GUN_ULTIMATE));
 
         final List<WeaponType> expectedBases = new ArrayList<>();
         for (final WeaponFamily family : WeaponFamily.values()) {
@@ -497,6 +515,8 @@ public final class WeaponCatalogSelfTest {
                 "WeaponFamily.byId(sniper) resolves the map-only family");
         check(WeaponFamily.byId("rocket_launcher") == WeaponFamily.ROCKET_LAUNCHER,
                 "WeaponFamily.byId(rocket_launcher) resolves the map-only family");
+        check(WeaponFamily.byId("elder_gun") == WeaponFamily.ELDER_GUN,
+                "WeaponFamily.byId(elder_gun) resolves the map-only family");
         check(WeaponFamily.byId(null) == null, "WeaponFamily.byId(null) is null");
 
         check(WeaponType.byId("pistol_ultimate") == WeaponType.PISTOL_ULTIMATE, "byId(pistol_ultimate)");
@@ -552,6 +572,7 @@ public final class WeaponCatalogSelfTest {
                 WeaponType.DOUBLE_BARREL_SHOTGUN_II, WeaponType.DOUBLE_BARREL_SHOTGUN_III);
         checkChain(WeaponType.SNIPER, WeaponType.SNIPER_ULTIMATE);
         checkChain(WeaponType.ROCKET_LAUNCHER, WeaponType.ROCKET_LAUNCHER_ULTIMATE);
+        checkChain(WeaponType.ELDER_GUN, WeaponType.ELDER_GUN_ULTIMATE);
 
         eq(0L, totalUpgradeCost(WeaponFamily.KNIFE), "Knife total upgrade cost");
         eq(1500L, totalUpgradeCost(WeaponFamily.PISTOL), "Pistol total upgrade cost");
@@ -578,9 +599,9 @@ public final class WeaponCatalogSelfTest {
                 maxed++;
             }
         }
-        eq(19L, upgradable, "19 forms have a next upgrade (17 AA + Sniper + Rocket Launcher)");
-        eq(11L, maxed, "11 upgraded forms are maxed (9 AA + Ultimate Sniper + Ultimate Rocket Launcher)");
-        eq(19L * 1500L, totalCatalogUpgradeCost(), "catalog-wide upgrade cost 19 x 1500");
+        eq(20L, upgradable, "20 forms have a next upgrade (17 AA + Sniper + Rocket Launcher + Elder Gun)");
+        eq(12L, maxed, "12 upgraded forms are maxed (9 AA + 3 map-only Ultimates)");
+        eq(20L * 1500L, totalCatalogUpgradeCost(), "catalog-wide upgrade cost 20 x 1500");
     }
 
     private static void checkChain(final WeaponType... chain) {

@@ -405,7 +405,7 @@ public final class WeaponServiceSelfTest {
                 publicMethodNames(skillService), "WeaponSkillService public responsibilities");
         eq(new LinkedHashSet<>(Arrays.asList("tickWeaponItems", "tickHeldFire", "syncWeaponItems", "handleItemHeld",
                         "handleInteract", "handleFire", "fireShot", "applyBulletEffects", "autoReloadAfterEmpty",
-                        "applyBurn", "sendHitGold", "handleReload", "handleEntityDamageByEntity",
+                        "applyBurn", "applyStun", "sendHitGold", "handleReload", "handleEntityDamageByEntity",
                         "handlePlayerItemDamage", "handlePlayerItemConsume", "maybeAutoReload",
                         "session", "isCleaningUp", "activeWorld", "zombies", "weaponItems", "beginBurst", "endBurst",
                         "scheduleBurst", "cancelBurstTask", "instaKillActiveFor", "awardHitGold", "goldFeedback",

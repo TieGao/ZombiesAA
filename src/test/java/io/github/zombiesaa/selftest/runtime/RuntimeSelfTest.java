@@ -692,6 +692,7 @@ public final class RuntimeSelfTest {
                 case SNIPER -> Material.CROSSBOW;
                 // Map-only Rocket Launcher uses its A-level stone shovel.
                 case ROCKET_LAUNCHER -> Material.STONE_SHOVEL;
+                case ELDER_GUN -> Material.SHEARS;
             };
             if (WeaponItemFactory.materialFor(type) != want) {
                 explicitMaterials = false;

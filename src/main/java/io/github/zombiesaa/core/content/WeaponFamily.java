@@ -49,7 +49,13 @@ public enum WeaponFamily {
      * family sold by Dead End and Prison. Appended after the AA families so
      * every AA ordinal is unchanged; {@link #isAlienArcadium()} filters it.
      */
-    ROCKET_LAUNCHER("rocket_launcher", "Rocket Launcher");
+    ROCKET_LAUNCHER("rocket_launcher", "Rocket Launcher"),
+    /**
+     * Elder Gun family (base + Ultimate) — <b>map-only</b> Standard30 Lucky
+     * Chest weapon (Dead End / Bad Blood). Appended after the AA families so
+     * AA ordinals stay unchanged.
+     */
+    ELDER_GUN("elder_gun", "Elder Gun");
 
     private final String id;
     private final String displayName;
@@ -102,8 +108,8 @@ public enum WeaponFamily {
     /**
      * Whether this family belongs to the original Alien Arcadium 27-form
      * catalog. Families appended after the ten AA families (currently
-     * {@link #SNIPER} and {@link #ROCKET_LAUNCHER}) return false; every AA
-     * ordinal and behaviour is unchanged.
+     * {@link #SNIPER}, {@link #ROCKET_LAUNCHER} and {@link #ELDER_GUN})
+     * return false; every AA ordinal and behaviour is unchanged.
      */
     public boolean isAlienArcadium() {
         return ordinal() < SNIPER.ordinal();

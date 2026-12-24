@@ -125,9 +125,9 @@ public final class WeaponMechanicsSelfTest {
     }
 
     private static void testWeaponCatalogUpgradeChains() {
-        // 27 AA forms + Sniper 2 + Rocket Launcher 2; 10 AA families + those 2 map-only families.
-        eq(31, WeaponType.values().length, "27 AA weapon forms + 2 Sniper + 2 Rocket Launcher");
-        eq(12, WeaponFamily.values().length, "10 AA weapon families + Sniper + Rocket Launcher");
+        // 27 AA forms + Sniper / Rocket Launcher / Elder Gun (2 forms each).
+        eq(33, WeaponType.values().length, "27 AA weapon forms + 3 map-only families x 2 forms");
+        eq(13, WeaponFamily.values().length, "10 AA weapon families + 3 map-only families");
         eq(27, WeaponType.aaEntries().size(), "27 AA weapon forms in the AA catalog view");
         final Set<String> ids = new HashSet<>();
         for (final WeaponType type : WeaponType.values()) {
@@ -162,6 +162,7 @@ public final class WeaponMechanicsSelfTest {
         expectedForms.put(WeaponFamily.DOUBLE_BARREL_SHOTGUN, 4);
         expectedForms.put(WeaponFamily.SNIPER, 2);
         expectedForms.put(WeaponFamily.ROCKET_LAUNCHER, 2);
+        expectedForms.put(WeaponFamily.ELDER_GUN, 2);
         for (final Map.Entry<WeaponFamily, Integer> entry : expectedForms.entrySet()) {
             eq(entry.getValue().intValue(), WeaponType.formsOf(entry.getKey()).size(),
                     "form count " + entry.getKey().getId());

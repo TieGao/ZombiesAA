@@ -129,6 +129,8 @@ public final class WeaponItemFactory {
             // Weapon-first phase: A-level recorded material for the map-only
             // Rocket Launcher is a stone shovel.
             case ROCKET_LAUNCHER -> Material.STONE_SHOVEL;
+            // Weapon-first phase: A-level recorded material for Elder Gun is shears.
+            case ELDER_GUN -> Material.SHEARS;
         };
     }
 

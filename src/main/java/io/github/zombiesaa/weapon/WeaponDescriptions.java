@@ -57,6 +57,7 @@ public final class WeaponDescriptions {
                         ? List.of("高单发伤害的狙击枪，可击穿一名敌人。")
                         : List.of("高单发伤害的狙击枪。");
                 case ROCKET_LAUNCHER -> List.of("发射火箭，命中时爆炸。");
+                case ELDER_GUN -> List.of("发射一道长光束，可穿透多个敌人并使其眩晕。");
             };
         }
         return switch (type.getFamily()) {
@@ -79,6 +80,7 @@ public final class WeaponDescriptions {
                     ? List.of("A high-damage sniper rifle that can pierce through one enemy.")
                     : List.of("A high-damage sniper rifle.");
             case ROCKET_LAUNCHER -> List.of("Launches fire rockets that explode in impact.");
+            case ELDER_GUN -> List.of("Shoots a long beam that can penetrate multiple enemies, stunning them.");
         };
     }
 

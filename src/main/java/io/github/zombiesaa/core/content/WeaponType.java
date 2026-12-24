@@ -277,7 +277,26 @@ public enum WeaponType {
     ROCKET_LAUNCHER_ULTIMATE("rocket_launcher_ultimate", "Ultimate Rocket Launcher",
             WeaponFamily.ROCKET_LAUNCHER, 1, "Ultimate",
             20.0, 1, 20L, 4, 32, 1500L, 2000L, false, false, 0.0,
-            ShotBehavior.EXPLOSIVE, 0, 0L, 0.0, false, 0.0);
+            ShotBehavior.EXPLOSIVE, 0, 0L, 0.0, false, 0.0),
+    /**
+     * Elder Gun (map-only Standard30 Lucky Chest weapon, Dead End / Bad
+     * Blood). Published Wiki main table: 15 damage, 60 reserve / 4 magazine,
+     * 0.9 s fire interval, 2.0 s reload, 20 hit gold. Fires a long beam with
+     * unlimited penetration and stuns surviving targets; see
+     * {@code ElderGunRules} for the [remake] stun duration.
+     */
+    ELDER_GUN("elder_gun", "Elder Gun", WeaponFamily.ELDER_GUN, 0, "Base",
+            15.0, 1, 20L, 4, 60, 900L, 2000L, false, false, 0.0,
+            ShotBehavior.HITSCAN, 0, 0L, 0.0, false, 0.0),
+    /**
+     * Ultimate Elder Gun: published 20 damage, 100 reserve / 4 magazine,
+     * 0.8 s fire interval, 2.0 s reload, 20 hit gold; same unlimited
+     * penetration / stun as the base form.
+     */
+    ELDER_GUN_ULTIMATE("elder_gun_ultimate", "Ultimate Elder Gun",
+            WeaponFamily.ELDER_GUN, 1, "Ultimate",
+            20.0, 1, 20L, 4, 100, 800L, 2000L, false, false, 0.0,
+            ShotBehavior.HITSCAN, 0, 0L, 0.0, false, 0.0);
 
     /** Gold cost of one Ultimate Machine upgrade step (1500 G per the AA data). */
     public static final long UPGRADE_COST = 1500L;

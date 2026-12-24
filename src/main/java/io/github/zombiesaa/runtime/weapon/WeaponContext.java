@@ -172,6 +172,24 @@ public interface WeaponContext {
     }
 
     /**
+     * Piercing hitscan trace with a caller-supplied target limit (Elder Gun
+     * passes {@link io.github.zombiesaa.core.content.ElderGunRules#UNLIMITED_PIERCE_TARGETS}).
+     * Defaults to the Sniper two-target query for lightweight fake contexts.
+     */
+    default List<PelletTrace> tracePelletPiercing(final Location eye, final Vector direction,
+                                                  final int maxTargets) {
+        return tracePelletPiercing(eye, direction);
+    }
+
+    /**
+     * Elder Gun hit stun. No-op by default for lightweight behaviour-test
+     * contexts; the real runtime applies Slowness unless the target's profile
+     * is stun-immune.
+     */
+    default void applyStun(final LivingEntity target, final long now) {
+    }
+
+    /**
      * Frontal cone / point-blank blast query (Shotgun AOE, Flamethrower and
      * Lightning Rod aim-assist). Since 2026-12-20 task-44 each zombie is judged
      * by its whole bounding box (direct crosshair-ray entry or bbox

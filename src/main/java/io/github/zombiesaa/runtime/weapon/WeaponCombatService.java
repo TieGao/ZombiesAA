@@ -12,6 +12,7 @@ import io.github.zombiesaa.core.session.PreGameRules;
 import io.github.zombiesaa.i18n.LocalizedText;
 import io.github.zombiesaa.i18n.TextLang;
 import io.github.zombiesaa.core.content.ComponentType;
+import io.github.zombiesaa.core.content.ElderGunRules;
 import io.github.zombiesaa.core.content.PerkType;
 import io.github.zombiesaa.core.content.SkillType;
 import io.github.zombiesaa.map.BlockPos;
@@ -33,6 +34,7 @@ import io.github.zombiesaa.core.content.WeaponFamily;
 import io.github.zombiesaa.core.session.WeaponState;
 import io.github.zombiesaa.core.content.WeaponType;
 import io.github.zombiesaa.core.content.ShotBehavior;
+import io.github.zombiesaa.zombie.ZombieTags;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import io.papermc.paper.datacomponent.DataComponentTypes;
@@ -263,10 +265,18 @@ public final class WeaponCombatService implements WeaponContext {
     /** P7 R7-02 Sniper: up to {@code SNIPER_PIERCE_TARGETS} targets along one ray, nearest first. */
     @Override
     public List<PelletTrace> tracePelletPiercing(final Location eye, final Vector direction) {
+        return tracePelletPiercing(eye, direction,
+                io.github.zombiesaa.runtime.RuntimeSupport.SNIPER_PIERCE_TARGETS);
+    }
+
+    /** Elder Gun uses the same ray walk with an effectively unlimited target limit. */
+    @Override
+    public List<PelletTrace> tracePelletPiercing(final Location eye, final Vector direction,
+                                                 final int maxTargets) {
         return fx.tracePelletPiercing(eye, direction,
                 io.github.zombiesaa.runtime.RuntimeSupport.WEAPON_RANGE,
                 io.github.zombiesaa.runtime.RuntimeSupport.WEAPON_HITBOX,
-                io.github.zombiesaa.runtime.RuntimeSupport.SNIPER_PIERCE_TARGETS);
+                maxTargets);
     }
 
     @Override
@@ -880,6 +890,27 @@ public void tickWeaponItems() {
                     (int) (CombatRules.FROZEN_BULLETS_DURATION_MILLIS / 50L), 1,
                     false, false, true));
         }
+    }
+
+    /**
+     * Elder Gun stun: high-level Slowness for {@link ElderGunRules#STUN_DURATION_MILLIS}
+     * (a [remake] value). Ender Zombie (profile {@code de_ender_zombie}) is
+     * immune per the Dead End monster table; other targets still take the
+     * weapon's damage. AI is not toggled, so stationary Blaze/Ghast kinds keep
+     * their existing state.
+     */
+    @Override
+    public void applyStun(final LivingEntity target, final long now) {
+        if (target == null || !target.isValid() || target.isDead() || target.getHealth() <= 0.0) {
+            return;
+        }
+        final String profileId = ZombieTags.profileIdFromTags(target.getScoreboardTags());
+        if (!ElderGunRules.canStunProfile(profileId)) {
+            return;
+        }
+        target.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS,
+                ElderGunRules.STUN_DURATION_TICKS, ElderGunRules.STUN_SLOWNESS_AMPLIFIER,
+                false, false, false));
     }
 
     /**

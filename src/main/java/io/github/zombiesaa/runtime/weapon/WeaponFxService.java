@@ -4,6 +4,7 @@ import io.github.zombiesaa.runtime.RuntimeSupport.PelletTrace;
 import io.github.zombiesaa.runtime.RuntimeSupport.ShotgunTarget;
 import io.github.zombiesaa.runtime.RuntimeSupport.TrackedZombie;
 import io.github.zombiesaa.weapon.DoubleBarrelShotgunFx;
+import io.github.zombiesaa.weapon.ElderGunFx;
 import io.github.zombiesaa.weapon.FlamethrowerFx;
 import io.github.zombiesaa.weapon.GoldDiggerFx;
 import io.github.zombiesaa.weapon.KnifeFx;
@@ -78,6 +79,8 @@ public final class WeaponFxService implements WeaponFxHost {
         familyFx.put(WeaponFamily.SNIPER, new io.github.zombiesaa.weapon.SniperFx());
         // Weapon-first phase: map-only Standard30 Rocket Launcher presentation.
         familyFx.put(WeaponFamily.ROCKET_LAUNCHER, new RocketLauncherFx());
+        // Weapon-first phase: map-only Standard30 Elder Gun presentation.
+        familyFx.put(WeaponFamily.ELDER_GUN, new ElderGunFx());
     }
 
 /** The presentation strategy for a weapon form's family, or null for unknown families. */
@@ -508,11 +511,14 @@ public final class WeaponFxService implements WeaponFxHost {
     }
 
     /**
-     * Piercing hitscan trace (P7 R7-02 Sniper): walks the same hitscan ray and
-     * returns up to {@code maxTargets} live targets nearest-first. The ray
-     * still stops at the first blocking block, so a wall behind the first
-     * target ends the penetration. When no entity is hit the returned list is
-     * the single plain {@link #tracePellet} result (block-only feedback).
+     * Piercing hitscan trace (Sniper two targets; Elder Gun unlimited): walks
+     * the same hitscan ray and returns up to {@code maxTargets} live targets
+     * nearest-first. The ray still stops at the first blocking block, so a
+     * wall behind the first target ends the penetration. When no entity is hit
+     * the returned list is the single plain {@link #tracePellet} result
+     * (block-only feedback). The initial capacity is capped because Elder Gun
+     * passes {@code Integer.MAX_VALUE}; the loop exits as soon as the ray has
+     * no further target.
      */
     public List<PelletTrace> tracePelletPiercing(final Location eye, final Vector direction,
                                                  final double maxRange, final double hitbox,
@@ -525,7 +531,7 @@ public final class WeaponFxService implements WeaponFxHost {
         final boolean blockStops = first.blockHit() != null && first.blockHit().getHitPosition() != null
                 && first.blockDistance() > 0.3;
         final double limitedRange = blockStops ? Math.min(maxRange, first.blockDistance()) : maxRange;
-        final List<PelletTrace> result = new ArrayList<>(limit);
+        final List<PelletTrace> result = new ArrayList<>(Math.min(limit, 16));
         final Set<UUID> alreadyHit = new HashSet<>();
         for (int i = 0; i < limit; i++) {
             final RayTraceResult hit = host.activeWorld().rayTraceEntities(eye, direction, limitedRange,

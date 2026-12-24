@@ -1,5 +1,6 @@
 package io.github.zombiesaa.runtime.weapon;
 import io.github.zombiesaa.weapon.*;
+import io.github.zombiesaa.core.content.ElderGunRules;
 import io.github.zombiesaa.core.content.WeaponFamily;
 import io.github.zombiesaa.core.content.WeaponType;
 
@@ -43,15 +44,23 @@ import static io.github.zombiesaa.runtime.RuntimeSupport.WEAPON_RANGE;
  * accumulator); the block/wall limits still bound the ray, so a wall behind
  * the first target stops the penetration. All AA families keep the original
  * single-target trace unchanged.</p>
+ *
+ * <p>Elder Gun (map-only Standard30 Lucky Chest beam) uses the same piercing
+ * ray walk with an unlimited target limit ({@link ElderGunRules#UNLIMITED_PIERCE_TARGETS}).
+ * Every surviving target it strikes is additionally stunned by
+ * {@link WeaponContext#applyStun(LivingEntity, long)}; all other families
+ * never call that hook.</p>
  */
 public final class HitscanBehavior implements WeaponBehavior {
     @Override
     public void fire(final WeaponContext ctx, final Player player, final GamePlayer gp,
                      final WeaponType type, final Location eye, final Vector aim,
                      final Location muzzle, final long now, final int firedRounds) {
-        final boolean piercing = type.getFamily() == WeaponFamily.SNIPER;
-        final List<PelletTrace> traces = piercing
-                ? ctx.tracePelletPiercing(eye, aim)
+        final boolean elder = type.getFamily() == WeaponFamily.ELDER_GUN;
+        final boolean piercing = type.getFamily() == WeaponFamily.SNIPER || elder;
+        final List<PelletTrace> traces = elder
+                ? ctx.tracePelletPiercing(eye, aim, ElderGunRules.UNLIMITED_PIERCE_TARGETS)
+                : piercing ? ctx.tracePelletPiercing(eye, aim)
                 : List.of(ctx.tracePellet(eye, aim));
         final Map<UUID, HitAccumulator> hits = new LinkedHashMap<>();
         // Zero-spread weapon: the projectile's own direction equals the aim
@@ -97,6 +106,9 @@ public final class HitscanBehavior implements WeaponBehavior {
                 final boolean killed = !target.isValid() || target.isDead() || target.getHealth() <= 0.0;
                 if (!killed) {
                     ctx.applyBulletEffects(target, gp, type, now);
+                    if (elder) {
+                        ctx.applyStun(target, now);
+                    }
                 }
                 instaKillHit |= instaKill;
                 final HitAccumulator acc = new HitAccumulator(targetName);
