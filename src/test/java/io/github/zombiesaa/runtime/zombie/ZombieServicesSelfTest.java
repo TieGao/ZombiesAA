@@ -1018,12 +1018,133 @@ public final class ZombieServicesSelfTest {
                 "ZombieManager implements no host port");
     }
 
+    // ------------------------------------------------- 6. baby zombie clothing regression (2026-12-24)
+
+    /** Collapses all whitespace runs so source contracts can span line breaks. */
+    private static String squash(final String text) {
+        return text.replaceAll("\\s+", " ");
+    }
+
+    /** Source text with // comments removed and whitespace collapsed (code-shape checks). */
+    private static String code(final String text) {
+        return squash(text.replaceAll("(?m)//.*$", " "));
+    }
+
+    /**
+     * Source contract for the 2026-12-24 "baby zombie without clothes"
+     * regression (the head was visible while the body armour was missing).
+     *
+     * <p>Paper 26.2 evidence (server jar bytecode, see verify/ report):
+     * {@code CraftRegionAccessor#addEntity(entity, reason, consumer,
+     * randomizeData)} runs the spawn consumer BEFORE
+     * {@code addEntityToWorld(entity, reason)}; {@code ServerEntity}'s first
+     * {@code ClientboundBundlePacket} (add entity + non-default synched data +
+     * attributes + equipment, built by {@code sendPairingData}) therefore
+     * reflects the state at pairing time. {@code Zombie#setBaby(boolean)} /
+     * {@code CraftZombie#setBaby} only write the synced baby flag and the baby
+     * speed modifier (no equipment handling), and slot writes never broadcast
+     * by themselves: equipment reaches clients only through
+     * {@code LivingEntity.tick() -> detectEquipmentUpdates()} (or the pairing
+     * bundle). Writing {@code setBaby()} / {@code applyEquipment()} AFTER
+     * {@code world.spawn()} returned therefore paired the entity as an adult
+     * with empty hands and deferred the real state to later tick-driven sync
+     * rounds.</p>
+     *
+     * <p>This test pins the production ordering that fixes it: age, sanitizer
+     * and equipment all go through the spawn callback
+     * ({@code VanillaMobVariants.spawnUnrandomized(..., Consumer)}), and
+     * {@code spawnZombieAt} no longer touches age/equipment after the spawn.</p>
+     */
+    private static void testBabySpawnEquipmentOrdering() {
+        final Path root = sourceRoot();
+        final String v = code(readSource(root.resolve("zombie/VanillaMobVariants.java")));
+        final String a = code(readSource(root.resolve("zombie/ZombieAppearance.java")));
+        final String s = code(readSource(root.resolve("runtime/zombie/ZombieSpawnService.java")));
+
+        // 1. The spawn helper accepts the before-add callback and hands it to
+        //    World#spawn with randomizeData=false (the overload Paper runs the
+        //    consumer from before addEntityToWorld).
+        check(v.contains("public static LivingEntity spawnUnrandomized(final World world, final Location location, "
+                        + "final EntityType type, final Consumer<? super LivingEntity> beforeAdd)"),
+                "VanillaMobVariants.spawnUnrandomized accepts a before-add Consumer");
+        check(v.contains("world.spawn(location, spawnClass, CreatureSpawnEvent.SpawnReason.CUSTOM, false, callback)"),
+                "the consumer is passed to World#spawn(randomizeData=false, consumer) - run before addEntityToWorld");
+        check(v.contains("return spawnUnrandomized(world, location, type, null);"),
+                "the 3-arg spawnUnrandomized delegates to the consumer overload (one spawn path)");
+
+        // 2. spawnZombieAt passes the loadout callback to spawnUnrandomized and
+        //    does not apply age / equipment after the entity is tracked.
+        final int at = s.indexOf("public LivingEntity spawnZombieAt(final ZombieKind kind, final Location location, "
+                + "final int slimeSizeOverride, final double healthOverride, final double attackOverride, "
+                + "final boolean growingBlob) {");
+        check(at >= 0, "ZombieSpawnService.spawnZombieAt(growingBlob) source found");
+        final int helper = s.indexOf("private void applySpawnLoadout(", at);
+        check(helper > at, "applySpawnLoadout helper is declared after spawnZombieAt");
+        final String spawnAt = s.substring(at, helper);
+        check(spawnAt.contains("VanillaMobVariants.spawnUnrandomized(host.activeWorld(), location, entityType, "
+                        + "living -> applySpawnLoadout(living, kind, appearance, paperOldOne))"),
+                "spawnZombieAt applies the whole loadout inside the spawn callback (before addEntityToWorld)");
+        check(!spawnAt.contains("applyBody("),
+                "spawnZombieAt no longer calls applyBody() after world.spawn returned");
+        check(!spawnAt.contains("applyEquipment("),
+                "spawnZombieAt no longer calls applyEquipment() after world.spawn returned");
+        check(!spawnAt.contains("equipment.clear()") && !spawnAt.contains("getEquipment()"),
+                "spawnZombieAt no longer clears/rewrites equipment after the entity is tracked");
+        check(!spawnAt.contains("setBaby(") && !spawnAt.contains("setAdult("),
+                "spawnZombieAt no longer flips baby/adult after the entity is tracked");
+        check(!s.contains("appearance.applyBody(") && !s.contains("appearance.applyEquipment("),
+                "the spawn service applies the appearance only through applySpawnState / applySpawnLoadout");
+
+        // 3. The loadout helper still carries the spawn-time hand overrides, so
+        //    moving them into the callback did not drop them.
+        final int spawnMethod = s.indexOf("public void spawnZombie(final ZombieKind kind, final int index)", helper);
+        check(spawnMethod > helper, "spawnZombie follows applySpawnLoadout");
+        final String loadout = s.substring(helper, spawnMethod);
+        check(loadout.contains("appearance.applySpawnState(living)"),
+                "applySpawnLoadout delegates to ZombieAppearance.applySpawnState");
+        check(loadout.indexOf("mainHandForRound(") > 0
+                        && loadout.contains("equipment.setItemInMainHand(new ItemStack(Material.PAPER))")
+                        && loadout.contains("new ItemStack(Material.DIAMOND_AXE)"),
+                "round-dependent weapon / paper Old One / RIP diamond axe overrides stay in the loadout");
+        check(loadout.contains("pig.setAngry(true)"),
+                "Pig Zombie anger stays in the loadout (applied before addEntityToWorld)");
+        check(loadout.contains("muteRainbowArmorEquipSounds(equipment)"),
+                "rainbow armour equip-sound muting stays in the loadout");
+
+        // 4. applySpawnState order: body age -> sanitize -> clear -> equipment
+        //    (chest/legs/boots, head last inside applyEquipment).
+        final int state = a.indexOf("public void applySpawnState(final LivingEntity living) {");
+        check(state >= 0, "ZombieAppearance.applySpawnState exists");
+        final int stateEnd = a.indexOf("public void applyEquipment(final EntityEquipment equipment)", state);
+        check(stateEnd > state, "applySpawnState is declared before applyEquipment");
+        final String applySpawnState = a.substring(state, stateEnd);
+        final int bodyAt = applySpawnState.indexOf("applyBody(living);");
+        final int sanitizeAt = applySpawnState.indexOf("VanillaMobVariants.sanitize(living);");
+        final int clearAt = applySpawnState.indexOf("equipment.clear();");
+        final int equipAt = applySpawnState.indexOf("applyEquipment(equipment);");
+        check(bodyAt >= 0 && sanitizeAt > bodyAt && clearAt > sanitizeAt && equipAt > clearAt,
+                "applySpawnState applies body -> sanitize -> clear -> equipment, in that order");
+
+        // 5. RuntimeSelfTest probes the same production entry point and now
+        //    asserts the BODY armour slots (previously only the head slot).
+        final Path runtimeTest = Path.of("plugin", "src", "test", "java", "io", "github", "zombiesaa",
+                "selftest", "runtime", "RuntimeSelfTest.java");
+        final String rt = squash(readSource(runtimeTest));
+        check(rt.contains("skin.applySpawnState(living);"),
+                "RuntimeSelfTest probes call the production applySpawnState (pre-add spawn callback path)");
+        check(rt.contains("eq.getChestplate(), eq.getLeggings(), eq.getBoots()"),
+                "RuntimeSelfTest kinds.spawn.all now asserts chest/legs/boots, not just the head slot");
+        check(rt.contains(":armor[") && rt.contains("spawnProblems.append(kind.id()).append(\":armor[\")"),
+                "RuntimeSelfTest reports missing body armour per kind");
+    }
+
     public static void main(final String[] args) {
         testChainAndShim();
         testServiceShapesAndInterfaces();
         testStateOwnership();
         testHostWiringAndSource();
         testConstructionGuards();
+        testBabySpawnEquipmentOrdering();
         System.out.println("ZOMBIE_SERVICES_SELFTEST_PASS=" + passed);
     }
 }
