@@ -1,4 +1,5 @@
 package io.github.zombiesaa.runtime.weapon;
+import io.github.zombiesaa.components.M4Runtime;
 
 import io.github.zombiesaa.core.session.GamePlayer;
 import io.github.zombiesaa.map.BlockPos;

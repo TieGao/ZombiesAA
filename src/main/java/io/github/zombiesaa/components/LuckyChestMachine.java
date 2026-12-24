@@ -1,4 +1,6 @@
 package io.github.zombiesaa.components;
+import io.github.zombiesaa.core.content.LuckyReward;
+import io.github.zombiesaa.components.M4Runtime;
 
 import io.github.zombiesaa.core.session.GamePlayer;
 import io.github.zombiesaa.core.session.GameFeedbackText;

@@ -1,6 +1,6 @@
 package io.github.zombiesaa.map;
 
-import io.github.zombiesaa.components.ComponentType;
+import io.github.zombiesaa.core.content.ComponentType;
 
 import java.util.List;
 

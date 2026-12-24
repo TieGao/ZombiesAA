@@ -7,7 +7,6 @@ import io.github.zombiesaa.i18n.LocalizedText;
 import io.github.zombiesaa.i18n.TextLang;
 import io.github.zombiesaa.components.M4Runtime;
 
-import io.github.zombiesaa.components.ComponentType;
 import io.github.zombiesaa.components.SkillItemFactory;
 import io.github.zombiesaa.core.map.MapIntroProfile;
 import io.github.zombiesaa.map.BlockPos;
@@ -103,7 +102,7 @@ import io.github.zombiesaa.core.map.MapRules;
 import io.github.zombiesaa.hud.HotbarPlaceholders;
 import io.github.zombiesaa.hud.HudManager;
 import io.github.zombiesaa.hud.HudManager.PowerUpBarView;
-import io.github.zombiesaa.hud.PlayerHud;
+import io.github.zombiesaa.runtime.hud.PlayerHud;
 import io.github.zombiesaa.hud.SidebarPlayerStatus;
 import static io.github.zombiesaa.hud.HudManager.difficultyLabel;
 import static io.github.zombiesaa.hud.HudManager.introBossBarTitle;

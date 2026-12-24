@@ -38,7 +38,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.regex.Pattern;
-import io.github.zombiesaa.game.*;
+import io.github.zombiesaa.core.session.*;
 
 /**
  * Split from {@code M5RoundSelfTest} during the 2026-12-21 src cleanup;
@@ -130,9 +130,9 @@ public final class ZombieMechanicsSelfTest {
         final String ai = readSource(
                 "src/main/java/io/github/zombiesaa/runtime/zombie/ZombieAiService.java");
         final String gm = readSource(
-                "src/main/java/io/github/zombiesaa/game/GameManager.java");
+                "src/main/java/io/github/zombiesaa/runtime/GameManager.java");
         final String gl = readSource(
-                "src/main/java/io/github/zombiesaa/game/GameListener.java");
+                "src/main/java/io/github/zombiesaa/runtime/GameListener.java");
         check(spawn.contains("if (living instanceof PigZombie pig && kind == ZombieKind.PIG_ZOMBIE) {")
                         && spawn.contains("pig.setAngry(true);"),
                 "pig zombie: spawned angry (setAngry(true))");

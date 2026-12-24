@@ -1,7 +1,7 @@
 package io.github.zombiesaa.weapon;
 
 import io.github.zombiesaa.core.content.SkillType;
-import io.github.zombiesaa.game.RuntimeSupport;
+import io.github.zombiesaa.runtime.RuntimeSupport;
 import io.github.zombiesaa.zombie.InstaKillRules;
 import io.github.zombiesaa.core.content.ZombieKind;
 import io.github.zombiesaa.zombie.ZombieRoundStats;

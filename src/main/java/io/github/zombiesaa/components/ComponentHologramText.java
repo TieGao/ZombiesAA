@@ -1,4 +1,5 @@
 package io.github.zombiesaa.components;
+import io.github.zombiesaa.core.content.ComponentType;
 import io.github.zombiesaa.core.content.WeaponShopRules;
 import io.github.zombiesaa.core.content.PerkType;
 import io.github.zombiesaa.core.content.ArmorTier;

@@ -1,6 +1,6 @@
 package io.github.zombiesaa.runtime.zombie;
 
-import io.github.zombiesaa.game.RuntimeSupport.TrackedZombie;
+import io.github.zombiesaa.runtime.RuntimeSupport.TrackedZombie;
 import io.github.zombiesaa.map.SpawnPointDefinition;
 import io.github.zombiesaa.map.RoundDefinition;
 import io.github.zombiesaa.core.content.ZombieKind;

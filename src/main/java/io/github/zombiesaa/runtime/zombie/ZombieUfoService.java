@@ -1,8 +1,8 @@
 package io.github.zombiesaa.runtime.zombie;
 
-import io.github.zombiesaa.game.GameManager;
+import io.github.zombiesaa.runtime.GameManager;
 import io.github.zombiesaa.core.session.GamePhase;
-import io.github.zombiesaa.game.RuntimeSupport.TrackedZombie;
+import io.github.zombiesaa.runtime.RuntimeSupport.TrackedZombie;
 import io.github.zombiesaa.map.BlockPos;
 import io.github.zombiesaa.zombie.UfoOpeningAnimation;
 import io.github.zombiesaa.core.content.ZombieKind;

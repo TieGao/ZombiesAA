@@ -1,17 +1,16 @@
 package io.github.zombiesaa.runtime.admin;
 import io.github.zombiesaa.core.session.DifficultyRoundRules;
 
-import io.github.zombiesaa.game.*;
+import io.github.zombiesaa.core.session.*;
 import io.github.zombiesaa.core.session.GamePhase;
 import io.github.zombiesaa.core.session.GamePlayer;
 import io.github.zombiesaa.core.session.GameSession;
-import io.github.zombiesaa.game.RuntimeSupport.TrackedZombie;
-import io.github.zombiesaa.game.RuntimeSupport.WindowRuntime;
+import io.github.zombiesaa.runtime.RuntimeSupport.TrackedZombie;
+import io.github.zombiesaa.runtime.RuntimeSupport.WindowRuntime;
 import io.github.zombiesaa.core.session.HotbarLayout;
 import io.github.zombiesaa.core.session.WeaponSlotRules;
 import io.github.zombiesaa.components.M4Runtime;
 
-import io.github.zombiesaa.components.ComponentType;
 import io.github.zombiesaa.core.content.PerkType;
 import io.github.zombiesaa.components.SkillItemFactory;
 import io.github.zombiesaa.core.content.SkillType;

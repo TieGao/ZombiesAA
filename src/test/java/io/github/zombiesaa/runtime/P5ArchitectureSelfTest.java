@@ -107,19 +107,19 @@ public final class P5ArchitectureSelfTest {
         }
         check(classes >= 240, "P5 production source class count is complete (" + classes + ")");
         eq(List.of(), over, "M4: every production class is <= 2000 physical lines");
-        eq(0, count(read(ROOT.resolve("game").resolve("GameManager.java")), "public interface "),
+        eq(0, count(read(ROOT.resolve("runtime").resolve("GameManager.java")), "public interface "),
                 "GameManager no longer carries nested zombie operation ports");
-        eq(0, count(read(ROOT.resolve("game").resolve("GameManager.java")), "public record WaveContext"),
+        eq(0, count(read(ROOT.resolve("runtime").resolve("GameManager.java")), "public record WaveContext"),
                 "GameManager no longer carries WaveContext");
     }
 
     // ------------------------------------------------------------ 2. GameManager facade
 
     private static void testGameManagerFacade() {
-        final Path gmPath = ROOT.resolve("game").resolve("GameManager.java");
+        final Path gmPath = ROOT.resolve("runtime").resolve("GameManager.java");
         final String gm = read(gmPath);
         final String combat = read(ROOT.resolve("runtime").resolve("combat").resolve("PlayerCombatService.java"));
-        final String diagnostics = read(ROOT.resolve("game").resolve("RuntimeDiagnosticsService.java"));
+        final String diagnostics = read(ROOT.resolve("runtime").resolve("RuntimeDiagnosticsService.java"));
         final String ops = read(ROOT.resolve("runtime").resolve("zombie").resolve("ZombieOperations.java"));
 
         check(lines(gmPath) < 2000, "R5-05: GameManager facade is below 2000 lines (" + lines(gmPath) + ")");
@@ -168,7 +168,7 @@ public final class P5ArchitectureSelfTest {
                         && !combat.contains("new RuntimeSupport("),
                 "PlayerCombatService constructs no manager/runtime");
 
-        check(lines(ROOT.resolve("game").resolve("RuntimeDiagnosticsService.java")) < 200,
+        check(lines(ROOT.resolve("runtime").resolve("RuntimeDiagnosticsService.java")) < 200,
                 "RuntimeDiagnosticsService is a small diagnostic helper");
         check(diagnostics.contains("public final class RuntimeDiagnosticsService {")
                         && diagnostics.contains("host.plugin().getLogger()")
@@ -330,7 +330,7 @@ public final class P5ArchitectureSelfTest {
             final int n = lines(ROOT.resolve("runtime").resolve("map").resolve(name + ".java"));
             check(n <= 1000, "R5-02: " + name + " stays at or below 1000 lines (" + n + ")");
         }
-        check(lines(ROOT.resolve("game").resolve("RuntimeSupport.java")) < 2000,
+        check(lines(ROOT.resolve("runtime").resolve("RuntimeSupport.java")) < 2000,
                 "RuntimeSupport remains below 2000 lines");
         check(lines(ROOT.resolve("core").resolve("session").resolve("GameSession.java")) < 2000,
                 "GameSession remains below 2000 lines");

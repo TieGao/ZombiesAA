@@ -3,7 +3,7 @@ package io.github.zombiesaa.characterization;
 import io.github.zombiesaa.components.AmmoRefillRules;
 import io.github.zombiesaa.core.content.ArmorTier;
 import io.github.zombiesaa.components.ComponentHologramText;
-import io.github.zombiesaa.components.ComponentType;
+import io.github.zombiesaa.core.content.ComponentType;
 import io.github.zombiesaa.core.content.PerkType;
 import io.github.zombiesaa.core.content.PowerUpType;
 import io.github.zombiesaa.core.content.SkillType;

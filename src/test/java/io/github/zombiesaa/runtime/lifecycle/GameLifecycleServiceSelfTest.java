@@ -1,7 +1,6 @@
 package io.github.zombiesaa.runtime.lifecycle;
+import io.github.zombiesaa.components.M4Runtime;
 
-import io.github.zombiesaa.game.GameManager;
-import io.github.zombiesaa.game.RuntimeSupport;
 import io.github.zombiesaa.runtime.GameContext;
 
 import java.io.IOException;
@@ -82,8 +81,8 @@ public final class GameLifecycleServiceSelfTest {
     }
 
     private static void testShapeAndComposition() throws Exception {
-        final Class<?> gm = Class.forName("io.github.zombiesaa.game.GameManager");
-        final Class<?> rs = Class.forName("io.github.zombiesaa.game.RuntimeSupport");
+        final Class<?> gm = Class.forName("io.github.zombiesaa.runtime.GameManager");
+        final Class<?> rs = Class.forName("io.github.zombiesaa.runtime.RuntimeSupport");
         final Class<?> lifecycle = Class.forName("io.github.zombiesaa.runtime.lifecycle.GameLifecycleService");
         final Class<?> state = Class.forName("io.github.zombiesaa.runtime.lifecycle.GameLifecycleState");
 
@@ -131,7 +130,7 @@ public final class GameLifecycleServiceSelfTest {
     }
 
     private static void testFacadeDelegates() throws Exception {
-        final Class<?> gm = Class.forName("io.github.zombiesaa.game.GameManager");
+        final Class<?> gm = Class.forName("io.github.zombiesaa.runtime.GameManager");
         final Class<?> lifecycle = Class.forName("io.github.zombiesaa.runtime.lifecycle.GameLifecycleService");
         final Class<?> sender = Class.forName("org.bukkit.command.CommandSender");
         final Class<?> player = Class.forName("org.bukkit.entity.Player");
@@ -169,12 +168,12 @@ public final class GameLifecycleServiceSelfTest {
         }
 
         final Path root = Path.of("plugin", "src", "main", "java", "io", "github", "zombiesaa");
-        final String gmSource = read(root.resolve("game").resolve("GameManager.java"));
+        final String gmSource = read(root.resolve("runtime").resolve("GameManager.java"));
         final String svcSource = read(root.resolve("runtime").resolve("lifecycle").resolve("GameLifecycleService.java"));
         final String joinSource = read(root.resolve("runtime").resolve("lifecycle").resolve("GameJoinService.java"));
         final String roundSource = read(root.resolve("runtime").resolve("lifecycle").resolve("GameRoundService.java"));
         final String sessionSource = read(root.resolve("runtime").resolve("lifecycle").resolve("GameSessionService.java"));
-        check(gmSource.contains("public final class GameManager implements GameContext, AdminDebugHost, HudHost, MapHost, WeaponHost {"),
+        check(gmSource.contains("public final class GameManager implements GameContext, AdminDebugHost, HudHost, MapHost, WeaponHost, M4Host {"),
                 "GameManager declaration is Object-rooted with the existing host ports");
         check(!gmSource.contains("extends RuntimeSupport"), "GameManager no longer extends RuntimeSupport");
         check(gmSource.contains("private final RuntimeSupport support;"), "GameManager composes RuntimeSupport");
@@ -227,8 +226,8 @@ public final class GameLifecycleServiceSelfTest {
         final String roundSource = read(root.resolve("runtime").resolve("lifecycle").resolve("GameRoundService.java"));
         final String sessionSource = read(root.resolve("runtime").resolve("lifecycle").resolve("GameSessionService.java"));
         final String allLifecycleSources = svcSource + "\n" + joinSource + "\n" + roundSource + "\n" + sessionSource;
-        final String gmSource = read(root.resolve("game").resolve("GameManager.java"));
-        final String rsSource = read(root.resolve("game").resolve("RuntimeSupport.java"));
+        final String gmSource = read(root.resolve("runtime").resolve("GameManager.java"));
+        final String rsSource = read(root.resolve("runtime").resolve("RuntimeSupport.java"));
 
         // Lifecycle-only ownership moved out of GameManager; P5 distributes it
         // across the facade and its three focused collaborators (single owner each).
@@ -319,7 +318,7 @@ public final class GameLifecycleServiceSelfTest {
         }
         eq(0, extendsRuntimeSupport, "no production class extends RuntimeSupport");
         eq(0, extendsOldBase, "no production class references the removed GameRuntimeBase superclass");
-        check(!Files.exists(root.resolve("game").resolve("GameRuntimeBase.java")),
+        check(!Files.exists(root.resolve("runtime").resolve("GameRuntimeBase.java")),
                 "GameRuntimeBase.java no longer exists; RuntimeSupport.java is the single composition class");
     }
 

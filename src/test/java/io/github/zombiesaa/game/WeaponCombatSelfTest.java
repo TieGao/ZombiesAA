@@ -1,4 +1,6 @@
 package io.github.zombiesaa.game;
+import io.github.zombiesaa.runtime.weapon.MultiHitscanBehavior;
+import io.github.zombiesaa.runtime.RuntimeSupport;
 import io.github.zombiesaa.core.session.GameSession;
 import io.github.zombiesaa.core.session.GamePlayer;
 import io.github.zombiesaa.core.session.GameFeedbackText;
@@ -8,12 +10,8 @@ import io.github.zombiesaa.core.content.ArmorTier;
 import io.github.zombiesaa.core.content.PowerUpType;
 import io.github.zombiesaa.hud.HudManager;
 import io.github.zombiesaa.weapon.BurstSoundRules;
-import io.github.zombiesaa.weapon.ChainLightningBehavior;
 import io.github.zombiesaa.weapon.HeldFireCadence;
-import io.github.zombiesaa.weapon.ShotgunBehavior;
-import io.github.zombiesaa.weapon.WeaponContext;
 import io.github.zombiesaa.weapon.WeaponItemFactory;
-import io.github.zombiesaa.core.session.WeaponState;
 import io.github.zombiesaa.core.content.WeaponType;
 import io.github.zombiesaa.zombie.DamageReductionRules;
 import io.github.zombiesaa.zombie.InstaKillRules;
@@ -111,19 +109,19 @@ public final class WeaponCombatSelfTest {
         // shouldContinueBurst only hard-stops on session end / cleanup / offline /
         // downed — never on the held item, so a switch keeps delivering the
         // last 1-3 rounds exactly like the original game.
-        check(io.github.zombiesaa.weapon.MultiHitscanBehavior.shouldContinueBurst(
+        check(io.github.zombiesaa.runtime.weapon.MultiHitscanBehavior.shouldContinueBurst(
                         true, false, true, false),
                 "burst continues while session RUNNING, not cleaning, online, not downed");
-        check(io.github.zombiesaa.weapon.MultiHitscanBehavior.shouldContinueBurst(
+        check(io.github.zombiesaa.runtime.weapon.MultiHitscanBehavior.shouldContinueBurst(
                         true, false, true, false),
                 "burst continuation never depends on the held weapon (hotbar switch allowed)");
-        check(!io.github.zombiesaa.weapon.MultiHitscanBehavior.shouldContinueBurst(
+        check(!io.github.zombiesaa.runtime.weapon.MultiHitscanBehavior.shouldContinueBurst(
                         false, false, true, false), "burst stops when the session is no longer RUNNING");
-        check(!io.github.zombiesaa.weapon.MultiHitscanBehavior.shouldContinueBurst(
+        check(!io.github.zombiesaa.runtime.weapon.MultiHitscanBehavior.shouldContinueBurst(
                         true, true, true, false), "burst stops during session cleanup");
-        check(!io.github.zombiesaa.weapon.MultiHitscanBehavior.shouldContinueBurst(
+        check(!io.github.zombiesaa.runtime.weapon.MultiHitscanBehavior.shouldContinueBurst(
                         true, false, false, false), "burst stops when the player is offline");
-        check(!io.github.zombiesaa.weapon.MultiHitscanBehavior.shouldContinueBurst(
+        check(!io.github.zombiesaa.runtime.weapon.MultiHitscanBehavior.shouldContinueBurst(
                         true, false, true, true), "burst stops when the player is downed");
     }
 

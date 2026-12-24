@@ -1,10 +1,9 @@
-package io.github.zombiesaa.game;
+package io.github.zombiesaa.runtime;
 
 import io.github.zombiesaa.compat.CubeMobCompat;
 import io.github.zombiesaa.core.session.GamePlayer;
 import io.github.zombiesaa.core.session.GameSession;
 import io.github.zombiesaa.components.M4Runtime;
-import io.github.zombiesaa.dev.RuntimeSelfTestBridge;
 import io.github.zombiesaa.runtime.admin.AdminDebugHost;
 import io.github.zombiesaa.runtime.admin.AdminDebugService;
 import io.github.zombiesaa.runtime.lifecycle.GameLifecycleService;
@@ -13,8 +12,8 @@ import io.github.zombiesaa.platform.PlayerSnapshot;
 import io.github.zombiesaa.core.session.GameDifficulty;
 
 import io.github.zombiesaa.platform.WorldView;
+import io.github.zombiesaa.platform.M4Host;
 import org.bukkit.plugin.Plugin;
-import io.github.zombiesaa.components.ComponentType;
 import io.github.zombiesaa.components.SkillItemFactory;
 import io.github.zombiesaa.core.map.MapIntroProfile;
 import io.github.zombiesaa.core.map.MapRules;
@@ -32,7 +31,6 @@ import io.github.zombiesaa.map.SpawnPos;
 import io.github.zombiesaa.map.WindowDefinition;
 import io.github.zombiesaa.weapon.HeldFireCadence;
 import io.github.zombiesaa.weapon.WeaponItemFactory;
-import io.github.zombiesaa.core.session.WeaponState;
 import io.github.zombiesaa.core.content.WeaponType;
 import io.github.zombiesaa.core.content.ZombieKind;
 import io.github.zombiesaa.zombie.CubeSplitRules;
@@ -117,17 +115,17 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.logging.Level;
-import io.github.zombiesaa.game.RuntimeSupport;
+import io.github.zombiesaa.runtime.RuntimeSupport;
 import io.github.zombiesaa.hud.HotbarPlaceholders;
-import io.github.zombiesaa.hud.PlayerHud;
+import io.github.zombiesaa.runtime.hud.PlayerHud;
 import io.github.zombiesaa.runtime.hud.HudHost;
 import io.github.zombiesaa.runtime.hud.HudService;
 import io.github.zombiesaa.runtime.GameContext;
-import io.github.zombiesaa.game.RuntimeSupport.ArmorDisplay;
-import io.github.zombiesaa.game.RuntimeSupport.BlockChange;
-import io.github.zombiesaa.game.RuntimeSupport.ComponentLabel;
-import io.github.zombiesaa.game.RuntimeSupport.TrackedZombie;
-import io.github.zombiesaa.game.RuntimeSupport.WindowRuntime;
+import io.github.zombiesaa.runtime.RuntimeSupport.ArmorDisplay;
+import io.github.zombiesaa.runtime.RuntimeSupport.BlockChange;
+import io.github.zombiesaa.runtime.RuntimeSupport.ComponentLabel;
+import io.github.zombiesaa.runtime.RuntimeSupport.TrackedZombie;
+import io.github.zombiesaa.runtime.RuntimeSupport.WindowRuntime;
 import io.github.zombiesaa.runtime.map.MapHost;
 import io.github.zombiesaa.runtime.map.MapService;
 import io.github.zombiesaa.runtime.weapon.WeaponCombatService;
@@ -157,7 +155,7 @@ import static io.github.zombiesaa.hud.HudManager.lockHunger;
  * (start/countdown/rounds/stop/cleanup), the public command API and the
  * Bukkit event entry points.</p>
  */
-public final class GameManager implements GameContext, AdminDebugHost, HudHost, MapHost, WeaponHost {
+public final class GameManager implements GameContext, AdminDebugHost, HudHost, MapHost, WeaponHost, M4Host {
 
     /**
      * R4-07: the former superclass is now a plain composition object. It owns

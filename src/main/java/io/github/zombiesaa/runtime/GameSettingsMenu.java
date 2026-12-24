@@ -1,4 +1,4 @@
-package io.github.zombiesaa.game;
+package io.github.zombiesaa.runtime;
 import io.github.zombiesaa.core.session.MapDifficultyRules;
 import io.github.zombiesaa.core.session.HotbarLayout;
 import io.github.zombiesaa.core.session.GameplayPreset;

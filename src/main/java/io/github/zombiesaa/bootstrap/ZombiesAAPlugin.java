@@ -1,8 +1,9 @@
 package io.github.zombiesaa.bootstrap;
+import io.github.zombiesaa.components.M4Runtime;
 
-import io.github.zombiesaa.game.GameListener;
-import io.github.zombiesaa.game.GameManager;
-import io.github.zombiesaa.game.HealthRegenManager;
+import io.github.zombiesaa.runtime.GameListener;
+import io.github.zombiesaa.runtime.GameManager;
+import io.github.zombiesaa.runtime.HealthRegenManager;
 import io.github.zombiesaa.i18n.LocalizedText;
 import io.github.zombiesaa.i18n.TextLang;
 import io.github.zombiesaa.command.QuickMenu;

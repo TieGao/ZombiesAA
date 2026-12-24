@@ -1,4 +1,5 @@
 package io.github.zombiesaa.game;
+import io.github.zombiesaa.runtime.RuntimeSupport;
 import io.github.zombiesaa.core.content.WeaponFamily;
 import io.github.zombiesaa.core.session.ReviveRules;
 import io.github.zombiesaa.core.session.HungerLock;

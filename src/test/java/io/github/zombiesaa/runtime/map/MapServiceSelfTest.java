@@ -1,7 +1,8 @@
 package io.github.zombiesaa.runtime.map;
+import io.github.zombiesaa.components.M4Runtime;
 import io.github.zombiesaa.core.session.GameSession;
 
-import io.github.zombiesaa.components.ComponentType;
+import io.github.zombiesaa.core.content.ComponentType;
 import io.github.zombiesaa.hud.HudManager;
 import io.github.zombiesaa.map.MapRuntime;
 import net.kyori.adventure.text.Component;
@@ -40,12 +41,12 @@ public final class MapServiceSelfTest {
 
     private static int passed = 0;
 
-    private static final String GM = "io.github.zombiesaa.game.GameManager";
+    private static final String GM = "io.github.zombiesaa.runtime.GameManager";
     private static final String WC = "io.github.zombiesaa.weapon.WeaponCombat";
     private static final String WS = "io.github.zombiesaa.weapon.WeaponSkills";
     private static final String WE = "io.github.zombiesaa.weapon.WeaponEffects";
     private static final String ZM = "io.github.zombiesaa.zombie.ZombieManager";
-    private static final String GRB = "io.github.zombiesaa.game.RuntimeSupport";
+    private static final String GRB = "io.github.zombiesaa.runtime.RuntimeSupport";
     private static final String MR = "io.github.zombiesaa.map.MapRuntime";
     private static final String MS = "io.github.zombiesaa.runtime.map.MapService";
     private static final String MH = "io.github.zombiesaa.runtime.map.MapHost";
@@ -241,7 +242,7 @@ public final class MapServiceSelfTest {
                 {"doorOpenedTitle", "java.lang.String", "java.lang.String", "java.lang.String"},
                 {"doorOpenedMessage", "java.lang.String", "java.lang.String"},
                 {"doorOpenedMessage", "java.lang.String", "java.lang.String", "java.lang.String"},
-                {"componentDisplayIcon", "io.github.zombiesaa.components.ComponentType", "java.lang.String"}}) {
+                {"componentDisplayIcon", "io.github.zombiesaa.core.content.ComponentType", "java.lang.String"}}) {
             final Class<?>[] params = new Class<?>[entry.length - 1];
             for (int i = 1; i < entry.length; i++) {
                 params[i - 1] = typeFor(entry[i]);
@@ -464,9 +465,9 @@ public final class MapServiceSelfTest {
 
         // --- source files, line counts and thin-facade assertions
         final Path root = sourceRoot();
-        final String baseSource = readSource(root.resolve("game").resolve("RuntimeSupport.java"));
+        final String baseSource = readSource(root.resolve("runtime").resolve("RuntimeSupport.java"));
         final String hostSource = readSource(root.resolve("runtime").resolve("map").resolve("MapHost.java"));
-        final String gmSource = readSource(root.resolve("game").resolve("GameManager.java"));
+        final String gmSource = readSource(root.resolve("runtime").resolve("GameManager.java"));
         final String zmSource = readSource(root.resolve("zombie").resolve("ZombieManager.java"));
         final String mrSource = readSource(root.resolve("map").resolve("MapRuntime.java"));
         final String facadeSource = readSource(root.resolve("runtime").resolve("map").resolve("MapService.java"));
@@ -614,7 +615,7 @@ public final class MapServiceSelfTest {
                 {"restoreDoorBlocks", "void", "P"},
                 {"cleanupArenaDecor", "void", "P"}
         };
-        final Class<?> windowRuntime = load("io.github.zombiesaa.game.RuntimeSupport$WindowRuntime");
+        final Class<?> windowRuntime = load("io.github.zombiesaa.runtime.RuntimeSupport$WindowRuntime");
         final Class<?> location = load("org.bukkit.Location");
         for (final String[] entry : forwarders) {
             final Class<?>[] params = new Class<?>[entry.length - 3];
@@ -670,7 +671,7 @@ public final class MapServiceSelfTest {
         check(superAt >= 0 && hudAt > superAt, "hudService is initialized after the RuntimeSupport composition object");
         check(mapAt > hudAt, "mapService is initialized after hudService");
         check(debugAt > mapAt && lifecycleAt > debugAt, "mapService is live before the debug and lifecycle services");
-        check(gmSource.contains("public final class GameManager implements GameContext, AdminDebugHost, HudHost, MapHost, WeaponHost {"),
+        check(gmSource.contains("public final class GameManager implements GameContext, AdminDebugHost, HudHost, MapHost, WeaponHost, M4Host {"),
                 "GameManager declaration: implements GameContext, AdminDebugHost, HudHost, MapHost, WeaponHost; extends Object");
         check(gmSource.contains("private final RuntimeSupport support;"),
                 "GameManager composes the single RuntimeSupport instance");

@@ -1,4 +1,7 @@
 package io.github.zombiesaa.runtime.lifecycle;
+import io.github.zombiesaa.runtime.PracticeDummyManager;
+import io.github.zombiesaa.runtime.GameSettingsMenu;
+import io.github.zombiesaa.runtime.GameManager;
 import io.github.zombiesaa.core.session.GameIntroText;
 import io.github.zombiesaa.core.session.DifficultyRoundRules;
 
@@ -9,7 +12,6 @@ import io.github.zombiesaa.components.M4Runtime;
 import io.github.zombiesaa.runtime.admin.AdminDebugHost;
 import io.github.zombiesaa.runtime.admin.AdminDebugService;
 import org.bukkit.plugin.Plugin;
-import io.github.zombiesaa.components.ComponentType;
 import io.github.zombiesaa.components.SkillItemFactory;
 import io.github.zombiesaa.core.map.MapIntroProfile;
 import io.github.zombiesaa.core.map.MapRules;
@@ -110,17 +112,16 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.logging.Level;
-import io.github.zombiesaa.game.RuntimeSupport;
+import io.github.zombiesaa.runtime.RuntimeSupport;
 import io.github.zombiesaa.hud.HotbarPlaceholders;
-import io.github.zombiesaa.hud.PlayerHud;
 import io.github.zombiesaa.runtime.hud.HudHost;
 import io.github.zombiesaa.runtime.hud.HudService;
 import io.github.zombiesaa.runtime.GameContext;
-import io.github.zombiesaa.game.RuntimeSupport.ArmorDisplay;
-import io.github.zombiesaa.game.RuntimeSupport.BlockChange;
-import io.github.zombiesaa.game.RuntimeSupport.ComponentLabel;
-import io.github.zombiesaa.game.RuntimeSupport.TrackedZombie;
-import io.github.zombiesaa.game.RuntimeSupport.WindowRuntime;
+import io.github.zombiesaa.runtime.RuntimeSupport.ArmorDisplay;
+import io.github.zombiesaa.runtime.RuntimeSupport.BlockChange;
+import io.github.zombiesaa.runtime.RuntimeSupport.ComponentLabel;
+import io.github.zombiesaa.runtime.RuntimeSupport.TrackedZombie;
+import io.github.zombiesaa.runtime.RuntimeSupport.WindowRuntime;
 import io.github.zombiesaa.runtime.map.MapHost;
 import io.github.zombiesaa.runtime.map.MapService;
 import io.github.zombiesaa.runtime.weapon.WeaponCombatService;
@@ -139,13 +140,12 @@ import io.github.zombiesaa.runtime.zombie.ZombieSpawnService;
 import io.github.zombiesaa.runtime.zombie.ZombieUfoService;
 import io.github.zombiesaa.zombie.ZombieManager;
 import static io.github.zombiesaa.hud.HudManager.lockHunger;
-import io.github.zombiesaa.game.*;
-import io.github.zombiesaa.hud.PlayerHud;
+import io.github.zombiesaa.core.session.*;
 import io.github.zombiesaa.runtime.lifecycle.GameLifecycleState;
-import static io.github.zombiesaa.game.GameManager.reply;
-import static io.github.zombiesaa.game.GameManager.replyf;
-import static io.github.zombiesaa.game.RuntimeSupport.cancelTask;
-import static io.github.zombiesaa.game.RuntimeSupport.clampInt;
+import static io.github.zombiesaa.runtime.GameManager.reply;
+import static io.github.zombiesaa.runtime.GameManager.replyf;
+import static io.github.zombiesaa.runtime.RuntimeSupport.cancelTask;
+import static io.github.zombiesaa.runtime.RuntimeSupport.clampInt;
 
 /**
  * P5 (R5-04): countdown/intro, round-one transition, forcestart, skipround and

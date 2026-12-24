@@ -1,4 +1,8 @@
 package io.github.zombiesaa.runtime.lifecycle;
+import io.github.zombiesaa.runtime.PracticeDummyManager;
+import io.github.zombiesaa.runtime.LoadoutProtectionListener;
+import io.github.zombiesaa.runtime.GameSettingsMenu;
+import io.github.zombiesaa.runtime.GameManager;
 import io.github.zombiesaa.core.session.GameplayPreset;
 import io.github.zombiesaa.core.session.GameplayOption;
 
@@ -9,7 +13,7 @@ import io.github.zombiesaa.runtime.admin.AdminDebugHost;
 import io.github.zombiesaa.runtime.admin.AdminDebugService;
 import io.github.zombiesaa.core.session.GameDifficulty;
 import org.bukkit.plugin.Plugin;
-import io.github.zombiesaa.components.ComponentType;
+import io.github.zombiesaa.core.content.ComponentType;
 import io.github.zombiesaa.core.content.PowerUpType;
 import io.github.zombiesaa.components.SkillItemFactory;
 import io.github.zombiesaa.core.content.SkillType;
@@ -112,17 +116,15 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.logging.Level;
-import io.github.zombiesaa.game.RuntimeSupport;
 import io.github.zombiesaa.hud.HotbarPlaceholders;
-import io.github.zombiesaa.hud.PlayerHud;
 import io.github.zombiesaa.runtime.hud.HudHost;
 import io.github.zombiesaa.runtime.hud.HudService;
 import io.github.zombiesaa.runtime.GameContext;
-import io.github.zombiesaa.game.RuntimeSupport.ArmorDisplay;
-import io.github.zombiesaa.game.RuntimeSupport.BlockChange;
-import io.github.zombiesaa.game.RuntimeSupport.ComponentLabel;
-import io.github.zombiesaa.game.RuntimeSupport.TrackedZombie;
-import io.github.zombiesaa.game.RuntimeSupport.WindowRuntime;
+import io.github.zombiesaa.runtime.RuntimeSupport.ArmorDisplay;
+import io.github.zombiesaa.runtime.RuntimeSupport.BlockChange;
+import io.github.zombiesaa.runtime.RuntimeSupport.ComponentLabel;
+import io.github.zombiesaa.runtime.RuntimeSupport.TrackedZombie;
+import io.github.zombiesaa.runtime.RuntimeSupport.WindowRuntime;
 import io.github.zombiesaa.runtime.map.MapHost;
 import io.github.zombiesaa.runtime.map.MapService;
 import io.github.zombiesaa.runtime.weapon.WeaponCombatService;
@@ -141,13 +143,12 @@ import io.github.zombiesaa.runtime.zombie.ZombieSpawnService;
 import io.github.zombiesaa.runtime.zombie.ZombieUfoService;
 import io.github.zombiesaa.zombie.ZombieManager;
 import static io.github.zombiesaa.hud.HudManager.lockHunger;
-import io.github.zombiesaa.game.*;
-import io.github.zombiesaa.hud.PlayerHud;
+import io.github.zombiesaa.core.session.*;
 import io.github.zombiesaa.runtime.lifecycle.GameLifecycleState;
-import static io.github.zombiesaa.game.GameManager.reply;
-import static io.github.zombiesaa.game.GameManager.replyf;
-import static io.github.zombiesaa.game.RuntimeSupport.cancelTask;
-import static io.github.zombiesaa.game.RuntimeSupport.clampInt;
+import static io.github.zombiesaa.runtime.GameManager.reply;
+import static io.github.zombiesaa.runtime.GameManager.replyf;
+import static io.github.zombiesaa.runtime.RuntimeSupport.cancelTask;
+import static io.github.zombiesaa.runtime.RuntimeSupport.clampInt;
 
 /**
  * R4-06 session lifecycle facade (slimmed in P5/R5-04): the single public
@@ -307,7 +308,7 @@ public final class GameLifecycleService {
         for (final ComponentDefinition component : state.activeMap().components()) {
             lines.add("GAME_COMPONENT " + component.id() + " type=" + component.type().getId()
                     + " trigger=" + component.trigger()
-                    + (component.type() == io.github.zombiesaa.components.ComponentType.LUCKY_CHEST
+                    + (component.type() == io.github.zombiesaa.core.content.ComponentType.LUCKY_CHEST
                     ? " uses=" + state.session().getLuckyChestUses(component.id()) + "/" + component.uses()
                     + " cost=" + state.session().getLuckyChestCost(component.cost(), System.currentTimeMillis())
                     : ""));

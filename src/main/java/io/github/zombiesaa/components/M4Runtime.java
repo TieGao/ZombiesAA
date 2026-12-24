@@ -1,11 +1,12 @@
 package io.github.zombiesaa.components;
+import io.github.zombiesaa.core.content.ComponentType;
 import io.github.zombiesaa.core.content.TeamService;
 import io.github.zombiesaa.core.content.PowerUpType;
 import io.github.zombiesaa.core.content.PerkType;
 import io.github.zombiesaa.core.content.ArmorTier;
 
 import org.bukkit.plugin.Plugin;
-import io.github.zombiesaa.game.GameManager;
+import io.github.zombiesaa.platform.M4Host;
 import io.github.zombiesaa.core.session.GamePhase;
 import io.github.zombiesaa.core.session.GamePlayer;
 import io.github.zombiesaa.core.session.GameSession;
@@ -59,7 +60,7 @@ import java.util.UUID;
  * locations.</p>
  */
 public final class M4Runtime implements Listener {
-    final GameManager game;
+    final M4Host game;
     final Plugin plugin;
     final WeaponItemFactory weaponItems;
     final SkillItemFactory skillItems;
@@ -83,7 +84,7 @@ public final class M4Runtime implements Listener {
     private static final long FLOATING_SHOP_THROTTLE_MILLIS = 200L;
     private final Map<UUID, Long> lastFloatingShopAt = new HashMap<>();
 
-    public M4Runtime(final GameManager game, final Plugin plugin,
+    public M4Runtime(final M4Host game, final Plugin plugin,
                      final WeaponItemFactory weaponItems, final SkillItemFactory skillItems) {
         this.game = game;
         this.plugin = plugin;

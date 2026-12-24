@@ -1,6 +1,6 @@
 package io.github.zombiesaa.runtime.zombie;
 
-import io.github.zombiesaa.game.GameManager;
+import io.github.zombiesaa.runtime.GameManager;
 import io.github.zombiesaa.core.session.GamePlayer;
 import io.github.zombiesaa.platform.PlayerSnapshot;
 import io.github.zombiesaa.i18n.LocalizedText;
@@ -19,7 +19,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.logging.Level;
-import io.github.zombiesaa.hud.PlayerHud;
+import io.github.zombiesaa.runtime.hud.PlayerHud;
 import io.github.zombiesaa.zombie.ZombieManager;
 
 /**

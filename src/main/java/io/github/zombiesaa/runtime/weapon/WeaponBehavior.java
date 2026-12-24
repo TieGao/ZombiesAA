@@ -1,4 +1,5 @@
-package io.github.zombiesaa.weapon;
+package io.github.zombiesaa.runtime.weapon;
+import io.github.zombiesaa.weapon.*;
 import io.github.zombiesaa.core.content.WeaponType;
 
 import io.github.zombiesaa.core.session.GamePlayer;

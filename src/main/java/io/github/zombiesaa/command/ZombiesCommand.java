@@ -2,7 +2,7 @@ package io.github.zombiesaa.command;
 
 import org.bukkit.plugin.Plugin;
 import io.github.zombiesaa.platform.WorldView;
-import io.github.zombiesaa.game.GameManager;
+import io.github.zombiesaa.runtime.GameManager;
 import io.github.zombiesaa.i18n.LocalizedText;
 import io.github.zombiesaa.i18n.TextLang;
 import net.kyori.adventure.text.Component;

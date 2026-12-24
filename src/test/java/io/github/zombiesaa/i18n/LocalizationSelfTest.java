@@ -2,7 +2,7 @@ package io.github.zombiesaa.i18n;
 
 import io.github.zombiesaa.core.content.ArmorTier;
 import io.github.zombiesaa.components.ComponentHologramText;
-import io.github.zombiesaa.components.ComponentType;
+import io.github.zombiesaa.core.content.ComponentType;
 import io.github.zombiesaa.core.content.PerkType;
 import io.github.zombiesaa.core.session.TextNames;
 import io.github.zombiesaa.core.content.PowerUpType;

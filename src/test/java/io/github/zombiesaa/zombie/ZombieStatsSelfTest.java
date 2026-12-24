@@ -24,7 +24,6 @@ import io.github.zombiesaa.zombie.UfoDropRules;
 import io.github.zombiesaa.zombie.UfoVisualRules;
 import io.github.zombiesaa.zombie.ZombieRoundStats;
 import io.github.zombiesaa.core.content.ZombieKind;
-import io.github.zombiesaa.core.session.WeaponState;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -35,7 +34,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
-import io.github.zombiesaa.game.*;
+import io.github.zombiesaa.core.session.*;
 
 /**
  * Split from {@code M5RoundSelfTest} during the 2026-12-21 src cleanup;

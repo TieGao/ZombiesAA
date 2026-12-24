@@ -2,7 +2,7 @@ package io.github.zombiesaa.lobby;
 
 import io.github.zombiesaa.platform.WorldView;
 import org.bukkit.plugin.Plugin;
-import io.github.zombiesaa.game.GameManager;
+import io.github.zombiesaa.runtime.GameManager;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;

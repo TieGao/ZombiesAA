@@ -1,4 +1,4 @@
-package io.github.zombiesaa.dev;
+package io.github.zombiesaa.runtime;
 
 import io.github.zombiesaa.map.MapDefinition;
 import io.github.zombiesaa.weapon.WeaponItemFactory;

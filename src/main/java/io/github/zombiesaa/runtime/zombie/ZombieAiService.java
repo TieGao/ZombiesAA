@@ -1,7 +1,7 @@
 package io.github.zombiesaa.runtime.zombie;
 
-import io.github.zombiesaa.game.GameManager;
-import io.github.zombiesaa.game.RuntimeSupport.WindowRuntime;
+import io.github.zombiesaa.runtime.GameManager;
+import io.github.zombiesaa.runtime.RuntimeSupport.WindowRuntime;
 import io.github.zombiesaa.compat.CubeMobCompat;
 import io.github.zombiesaa.core.session.DifficultyRules;
 import io.github.zombiesaa.core.session.GamePhase;
@@ -50,7 +50,7 @@ import io.github.zombiesaa.zombie.VanillaMobVariants;
 import io.github.zombiesaa.zombie.ZombieAppearance;
 import io.github.zombiesaa.zombie.ZombieCollisionTeams;
 import io.github.zombiesaa.zombie.ZombieRoundStats;
-import io.github.zombiesaa.game.RuntimeSupport.TrackedZombie;
+import io.github.zombiesaa.runtime.RuntimeSupport.TrackedZombie;
 import io.github.zombiesaa.runtime.zombie.ZombieOperations.WaveContext;
 
 /**

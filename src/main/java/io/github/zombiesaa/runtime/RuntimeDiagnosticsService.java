@@ -1,6 +1,6 @@
-package io.github.zombiesaa.game;
+package io.github.zombiesaa.runtime;
 
-import io.github.zombiesaa.dev.RuntimeSelfTestBridge;
+import io.github.zombiesaa.runtime.RuntimeSelfTestBridge;
 import io.github.zombiesaa.map.MapDefinition;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;

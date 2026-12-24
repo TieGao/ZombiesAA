@@ -1,4 +1,5 @@
 package io.github.zombiesaa.components;
+import io.github.zombiesaa.core.content.LuckyReward;
 
 import io.github.zombiesaa.core.session.HotbarLayout;
 import io.github.zombiesaa.core.session.GamePlayer;

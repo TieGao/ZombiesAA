@@ -4,9 +4,7 @@ import io.github.zombiesaa.core.session.GamePlayer;
 
 import io.github.zombiesaa.components.AmmoRefillRules;
 import io.github.zombiesaa.components.ComponentHologramText;
-import io.github.zombiesaa.components.ComponentType;
 import io.github.zombiesaa.components.LuckyChestClaimRules;
-import io.github.zombiesaa.components.LuckyReward;
 import io.github.zombiesaa.components.PowerUpPickupFeedback;
 import io.github.zombiesaa.components.PowerUpScheduleRules;
 import io.github.zombiesaa.core.content.PowerUpType;
@@ -17,7 +15,6 @@ import io.github.zombiesaa.map.ComponentDisplayRules;
 import io.github.zombiesaa.map.MapDefinition;
 import io.github.zombiesaa.map.MapLoader;
 import io.github.zombiesaa.map.VendingInteractionRules;
-import io.github.zombiesaa.core.session.WeaponState;
 import io.github.zombiesaa.core.content.WeaponType;
 import io.github.zombiesaa.i18n.TextLang;
 import java.nio.file.Files;
@@ -28,7 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
-import io.github.zombiesaa.game.*;
+import io.github.zombiesaa.core.session.*;
 
 /**
  * Split from {@code M4ComponentSelfTest} during the 2026-12-21 src cleanup;

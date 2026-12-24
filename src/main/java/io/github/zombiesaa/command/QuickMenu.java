@@ -1,7 +1,7 @@
 package io.github.zombiesaa.command;
 
 import org.bukkit.plugin.Plugin;
-import io.github.zombiesaa.game.GameManager;
+import io.github.zombiesaa.runtime.GameManager;
 import io.github.zombiesaa.core.session.GamePhase;
 import io.github.zombiesaa.core.session.GamePlayer;
 import io.github.zombiesaa.core.session.GameSession;

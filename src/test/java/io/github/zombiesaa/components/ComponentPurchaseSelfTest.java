@@ -5,9 +5,9 @@ import io.github.zombiesaa.core.session.GamePlayer;
 import io.github.zombiesaa.core.content.ArmorTier;
 import io.github.zombiesaa.components.AmmoRefillRules;
 import io.github.zombiesaa.components.ComponentHologramText;
-import io.github.zombiesaa.components.ComponentType;
+import io.github.zombiesaa.core.content.ComponentType;
 import io.github.zombiesaa.components.LuckyChestClaimRules;
-import io.github.zombiesaa.components.LuckyReward;
+import io.github.zombiesaa.core.content.LuckyReward;
 import io.github.zombiesaa.core.content.PerkType;
 import io.github.zombiesaa.components.PowerUpPickupFeedback;
 import io.github.zombiesaa.components.PowerUpScheduleRules;
@@ -33,7 +33,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
-import io.github.zombiesaa.game.*;
+import io.github.zombiesaa.core.session.*;
 import io.github.zombiesaa.game.GamePlayerTestSupport;
 
 /**

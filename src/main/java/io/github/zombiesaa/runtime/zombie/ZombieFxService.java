@@ -1,7 +1,7 @@
 package io.github.zombiesaa.runtime.zombie;
 
-import io.github.zombiesaa.game.GameManager;
-import io.github.zombiesaa.game.RuntimeSupport.TrackedZombie;
+import io.github.zombiesaa.runtime.GameManager;
+import io.github.zombiesaa.runtime.RuntimeSupport.TrackedZombie;
 import io.github.zombiesaa.compat.SoundCompat;
 import org.bukkit.Color;
 import org.bukkit.entity.Entity;

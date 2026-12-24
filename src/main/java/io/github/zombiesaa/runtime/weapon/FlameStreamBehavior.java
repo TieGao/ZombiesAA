@@ -1,13 +1,14 @@
-package io.github.zombiesaa.weapon;
+package io.github.zombiesaa.runtime.weapon;
+import io.github.zombiesaa.weapon.*;
 import io.github.zombiesaa.core.content.WeaponType;
 
 import io.github.zombiesaa.core.session.CombatRules;
 import io.github.zombiesaa.core.session.GamePlayer;
 import io.github.zombiesaa.core.session.GameplayOptions;
-import io.github.zombiesaa.game.RuntimeSupport.HitAccumulator;
-import io.github.zombiesaa.game.RuntimeSupport.PelletTrace;
-import io.github.zombiesaa.game.RuntimeSupport.ShotgunTarget;
-import io.github.zombiesaa.game.RuntimeSupport.TrackedZombie;
+import io.github.zombiesaa.runtime.RuntimeSupport.HitAccumulator;
+import io.github.zombiesaa.runtime.RuntimeSupport.PelletTrace;
+import io.github.zombiesaa.runtime.RuntimeSupport.ShotgunTarget;
+import io.github.zombiesaa.runtime.RuntimeSupport.TrackedZombie;
 import org.bukkit.Location;
 import org.bukkit.Particle;
 import org.bukkit.entity.Entity;

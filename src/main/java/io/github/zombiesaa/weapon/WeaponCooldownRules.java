@@ -1,5 +1,4 @@
 package io.github.zombiesaa.weapon;
-import io.github.zombiesaa.core.session.WeaponState;
 
 /**
  * Pure rules for the server-driven gun cooldown display.

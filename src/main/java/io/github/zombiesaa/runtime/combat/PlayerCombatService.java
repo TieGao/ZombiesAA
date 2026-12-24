@@ -2,14 +2,14 @@ package io.github.zombiesaa.runtime.combat;
 
 import io.github.zombiesaa.compat.CubeMobCompat;
 import io.github.zombiesaa.core.session.CombatRules;
-import io.github.zombiesaa.game.GameManager;
+import io.github.zombiesaa.runtime.GameManager;
 import io.github.zombiesaa.core.session.GamePhase;
 import io.github.zombiesaa.core.session.GamePlayer;
 import io.github.zombiesaa.core.session.GameSession;
 import io.github.zombiesaa.core.session.HotbarLayout;
 import io.github.zombiesaa.platform.PlayerSnapshot;
-import io.github.zombiesaa.game.RuntimeSupport.TrackedZombie;
-import io.github.zombiesaa.game.RuntimeSupport.WindowRuntime;
+import io.github.zombiesaa.runtime.RuntimeSupport.TrackedZombie;
+import io.github.zombiesaa.runtime.RuntimeSupport.WindowRuntime;
 import io.github.zombiesaa.core.map.MapRules;
 import io.github.zombiesaa.hud.HotbarPlaceholders;
 import io.github.zombiesaa.i18n.LocalizedText;

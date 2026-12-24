@@ -1,4 +1,5 @@
 package io.github.zombiesaa.runtime.weapon;
+import io.github.zombiesaa.components.M4Runtime;
 
 import io.github.zombiesaa.core.session.WeaponState;
 import io.github.zombiesaa.weapon.WeaponCombat;
@@ -42,9 +43,9 @@ public final class WeaponServiceSelfTest {
 
     private static int passed = 0;
 
-    private static final String GM = "io.github.zombiesaa.game.GameManager";
+    private static final String GM = "io.github.zombiesaa.runtime.GameManager";
     private static final String ZM = "io.github.zombiesaa.zombie.ZombieManager";
-    private static final String GRB = "io.github.zombiesaa.game.RuntimeSupport";
+    private static final String GRB = "io.github.zombiesaa.runtime.RuntimeSupport";
     private static final String WC = "io.github.zombiesaa.weapon.WeaponCombat";
     private static final String WS = "io.github.zombiesaa.weapon.WeaponSkills";
     private static final String WE = "io.github.zombiesaa.weapon.WeaponEffects";
@@ -280,7 +281,7 @@ public final class WeaponServiceSelfTest {
                 publicMethodNames(weaponHost), "WeaponHost operation names");
 
         // WeaponContext is still the behavior-facing port and is implemented by the combat service.
-        check(io.github.zombiesaa.weapon.WeaponContext.class.isAssignableFrom(combatService),
+        check(io.github.zombiesaa.runtime.weapon.WeaponContext.class.isAssignableFrom(combatService),
                 "WeaponCombatService implements WeaponContext (behaviour classes untouched)");
         check(WeaponFx.class.isAssignableFrom(load("io.github.zombiesaa.weapon.PistolFx")),
                 "Fx strategies still implement WeaponFx");
@@ -412,8 +413,8 @@ public final class WeaponServiceSelfTest {
 
         // --- source-level wiring
         final Path root = sourceRoot();
-        final String baseSource = readSource(root.resolve("game").resolve("RuntimeSupport.java"));
-        final String gmSource = readSource(root.resolve("game").resolve("GameManager.java"));
+        final String baseSource = readSource(root.resolve("runtime").resolve("RuntimeSupport.java"));
+        final String gmSource = readSource(root.resolve("runtime").resolve("GameManager.java"));
         final String fxSource = readSource(root.resolve("runtime").resolve("weapon").resolve("WeaponFxService.java"));
         final String skillSource = readSource(root.resolve("runtime").resolve("weapon").resolve("WeaponSkillService.java"));
         final String combatSource = readSource(root.resolve("runtime").resolve("weapon").resolve("WeaponCombatService.java"));
@@ -543,7 +544,7 @@ public final class WeaponServiceSelfTest {
                 "RuntimeSupport implements zombies() with the one live map after R4-04 (WeaponCombat left the chain)");
 
         // --- GameManager: composes RuntimeSupport, creates the 3 services once in order, implements WeaponHost.
-        check(gmSource.contains("public final class GameManager implements GameContext, AdminDebugHost, HudHost, MapHost, WeaponHost {"),
+        check(gmSource.contains("public final class GameManager implements GameContext, AdminDebugHost, HudHost, MapHost, WeaponHost, M4Host {"),
                 "GameManager declaration: implements GameContext, AdminDebugHost, HudHost, MapHost, WeaponHost; extends Object");
         check(gmSource.contains("private final RuntimeSupport support;"),
                 "GameManager composes the single RuntimeSupport instance");

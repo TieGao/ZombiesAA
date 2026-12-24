@@ -146,7 +146,7 @@ public final class AdminDebugServiceSelfTest {
     // ------------------------------------------------- 1. inheritance chain (R4-05)
 
     private static void testInheritanceChain() {
-        final Class<?> gameManager = load("io.github.zombiesaa.game.GameManager");
+        final Class<?> gameManager = load("io.github.zombiesaa.runtime.GameManager");
         final Class<?> debugCommands = load("io.github.zombiesaa.dev.DebugCommands");
         final Class<?> weaponCombat = load("io.github.zombiesaa.weapon.WeaponCombat");
         final Class<?> zombieManager = load("io.github.zombiesaa.zombie.ZombieManager");
@@ -175,7 +175,7 @@ public final class AdminDebugServiceSelfTest {
             chain.add(current.getName());
         }
         eq(Arrays.asList(
-                        "io.github.zombiesaa.game.GameManager",
+                        "io.github.zombiesaa.runtime.GameManager",
                         "java.lang.Object"),
                 chain,
                 "GameManager -> Object (no runtime superclass; RuntimeSupport is composed)");
@@ -231,7 +231,7 @@ public final class AdminDebugServiceSelfTest {
 
         // Static API used by RuntimeSelfTestBridge is untouched.
         try {
-            final Method run = load("io.github.zombiesaa.dev.RuntimeSelfTestBridge")
+            final Method run = load("io.github.zombiesaa.runtime.RuntimeSelfTestBridge")
                     .getMethod("run", MapDefinition.class, World.class, WeaponItemFactory.class, NamespacedKey.class);
             check(Modifier.isStatic(run.getModifiers()) && Modifier.isPublic(run.getModifiers()),
                     "RuntimeSelfTestBridge.run static API is unchanged");
@@ -270,7 +270,7 @@ public final class AdminDebugServiceSelfTest {
         final String serviceSource = readSource(root.resolve("runtime").resolve("admin").resolve("AdminDebugService.java"));
         final String hostSource = readSource(root.resolve("runtime").resolve("admin").resolve("AdminDebugHost.java"));
         final String shimSource = readSource(root.resolve("dev").resolve("DebugCommands.java"));
-        final String managerSource = readSource(root.resolve("game").resolve("GameManager.java"));
+        final String managerSource = readSource(root.resolve("runtime").resolve("GameManager.java"));
 
         for (final String label : new String[]{"AdminDebugService", "AdminDebugHost", "DebugCommands shim"}) {
             final String source = label.equals("AdminDebugService") ? serviceSource
@@ -325,7 +325,7 @@ public final class AdminDebugServiceSelfTest {
         check(!managerSource.contains("new M4Runtime("), "GameManager still never constructs M4Runtime itself");
         check(!managerSource.contains("import io.github.zombiesaa.dev.DebugCommands;"),
                 "GameManager no longer imports DebugCommands");
-        check(managerSource.contains("public final class GameManager implements GameContext, AdminDebugHost, HudHost, MapHost, WeaponHost {"),
+        check(managerSource.contains("public final class GameManager implements GameContext, AdminDebugHost, HudHost, MapHost, WeaponHost, M4Host {"),
                 "GameManager declaration: implements GameContext, AdminDebugHost, HudHost, MapHost, WeaponHost; extends Object");
         check(managerSource.contains("private final RuntimeSupport support;"),
                 "GameManager composes the single RuntimeSupport instance instead of extending it");
@@ -358,11 +358,11 @@ public final class AdminDebugServiceSelfTest {
     // ------------------------------------------------- 3. 16 entry points / forwarding
 
     private static void testDebugEntryPointsForward() {
-        final Class<?> gameManager = load("io.github.zombiesaa.game.GameManager");
+        final Class<?> gameManager = load("io.github.zombiesaa.runtime.GameManager");
         final Class<?> service = load("io.github.zombiesaa.runtime.admin.AdminDebugService");
         final Class<?> shim = load("io.github.zombiesaa.dev.DebugCommands");
         final Path root = sourceRoot();
-        final String managerSource = readSource(root.resolve("game").resolve("GameManager.java"));
+        final String managerSource = readSource(root.resolve("runtime").resolve("GameManager.java"));
         final String serviceSource = readSource(root.resolve("runtime").resolve("admin").resolve("AdminDebugService.java"));
         final String shimSource = readSource(root.resolve("dev").resolve("DebugCommands.java"));
         final String commandSource = readSource(root.resolve("command").resolve("ZombiesCommand.java"));

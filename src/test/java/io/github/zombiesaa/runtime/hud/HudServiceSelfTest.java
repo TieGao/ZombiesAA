@@ -1,11 +1,10 @@
 package io.github.zombiesaa.runtime.hud;
+import io.github.zombiesaa.components.M4Runtime;
 
 import io.github.zombiesaa.core.map.MapIntroProfile;
 import io.github.zombiesaa.core.session.GameDifficulty;
-import io.github.zombiesaa.game.RuntimeSupport;
 import io.github.zombiesaa.core.session.GameSession;
 import io.github.zombiesaa.hud.HudManager;
-import io.github.zombiesaa.hud.PlayerHud;
 import io.github.zombiesaa.runtime.GameContext;
 import io.github.zombiesaa.weapon.ReloadFeedbackRules;
 import net.kyori.adventure.text.Component;
@@ -46,13 +45,13 @@ public final class HudServiceSelfTest {
 
     private static int passed = 0;
 
-    private static final String GM = "io.github.zombiesaa.game.GameManager";
+    private static final String GM = "io.github.zombiesaa.runtime.GameManager";
     private static final String WC = "io.github.zombiesaa.weapon.WeaponCombat";
     private static final String WS = "io.github.zombiesaa.weapon.WeaponSkills";
     private static final String WE = "io.github.zombiesaa.weapon.WeaponEffects";
     private static final String ZM = "io.github.zombiesaa.zombie.ZombieManager";
     private static final String MR = "io.github.zombiesaa.map.MapRuntime";
-    private static final String GRB = "io.github.zombiesaa.game.RuntimeSupport";
+    private static final String GRB = "io.github.zombiesaa.runtime.RuntimeSupport";
     private static final String HM = "io.github.zombiesaa.hud.HudManager";
 
     private HudServiceSelfTest() {
@@ -376,7 +375,7 @@ public final class HudServiceSelfTest {
 
         // Forwarders on RuntimeSupport: exact signatures + one-line delegation to the one service.
         final Path root = sourceRoot();
-        final String baseSource = readSource(root.resolve("game").resolve("RuntimeSupport.java"));
+        final String baseSource = readSource(root.resolve("runtime").resolve("RuntimeSupport.java"));
         final String serviceSource = readSource(root.resolve("runtime").resolve("hud").resolve("HudService.java"));
         final String sidebarSource = readSource(root.resolve("runtime").resolve("hud").resolve("SidebarService.java"));
         final String bossBarsSource = readSource(root.resolve("runtime").resolve("hud").resolve("BossBarService.java"));
@@ -387,7 +386,7 @@ public final class HudServiceSelfTest {
         final String hostSource = readSource(root.resolve("runtime").resolve("hud").resolve("HudHost.java"));
         // R4-02b: the interaction-hint logic lives in the focused MapInteractionService.
         final String mapServiceSource = readSource(root.resolve("runtime").resolve("map").resolve("MapInteractionService.java"));
-        final String gmSource = readSource(root.resolve("game").resolve("GameManager.java"));
+        final String gmSource = readSource(root.resolve("runtime").resolve("GameManager.java"));
         final String lifecycleSource = readSource(root.resolve("runtime").resolve("lifecycle").resolve("GameRoundService.java"));
         final String mrSource = readSource(root.resolve("map").resolve("MapRuntime.java"));
         final String zmSource = readSource(root.resolve("zombie").resolve("ZombieManager.java"));
@@ -491,7 +490,7 @@ public final class HudServiceSelfTest {
         check(superAt >= 0 && hudAt > superAt, "hudService is initialized after the RuntimeSupport composition object");
         check(debugAt > hudAt && lifecycleAt > debugAt,
                 "hudService is the first service assignment after the composition object, before the debug and lifecycle services");
-        check(gmSource.contains("public final class GameManager implements GameContext, AdminDebugHost, HudHost, MapHost, WeaponHost {"),
+        check(gmSource.contains("public final class GameManager implements GameContext, AdminDebugHost, HudHost, MapHost, WeaponHost, M4Host {"),
                 "GameManager declaration: implements GameContext, AdminDebugHost, HudHost, MapHost, WeaponHost; extends Object");
         check(gmSource.contains("private final RuntimeSupport support;"),
                 "GameManager composes the single RuntimeSupport instance");

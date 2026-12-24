@@ -1,6 +1,6 @@
 package io.github.zombiesaa.runtime.hud;
 
-import io.github.zombiesaa.hud.PlayerHud;
+import io.github.zombiesaa.runtime.hud.PlayerHud;
 import io.github.zombiesaa.runtime.GameContext;
 
 import java.util.UUID;

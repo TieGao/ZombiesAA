@@ -4,7 +4,7 @@ import io.github.zombiesaa.platform.WorldView;
 import io.github.zombiesaa.components.M4Runtime;
 import io.github.zombiesaa.components.SkillItemFactory;
 import io.github.zombiesaa.core.map.MapRules;
-import io.github.zombiesaa.game.RuntimeSupport.TrackedZombie;
+import io.github.zombiesaa.runtime.RuntimeSupport.TrackedZombie;
 import io.github.zombiesaa.core.session.GameSession;
 import io.github.zombiesaa.map.MapDefinition;
 import io.github.zombiesaa.runtime.state.HudState;
@@ -886,7 +886,7 @@ public final class RuntimeSkeletonSelfTest {
         final Path root = Path.of("plugin", "src", "main", "java", "io", "github", "zombiesaa");
         check(Files.isDirectory(root), "production source root resolves from the project root: " + root.toAbsolutePath());
         final String pluginSource = readSource(root.resolve("bootstrap").resolve("ZombiesAAPlugin.java"));
-        final String baseSource = readSource(root.resolve("game").resolve("RuntimeSupport.java"));
+        final String baseSource = readSource(root.resolve("runtime").resolve("RuntimeSupport.java"));
         final String runtimeSource = readSource(root.resolve("runtime").resolve("GameRuntime.java"));
 
         // --- ZombiesAAPlugin: exactly one GameManager, then one GameRuntime
@@ -935,7 +935,7 @@ public final class RuntimeSkeletonSelfTest {
         // --- GameRuntime stays a plain composition root without plugin/manager knowledge
         check(!runtimeSource.contains("import io.github.zombiesaa.ZombiesAAPlugin;"),
                 "GameRuntime does not import ZombiesAAPlugin");
-        check(!runtimeSource.contains("import io.github.zombiesaa.game.GameManager;"),
+        check(!runtimeSource.contains("import io.github.zombiesaa.runtime.GameManager;"),
                 "GameRuntime does not import GameManager");
         check(!runtimeSource.contains("new GameManager("), "GameRuntime never creates a GameManager");
         check(!runtimeSource.contains("new M4Runtime("), "GameRuntime never creates an M4Runtime");

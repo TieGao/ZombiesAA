@@ -606,7 +606,7 @@ public final class MapDataModelSelfTest {
                         && !debug.contains("host.activeMap().round(sourceRound).orElse(null)"),
                 "AdminDebugService has no no-difficulty host.activeMap() round lookup left");
 
-        final String game = source(Path.of("game", "GameManager.java").toString());
+        final String game = source(Path.of("runtime", "GameManager.java").toString());
         check(game.contains("support.plugin.getConfig().getStringList(\"maps\")"),
                 "GameManager.loadMaps reads config.yml maps list");
         check(game.contains("MapRegistry.loadAll(configured, support.plugin::getResource"),

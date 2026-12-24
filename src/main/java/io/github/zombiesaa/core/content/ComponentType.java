@@ -1,4 +1,4 @@
-package io.github.zombiesaa.components;
+package io.github.zombiesaa.core.content;
 
 /** Kinds of M4 interactive map components. Pure data. */
 public enum ComponentType {

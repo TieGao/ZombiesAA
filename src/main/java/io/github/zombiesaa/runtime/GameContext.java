@@ -5,7 +5,7 @@ import org.bukkit.plugin.Plugin;
 import io.github.zombiesaa.components.M4Runtime;
 import io.github.zombiesaa.components.SkillItemFactory;
 import io.github.zombiesaa.core.map.MapRules;
-import io.github.zombiesaa.game.RuntimeSupport;
+import io.github.zombiesaa.runtime.RuntimeSupport;
 import io.github.zombiesaa.core.session.GameSession;
 import io.github.zombiesaa.map.MapDefinition;
 import io.github.zombiesaa.weapon.WeaponItemFactory;

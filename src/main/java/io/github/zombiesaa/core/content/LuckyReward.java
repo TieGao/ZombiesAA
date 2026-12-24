@@ -1,4 +1,4 @@
-package io.github.zombiesaa.components;
+package io.github.zombiesaa.core.content;
 import io.github.zombiesaa.core.content.SkillType;
 
 import io.github.zombiesaa.core.content.WeaponType;

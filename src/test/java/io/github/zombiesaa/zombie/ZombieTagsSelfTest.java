@@ -144,7 +144,7 @@ public final class ZombieTagsSelfTest {
         final String hidden = readSource(
                 "src/main/java/io/github/zombiesaa/zombie/HiddenNameTagTeams.java");
         final String hud = readSource(
-                "src/main/java/io/github/zombiesaa/hud/PlayerHud.java");
+                "src/main/java/io/github/zombiesaa/runtime/hud/PlayerHud.java");
         check(spawn.contains("living.customName(null); living.setCustomNameVisible(false);"),
                 "spawn removes the custom name entirely (CustomNameVisible=false alone is not enough)");
         check(!spawn.contains("TextNames.zombie(kind, nearestParticipantLanguage(living.getLocation()))")

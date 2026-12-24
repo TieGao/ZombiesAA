@@ -1,9 +1,9 @@
 package io.github.zombiesaa.runtime.lifecycle;
 
 import io.github.zombiesaa.core.session.GameSession;
-import io.github.zombiesaa.hud.PlayerHud;
+import io.github.zombiesaa.runtime.hud.PlayerHud;
 import io.github.zombiesaa.platform.PlayerSnapshot;
-import io.github.zombiesaa.game.RuntimeSupport;
+import io.github.zombiesaa.runtime.RuntimeSupport;
 import io.github.zombiesaa.map.MapDefinition;
 import org.bukkit.Location;
 import org.bukkit.World;

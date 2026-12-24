@@ -1,4 +1,5 @@
 package io.github.zombiesaa.runtime.zombie;
+import io.github.zombiesaa.components.M4Runtime;
 
 import io.github.zombiesaa.core.content.ZombieKind;
 import io.github.zombiesaa.zombie.ZombieManager;
@@ -34,9 +35,9 @@ public final class ZombieServicesSelfTest {
 
     private static int passed = 0;
 
-    private static final String GM = "io.github.zombiesaa.game.GameManager";
+    private static final String GM = "io.github.zombiesaa.runtime.GameManager";
     private static final String ZM = "io.github.zombiesaa.zombie.ZombieManager";
-    private static final String GRB = "io.github.zombiesaa.game.RuntimeSupport";
+    private static final String GRB = "io.github.zombiesaa.runtime.RuntimeSupport";
     private static final String ZP = "io.github.zombiesaa.runtime.zombie.";
 
     /** All ten focused services and the GameManager-nested operations interface each one implements. */
@@ -644,9 +645,9 @@ public final class ZombieServicesSelfTest {
                         "org.bukkit.Location"},
                 {"downPlayer", "void", "org.bukkit.entity.Player", "java.lang.String"},
                 {"nearestAlivePlayer", "org.bukkit.entity.Player", "org.bukkit.Location"},
-                {"nearestWindowTo", "io.github.zombiesaa.game.RuntimeSupport$WindowRuntime",
+                {"nearestWindowTo", "io.github.zombiesaa.runtime.RuntimeSupport$WindowRuntime",
                         "org.bukkit.Location", "double"},
-                {"isInteriorSide", "boolean", "io.github.zombiesaa.game.RuntimeSupport$WindowRuntime",
+                {"isInteriorSide", "boolean", "io.github.zombiesaa.runtime.RuntimeSupport$WindowRuntime",
                         "org.bukkit.Location"},
                 {"playWorldSound", "void", "org.bukkit.Location", "org.bukkit.Sound", "float", "float"},
                 {"chaglugluCarrierKey", "org.bukkit.NamespacedKey"},
@@ -726,8 +727,8 @@ public final class ZombieServicesSelfTest {
         // Source-level wiring + sizes + package direction.
         final Path root = sourceRoot();
         final String zmSrc = readSource(root.resolve("zombie").resolve("ZombieManager.java"));
-        final String gmSrc = readSource(root.resolve("game").resolve("GameManager.java"));
-        final String baseSrc = readSource(root.resolve("game").resolve("RuntimeSupport.java"));
+        final String gmSrc = readSource(root.resolve("runtime").resolve("GameManager.java"));
+        final String baseSrc = readSource(root.resolve("runtime").resolve("RuntimeSupport.java"));
         final String lifecycleSrc = readSource(root.resolve("runtime").resolve("lifecycle").resolve("GameLifecycleService.java"));
         final String lifecycleRoundSrc = readSource(root.resolve("runtime").resolve("lifecycle").resolve("GameRoundService.java"));
         final String lifecycleJoinSrc = readSource(root.resolve("runtime").resolve("lifecycle").resolve("GameJoinService.java"));
@@ -881,7 +882,7 @@ public final class ZombieServicesSelfTest {
             final String svcSrc = readSource(root.resolve("runtime").resolve("zombie").resolve(pair[0] + ".java"));
             check(svcSrc.contains("implements ZombieOperations." + pair[1]), pair[0] + " implements ZombieOperations." + pair[1]);
             check(svcSrc.contains("private final GameManager host;"), pair[0] + " holds one final GameManager host");
-            check(svcSrc.contains("import io.github.zombiesaa.game.GameManager;"), pair[0] + " imports GameManager");
+            check(svcSrc.contains("import io.github.zombiesaa.runtime.GameManager;"), pair[0] + " imports GameManager");
             check(!svcSrc.contains("implements ZombieManager.") && !svcSrc.contains("private final ZombieManager host;"),
                     pair[0] + " no longer uses ZombieManager as a host/port type");
             for (final String forbidden : new String[]{"new ZombieManager(", "new GameManager(", "new M4Runtime(",

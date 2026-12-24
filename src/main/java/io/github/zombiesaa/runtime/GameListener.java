@@ -1,4 +1,4 @@
-package io.github.zombiesaa.game;
+package io.github.zombiesaa.runtime;
 
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;

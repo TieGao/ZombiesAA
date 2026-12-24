@@ -1,9 +1,9 @@
 package io.github.zombiesaa.runtime.map;
 
-import io.github.zombiesaa.game.RuntimeSupport.ArmorDisplay;
-import io.github.zombiesaa.game.RuntimeSupport.BlockChange;
-import io.github.zombiesaa.game.RuntimeSupport.ComponentLabel;
-import io.github.zombiesaa.game.RuntimeSupport.WindowRuntime;
+import io.github.zombiesaa.runtime.RuntimeSupport.ArmorDisplay;
+import io.github.zombiesaa.runtime.RuntimeSupport.BlockChange;
+import io.github.zombiesaa.runtime.RuntimeSupport.ComponentLabel;
+import io.github.zombiesaa.runtime.RuntimeSupport.WindowRuntime;
 import io.github.zombiesaa.i18n.LocalizedText;
 import io.github.zombiesaa.map.BlockPos;
 import io.github.zombiesaa.runtime.hud.HudHost;

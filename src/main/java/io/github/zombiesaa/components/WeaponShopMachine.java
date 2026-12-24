@@ -1,4 +1,5 @@
 package io.github.zombiesaa.components;
+import io.github.zombiesaa.components.M4Runtime;
 import io.github.zombiesaa.core.content.WeaponShopRules;
 
 import io.github.zombiesaa.core.session.GamePlayer;

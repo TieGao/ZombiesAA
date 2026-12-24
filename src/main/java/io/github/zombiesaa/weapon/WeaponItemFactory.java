@@ -1,5 +1,4 @@
 package io.github.zombiesaa.weapon;
-import io.github.zombiesaa.core.session.WeaponState;
 import io.github.zombiesaa.core.content.WeaponFamily;
 import io.github.zombiesaa.core.content.WeaponType;
 

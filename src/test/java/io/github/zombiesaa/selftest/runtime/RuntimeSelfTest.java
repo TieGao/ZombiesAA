@@ -1,4 +1,6 @@
 package io.github.zombiesaa.selftest.runtime;
+import io.github.zombiesaa.core.content.LuckyReward;
+import io.github.zombiesaa.components.M4Runtime;
 import io.github.zombiesaa.core.content.PowerUpType;
 import io.github.zombiesaa.core.content.PerkType;
 import io.github.zombiesaa.platform.WeaponDamageSource;
@@ -11,7 +13,7 @@ import io.github.zombiesaa.core.session.CombatRules;
 
 import io.github.zombiesaa.compat.CubeMobCompat;
 import io.github.zombiesaa.compat.SoundCompat;
-import io.github.zombiesaa.game.*;
+import io.github.zombiesaa.core.session.*;
 import io.github.zombiesaa.map.BlockPos;
 import io.github.zombiesaa.map.ComponentDefinition;
 import io.github.zombiesaa.map.DoorDefinition;
@@ -22,7 +24,7 @@ import io.github.zombiesaa.map.RoundDefinition;
 import io.github.zombiesaa.map.SpawnPointDefinition;
 import io.github.zombiesaa.map.WindowDefinition;
 import io.github.zombiesaa.components.ComponentHologramText;
-import io.github.zombiesaa.components.ComponentType;
+import io.github.zombiesaa.core.content.ComponentType;
 import io.github.zombiesaa.components.PowerUpDisplayRules;
 import io.github.zombiesaa.components.PowerUpWindowRules;
 import io.github.zombiesaa.components.ReviveHologramRules;
@@ -1892,7 +1894,7 @@ public final class RuntimeSelfTest {
                 "longest=" + longestHologram + " (" + longestHologramId + ")");
         check(lines, counts, "m4.labels.ammo_refill_round_price",
                 io.github.zombiesaa.components.ComponentHologramText.text(
-                        io.github.zombiesaa.components.ComponentType.AMMO_REFILL,
+                        io.github.zombiesaa.core.content.ComponentType.AMMO_REFILL,
                         "Ammo Refill", "", "", 0L, null, 0, 21)
                         .equals("Ammo Refill — 500 G"),
                 "round 21 = Ammo Refill — 500 G");
@@ -1900,16 +1902,16 @@ public final class RuntimeSelfTest {
         // base gun + 400 G flat ammo refill) and do not follow the round or any
         // player's ownership; only the generic Ammo Refill stays round-based.
         final String rifleRound1 = io.github.zombiesaa.components.ComponentHologramText.text(
-                io.github.zombiesaa.components.ComponentType.WEAPON_SHOP,
+                io.github.zombiesaa.core.content.ComponentType.WEAPON_SHOP,
                 "Rifle", "", "rifle", 500L, null, 0, 1);
         final String rifleRound41 = io.github.zombiesaa.components.ComponentHologramText.text(
-                io.github.zombiesaa.components.ComponentType.WEAPON_SHOP,
+                io.github.zombiesaa.core.content.ComponentType.WEAPON_SHOP,
                 "Rifle", "", "rifle", 500L, null, 0, 41);
         check(lines, counts, "m4.labels.weapon_shop_fixed_price",
                 rifleRound1.equals("Rifle — 500 G / ammo 400 G") && rifleRound1.equals(rifleRound41),
                 "round1=" + rifleRound1 + " round41=" + rifleRound41);
         final String shotgunLabel = io.github.zombiesaa.components.ComponentHologramText.text(
-                io.github.zombiesaa.components.ComponentType.WEAPON_SHOP,
+                io.github.zombiesaa.core.content.ComponentType.WEAPON_SHOP,
                 "Shotgun", "", "shotgun", 500L, null, 0, 41);
         check(lines, counts, "m4.labels.weapon_shop_shotgun_short",
                 shotgunLabel.equals("Shotgun — 500 G / ammo 400 G")
@@ -2227,7 +2229,7 @@ public final class RuntimeSelfTest {
         int validPool = 0;
         for (final String token : map.luckyChestPool()) {
             try {
-                io.github.zombiesaa.components.LuckyReward.parse(token);
+                io.github.zombiesaa.core.content.LuckyReward.parse(token);
                 validPool++;
             } catch (final RuntimeException ignored) {
                 // counted as invalid below

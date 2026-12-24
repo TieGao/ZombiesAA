@@ -1,7 +1,7 @@
 package io.github.zombiesaa.runtime.map;
 
 import io.github.zombiesaa.core.session.GamePlayer;
-import io.github.zombiesaa.game.RuntimeSupport.WindowRuntime;
+import io.github.zombiesaa.runtime.RuntimeSupport.WindowRuntime;
 import io.github.zombiesaa.map.BlockPos;
 import io.github.zombiesaa.map.ComponentDefinition;
 import io.github.zombiesaa.map.DoorDefinition;

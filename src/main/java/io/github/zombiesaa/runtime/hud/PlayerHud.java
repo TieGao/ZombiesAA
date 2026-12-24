@@ -1,4 +1,4 @@
-package io.github.zombiesaa.hud;
+package io.github.zombiesaa.runtime.hud;
 
 import io.github.zombiesaa.core.session.GameIntroText;
 import io.github.zombiesaa.core.map.MapIntroProfile;

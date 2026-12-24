@@ -1,4 +1,6 @@
 package io.github.zombiesaa.weapon;
+import io.github.zombiesaa.runtime.weapon.HitscanBehavior;
+import io.github.zombiesaa.runtime.RuntimeSupport;
 import io.github.zombiesaa.core.session.GameplayOptions;
 import io.github.zombiesaa.core.session.GameplayOption;
 import io.github.zombiesaa.core.session.GameSession;
@@ -7,12 +9,11 @@ import io.github.zombiesaa.core.session.CombatRules;
 
 import io.github.zombiesaa.hud.HudManager;
 import io.github.zombiesaa.weapon.BurstSoundRules;
-import io.github.zombiesaa.weapon.ChainLightningBehavior;
+import io.github.zombiesaa.runtime.weapon.ChainLightningBehavior;
 import io.github.zombiesaa.weapon.HeldFireCadence;
-import io.github.zombiesaa.weapon.ShotgunBehavior;
-import io.github.zombiesaa.weapon.WeaponContext;
+import io.github.zombiesaa.runtime.weapon.ShotgunBehavior;
+import io.github.zombiesaa.runtime.weapon.WeaponContext;
 import io.github.zombiesaa.weapon.WeaponItemFactory;
-import io.github.zombiesaa.core.session.WeaponState;
 import io.github.zombiesaa.core.content.WeaponType;
 import io.github.zombiesaa.zombie.DamageReductionRules;
 import io.github.zombiesaa.zombie.InstaKillRules;
@@ -41,7 +42,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
-import io.github.zombiesaa.game.*;
+import io.github.zombiesaa.core.session.*;
 
 /**
  * Split from {@code M3FeatureSelfTest} during the 2026-12-21 src cleanup;

@@ -1,6 +1,6 @@
 package io.github.zombiesaa.map;
 
-import io.github.zombiesaa.components.ComponentType;
+import io.github.zombiesaa.core.content.ComponentType;
 
 /**
  * Pure (JDK-only) rule for the floating drop-item icon that

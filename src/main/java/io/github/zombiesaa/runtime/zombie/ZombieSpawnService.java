@@ -1,6 +1,6 @@
 package io.github.zombiesaa.runtime.zombie;
 
-import io.github.zombiesaa.game.GameManager;
+import io.github.zombiesaa.runtime.GameManager;
 import io.github.zombiesaa.compat.CubeMobCompat;
 import io.github.zombiesaa.core.session.DifficultyRoundRules;
 import io.github.zombiesaa.core.session.DifficultyRules;
@@ -42,7 +42,6 @@ import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.logging.Level;
-import io.github.zombiesaa.game.RuntimeSupport;
 import io.github.zombiesaa.zombie.ZombieManager;
 import io.github.zombiesaa.zombie.CubeGroundMovement;
 import io.github.zombiesaa.zombie.CubeGroundRules;
@@ -62,7 +61,7 @@ import io.github.zombiesaa.zombie.ZombieAppearance;
 import io.github.zombiesaa.zombie.ZombieCollisionTeams;
 import io.github.zombiesaa.zombie.ZombieRoundStats;
 import io.github.zombiesaa.zombie.ZombieTags;
-import io.github.zombiesaa.game.RuntimeSupport.TrackedZombie;
+import io.github.zombiesaa.runtime.RuntimeSupport.TrackedZombie;
 
 
 /**
