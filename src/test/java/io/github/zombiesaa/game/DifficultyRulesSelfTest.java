@@ -114,8 +114,8 @@ public final class DifficultyRulesSelfTest {
     }
 
     private static void testDifficultyTuning() {
-        eq(1, DifficultyRules.regenerationAmplifierAfterDamage(GameDifficulty.EZ),
-                "EZ drops to Regeneration II (amp 1) after damage");
+        eq(0, DifficultyRules.regenerationAmplifierAfterDamage(GameDifficulty.EZ),
+                "EZ drops to Regeneration I (amp 0) after damage: the II bonus is removed");
         eq(0, DifficultyRules.regenerationAmplifierAfterDamage(GameDifficulty.NORMAL),
                 "Normal drops to Regeneration I (amp 0)");
         eq(0, DifficultyRules.regenerationAmplifierAfterDamage(GameDifficulty.RIP),
@@ -144,6 +144,154 @@ public final class DifficultyRulesSelfTest {
                         && DifficultyRules.eyeHunterHoldsStillWhenAbleToAttack(GameDifficulty.NORMAL)
                         && !DifficultyRules.eyeHunterHoldsStillWhenAbleToAttack(GameDifficulty.RIP),
                 "Eye Hunter holds still in EZ/Normal and moves in RIP");
+    }
+
+    /**
+     * 2026-12-24 EZ regen fix: EZ, Normal and RIP share one regeneration rule
+     * (III out of combat, I after real damage). Reproduces the user timeline:
+     * a fresh participant starts in combat (I), 2 999 ms later is still I,
+     * at exactly 3 000 ms becomes III, any real hit drops it back to I
+     * immediately and restarts the 3 s timer, and a later sweep restores III.
+     * Amplifier 1 (Regeneration II) must never be requested in any mode.
+     */
+    private static void testUnifiedRegenScenarioMatrix() {
+        for (final GameDifficulty difficulty : GameDifficulty.values()) {
+            // Fresh sighting: the manager seeds lastDamageAt = now (in combat).
+            long lastDamageAt = 0L;
+            for (final long t : new long[] {0L, 1_000L, 2_999L}) {
+                final boolean out = DifficultyRules.regenerationOutOfCombat(
+                        t, lastDamageAt, false, false, false);
+                check(!out, difficulty + ": within 3 s of the first sighting is in combat");
+                eq(0, DifficultyRules.regenerationAmplifier(difficulty, out),
+                        difficulty + ": in combat uses Regeneration I (amp 0)");
+                check(DifficultyRules.regenerationAmplifier(difficulty, out) != 1,
+                        difficulty + ": Regeneration II is never requested");
+            }
+            // Exactly 3 000 ms after the last damage/sighting: back to III.
+            final long threeSeconds = 3_000L;
+            check(DifficultyRules.regenerationOutOfCombat(threeSeconds, lastDamageAt, false, false, false),
+                    difficulty + ": 3 000 ms boundary counts as out of combat");
+            eq(2, DifficultyRules.regenerationAmplifier(difficulty, true),
+                    difficulty + ": out of combat uses Regeneration III (amp 2)");
+
+            // A real hit at t=5 000: immediate I, still I at t=7 999, III at t=8 000.
+            lastDamageAt = 5_000L;
+            eq(0, DifficultyRules.regenerationAmplifier(difficulty, false),
+                    difficulty + ": a hit drops III straight to Regeneration I");
+            check(!DifficultyRules.regenerationOutOfCombat(7_999L, lastDamageAt, false, false, false)
+                            && DifficultyRules.regenerationAmplifier(difficulty, false) == 0,
+                    difficulty + ": 2 999 ms after a hit is still Regeneration I");
+            check(DifficultyRules.regenerationOutOfCombat(8_000L, lastDamageAt, false, false, false),
+                    difficulty + ": 3 000 ms after a hit is out of combat again");
+            eq(2, DifficultyRules.regenerationAmplifier(difficulty, true),
+                    difficulty + ": second 3 s timer restores Regeneration III");
+
+            // Fire, poison and wither each hold the player at the combat floor.
+            check(!DifficultyRules.regenerationOutOfCombat(9_000L, lastDamageAt, true, false, false)
+                            && !DifficultyRules.regenerationOutOfCombat(9_000L, lastDamageAt, false, true, false)
+                            && !DifficultyRules.regenerationOutOfCombat(9_000L, lastDamageAt, false, false, true),
+                    difficulty + ": burning/poisoned/withered blocks the III upgrade");
+            eq(0, DifficultyRules.regenerationAmplifier(difficulty, false),
+                    difficulty + ": blocked out-of-combat keeps Regeneration I");
+        }
+        // The whole contract is difficulty-independent (EZ included).
+        for (final boolean out : new boolean[] {false, true}) {
+            final int ez = DifficultyRules.regenerationAmplifier(GameDifficulty.EZ, out);
+            eq(ez, DifficultyRules.regenerationAmplifier(GameDifficulty.NORMAL, out),
+                    "EZ and Normal share the same regeneration tier (outOfCombat=" + out + ")");
+            eq(ez, DifficultyRules.regenerationAmplifier(GameDifficulty.RIP, out),
+                    "EZ and RIP share the same regeneration tier (outOfCombat=" + out + ")");
+        }
+    }
+
+    /**
+     * Tiny Java model of the Paper 26.2 / Minecraft 26.2 infinite effect slot,
+     * taken from the server bytecode dumped in
+     * {@code verify/evidence/MobEffectInstance.javap.txt}:
+     * {@code MobEffectInstance.update} accepts a plain add only when the new
+     * amplifier is higher, or the same amplifier with a longer duration
+     * (finite < infinite). An infinite effect can therefore be upgraded
+     * (I -> III) with a plain add, but never downgraded (III -> I): the
+     * manager must remove the old instance first. This test replays the exact
+     * tier sequence the manager asks for and proves the old EZ II state is
+     * corrected and can no longer stick.
+     */
+    private static void testPaperInfiniteEffectReplacementSemantics() {
+        final EffectSlot naive = new EffectSlot();
+        check(naive.addInfinite(2), "Paper 26.2: adding Regeneration III to an empty slot applies it");
+        check(!naive.addInfinite(0),
+                "Paper 26.2: plain add(Regeneration I infinite) is ignored while Regeneration III infinite is present");
+        eq(2, naive.amplifier, "Paper 26.2: naive add leaves the stronger infinite amplifier in place");
+        naive.remove();
+        check(naive.addInfinite(0), "Paper 26.2: remove-then-add applies the lower infinite amplifier");
+        eq(0, naive.amplifier, "Paper 26.2: remove-then-add reaches Regeneration I");
+
+        for (final GameDifficulty difficulty : GameDifficulty.values()) {
+            final EffectSlot slot = new EffectSlot();
+            // First sweep after joining: lastDamageAt is seeded to now -> I.
+            slot.setInfinite(DifficultyRules.regenerationAmplifier(difficulty, false));
+            eq(0, slot.amplifier, difficulty + ": first sweep equips Regeneration I");
+            // 3 s with no damage -> III (any hit in between keeps it at I).
+            slot.setInfinite(DifficultyRules.regenerationAmplifier(difficulty, true));
+            eq(2, slot.amplifier, difficulty + ": out-of-combat sweep upgrades to Regeneration III");
+            // Hit -> immediate I inside the damage event.
+            slot.setInfinite(DifficultyRules.regenerationAmplifier(difficulty, false));
+            eq(0, slot.amplifier, difficulty + ": damage event immediately downgrades III to I");
+            // 3 s later -> III again.
+            slot.setInfinite(DifficultyRules.regenerationAmplifier(difficulty, true));
+            eq(2, slot.amplifier, difficulty + ": next out-of-combat sweep restores Regeneration III");
+            // A stale Regeneration II left by the old EZ build (or any other
+            // source) is replaced in both directions on the next sweep.
+            slot.setInfinite(1);
+            slot.setInfinite(DifficultyRules.regenerationAmplifier(difficulty, true));
+            eq(2, slot.amplifier,
+                    difficulty + ": stale Regeneration II is replaced by III on an out-of-combat sweep");
+            slot.setInfinite(1);
+            slot.setInfinite(DifficultyRules.regenerationAmplifier(difficulty, false));
+            eq(0, slot.amplifier,
+                    difficulty + ": stale Regeneration II is replaced by I on an in-combat sweep");
+        }
+    }
+
+    /** Paper 26.2 infinite effect slot used by {@link #testPaperInfiniteEffectReplacementSemantics}. */
+    private static final class EffectSlot {
+        private boolean present;
+        private int amplifier;
+        private int duration;
+
+        /** Plain {@code addPotionEffect(infinite, amp)} using MobEffectInstance.update semantics. */
+        boolean addInfinite(final int amp) {
+            if (!present) {
+                present = true;
+                amplifier = amp;
+                duration = -1;
+                return true;
+            }
+            if (amp > amplifier) {
+                amplifier = amp;
+                duration = -1;
+                return true;
+            }
+            // current is infinite, so it is never "shorter" than the new one.
+            return false;
+        }
+
+        void remove() {
+            present = false;
+            amplifier = 0;
+            duration = 0;
+        }
+
+        /** HealthRegenManager.setInfiniteEffect: fast-path keep, otherwise remove-then-add. */
+        void setInfinite(final int wantedAmplifier) {
+            if (present && amplifier == wantedAmplifier && duration == -1) {
+                return;
+            }
+            if (present) {
+                remove();
+            }
+            addInfinite(wantedAmplifier);
+        }
     }
 
     private static void testCreeperRipLethal() {
@@ -175,6 +323,8 @@ public final class DifficultyRulesSelfTest {
     public static void main(final String[] args) {
         testRoundCompression();
         testDifficultyTuning();
+        testUnifiedRegenScenarioMatrix();
+        testPaperInfiniteEffectReplacementSemantics();
         testCreeperRipLethal();
         testKnifeAxeDisableScale();
         System.out.println("DIFFICULTY_RULES_SELFTEST_PASS=" + passed);
