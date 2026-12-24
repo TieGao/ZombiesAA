@@ -131,6 +131,8 @@ public final class WeaponItemFactory {
             case ROCKET_LAUNCHER -> Material.STONE_SHOVEL;
             // Weapon-first phase: A-level recorded material for Elder Gun is shears.
             case ELDER_GUN -> Material.SHEARS;
+            // Weapon-first phase: CPS/C-grade recorded material for Zombie Soaker.
+            case ZOMBIE_SOAKER -> Material.DIAMOND_HOE;
         };
     }
 

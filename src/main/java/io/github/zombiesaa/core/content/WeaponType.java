@@ -296,6 +296,24 @@ public enum WeaponType {
     ELDER_GUN_ULTIMATE("elder_gun_ultimate", "Ultimate Elder Gun",
             WeaponFamily.ELDER_GUN, 1, "Ultimate",
             20.0, 1, 20L, 4, 100, 800L, 2000L, false, false, 0.0,
+            ShotBehavior.HITSCAN, 0, 0L, 0.0, false, 0.0),
+    /**
+     * Zombie Soaker (map-only Standard30 Lucky Chest weapon, Dead End / Bad
+     * Blood). Published Wiki main table: 5 damage, 256 reserve / 32 magazine,
+     * 0.2 s fire interval, 1.5 s reload, 5 hit gold. Deals 3x damage against
+     * fire-type enemies; see {@code ZombieSoakerRules}.
+     */
+    ZOMBIE_SOAKER("zombie_soaker", "Zombie Soaker", WeaponFamily.ZOMBIE_SOAKER, 0, "Base",
+            5.0, 1, 5L, 32, 256, 200L, 1500L, false, false, 0.0,
+            ShotBehavior.HITSCAN, 0, 0L, 0.0, false, 0.0),
+    /**
+     * Ultimate Zombie Soaker: published 8 damage, 320 reserve / 32 magazine,
+     * 0.2 s fire interval, 1.0 s reload, 5 hit gold. 4x damage against
+     * fire-type enemies.
+     */
+    ZOMBIE_SOAKER_ULTIMATE("zombie_soaker_ultimate", "Ultimate Zombie Soaker",
+            WeaponFamily.ZOMBIE_SOAKER, 1, "Ultimate",
+            8.0, 1, 5L, 32, 320, 200L, 1000L, false, false, 0.0,
             ShotBehavior.HITSCAN, 0, 0L, 0.0, false, 0.0);
 
     /** Gold cost of one Ultimate Machine upgrade step (1500 G per the AA data). */

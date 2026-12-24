@@ -16,6 +16,7 @@ import io.github.zombiesaa.weapon.RocketLauncherFx;
 import io.github.zombiesaa.weapon.ShotgunConeRules;
 import io.github.zombiesaa.weapon.ShotgunFx;
 import io.github.zombiesaa.weapon.ZapperFx;
+import io.github.zombiesaa.weapon.ZombieSoakerFx;
 import io.github.zombiesaa.core.content.WeaponFamily;
 import io.github.zombiesaa.core.content.WeaponType;
 import org.bukkit.Color;
@@ -81,6 +82,8 @@ public final class WeaponFxService implements WeaponFxHost {
         familyFx.put(WeaponFamily.ROCKET_LAUNCHER, new RocketLauncherFx());
         // Weapon-first phase: map-only Standard30 Elder Gun presentation.
         familyFx.put(WeaponFamily.ELDER_GUN, new ElderGunFx());
+        // Weapon-first phase: map-only Standard30 Zombie Soaker presentation.
+        familyFx.put(WeaponFamily.ZOMBIE_SOAKER, new ZombieSoakerFx());
     }
 
 /** The presentation strategy for a weapon form's family, or null for unknown families. */

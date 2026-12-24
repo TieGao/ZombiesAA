@@ -3,6 +3,7 @@ import io.github.zombiesaa.weapon.*;
 import io.github.zombiesaa.core.content.ElderGunRules;
 import io.github.zombiesaa.core.content.WeaponFamily;
 import io.github.zombiesaa.core.content.WeaponType;
+import io.github.zombiesaa.core.content.ZombieSoakerRules;
 
 import io.github.zombiesaa.core.session.CombatRules;
 import io.github.zombiesaa.core.session.GamePlayer;
@@ -10,6 +11,7 @@ import io.github.zombiesaa.core.session.GameplayOptions;
 import io.github.zombiesaa.runtime.RuntimeSupport.HitAccumulator;
 import io.github.zombiesaa.runtime.RuntimeSupport.PelletTrace;
 import io.github.zombiesaa.runtime.RuntimeSupport.TrackedZombie;
+import io.github.zombiesaa.zombie.ZombieTags;
 import org.bukkit.Location;
 import org.bukkit.Sound;
 import org.bukkit.entity.Entity;
@@ -57,6 +59,7 @@ public final class HitscanBehavior implements WeaponBehavior {
                      final WeaponType type, final Location eye, final Vector aim,
                      final Location muzzle, final long now, final int firedRounds) {
         final boolean elder = type.getFamily() == WeaponFamily.ELDER_GUN;
+        final boolean soaker = type.getFamily() == WeaponFamily.ZOMBIE_SOAKER;
         final boolean piercing = type.getFamily() == WeaponFamily.SNIPER || elder;
         final List<PelletTrace> traces = elder
                 ? ctx.tracePelletPiercing(eye, aim, ElderGunRules.UNLIMITED_PIERCE_TARGETS)
@@ -85,12 +88,21 @@ public final class HitscanBehavior implements WeaponBehavior {
                 // 2026-12-20 10:42 task-40: a critical hit deals 1.5x base damage and
                 // that full 1.5x damage ignores armor; non-critical hits take the flat
                 // 1.8 armor. Gold is 1.5x too.
-                final double damage = critical
-                        ? CombatRules.criticalDamage(type.getDamage(), rules) : type.getDamage();
                 final long baseGold = CombatRules.hitGold(type.getHitGold(), critical, false);
                 final UUID targetId = target.getUniqueId();
                 final TrackedZombie tracked = ctx.zombies().get(targetId);
                 final String targetName = tracked == null ? target.getName() : tracked.kind().displayName();
+                // Zombie Soaker: 3x (base) / 4x (Ultimate) damage vs fire-type
+                // targets only. The fire multiplier applies BEFORE the normal
+                // crit multiplication; hit gold stays the published 5 and is
+                // not multiplied by the elemental bonus.
+                final boolean fireTarget = soaker && ZombieSoakerRules.isFireTarget(
+                        tracked == null ? null : tracked.kind(),
+                        ZombieTags.profileIdFromTags(target.getScoreboardTags()));
+                final double baseDamage = soaker
+                        ? ZombieSoakerRules.damageAgainst(type, fireTarget) : type.getDamage();
+                final double damage = critical
+                        ? CombatRules.criticalDamage(baseDamage, rules) : baseDamage;
                 // 2026-12-19 Insta Kill: every hit is lethal and pays the flat +50
                 // kill reward (awarded + announced inside damageZombieFromSession)
                 // instead of this weapon's per-hit / critical hit gold.

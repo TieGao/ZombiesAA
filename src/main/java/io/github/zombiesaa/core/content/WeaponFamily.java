@@ -55,7 +55,13 @@ public enum WeaponFamily {
      * Chest weapon (Dead End / Bad Blood). Appended after the AA families so
      * AA ordinals stay unchanged.
      */
-    ELDER_GUN("elder_gun", "Elder Gun");
+    ELDER_GUN("elder_gun", "Elder Gun"),
+    /**
+     * Zombie Soaker family (base + Ultimate) — <b>map-only</b> Standard30
+     * Lucky Chest weapon (Dead End / Bad Blood). Deals bonus damage to
+     * fire-type enemies (3x base, 4x Ultimate).
+     */
+    ZOMBIE_SOAKER("zombie_soaker", "Zombie Soaker");
 
     private final String id;
     private final String displayName;
@@ -108,8 +114,9 @@ public enum WeaponFamily {
     /**
      * Whether this family belongs to the original Alien Arcadium 27-form
      * catalog. Families appended after the ten AA families (currently
-     * {@link #SNIPER}, {@link #ROCKET_LAUNCHER} and {@link #ELDER_GUN})
-     * return false; every AA ordinal and behaviour is unchanged.
+     * {@link #SNIPER}, {@link #ROCKET_LAUNCHER}, {@link #ELDER_GUN} and
+     * {@link #ZOMBIE_SOAKER}) return false; every AA ordinal and behaviour is
+     * unchanged.
      */
     public boolean isAlienArcadium() {
         return ordinal() < SNIPER.ordinal();
