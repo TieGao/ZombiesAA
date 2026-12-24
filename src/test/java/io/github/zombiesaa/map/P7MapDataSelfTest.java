@@ -5,6 +5,7 @@ import io.github.zombiesaa.core.content.PerkType;
 import io.github.zombiesaa.core.content.WeaponType;
 import io.github.zombiesaa.core.map.AreaDefinition;
 import io.github.zombiesaa.core.map.MapKind;
+import io.github.zombiesaa.core.map.MapRules;
 import io.github.zombiesaa.core.session.GameDifficulty;
 import org.yaml.snakeyaml.Yaml;
 
@@ -128,6 +129,14 @@ public final class P7MapDataSelfTest {
                 .filter(c -> c.id().equals("perk_machine_07")).findFirst().orElseThrow();
         eq("quick_revive", fastRevive.perkId(), "Fast Revive uses the real P6 PerkType id");
         eq(19, componentIds.size(), "component ids are unique");
+
+        final MapRules rules = MapRuleResolver.forMap(de);
+        eq(MapKind.DE, rules.kind(), "DE resolves to the Standard30 rule set");
+        eq(30, rules.maxRound(), "Standard30 rule max round is 30");
+        check(!rules.ufoEnabled(), "DE must not trigger AA UFO drops");
+        check(!rules.endgameEnabled(), "DE must not trigger AA Endgame");
+        eq("Dead End", rules.intro().mapName("en"), "DE intro uses its own display name");
+        eq("alley", rules.areaAt(17.5, 23.5).orElseThrow().id(), "area resolution uses configured DE areas");
     }
 
     private static void testDeadEndRounds() throws Exception {
