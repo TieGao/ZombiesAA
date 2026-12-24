@@ -132,8 +132,8 @@ public final class WeaponItemFactory {
     /**
      * Creates a weapon item tagged with its {@link WeaponType#getId()} in the
      * {@code weapon} PDC key. The display name is the form's display name
-     * (gold); lore has the "Alien Arcadium" line plus an upgrade-tier line,
-     * e.g. {@code "Upgrade tier: III"} or {@code "Upgrade tier: V (MAX)"}.
+     * (gold); lore ends with an upgrade-tier line, e.g.
+     * {@code "Upgrade tier: III"} or {@code "Upgrade tier: V (MAX)"}.
      */
     public ItemStack create(final WeaponType type) {
         return create(type, TextLang.EN);
@@ -274,9 +274,10 @@ public final class WeaponItemFactory {
     }
 
     /**
-     * Tooltip lore: the weapon's in-game flavor description (white), a blank
-     * line, then the existing "Alien Arcadium" label and upgrade tier.
-     * Upgraded forms get a {@code (MAX)} suffix when no further tier exists.
+     * Tooltip lore: the weapon's in-game flavor description (white), the stat
+     * block, control hints and the upgrade tier. There is deliberately no
+     * map-name label. Upgraded forms get a {@code (MAX)} suffix when no
+     * further tier exists.
      */
     private static List<Component> lore(final WeaponType type, final String lang) {
         final boolean zh = TextLang.isChinese(lang);
@@ -299,7 +300,6 @@ public final class WeaponItemFactory {
             lines.add(Component.text(line, NamedTextColor.YELLOW));
         }
         lines.add(Component.empty());
-        lines.add(Component.text(zh ? "外星游乐园" : "Alien Arcadium", NamedTextColor.GRAY));
         lines.add(Component.text(tier, tierColor));
         // 2026-12-20 feedback ("把lore的斜体属性都删了 换成正常的"): vanilla
         // renders lore italic by default, so every tooltip line is marked
