@@ -74,6 +74,7 @@ public final class MapDefinition {
     /** Effective round tables for EZ/NORMAL/RIP (base rounds fill undeclared tiers). */
     private final Map<GameDifficulty, List<RoundDefinition>> roundsByDifficulty;
     private final Map<String, ZombieStatOverride> zombieStats;
+    private final Map<GameDifficulty, Map<String, ZombieStatOverride>> zombieStatsByDifficulty;
     private final Map<String, String> zombieSkins;
 
     // ------------------------------------------------------------ legacy ctors
@@ -157,7 +158,30 @@ public final class MapDefinition {
                          final List<AreaDefinition> areas,
                          final List<StartArea> startAreas,
                          final Map<GameDifficulty, List<RoundDefinition>> roundsByDifficulty,
+                          final Map<String, ZombieStatOverride> zombieStats,
+                          final Map<String, String> zombieSkins) {
+        this(id, displayName, world, spawn, spawnConfirmed, spawnNote, maxPlayers, doors, windows,
+                spawnPoints, rounds, components, luckyChestPool, giantSpawnPoints, ghastSpawnPoints,
+                kind, areas, startAreas, roundsByDifficulty, zombieStats, Map.of(), zombieSkins);
+    }
+
+    /** P7 R7-02 full constructor with optional difficulty-scoped {@code zombie-stats} overrides. */
+    public MapDefinition(final String id, final String displayName, final String world,
+                         final SpawnPos spawn, final boolean spawnConfirmed, final String spawnNote,
+                         final int maxPlayers, final List<DoorDefinition> doors,
+                         final List<WindowDefinition> windows,
+                         final List<SpawnPointDefinition> spawnPoints,
+                         final List<RoundDefinition> rounds,
+                         final List<ComponentDefinition> components,
+                         final List<String> luckyChestPool,
+                         final List<SpawnPos> giantSpawnPoints,
+                         final List<SpawnPos> ghastSpawnPoints,
+                         final MapKind kind,
+                         final List<AreaDefinition> areas,
+                         final List<StartArea> startAreas,
+                         final Map<GameDifficulty, List<RoundDefinition>> roundsByDifficulty,
                          final Map<String, ZombieStatOverride> zombieStats,
+                         final Map<GameDifficulty, Map<String, ZombieStatOverride>> zombieStatsByDifficulty,
                          final Map<String, String> zombieSkins) {
         if (id == null || id.isBlank()) {
             throw new IllegalArgumentException("map id must not be blank");
@@ -210,6 +234,31 @@ public final class MapDefinition {
             }
         }
         this.zombieStats = Collections.unmodifiableMap(stats);
+
+        final Map<GameDifficulty, Map<String, ZombieStatOverride>> scoped = new EnumMap<>(GameDifficulty.class);
+        if (zombieStatsByDifficulty != null) {
+            for (final Map.Entry<GameDifficulty, Map<String, ZombieStatOverride>> entry : zombieStatsByDifficulty.entrySet()) {
+                if (entry.getKey() == null) {
+                    throw new IllegalArgumentException("zombie-stats difficulty key must not be null");
+                }
+                final Map<String, ZombieStatOverride> inner = new LinkedHashMap<>();
+                if (entry.getValue() != null) {
+                    for (final Map.Entry<String, ZombieStatOverride> sub : entry.getValue().entrySet()) {
+                        if (sub.getValue() == null) {
+                            throw new IllegalArgumentException("zombie-stats contains a null override for '"
+                                    + sub.getKey() + "'");
+                        }
+                        final String key = normalizeKind(sub.getKey() == null ? sub.getValue().kindId() : sub.getKey());
+                        if (inner.put(key, sub.getValue()) != null) {
+                            throw new IllegalArgumentException("zombie-stats has duplicate kind '" + key
+                                    + "' for difficulty " + entry.getKey().getId());
+                        }
+                    }
+                }
+                scoped.put(entry.getKey(), Collections.unmodifiableMap(inner));
+            }
+        }
+        this.zombieStatsByDifficulty = Collections.unmodifiableMap(scoped);
 
         final Map<String, String> skins = new LinkedHashMap<>();
         if (zombieSkins != null) {
@@ -353,6 +402,11 @@ public final class MapDefinition {
     /** Zombie stat overrides keyed by lower-case {@code ZombieKind} id. */
     public Map<String, ZombieStatOverride> zombieStats() {
         return zombieStats;
+    }
+
+    /** Difficulty-scoped stat overrides (from {@code zombie-stats} entries with {@code difficulty:}). */
+    public Map<GameDifficulty, Map<String, ZombieStatOverride>> zombieStatsByDifficulty() {
+        return zombieStatsByDifficulty;
     }
 
     /** Zombie appearance-id overrides keyed by lower-case {@code ZombieKind} id. */

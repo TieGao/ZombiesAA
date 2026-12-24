@@ -845,6 +845,12 @@ public final class ZombieRangedService implements ZombieOperations.RangedOperati
             if (entity == null || !entity.isValid() || entity.isDead()) {
                 continue;
             }
+            // P7 R7-02: entities carrying a per-map profile tag (DE) run their
+            // profile laser/aura in DeadEndMobService instead of AA's Fire Lord
+            // aura / Guardian laser slot behaviour.
+            if (io.github.zombiesaa.zombie.ZombieTags.profileIdFromTags(entity.getScoreboardTags()) != null) {
+                continue;
+            }
             final long interval = periodicSpecialIntervalMillis(kind);
             final long nextAt = specialMobNextAt.computeIfAbsent(entry.getKey(), id -> now + interval);
             if (now < nextAt) {

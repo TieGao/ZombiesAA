@@ -477,7 +477,7 @@ public final class ZombieServicesSelfTest {
         eq(new LinkedHashSet<>(Arrays.asList("clearZombies", "damageZombieFromSession", "detonateChargedCreeperOnPlayerHit",
                         "downPlayer", "fireLordAuraPulse", "guardianLaserPulse", "handleEntityDeath", "handleEntityExplode",
                         "handleExplosionPrime", "handleGameOverAfterState", "igniteChargedCreeper", "isBlazeFireball",
-                        "isGhastFireball", "jumpToRound", "killerDisplayName", "lookGhastAtPlayer", "onRoundCleared",
+                        "isGhastFireball", "jumpToRound", "killerDisplayName", "lookGhastAtPlayer", "handleDeadEndPlayerHit", "onRoundCleared",
                         "showRoundBanner", "startNextRound", "tickGhastVolleys")),
                 publicMethodNames(load(ZP + "ZombieLifecycleService")), "ZombieLifecycleService public API");
         eq(new LinkedHashSet<>(Arrays.asList("handleCreatureSpawn", "handleEntityJump", "handleEntityMount",
@@ -543,8 +543,8 @@ public final class ZombieServicesSelfTest {
                         "spawningWaveAtSeconds", "giantWarningTasks")),
                 instanceFieldNames(spawn), "ZombieSpawnService owns host + spawn counters + giant warning tasks");
         eq(0, staticFieldNames(spawn).size(), "ZombieSpawnService has no static fields");
-        eq(new LinkedHashSet<>(Arrays.asList("host", "deathKillerNames", "ghastVolleys", "ghastFireballKey")),
-                instanceFieldNames(life), "ZombieLifecycleService owns host + death killer names + Ghast volley state/key");
+        eq(new LinkedHashSet<>(Arrays.asList("host", "deadEndMobs", "deathKillerNames", "ghastVolleys", "ghastFireballKey")),
+                instanceFieldNames(life), "ZombieLifecycleService owns host + deadEndMobs + death killer names + Ghast volley state/key");
         eq(new LinkedHashSet<>(Arrays.asList("GHAST_LOOK_MAX_YAW_STEP_DEGREES", "CHARGED_CREEPER_FUSE_TICKS",
                         "CHARGED_CREEPER_REPEL_STRENGTH")), staticFieldNames(life),
                 "ZombieLifecycleService static fields unchanged");
@@ -1090,7 +1090,7 @@ public final class ZombieServicesSelfTest {
         check(helper > at, "applySpawnLoadout helper is declared after spawnZombieAt");
         final String spawnAt = s.substring(at, helper);
         check(spawnAt.contains("VanillaMobVariants.spawnUnrandomized(host.activeWorld(), location, entityType, "
-                        + "living -> applySpawnLoadout(living, kind, appearance, paperOldOne))"),
+                        + "living -> applySpawnLoadout(living, kind, appearance, profileId, paperOldOne, difficulty))"),
                 "spawnZombieAt applies the whole loadout inside the spawn callback (before addEntityToWorld)");
         check(!spawnAt.contains("applyBody("),
                 "spawnZombieAt no longer calls applyBody() after world.spawn returned");
@@ -1198,14 +1198,42 @@ public final class ZombieServicesSelfTest {
         final String spawnSource = code(readSource(sourceRoot().resolve("runtime/zombie/ZombieSpawnService.java")));
         check(spawnSource.contains("ZombieOverridePolicy.appearance(mapRules, kind)"),
                 "spawnZombieAt resolves the appearance through ZombieOverridePolicy");
-        check(spawnSource.contains("ZombieOverridePolicy.maxHealth(mapRules, kind, round, baseMaxHp)"),
-                "spawnZombieAt applies the map hp override");
-        check(spawnSource.contains("ZombieOverridePolicy.attackDamage(mapRules, kind, baseAttack)"),
-                "spawnZombieAt applies the map attack override");
-        check(spawnSource.contains("ZombieOverridePolicy.movementSpeed(mapRules, kind, round, baseSpeed)"),
-                "spawnZombieAt applies the map movement-speed override");
+        check(spawnSource.contains("ZombieOverridePolicy.maxHealth(mapRules, difficulty, kind, round, baseMaxHp)"),
+                "spawnZombieAt applies the difficulty-aware map hp override");
+        check(spawnSource.contains("ZombieOverridePolicy.attackDamage(mapRules, difficulty, kind, baseAttack)"),
+                "spawnZombieAt applies the difficulty-aware map attack override");
+        check(spawnSource.contains("ZombieOverridePolicy.movementSpeed(mapRules, difficulty, kind, round, baseSpeed)"),
+                "spawnZombieAt applies the difficulty-aware map movement-speed override");
         check(!spawnSource.contains("ZombieAppearance.of(kind)"),
                 "spawnZombieAt no longer bypasses zombie-skins with the base appearance");
+        check(spawnSource.contains("ZombieTags.monsterTags(kind, profileId)"),
+                "spawnZombieAt writes the profile tag alongside monster tags");
+
+        // Difficulty-scoped zombie-stats precedence: difficulty-specific entry
+        // beats shared; shared covers undeclared difficulties; AA unchanged.
+        final ZombieStatOverride ripAlien = new ZombieStatOverride("alien",
+                new TreeMap<>(Map.of(1, 99.0)), new TreeMap<>(), 11.0, "Rip Boss");
+        final MapRules diffRules = Standard30MapRules.of(MapKind.DE, "deadend", "Dead End",
+                List.of(), List.of(), Map.of("alien", alien),
+                Map.of(io.github.zombiesaa.core.session.GameDifficulty.RIP, Map.of("alien", ripAlien)),
+                Map.of("alien", "de_zombie"));
+        eq(99.0, ZombieOverridePolicy.maxHealth(diffRules,
+                        io.github.zombiesaa.core.session.GameDifficulty.RIP, ZombieKind.ALIEN, 1, 20.0),
+                "RIP difficulty stat override wins over shared stat");
+        eq(60.0, ZombieOverridePolicy.maxHealth(diffRules,
+                        io.github.zombiesaa.core.session.GameDifficulty.EZ, ZombieKind.ALIEN, 1, 20.0),
+                "EZ without difficulty stat falls back to shared stat");
+        check(ZombieOverridePolicy.hasSkinOverride(diffRules, ZombieKind.ALIEN),
+                "hasSkinOverride true when zombie-skins resolves to an appearance");
+        check(ZombieOverridePolicy.keepAppearanceHand(diffRules, ZombieKind.ALIEN),
+                "skin-overridden kinds keep their appearance hand (skip AA weapon override)");
+        check(!ZombieOverridePolicy.keepAppearanceHand(AlienArcadiumRules.create(), ZombieKind.ALIEN),
+                "AA without skin overrides keeps its AA mainHandForRound weapon table");
+        eq("WOODEN_AXE", ZombieOverridePolicy.profileMainHand("de_zombie", 7), "DE zombie wood axe R7");
+        eq("STONE_AXE", ZombieOverridePolicy.profileMainHand("de_zombie", 8), "DE zombie stone axe R8");
+        eq("IRON_AXE", ZombieOverridePolicy.profileMainHand("de_zombie", 9), "DE zombie iron axe R9");
+        eq("DIAMOND_AXE", ZombieOverridePolicy.profileMainHand("de_empowered_zombie", 19), "Empowered diamond axe R19");
+        eq("DIAMOND_SWORD", ZombieOverridePolicy.profileMainHand("de_empowered_zombie", 20), "Empowered diamond sword R20");
     }
 
     public static void main(final String[] args) {

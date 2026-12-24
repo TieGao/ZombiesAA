@@ -37,6 +37,13 @@ public final class ZombieTags {
     public static final String KIND_PREFIX = "zombiesaa_kind_";
     /** Prefix for the kind name used by damage-source / knock-down attribution. */
     public static final String NAME_PREFIX = "zombiesaa_name_";
+    /**
+     * Prefix for a per-map profile override tag ({@code zombiesaa_profile_<appearanceId>}),
+     * written only when a map's {@code zombie-skins} override resolved a custom
+     * appearance for a spawn (P7 R7-02). AA spawns have no such override and
+     * therefore never carry a profile tag.
+     */
+    public static final String PROFILE_PREFIX = "zombiesaa_profile_";
 
     private ZombieTags() {
     }
@@ -71,14 +78,52 @@ public final class ZombieTags {
      * zombiesaa_name_worm_zombie]}.
      */
     public static List<String> monsterTags(final ZombieKind kind) {
+        return monsterTags(kind, null);
+    }
+
+    /**
+     * Monster tags plus an optional map-profile tag when {@code profileId} is
+     * non-blank (letters/digits/underscores normalised).
+     */
+    public static List<String> monsterTags(final ZombieKind kind, final String profileId) {
         if (kind == null) {
             return List.of();
         }
-        final List<String> tags = new ArrayList<>(3);
+        final List<String> tags = new ArrayList<>(4);
         tags.add(MONSTER);
         tags.add(kindTag(kind));
         tags.add(nameTag(attributionKind(kind)));
+        final String profileTag = profileTag(profileId);
+        if (profileTag != null) {
+            tags.add(profileTag);
+        }
         return List.copyOf(tags);
+    }
+
+    /** Sanitised profile tag for a profile/appearance id, or null when blank/invalid. */
+    public static String profileTag(final String profileId) {
+        if (profileId == null) {
+            return null;
+        }
+        final String normalized = profileId.trim().toLowerCase(java.util.Locale.ROOT)
+                .replace('-', '_').replace(' ', '_');
+        if (!normalized.matches("[a-z0-9_]+")) {
+            return null;
+        }
+        return PROFILE_PREFIX + normalized;
+    }
+
+    /** Profile id encoded in {@code tags}, or null when the entity has no profile tag. */
+    public static String profileIdFromTags(final Collection<String> tags) {
+        if (tags == null) {
+            return null;
+        }
+        for (final String tag : tags) {
+            if (tag != null && tag.startsWith(PROFILE_PREFIX) && tag.length() > PROFILE_PREFIX.length()) {
+                return tag.substring(PROFILE_PREFIX.length());
+            }
+        }
+        return null;
     }
 
     /** All tags for the hidden Chagluglu carrier (not included in MONSTER). */

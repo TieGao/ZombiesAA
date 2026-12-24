@@ -360,6 +360,77 @@ public final class ZombieAppearance {
         register(new Builder("sentinel", "Sentinel", EntityType.ZOMBIE)
                 .invisible(true).head(ZombieHead.SENTINEL)
                 .note("§2/§六 invisible zombie body + Sentinel head (tofix 16:0x hash e17a5582...) — only the head is visible").build());
+
+        // --- P7 R7-02: Dead End profile appearances (string ids, mapped from
+        // existing ZombieKind slots via maps/deadend.yml zombie-skins; they do
+        // NOT add ZombieKind or ZombieHead enum constants). Every armoured
+        // adult has a complete chest+legs+boots set; the one baby profile
+        // (de_lil_bombie) wears TNT helmet + 3/4 dark leather body armour.
+        register(new Builder("de_zombie", "Zombie (DE)", EntityType.ZOMBIE)
+                .chestplate(Material.LEATHER_CHESTPLATE).leggings(Material.LEATHER_LEGGINGS)
+                .boots(Material.LEATHER_BOOTS).mainHand(Material.WOODEN_AXE)
+                .note("DE Zombie (Fandom Dead End §1.1): no helmet; base leather body set [remake simplification of the round-boots->chain->iron progression] + wood axe (wood->stone R8->iron R9 via ZombieOverridePolicy.profileMainHand). HP/speed/attack come from deadend.yml zombie-stats ([remake] regular-mob numbers)").build());
+        register(new Builder("de_pig_zombie", "Pig Zombie (DE)", EntityType.ZOMBIFIED_PIGLIN)
+                .chestplate(Material.GOLDEN_CHESTPLATE).leggings(Material.GOLDEN_LEGGINGS)
+                .boots(Material.GOLDEN_BOOTS).mainHand(Material.GOLDEN_SWORD)
+                .note("DE Pig Zombie (Fandom): Zombified Piglin body, full gold chest/legs/boots WITHOUT helmet (AA pig_zombie's Eye head omitted), golden sword; fire-immune & angry via the pig_zombie slot").build());
+        register(new Builder("de_zombie_wolf", "Zombie Wolf (DE)", EntityType.WOLF)
+                .angry(true)
+                .note("DE Zombie Wolf (Fandom): angry wolf body; higher HP than vanilla but weaker than others ([remake] stats via deadend.yml zombie-stats)").build());
+        register(new Builder("de_lil_bombie", "Li'l Bombie (DE)", EntityType.ZOMBIE)
+                .baby(true).helmet(Material.TNT)
+                .chestplate(Material.LEATHER_CHESTPLATE).leggings(Material.LEATHER_LEGGINGS)
+                .boots(Material.LEATHER_BOOTS).leatherColor(0x1A1A1A)
+                .note("DE Li'l Bombie (Fandom): baby zombie with a TNT block on its head + 3/4 dark leather body armour (dressed per 2026-12-24 baby-outfit rule); explodes on death via DeadEndMobService").build(),
+                "de_lilbombie");
+        register(new Builder("de_empowered_zombie", "Empowered Zombie (DE)", EntityType.ZOMBIE)
+                .chestplate(Material.LEATHER_CHESTPLATE).leggings(Material.LEATHER_LEGGINGS)
+                .boots(Material.LEATHER_BOOTS).leatherColor(0xD92B4A)
+                .mainHand(Material.DIAMOND_AXE)
+                .note("DE Empowered Zombie (Fandom): red-pink leather armour (#D92B4A, no helmet so head smoke particles are visible), diamond axe -> diamond sword at R20 [remake round switch] via profileMainHand; smoke emitted by DeadEndMobService").build());
+        register(new Builder("de_fire_zombie", "Fire Zombie (DE)", EntityType.ZOMBIE)
+                .chestplate(Material.LEATHER_CHESTPLATE).leggings(Material.LEATHER_LEGGINGS)
+                .boots(Material.LEATHER_BOOTS).leatherColor(0xFF8C00).enchantedGear(true)
+                .mainHand(Material.BLAZE_ROD)
+                .note("DE Fire Zombie (Fandom/DE_BB_PR): orange leather 3/4 armour, enchanted blaze rod (sourced); melee ignites for ~4 s = 80 ticks (sourced). NO Fire Lord aura (slot is space_grunt)").build());
+        register(new Builder("de_magma_zombie", "Magma Zombie (DE)", EntityType.ZOMBIE)
+                .helmet(Material.MAGMA_BLOCK)
+                .chestplate(Material.LEATHER_CHESTPLATE).leggings(Material.LEATHER_LEGGINGS)
+                .boots(Material.LEATHER_BOOTS).leatherColors(0xE69A1B, 0xD88B14, 0xC77A10)
+                .mainHand(Material.GOLDEN_SWORD)
+                .note("DE Magma Cube Zombie (Fandom): magma block on head + orange-yellow leather 3/4 + golden sword; death spawns 3 magma cubes HP<6 unless killed within window zone (DeadEndMobService)").build());
+        register(new Builder("de_blaze", "Blaze (DE)", EntityType.BLAZE)
+                .note("DE Blaze (Fandom/DE_BB_PR): vanilla Blaze body, stationary via zombie-stats speed=0 (sourced '不移动'), HP 40/48/55 per EZ/NORMAL/RIP via difficulty-scoped zombie-stats (sourced)").build());
+        register(new Builder("de_guardian_zombie", "Guardian Zombie (DE)", EntityType.ZOMBIE)
+                .head(ZombieHead.GUARDIAN)
+                .note("DE Guardian Zombie (Fandom): Guardian head zombie firing Guardian-like laser beams (Driven by DeadEndMobService for DE profile tag)").build());
+        register(new Builder("de_ender_zombie", "Ender Zombie (DE)", EntityType.ZOMBIE)
+                .helmet(Material.ENDER_EYE)
+                .chestplate(Material.LEATHER_CHESTPLATE).leggings(Material.LEATHER_LEGGINGS)
+                .boots(Material.LEATHER_BOOTS).leatherColors(0x2A1642, 0x1E1030, 0x160B24)
+                .mainHand(Material.ENDER_PEARL)
+                .note("DE Ender Zombie (Fandom): purple-black leather 3/4 + End-of-Eye item placeholder (no Enderman head in ZombieHead); faster than sprinting players via zombie-stats speed override, knockback immune (slot + KNOCKBACK_RESISTANCE=1), death spawns endermites").build());
+        register(new Builder("de_skelefish", "Skelefish (DE)", EntityType.SKELETON)
+                .chestplate(Material.LEATHER_CHESTPLATE).leggings(Material.LEATHER_LEGGINGS)
+                .boots(Material.LEATHER_BOOTS).leatherColors(0xE8E8E8, 0xBFBFBF, 0x9E9E9E)
+                .mainHand(Material.BOW)
+                .note("DE Skelefish/Skeleton bow archer (Fandom): skeleton body holding a bow with gray-white 3/4 leather armour; vanilla skeleton head placeholder (source says Vex-like head, no Vex head asset)").build());
+        register(new Builder("de_bombie", "Bombie (DE Boss)", EntityType.ZOMBIE)
+                .helmet(Material.TNT)
+                .chestplate(Material.LEATHER_CHESTPLATE).leggings(Material.LEATHER_LEGGINGS)
+                .boots(Material.LEATHER_BOOTS).leatherColor(0x3A0A0A)
+                .note("DE Boss Bombie (Fandom/DE_BB_PR): TNT block head + dark-red 3/4 body armour; HP 240/550/750 (sourced) via difficulty-scoped zombie-stats; periodic blast + 5 s Lil' Bombie summon + knockback immune via DeadEndMobService").build());
+        register(new Builder("de_inferno", "Inferno (DE Boss)", EntityType.ZOMBIE)
+                .head(ZombieHead.FIRE_GOLEM)
+                .chestplate(Material.LEATHER_CHESTPLATE).leggings(Material.LEATHER_LEGGINGS)
+                .boots(Material.LEATHER_BOOTS).leatherColor(0xFF6A00).enchantedGear(true)
+                .mainHand(Material.BLAZE_ROD)
+                .note("DE Boss Inferno (Fandom/DE_BB_PR): fire-monster head (Fire Golem head used as closest available placeholder for Blaze-head zombie) + orange enchanted 3/4 leather + blaze rod; HP 330/550/750 (sourced); up to 5 fireballs + fire trail + knockback immune via DeadEndMobService").build());
+        register(new Builder("de_broodmother", "Broodmother (DE Boss)", EntityType.ZOMBIE)
+                .helmet(Material.GOLDEN_HELMET)
+                .chestplate(Material.GOLDEN_CHESTPLATE).leggings(Material.GOLDEN_LEGGINGS)
+                .boots(Material.GOLDEN_BOOTS)
+                .note("DE Boss Broodmother (DE_BB_PR §1.5): full gold armour in all difficulties ('全难度穿金甲') — golden helmet as placeholder head (Broodmother head is still '待选' in docs/Hypixel_NPC头颅清单_跨地图.md); HP 520/550/750 (sourced); simultaneous Guardian-style lasers via DeadEndMobService").build());
     }
 
     /** Normalises an id: lower-case, spaces/dashes to underscores. */

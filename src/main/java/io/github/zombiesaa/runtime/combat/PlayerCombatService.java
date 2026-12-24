@@ -201,6 +201,11 @@ public final class PlayerCombatService {
             final Entity causing = event.getDamageSource().getCausingEntity();
             final Entity direct = event.getDamageSource().getDirectEntity();
             host.downPlayer(player, host.killerDisplayName(causing != null ? causing : direct));
+        } else if (event instanceof EntityDamageByEntityEvent byEntity) {
+            // P7 R7-02: DE profile effects (Fire Zombie / Inferno melee burn,
+            // Skelefish arrow Silverfish) only fire on uncancelled hits that
+            // did NOT knock the player down. No-op for AA (no profile tags).
+            host.handleDeadEndPlayerHit(byEntity, player);
         }
     }
 

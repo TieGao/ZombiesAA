@@ -398,10 +398,12 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
             return null;
         }
         final MapRules mapRules = host.currentMapRules();
+        final io.github.zombiesaa.core.session.GameDifficulty difficulty = host.session().getDifficulty();
         // Appearance/skin: the P7 map's zombie-skins override wins; otherwise
         // docs/AA僵尸实体与头颅方案表.md gives the base AA id. The resolved
         // appearance also chooses the entity body type before spawning.
         final ZombieAppearance appearance = ZombieOverridePolicy.appearance(mapRules, kind);
+        final String profileId = ZombieOverridePolicy.profileIdFor(mapRules, kind);
         final EntityType entityType = appearance != null ? appearance.entityType()
                 : (kind == ZombieKind.ALIEN ? EntityType.ZOMBIE : EntityType.SKELETON);
         // tofix3 (16:59): Alien HP follows the round anchors (R8 22, R11 25,
@@ -440,7 +442,8 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
             // themselves). That is the "baby zombie without clothes" (head
             // visible, body armour missing) regression.
             final Entity created = VanillaMobVariants.spawnUnrandomized(host.activeWorld(), location,
-                    entityType, living -> applySpawnLoadout(living, kind, appearance, paperOldOne));
+                    entityType, living -> applySpawnLoadout(living, kind, appearance, profileId,
+                            paperOldOne, difficulty));
             if (!(created instanceof LivingEntity living)) {
                 if (created != null) {
                     created.remove();
@@ -474,7 +477,7 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
             final double maxHp = healthOverride > 0.0
                     ? healthOverride
                     : (paperOldOne ? baseMaxHp
-                            : ZombieOverridePolicy.maxHealth(mapRules, kind, round, baseMaxHp));
+                            : ZombieOverridePolicy.maxHealth(mapRules, difficulty, kind, round, baseMaxHp));
             // 2026-12-20 xAlign attack table: the Giant kinds list a base 50.0
             // with Weakness 8, whose vanilla -4/level reduction makes the
             // effective melee 18.0; every other kind uses its table value.
@@ -483,7 +486,7 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
             final double attack = attackOverride > 0.0
                     ? attackOverride
                     : (paperOldOne ? baseAttack
-                            : ZombieOverridePolicy.attackDamage(mapRules, kind, baseAttack));
+                            : ZombieOverridePolicy.attackDamage(mapRules, difficulty, kind, baseAttack));
             final AttributeInstance maxHealth = living.getAttribute(Attribute.MAX_HEALTH);
             if (maxHealth != null) {
                 maxHealth.setBaseValue(maxHp);
@@ -517,7 +520,7 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
                                 ? CubeSplitRules.growthSpeed(kind, finalCubeSize)
                                 : ZombieRoundStats.movementSpeed(kind, round,
                                         spawningWaveIndex, spawningWaveAtSeconds));
-                final double spawnSpeed = ZombieOverridePolicy.movementSpeed(mapRules, kind, round, baseSpeed);
+                final double spawnSpeed = ZombieOverridePolicy.movementSpeed(mapRules, difficulty, kind, round, baseSpeed);
                 movementSpeed.setBaseValue(spawnSpeed);
                 if (kind == ZombieKind.PIG_ZOMBIE) {
                     host.pigZombieBaseSpeed().put(living.getUniqueId(), spawnSpeed);
@@ -573,6 +576,15 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
                 final AttributeInstance armor = living.getAttribute(Attribute.ARMOR);
                 if (armor != null) {
                     armor.setBaseValue(EndgameRules.WORLD_ENDER_ARMOR);
+                }
+            }
+            // P7 R7-02 DE profiles: bosses are explicitly knockback-immune
+            // (DE_BB_PR §1.5); Ender Zombies too ("免疫击退" in Fandom DE).
+            // AA slots are untouched because profileId is null on AA.
+            if (isKnockbackImmuneProfile(profileId)) {
+                final AttributeInstance kb = living.getAttribute(Attribute.KNOCKBACK_RESISTANCE);
+                if (kb != null) {
+                    kb.setBaseValue(1.0);
                 }
             }
             // 2026-12-20 task-29: every Giant form (gold / iron / diamond /
@@ -776,7 +788,7 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
                 }
             }
             living.getPersistentDataContainer().set(host.zombieKey(), PersistentDataType.STRING, host.session().getId().toString());
-            for (final String tag : ZombieTags.monsterTags(kind)) {
+            for (final String tag : ZombieTags.monsterTags(kind, profileId)) {
                 living.addScoreboardTag(tag);
             }
             final UUID trackedId = living.getUniqueId();
@@ -843,8 +855,14 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
      * state (attributes, AI, target, PDC, tracking) stays in
      * {@link #spawnZombieAt}.</p>
      */
+    private static boolean isKnockbackImmuneProfile(final String profileId) {
+        return io.github.zombiesaa.zombie.DeadEndMobRules.isKnockbackImmuneProfile(profileId);
+    }
+
     private void applySpawnLoadout(final LivingEntity living, final ZombieKind kind,
-                                   final ZombieAppearance appearance, final boolean paperOldOne) {
+                                   final ZombieAppearance appearance, final String profileId,
+                                   final boolean paperOldOne,
+                                   final io.github.zombiesaa.core.session.GameDifficulty difficulty) {
         if (appearance != null) {
             // applyBody (baby/adult) + sanitize + cleared equipment loadout
             // (chest/legs/boots first, head last) in one call.
@@ -897,9 +915,11 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
         // (wave indices 4–5 / 26 s, 30 s) and all R90/R100 (spawningWave*
         // is the wave context set by spawnWave around its spawn loop).
         // Ordinary Giants keep their empty main hand (no override).
-        final String weaponName = ZombieRoundStats.mainHandForRound(kind,
-                host.session() == null ? 1 : host.session().getRound(),
-                spawningWaveIndex, spawningWaveAtSeconds);
+        final String weaponName = ZombieOverridePolicy.keepAppearanceHand(host.currentMapRules(), kind)
+                ? ZombieOverridePolicy.profileMainHand(profileId, host.session() == null ? 1 : host.session().getRound())
+                : ZombieRoundStats.mainHandForRound(kind,
+                        host.session() == null ? 1 : host.session().getRound(),
+                        spawningWaveIndex, spawningWaveAtSeconds);
         if (weaponName != null) {
             equipment.setItemInMainHand(new ItemStack(Material.valueOf(weaponName)));
         }
@@ -911,7 +931,7 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
         // 2026-12-23 combined feedback: a RIP The Old One has a 6.66%
         // chance to hold a diamond axe instead of its usual sword. The
         // R102-R105 paper Old One keeps its PAPER override.
-        if (kind == ZombieKind.THE_OLD_ONE && !paperOldOne
+        if (kind == ZombieKind.THE_OLD_ONE && !paperOldOne && profileId == null
                 && host.session() != null
                 && DifficultyRules.oldOneDiamondAxeChance(host.session().getDifficulty()) > 0.0
                 && ThreadLocalRandom.current().nextDouble()

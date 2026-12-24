@@ -7,6 +7,10 @@ import io.github.zombiesaa.core.map.AreaDefinition;
 import io.github.zombiesaa.core.map.MapKind;
 import io.github.zombiesaa.core.map.MapRules;
 import io.github.zombiesaa.core.session.GameDifficulty;
+import io.github.zombiesaa.runtime.zombie.ZombieOverridePolicy;
+import io.github.zombiesaa.zombie.DeadEndMobRules;
+import io.github.zombiesaa.zombie.ZombieAppearance;
+import io.github.zombiesaa.zombie.ZombieTags;
 import org.yaml.snakeyaml.Yaml;
 
 import java.io.InputStream;
@@ -79,7 +83,8 @@ public final class P7MapDataSelfTest {
         eq(8, de.doors().size(), "8 surveyed doors imported");
         eq(30, de.windows().size(), "30 surveyed windows imported");
         eq(30, de.spawnPoints().size(), "30 window spawn points imported");
-        eq(4, de.giantSpawnPoints().size(), "4 candidate giant spawn points imported");
+        eq(0, de.giantSpawnPoints().size(),
+                "DE giant-spawn-points omitted so bosses/mobs spawn from windows (not AA street points)");
         eq(8, de.areas().size(), "8 DE areas imported");
         check(de.isStartArea("alley"), "Alley is the configured always-active start area");
         check(!de.isStartArea("hotel"), "non-start room is door-gated, not always active");
@@ -137,6 +142,29 @@ public final class P7MapDataSelfTest {
         check(!rules.endgameEnabled(), "DE must not trigger AA Endgame");
         eq("Dead End", rules.intro().mapName("en"), "DE intro uses its own display name");
         eq("alley", rules.areaAt(17.5, 23.5).orElseThrow().id(), "area resolution uses configured DE areas");
+
+        // P7 R7-02: 14 DE profiles mapped 1:1 from 14 existing ZombieKind slots
+        // to 14 de_* ZombieAppearance ids via zombie-skins.
+        eq(14, de.zombieSkins().size(), "14 DE zombie-skins overrides configured");
+        final Set<io.github.zombiesaa.core.content.ZombieKind> mappedSlots = new HashSet<>();
+        for (final var entry : de.zombieSkins().entrySet()) {
+            final io.github.zombiesaa.core.content.ZombieKind slot = io.github.zombiesaa.core.content.ZombieKind.byId(entry.getKey());
+            check(slot != null, "skin override key is a real ZombieKind slot: " + entry.getKey());
+            mappedSlots.add(slot);
+            check(DeadEndMobRules.isProfileId(entry.getValue()), "skin value is a DE profile id: " + entry.getValue());
+            check(ZombieAppearance.byId(entry.getValue()) != null, "skin appearance registered: " + entry.getValue());
+            final ZombieAppearance effective = ZombieOverridePolicy.appearance(rules, slot);
+            eq(entry.getValue(), effective.id(), "spawn appearance uses the DE profile skin for slot " + entry.getKey());
+            eq(entry.getValue(), ZombieOverridePolicy.profileIdFor(rules, slot),
+                    "spawn profileId matches the DE skin id for " + entry.getKey());
+        }
+        eq(14, mappedSlots.size(), "14 distinct ZombieKind slots used (no slot collisions between profiles)");
+        for (final String profile : DeadEndMobRules.profileIds()) {
+            check(de.zombieSkins().containsValue(profile), "every DE profile id is mapped in zombie-skins: " + profile);
+        }
+        // AA slots not remapped on DE keep no profile tag.
+        eq(null, ZombieOverridePolicy.profileIdFor(rules, io.github.zombiesaa.core.content.ZombieKind.GHAST),
+                "unmapped kind on DE has no profile tag");
     }
 
     private static void testDeadEndRounds() throws Exception {
@@ -170,20 +198,203 @@ public final class P7MapDataSelfTest {
             eq(firstTotals[i], rounds.get(0).totalZombies(), "R1 sourced total for " + difficulty);
             eq(lastTotals[i], rounds.get(29).totalZombies(), "R30 sourced total for " + difficulty);
         }
-        // Sourced Boss-wave markers, mapped to existing kinds as P7 skeleton placeholders.
+        // Wave times come from zombiesutils mod ticks for ALL tiers.
+        final RoundDefinition ezR1 = de.round(1, GameDifficulty.EZ).orElseThrow();
+        eq(List.of(10, 20), ezR1.waves().stream().map(WaveDefinition::atSeconds).toList(),
+                "DE EZ R1 wave times come from mod ticks [200, 400] = [10, 20]s");
+        final RoundDefinition ezR10 = de.round(10, GameDifficulty.EZ).orElseThrow();
+        eq(List.of(10, 24, 45), ezR10.waves().stream().map(WaveDefinition::atSeconds).toList(),
+                "DE EZ R10 wave times [10, 24, 45]s from mod ticks");
+        // EZ per-wave counts come straight from zombiesutils N data (R6 18 / R12 30,
+        // vs NamuWiki summary 16 / 26 — documented in yml header).
+        eq(18, de.round(6, GameDifficulty.EZ).orElseThrow().totalZombies(), "EZ R6 uses mod exact count 18");
+        eq(30, de.round(12, GameDifficulty.EZ).orElseThrow().totalZombies(), "EZ R12 uses mod exact count 30");
+        // H/R use NamuWiki B-tier totals (mod counts are -1).
+        eq(26, de.round(6, GameDifficulty.NORMAL).orElseThrow().totalZombies(), "NORMAL R6 uses NamuWiki H total 26");
+        eq(32, de.round(6, GameDifficulty.RIP).orElseThrow().totalZombies(), "RIP R6 uses NamuWiki R total 32");
+
+        // DE boss profiles: Bombie -> molten_zombie slot, Inferno -> fire_lord slot,
+        // Broodmother -> worm_zombie slot.
+        final io.github.zombiesaa.core.content.ZombieKind bombieSlot = io.github.zombiesaa.core.content.ZombieKind.MOLTEN_ZOMBIE;
+        final io.github.zombiesaa.core.content.ZombieKind infernoSlot = io.github.zombiesaa.core.content.ZombieKind.FIRE_LORD;
+        final io.github.zombiesaa.core.content.ZombieKind broodSlot = io.github.zombiesaa.core.content.ZombieKind.WORM_ZOMBIE;
+        eq(1L, (long) ezR10.waves().get(2).zombies().getOrDefault(bombieSlot, 0),
+                "EZ R10 wave 3 (45s) has Bombie boss profile in its slot");
+        check(!ezR10.waves().get(0).zombies().containsKey(bombieSlot)
+                        && !ezR10.waves().get(1).zombies().containsKey(bombieSlot),
+                "EZ R10 has no early Bombie boss outside its mod BOSS wave");
+        check(de.round(20, GameDifficulty.EZ).orElseThrow().waves().get(2).zombies().containsKey(infernoSlot),
+                "EZ R20 wave 3 (49s) carries Inferno boss slot");
         final RoundDefinition r10Rip = de.round(10, GameDifficulty.RIP).orElseThrow();
-        eq(4, r10Rip.waveCount(), "RIP R10 extends to wave 4 for the second Bombie");
-        check(r10Rip.waves().get(3).zombies().containsKey(io.github.zombiesaa.core.content.ZombieKind.DA_BOMB),
-                "RIP R10 wave 4 carries the mapped Bombie skeleton");
+        eq(3, r10Rip.waveCount(), "RIP R10 has the 3 mod waves [10,24,45]");
+        eq(1L, (long) r10Rip.waves().get(1).zombies().getOrDefault(bombieSlot, 0), "RIP R10 wave 2 (24s) has 1 Bombie");
+        eq(1L, (long) r10Rip.waves().get(2).zombies().getOrDefault(bombieSlot, 0), "RIP R10 wave 3 (45s) has 1 Bombie");
         final RoundDefinition r5Rip = de.round(5, GameDifficulty.RIP).orElseThrow();
-        check(r5Rip.waves().get(2).zombies().containsKey(io.github.zombiesaa.core.content.ZombieKind.DA_BOMB),
-                "RIP R5 wave 3 carries the mapped Bombie skeleton");
+        check(r5Rip.waves().get(2).zombies().containsKey(bombieSlot),
+                "RIP R5 wave 3 carries Bombie (sourced RIP R5 Bombie spawn)");
+        check(!de.round(5, GameDifficulty.EZ).orElseThrow().waves().stream()
+                        .anyMatch(w -> w.zombies().containsKey(bombieSlot)),
+                "EZ R5 has no Bombie boss (sourced EZ R5 non-boss clear round)");
+        check(de.round(15, GameDifficulty.RIP).orElseThrow().waves().get(2).zombies().containsKey(infernoSlot),
+                "RIP R15 carries Bombie at w2 and Inferno at w3");
         for (final GameDifficulty difficulty : difficulties) {
             final RoundDefinition r30 = de.round(30, difficulty).orElseThrow();
-            check(r30.waves().get(r30.waveCount() - 1).zombies()
-                            .containsKey(io.github.zombiesaa.core.content.ZombieKind.GIANT),
-                    "R30 last wave carries the mapped Broodmother skeleton for " + difficulty);
+            check(r30.waves().get(r30.waveCount() - 1).zombies().containsKey(broodSlot),
+                    "R30 last wave carries Broodmother boss slot for " + difficulty);
         }
+        // Every kind referenced in DE rounds has a DE skin mapping.
+        for (final GameDifficulty difficulty : difficulties) {
+            for (final RoundDefinition round : de.roundsByDifficulty().get(difficulty)) {
+                for (final var wave : round.waves()) {
+                    for (final var kind : wave.zombies().keySet()) {
+                        check(de.zombieSkins().containsKey(kind.id()),
+                                "DE round kind is skin-mapped: " + kind.id() + " in R" + round.number());
+                    }
+                }
+            }
+        }
+    }
+
+    private static void testDeadEndStatsAndPureRules() throws Exception {
+        final MapDefinition de = loadDeadEnd(new ArrayList<>());
+        final MapRules rules = MapRuleResolver.forMap(de);
+        // Sourced difficulty-scoped boss HP: EZ=N, NORMAL=H, RIP.
+        eq(240.0, rules.zombieStat(GameDifficulty.EZ, "molten_zombie").orElseThrow().hp(1).orElseThrow(),
+                "Bombie EZ HP 240");
+        eq(550.0, rules.zombieStat(GameDifficulty.NORMAL, "molten_zombie").orElseThrow().hp(1).orElseThrow(),
+                "Bombie NORMAL HP 550");
+        eq(750.0, rules.zombieStat(GameDifficulty.RIP, "molten_zombie").orElseThrow().hp(1).orElseThrow(),
+                "Bombie RIP HP 750");
+        eq(330.0, rules.zombieStat(GameDifficulty.EZ, "fire_lord").orElseThrow().hp(1).orElseThrow(),
+                "Inferno EZ HP 330");
+        eq(550.0, rules.zombieStat(GameDifficulty.NORMAL, "fire_lord").orElseThrow().hp(1).orElseThrow(),
+                "Inferno NORMAL HP 550");
+        eq(750.0, rules.zombieStat(GameDifficulty.RIP, "fire_lord").orElseThrow().hp(1).orElseThrow(),
+                "Inferno RIP HP 750");
+        eq(520.0, rules.zombieStat(GameDifficulty.EZ, "worm_zombie").orElseThrow().hp(1).orElseThrow(),
+                "Broodmother EZ HP 520");
+        eq(550.0, rules.zombieStat(GameDifficulty.NORMAL, "worm_zombie").orElseThrow().hp(1).orElseThrow(),
+                "Broodmother NORMAL HP 550");
+        eq(750.0, rules.zombieStat(GameDifficulty.RIP, "worm_zombie").orElseThrow().hp(1).orElseThrow(),
+                "Broodmother RIP HP 750");
+        eq(40.0, rules.zombieStat(GameDifficulty.EZ, "blaze").orElseThrow().hp(1).orElseThrow(), "DE Blaze EZ 40 HP");
+        eq(48.0, rules.zombieStat(GameDifficulty.NORMAL, "blaze").orElseThrow().hp(1).orElseThrow(), "DE Blaze NORMAL 48 HP");
+        eq(55.0, rules.zombieStat(GameDifficulty.RIP, "blaze").orElseThrow().hp(1).orElseThrow(), "DE Blaze RIP 55 HP");
+        eq(0.0, rules.zombieStat(GameDifficulty.EZ, "blaze").orElseThrow().speed(10).orElseThrow(),
+                "DE Blaze movement speed override 0 (stationary)");
+        // Regular DE mob HP uses shared floor table across all difficulties.
+        for (final GameDifficulty d : new GameDifficulty[]{GameDifficulty.EZ, GameDifficulty.NORMAL, GameDifficulty.RIP}) {
+            eq(20.0, ZombieOverridePolicy.maxHealth(rules, d, io.github.zombiesaa.core.content.ZombieKind.ALIEN, 1, 999.0),
+                    "DE Zombie shared R1 HP 20 for " + d);
+            eq(45.0, ZombieOverridePolicy.maxHealth(rules, d, io.github.zombiesaa.core.content.ZombieKind.ALIEN, 30, 999.0),
+                    "DE Zombie shared floor R30 HP 45 for " + d);
+        }
+        eq(240.0, ZombieOverridePolicy.maxHealth(rules, GameDifficulty.EZ,
+                io.github.zombiesaa.core.content.ZombieKind.MOLTEN_ZOMBIE, 1, 999.0), "policy maxHealth Bombie EZ 240");
+        eq(750.0, ZombieOverridePolicy.maxHealth(rules, GameDifficulty.RIP,
+                io.github.zombiesaa.core.content.ZombieKind.MOLTEN_ZOMBIE, 1, 999.0), "policy maxHealth Bombie RIP 750");
+
+        // Pure DeadEndMobRules helpers.
+        eq(14, DeadEndMobRules.profileIds().size(), "DeadEndMobRules has 14 profiles");
+        eq(14, new HashSet<>(DeadEndMobRules.profileIds()).size(), "14 unique profile ids");
+        final Set<io.github.zombiesaa.core.content.ZombieKind> slots = new HashSet<>();
+        for (final String p : DeadEndMobRules.profileIds()) {
+            slots.add(DeadEndMobRules.slotForProfile(p));
+        }
+        eq(14, slots.size(), "14 distinct slots in DeadEndMobRules");
+        eq(io.github.zombiesaa.core.content.ZombieKind.ALIEN, DeadEndMobRules.slotForGameType("Zombie"), "game type Zombie slot");
+        eq(io.github.zombiesaa.core.content.ZombieKind.EYE_HUNTER, DeadEndMobRules.slotForGameType("Skelefish"), "Skelefish slot");
+        eq(io.github.zombiesaa.core.content.ZombieKind.EYE_HUNTER, DeadEndMobRules.slotForGameType("Skeleton"), "Skeleton alias same slot");
+        eq(DeadEndMobRules.P_SKELEFISH, DeadEndMobRules.profileForGameType("Skelefish"), "Skelefish profile id");
+        eq(DeadEndMobRules.P_SKELEFISH, DeadEndMobRules.profileForGameType("Skeleton"), "Skeleton alias profile id");
+        eq(240.0, DeadEndMobRules.bossHealth(DeadEndMobRules.P_BOMBIE, GameDifficulty.EZ), "rules bossHealth Bombie EZ");
+        eq(750.0, DeadEndMobRules.bossHealth(DeadEndMobRules.P_INFERNO, GameDifficulty.RIP), "rules bossHealth Inferno RIP");
+        eq(520.0, DeadEndMobRules.bossHealth(DeadEndMobRules.P_BROODMOTHER, GameDifficulty.EZ), "rules bossHealth Broodmother EZ");
+        eq(-1.0, DeadEndMobRules.bossHealth(DeadEndMobRules.P_ZOMBIE, GameDifficulty.EZ), "non-boss profile returns -1 boss HP");
+        eq(48.0, DeadEndMobRules.blazeHealth(GameDifficulty.NORMAL), "rules blazeHealth NORMAL 48");
+
+        check(DeadEndMobRules.isKnockbackImmuneProfile(DeadEndMobRules.P_BOMBIE), "Bombie knockback immune");
+        check(DeadEndMobRules.isKnockbackImmuneProfile(DeadEndMobRules.P_INFERNO), "Inferno knockback immune");
+        check(DeadEndMobRules.isKnockbackImmuneProfile(DeadEndMobRules.P_BROODMOTHER), "Broodmother knockback immune");
+        check(!DeadEndMobRules.isKnockbackImmuneProfile(DeadEndMobRules.P_ZOMBIE), "DE Zombie not boss knockback immune");
+        eq(10.0, DeadEndMobRules.blastDamage(0.0, 4.0, 10.0, 5.0), "blast damage at centre = max");
+        eq(5.0, DeadEndMobRules.blastDamage(4.0, 4.0, 10.0, 5.0), "blast damage at edge = min");
+        eq(7.5, DeadEndMobRules.blastDamage(2.0, 4.0, 10.0, 5.0), "blast damage linear falloff midpoint");
+        eq(0.0, DeadEndMobRules.blastDamage(4.01, 4.0, 10.0, 5.0), "blast damage outside radius = 0");
+        check(!DeadEndMobRules.shouldSplitMagma(0.0), "Magma Zombie killed inside window does not split");
+        check(!DeadEndMobRules.shouldSplitMagma(4.0), "Magma Zombie killed at window radius boundary does not split");
+        check(DeadEndMobRules.shouldSplitMagma(4.1), "Magma Zombie killed outside window radius splits");
+        check(!DeadEndMobRules.shouldSplitMagma(Double.NaN), "NaN distance never splits");
+        final List<double[]> anchors = DeadEndMobRules.anchorsFromIntTriples(List.of(new int[]{10, 64, 10}, new int[]{20, 64, 10}));
+        eq(5.0, DeadEndMobRules.nearestWindowDistance(10, 64, 15, anchors), "nearest window distance to anchor 1");
+        check(Double.isInfinite(DeadEndMobRules.nearestWindowDistance(0, 0, 0, List.of())), "no anchors -> infinity distance");
+        check(DeadEndMobRules.shouldSplitMagma(DeadEndMobRules.nearestWindowDistance(0, 0, 0, List.of())),
+                "no windows -> magma split allowed");
+        eq(-8.0, DeadEndMobRules.fanAngleDegrees(0, 5, 16.0), "volley fan shot 0");
+        eq(0.0, DeadEndMobRules.fanAngleDegrees(2, 5, 16.0), "volley fan shot 2 centre");
+        eq(8.0, DeadEndMobRules.fanAngleDegrees(4, 5, 16.0), "volley fan shot 4");
+        eq(0.0, DeadEndMobRules.fanAngleDegrees(0, 1, 16.0), "single-shot volley has 0 spread");
+
+        // ZombieTags profile tag behaviour (pure JDK).
+        final var plainTags = ZombieTags.monsterTags(io.github.zombiesaa.core.content.ZombieKind.ALIEN);
+        eq(3, plainTags.size(), "AA monsterTags without profile unchanged (3 tags)");
+        eq(null, ZombieTags.profileIdFromTags(plainTags), "AA tags carry no profile id");
+        final var deTags = ZombieTags.monsterTags(io.github.zombiesaa.core.content.ZombieKind.MOLTEN_ZOMBIE,
+                DeadEndMobRules.P_BOMBIE);
+        eq(4, deTags.size(), "profile monsterTags has 4 tags");
+        eq(DeadEndMobRules.P_BOMBIE, ZombieTags.profileIdFromTags(deTags), "profile tag round-trips");
+        eq("zombiesaa_profile_de_bombie", ZombieTags.profileTag("DE-Bombie"), "profile tag normalises case/dashes");
+        eq(null, ZombieTags.profileTag("bad tag!"), "invalid profile tag chars rejected");
+        eq(null, ZombieTags.profileTag(" "), "blank profile tag rejected");
+
+        // MapLoader schema validation for difficulty-scoped zombie-stats.
+        final String baseYaml = """
+                id: test_de
+                kind: dead_end
+                world: TestWorld
+                spawn: {x: 0, y: 64, z: 0}
+                rounds: [{round: 1, zombies: {alien: 2}}]
+                zombie-skins:
+                  alien: de_zombie
+                zombie-stats:
+                """;
+        final MapDefinition custom = MapLoader.fromRoot(loadYamlMap(baseYaml + String.join("\n",
+                "  - {kind: alien, hp: {1: 50}, speed: {1: 0.3}}",
+                "  - {kind: alien, difficulty: rip, hp: {1: 120}}") + "\n"));
+        final MapRules cr = MapRuleResolver.forMap(custom);
+        eq(50.0, cr.zombieStat(GameDifficulty.EZ, "alien").orElseThrow().hp(1).orElseThrow(), "custom shared EZ hp");
+        eq(50.0, cr.zombieStat(GameDifficulty.NORMAL, "alien").orElseThrow().hp(1).orElseThrow(), "custom shared NORMAL hp");
+        eq(120.0, cr.zombieStat(GameDifficulty.RIP, "alien").orElseThrow().hp(1).orElseThrow(), "custom RIP override hp");
+        check(ZombieOverridePolicy.hasSkinOverride(cr, io.github.zombiesaa.core.content.ZombieKind.ALIEN),
+                "custom zombie-skins resolves");
+        expectThrows(() -> MapLoader.fromRoot(loadYamlMap(baseYaml + String.join("\n",
+                        "  - {kind: alien, difficulty: n, hp: {1: 1}}",
+                        "  - {kind: alien, difficulty: ez, hp: {1: 2}}") + "\n")),
+                "duplicate difficulty alias n/ez rejected");
+        expectThrows(() -> MapLoader.fromRoot(loadYamlMap(baseYaml + "  - {kind: alien, difficulty: banana, hp: {1: 1}}\n")),
+                "unknown difficulty key rejected");
+    }
+
+    private static java.util.Map<String, Object> loadYamlMap(final String yamlText) {
+        final Object raw = new Yaml().load(yamlText);
+        if (!(raw instanceof java.util.Map<?, ?> m)) {
+            throw new AssertionError("expected YAML map");
+        }
+        final java.util.Map<String, Object> out = new java.util.LinkedHashMap<>();
+        for (final var e : m.entrySet()) {
+            out.put(String.valueOf(e.getKey()), e.getValue());
+        }
+        return out;
+    }
+
+    private static void expectThrows(final Runnable action, final String name) {
+        try {
+            action.run();
+        } catch (final IllegalArgumentException ex) {
+            passed++;
+            return;
+        }
+        throw new AssertionError("FAIL (expected IllegalArgumentException): " + name);
     }
 
     private static void testConfigEnablesDeadEnd() throws Exception {
@@ -445,6 +656,7 @@ public final class P7MapDataSelfTest {
     public static void main(final String[] args) throws Exception {
         testDeadEndStaticImport();
         testDeadEndRounds();
+        testDeadEndStatsAndPureRules();
         testBadBloodStaticImport();
         testBadBloodRounds();
         testPrisonStaticImport();

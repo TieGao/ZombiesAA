@@ -356,6 +356,13 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
                 }
                 gameManager.debugCubeProbe(sender, args.length == 3 ? args[2] : "blob");
             }
+            case "deprobe" -> {
+                if (args.length > 3) {
+                    sendDebugUsage(sender);
+                    return;
+                }
+                gameManager.runDeProfileProbe(sender, args.length == 3 ? args[2] : "all");
+            }
             default -> sendDebugUsage(sender);
         }
     }

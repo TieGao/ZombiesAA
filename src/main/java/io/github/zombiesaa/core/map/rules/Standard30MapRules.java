@@ -70,7 +70,16 @@ public final class Standard30MapRules extends MapRuleSet {
                                final List<AreaDefinition> areas, final List<StartArea> startAreas,
                                final Map<String, ZombieStatOverride> zombieStats,
                                final Map<String, String> zombieSkins) {
-        super(requireStandardKind(kind), mapId, displayName, areas, startAreas, zombieStats, zombieSkins,
+        this(kind, mapId, displayName, areas, startAreas, zombieStats, Map.of(), zombieSkins);
+    }
+
+    private Standard30MapRules(final MapKind kind, final String mapId, final String displayName,
+                               final List<AreaDefinition> areas, final List<StartArea> startAreas,
+                               final Map<String, ZombieStatOverride> zombieStats,
+                               final Map<io.github.zombiesaa.core.session.GameDifficulty, Map<String, ZombieStatOverride>> zombieStatsByDifficulty,
+                               final Map<String, String> zombieSkins) {
+        super(requireStandardKind(kind), mapId, displayName, areas, startAreas, zombieStats,
+                zombieStatsByDifficulty, zombieSkins,
                 Standard30PowerUpPolicy.create(),
                 HotbarPolicy.standard30(),
                 MapIntroProfile.standard(displayName),
@@ -92,6 +101,17 @@ public final class Standard30MapRules extends MapRuleSet {
                                         final Map<String, ZombieStatOverride> zombieStats,
                                         final Map<String, String> zombieSkins) {
         return new Standard30MapRules(kind, mapId, displayName, areas, startAreas, zombieStats, zombieSkins);
+    }
+
+    /** P7 R7-02 overload that also carries difficulty-scoped {@code zombie-stats} entries. */
+    public static Standard30MapRules of(final MapKind kind, final String mapId, final String displayName,
+                                        final List<AreaDefinition> areas,
+                                        final List<StartArea> startAreas,
+                                        final Map<String, ZombieStatOverride> zombieStats,
+                                        final Map<io.github.zombiesaa.core.session.GameDifficulty, Map<String, ZombieStatOverride>> zombieStatsByDifficulty,
+                                        final Map<String, String> zombieSkins) {
+        return new Standard30MapRules(kind, mapId, displayName, areas, startAreas, zombieStats,
+                zombieStatsByDifficulty, zombieSkins);
     }
 
     /**

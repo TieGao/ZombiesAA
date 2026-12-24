@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -115,7 +116,7 @@ public final class MapLoader {
     private static final Set<String> AREA_KEYS = Set.of(
             "id", "name", "name-zh", "min-x", "max-x", "min-z", "max-z");
     private static final Set<String> ZOMBIE_STAT_KEYS = Set.of(
-            "kind", "hp", "speed", "attack", "display-name");
+            "kind", "hp", "speed", "attack", "display-name", "difficulty");
 
     private static void warnUnknownKeys(final Map<String, Object> map, final String where,
                                         final Set<String> known, final Consumer<String> warningSink) {
@@ -235,12 +236,14 @@ public final class MapLoader {
         final List<StartArea> startAreas = parseStartAreas(root.get("start-areas"));
         final List<ComponentDefinition> components = parseComponents(root.get("components"), warnings);
         final List<String> luckyChestPool = parseLuckyChestPool(root.get("lucky-chest-pool"));
-        final Map<String, ZombieStatOverride> zombieStats = parseZombieStats(root.get("zombie-stats"), warnings);
+        final ParsedZombieStats zombieStatTables = parseZombieStats(root.get("zombie-stats"), warnings);
+        final Map<String, ZombieStatOverride> zombieStats = zombieStatTables.shared();
         final Map<String, String> zombieSkins = parseZombieSkins(root.get("zombie-skins"));
 
         return new MapDefinition(id, displayName, world, spawn, spawnConfirmed, spawnNote,
                 maxPlayers, doors, windows, spawnPoints, rounds, components, luckyChestPool, giantSpawnPoints,
-                ghastSpawnPoints, kind, areas, startAreas, roundsByDifficulty, zombieStats, zombieSkins);
+                ghastSpawnPoints, kind, areas, startAreas, roundsByDifficulty, zombieStats,
+                zombieStatTables.byDifficulty(), zombieSkins);
     }
 
     private static String requiredRootString(final Map<String, Object> root, final String key) {
@@ -492,11 +495,25 @@ public final class MapLoader {
 
     // ------------------------------------------------------------ zombie data
 
-    private static Map<String, ZombieStatOverride> parseZombieStats(final Object raw,
-                                                                    final Consumer<String> warnings) {
-        final Map<String, ZombieStatOverride> result = new LinkedHashMap<>();
+    private record ParsedZombieStats(Map<String, ZombieStatOverride> shared,
+                                     Map<GameDifficulty, Map<String, ZombieStatOverride>> byDifficulty) {
+    }
+
+    /**
+     * Parses {@code zombie-stats}. Entries without {@code difficulty} apply to
+     * all three difficulties (at most one per kind); entries with
+     * {@code difficulty: ez|normal|rip} (aliases same as {@code rounds-by-difficulty})
+     * apply only to that tier and take precedence over the shared entry for that
+     * kind (P7 R7-02).
+     */
+    private static ParsedZombieStats parseZombieStats(final Object raw,
+                                                      final Consumer<String> warnings) {
+        final Map<String, ZombieStatOverride> shared = new LinkedHashMap<>();
+        final Map<GameDifficulty, Map<String, ZombieStatOverride>> byDifficulty =
+                new EnumMap<>(GameDifficulty.class);
+        final Map<String, GameDifficulty> scopedOwners = new HashMap<>();
         if (raw == null) {
-            return result;
+            return new ParsedZombieStats(shared, byDifficulty);
         }
         final List<?> list = asList(raw, "zombie-stats");
         for (int i = 0; i < list.size(); i++) {
@@ -508,9 +525,25 @@ public final class MapLoader {
             if (kind == null) {
                 throw new IllegalArgumentException(where + ".kind is unknown zombie kind: " + kindRaw);
             }
-            if (result.containsKey(kind.id())) {
-                throw new IllegalArgumentException(where + ".kind duplicates an earlier zombie-stats entry: "
-                        + kind.id());
+            GameDifficulty scopedDifficulty = null;
+            if (map.get("difficulty") != null) {
+                scopedDifficulty = parseDifficultyKey(String.valueOf(map.get("difficulty")));
+                if (scopedDifficulty == null) {
+                    throw new IllegalArgumentException(where + ".difficulty is unknown: '" + map.get("difficulty")
+                            + "' (expected ez/easy/n, normal/hard/h or rip/r)");
+                }
+            }
+            if (scopedDifficulty == null) {
+                if (shared.containsKey(kind.id())) {
+                    throw new IllegalArgumentException(where + ".kind duplicates an earlier zombie-stats entry: "
+                            + kind.id());
+                }
+            } else {
+                final String pairKey = scopedDifficulty.name() + ":" + kind.id();
+                if (scopedOwners.putIfAbsent(pairKey, scopedDifficulty) != null) {
+                    throw new IllegalArgumentException(where + ".kind duplicates an earlier zombie-stats entry "
+                            + "for difficulty " + scopedDifficulty.getId() + ": " + kind.id());
+                }
             }
             final NavigableMap<Integer, Double> hp = parseRoundStatTable(map.get("hp"), where + ".hp", "hp");
             final NavigableMap<Integer, Double> speed = parseRoundStatTable(map.get("speed"), where + ".speed",
@@ -524,12 +557,18 @@ public final class MapLoader {
             }
             final String displayName = str(map.get("display-name"), "").trim();
             try {
-                result.put(kind.id(), new ZombieStatOverride(kind.id(), hp, speed, attack, displayName));
+                final ZombieStatOverride stat = new ZombieStatOverride(kind.id(), hp, speed, attack, displayName);
+                if (scopedDifficulty == null) {
+                    shared.put(kind.id(), stat);
+                } else {
+                    byDifficulty.computeIfAbsent(scopedDifficulty, ignored -> new LinkedHashMap<>())
+                            .put(kind.id(), stat);
+                }
             } catch (final IllegalArgumentException ex) {
                 throw new IllegalArgumentException(where + ": " + ex.getMessage(), ex);
             }
         }
-        return result;
+        return new ParsedZombieStats(shared, byDifficulty);
     }
 
     private static NavigableMap<Integer, Double> parseRoundStatTable(final Object raw, final String where,

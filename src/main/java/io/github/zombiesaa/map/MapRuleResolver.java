@@ -67,7 +67,7 @@ public final class MapRuleResolver {
                     definition.zombieStats(), definition.zombieSkins());
             case DE, BB, PR -> Standard30MapRules.of(kind, definition.id(), definition.displayName(),
                     definition.areas(), definition.startAreas(),
-                    definition.zombieStats(), definition.zombieSkins());
+                    definition.zombieStats(), definition.zombieStatsByDifficulty(), definition.zombieSkins());
         };
     }
 }

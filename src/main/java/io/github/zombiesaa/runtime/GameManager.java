@@ -251,6 +251,13 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
         combatService.handleEntityDamageByEntity(event);
     }
 
+    /** P7 R7-02 hook for DE profile melee/arrow effects after uncancelled, non-downing player damage. */
+    public void handleDeadEndPlayerHit(final EntityDamageByEntityEvent event, final Player player) {
+        if (lifecycleOperations instanceof ZombieLifecycleService zls) {
+            zls.handleDeadEndPlayerHit(event, player);
+        }
+    }
+
     public void applyBurn(final LivingEntity target, final long now) {
         combatService.applyBurn(target, now);
     }
@@ -816,6 +823,11 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
     /** P5: delegates to the diagnostics service; same admin command contract. */
     public boolean runRuntimeSelfTest(final CommandSender sender) {
         return diagnosticsService.runRuntimeSelfTest(sender);
+    }
+
+    /** P7 R7-02 live DE profile probe (16-entry legacy debug API intentionally untouched). */
+    public void runDeProfileProbe(final CommandSender sender, final String profileId) {
+        adminDebugService.runDeProfileProbe(sender, profileId);
     }
 
     // ------------------------------------ R4-03e: merged zombie service glue

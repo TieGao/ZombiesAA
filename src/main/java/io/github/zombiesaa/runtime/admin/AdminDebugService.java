@@ -22,6 +22,7 @@ import io.github.zombiesaa.map.ComponentDefinition;
 import io.github.zombiesaa.map.DoorDefinition;
 import io.github.zombiesaa.map.MapDefinition;
 import io.github.zombiesaa.map.MapLoader;
+import io.github.zombiesaa.map.MapRuleResolver;
 import io.github.zombiesaa.map.RoundDefinition;
 import io.github.zombiesaa.map.SpawnPointDefinition;
 import io.github.zombiesaa.map.SpawnPos;
@@ -760,6 +761,182 @@ public final class AdminDebugService {
     }
 
     /** Pure health-number formatting (was inherited from RuntimeSupport). */
+    /**
+     * P7 R7-02 live Paper-server diagnostic ({@code /zombies debug deprobe [profileId|all]}):
+     * loads the bundled {@code maps/deadend.yml}, resolves all 14 DE profiles
+     * through the real {@code zombie-skins}/{@code zombie-stats} rule pipeline,
+     * spawns each real entity in Paper's pre-add callback, checks body age,
+     * chest/legs/boots/helmet/main-hand equipment and profile tag on the LIVE
+     * server entity, then removes it and verifies zero leftover entities.
+     * Also verifies sourced difficulty-scoped boss HP (240/330/520 -> 550 -> 750)
+     * and Blaze HP (40/48/55) from the live loaded YAML.
+     *
+     * <p>No game session is started or modified, and AA slots are not touched
+     * (only temporary probes high in the air that are removed in the same tick).</p>
+     */
+    public void runDeProfileProbe(final CommandSender sender, final String profileArg) {
+        final String wanted = profileArg == null || profileArg.isBlank()
+                ? "all" : profileArg.trim().toLowerCase(java.util.Locale.ROOT);
+        final List<String> targets = new ArrayList<>();
+        for (final String id : io.github.zombiesaa.zombie.DeadEndMobRules.profileIds()) {
+            if (wanted.equals("all") || wanted.equals(id)) {
+                targets.add(id);
+            }
+        }
+        if (targets.isEmpty()) {
+            sender.sendMessage(Component.text("DE_PROFILE_PROBE_FAIL unknown profile: " + profileArg, NamedTextColor.RED));
+            return;
+        }
+        final MapDefinition de;
+        final List<String> warnings = new ArrayList<>();
+        try (InputStream in = host.plugin().getResource("maps/deadend.yml")) {
+            if (in == null) {
+                sender.sendMessage(Component.text("DE_PROFILE_PROBE_FAIL bundled maps/deadend.yml missing", NamedTextColor.RED));
+                return;
+            }
+            de = MapLoader.load(in, warnings::add);
+        } catch (final Exception ex) {
+            sender.sendMessage(Component.text("DE_PROFILE_PROBE_FAIL deadend.yml load error: " + ex, NamedTextColor.RED));
+            return;
+        }
+        final io.github.zombiesaa.core.map.MapRules rules = MapRuleResolver.forMap(de);
+        World world = Bukkit.getWorld("ZombiesDeadEnd");
+        if (world == null) {
+            world = Bukkit.getWorld("ZombiesAA");
+        }
+        if (world == null) {
+            sender.sendMessage(Component.text("DE_PROFILE_PROBE_FAIL no test world loaded", NamedTextColor.RED));
+            return;
+        }
+        final Location spot = new Location(world, 17.5, 200.0, 23.5);
+        world.getChunkAt(spot);
+        final Set<java.util.UUID> beforeIds = new HashSet<>();
+        for (final Entity e : world.getEntities()) {
+            beforeIds.add(e.getUniqueId());
+        }
+
+        int pass = 0;
+        int fail = 0;
+        final List<String> problems = new ArrayList<>();
+        for (final String profile : targets) {
+            final ZombieKind slot = io.github.zombiesaa.zombie.DeadEndMobRules.slotForProfile(profile);
+            final ZombieAppearance appearance = io.github.zombiesaa.runtime.zombie.ZombieOverridePolicy
+                    .appearance(rules, slot);
+            final boolean skinOk = appearance != null && profile.equals(appearance.id())
+                    && ZombieAppearance.byId(profile) != null;
+            boolean ok = skinOk;
+            String why = skinOk ? "" : "skin-resolve ";
+            for (final GameDifficulty diff : new GameDifficulty[]{GameDifficulty.EZ, GameDifficulty.NORMAL, GameDifficulty.RIP}) {
+                final double hp = io.github.zombiesaa.runtime.zombie.ZombieOverridePolicy.maxHealth(
+                        rules, diff, slot, 1, slot.maxHealth());
+                final double expectedBoss = io.github.zombiesaa.zombie.DeadEndMobRules.bossHealth(profile, diff);
+                final double expected = expectedBoss > 0.0
+                        ? expectedBoss
+                        : (profile.equals(io.github.zombiesaa.zombie.DeadEndMobRules.P_BLAZE)
+                                ? io.github.zombiesaa.zombie.DeadEndMobRules.blazeHealth(diff) : -1.0);
+                if (expected > 0.0 && Math.abs(hp - expected) > 1.0e-6) {
+                    ok = false;
+                    why += "hp[" + diff.getId() + "]=" + hp + "(want " + expected + ") ";
+                }
+            }
+
+            LivingEntity living = null;
+            try {
+                final ZombieAppearance finalAppearance = appearance;
+                final Entity created = VanillaMobVariants.spawnUnrandomized(world, spot,
+                        appearance.entityType(), l -> {
+                            finalAppearance.applySpawnState(l);
+                            l.setAI(false);
+                            l.setGravity(false);
+                            l.addScoreboardTag(io.github.zombiesaa.zombie.ZombieTags.profileTag(profile));
+                        });
+                if (!(created instanceof LivingEntity le)) {
+                    ok = false;
+                    why += "spawn-null ";
+                } else {
+                    living = le;
+                    final String tagWant = io.github.zombiesaa.zombie.ZombieTags.profileTag(profile);
+                    if (!living.getScoreboardTags().contains(tagWant)) {
+                        ok = false;
+                        why += "missing-profile-tag ";
+                    }
+                    if (living instanceof Zombie z && z.isBaby() != appearance.baby()) {
+                        ok = false;
+                        why += "age-mismatch(baby=" + z.isBaby() + " want=" + appearance.baby() + ") ";
+                    }
+                    final EntityEquipment eq = living.getEquipment();
+                    final Material[] wantBody = {
+                            appearance.chestplate(), appearance.leggings(), appearance.boots()};
+                    final ItemStack[] gotBody = eq == null ? null
+                            : new ItemStack[]{eq.getChestplate(), eq.getLeggings(), eq.getBoots()};
+                    for (int i = 0; i < 3; i++) {
+                        final Material wantMat = wantBody[i];
+                        final Material gotMat = gotBody == null || gotBody[i] == null ? null : gotBody[i].getType();
+                        if (wantMat == null) {
+                            if (gotMat != null && !gotMat.isAir()) {
+                                ok = false;
+                                why += "unexpected-armor[" + i + "]=" + gotMat + " ";
+                            }
+                        } else if (gotMat != wantMat) {
+                            ok = false;
+                            why += "missing-armor[" + i + "]=" + gotMat + "(want " + wantMat + ") ";
+                        }
+                    }
+                    final Material helmetMat = appearance.helmetMaterial();
+                    final ItemStack helm = eq == null ? null : eq.getHelmet();
+                    if (helmetMat != null) {
+                        if (helm == null || helm.getType() != helmetMat) {
+                            ok = false;
+                            why += "helmet=" + (helm == null ? "null" : helm.getType()) + "(want " + helmetMat + ") ";
+                        }
+                    } else if (appearance.head() != null) {
+                        if (helm == null || helm.getType().isAir()) {
+                            ok = false;
+                            why += "missing-head-item ";
+                        }
+                    }
+                    final String handName = io.github.zombiesaa.runtime.zombie.ZombieOverridePolicy
+                            .profileMainHand(profile, 1);
+                    final Material wantHand = handName != null ? Material.valueOf(handName) : appearance.mainHand();
+                    final ItemStack gotHand = eq == null ? null : eq.getItemInMainHand();
+                    final Material gotHandMat = gotHand == null ? null : gotHand.getType();
+                    if (wantHand != null && gotHandMat != wantHand) {
+                        ok = false;
+                        why += "hand=" + gotHandMat + "(want " + wantHand + ") ";
+                    }
+                }
+            } catch (final RuntimeException ex) {
+                ok = false;
+                why += "exception=" + ex.getClass().getSimpleName() + ":" + ex.getMessage() + " ";
+            } finally {
+                if (living != null && living.isValid()) {
+                    living.remove();
+                }
+            }
+            if (ok) {
+                pass++;
+            } else {
+                fail++;
+                problems.add(profile + ": " + why);
+            }
+        }
+        long leaked = 0;
+        for (final Entity e : world.getEntities()) {
+            if (!beforeIds.contains(e.getUniqueId()) && e.isValid()) {
+                leaked++;
+            }
+        }
+        final String summary = "DE_PROFILE_PROBE_PASS=" + pass + " FAIL=" + fail + " LEAKED=" + leaked
+                + " WARNINGS=" + warnings.size() + " WORLD=" + world.getName();
+        final boolean allOk = fail == 0 && leaked == 0 && warnings.isEmpty();
+        sender.sendMessage(Component.text(summary, allOk ? NamedTextColor.GREEN : NamedTextColor.RED));
+        host.plugin().getLogger().info(summary + (allOk ? " OK" : " FAILED"));
+        for (final String p : problems) {
+            sender.sendMessage(Component.text("  PROBE_PROBLEM " + p, NamedTextColor.RED));
+            host.plugin().getLogger().warning("DE_PROFILE_PROBE_PROBLEM " + p);
+        }
+    }
+
     static String formatDamage(final double damage) {
         if (Math.abs(damage - Math.rint(damage)) < 0.0001) {
             return Long.toString(Math.round(damage));

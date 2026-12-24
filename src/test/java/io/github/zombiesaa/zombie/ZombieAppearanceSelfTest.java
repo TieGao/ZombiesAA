@@ -104,11 +104,10 @@ public final class ZombieAppearanceSelfTest {
 
         // 2026-12-24 baby zombie clothing regression: pin EVERY baby kind's
         // outfit from the table, so "baby zombie without clothes" cannot come
-        // back through a dropped/renamed appearance entry. The four baby kinds
-        // are Da Bomb (black leather 3/4), The Old One (green leather 3/4),
-        // Mini Space Blaster (iron 3/4) and Earthworm (Sandworm head only -
-        // the table gives it no armour, so an empty body is the expected
-        // state, not a regression).
+        // back through a dropped/renamed appearance entry. AA's four baby kinds
+        // are Da Bomb, The Old One, Mini Space Blaster and Earthworm; P7 R7-02
+        // adds DE's Li'l Bombie (baby zombie with TNT helmet + 3/4 dark leather
+        // body armour, spawned on DE via the da_bomb slot's zombie-skins).
         final java.util.List<String> babyIds = new java.util.ArrayList<>();
         for (final ZombieAppearance a : ZombieAppearance.all().values()) {
             if (a.baby()) {
@@ -116,8 +115,25 @@ public final class ZombieAppearanceSelfTest {
             }
         }
         java.util.Collections.sort(babyIds);
-        check(babyIds.equals(java.util.Arrays.asList("da_bomb", "earthworm", "mini_space_blaster", "the_old_one")),
-                "exactly the four table baby kinds exist: " + babyIds);
+        check(babyIds.equals(java.util.Arrays.asList("da_bomb", "de_lil_bombie", "earthworm", "mini_space_blaster", "the_old_one")),
+                "the four AA baby kinds plus P7 DE Li'l Bombie exist: " + babyIds);
+        final ZombieAppearance lilBombie = ZombieAppearance.byId("de_lil_bombie");
+        check(lilBombie != null && lilBombie.baby() && lilBombie.head() == null
+                        && lilBombie.helmetMaterial() == Material.TNT
+                        && lilBombie.chestplate() == Material.LEATHER_CHESTPLATE
+                        && lilBombie.leggings() == Material.LEATHER_LEGGINGS
+                        && lilBombie.boots() == Material.LEATHER_BOOTS
+                        && lilBombie.leatherColor() == 0x1A1A1A,
+                "DE Li'l Bombie is a baby zombie with TNT helmet + complete 3/4 dark leather armour");
+        // P7 R7-02: all 14 DE profile appearances are registered and complete.
+        for (final String deId : io.github.zombiesaa.zombie.DeadEndMobRules.profileIds()) {
+            final ZombieAppearance a = ZombieAppearance.byId(deId);
+            check(a != null && a.id().equals(deId), "DE profile appearance registered: " + deId);
+            if (a.chestplate() != null) {
+                check(a.leggings() != null && a.boots() != null,
+                        "DE profile with chestplate has full 3/4 body set: " + deId);
+            }
+        }
         final ZombieAppearance earthworm = ZombieAppearance.byId("earthworm");
         check(earthworm != null && earthworm.baby() && earthworm.head() == ZombieHead.SANDWORM
                         && earthworm.helmetMaterial() == null

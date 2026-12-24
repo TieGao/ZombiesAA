@@ -151,8 +151,8 @@ public final class ZombieTagsSelfTest {
                         && !zm.contains("TextNames.zombie(kind, nearestParticipantLanguage(living.getLocation()))")
                         && !life.contains("TextNames.zombie(kind, nearestParticipantLanguage(living.getLocation()))"),
                 "old localized red spawn name is gone");
-        check(spawn.contains("for (final String tag : ZombieTags.monsterTags(kind)) { living.addScoreboardTag(tag); }"),
-                "every tracked spawn writes its scoreboard tags");
+        check(spawn.contains("for (final String tag : ZombieTags.monsterTags(kind, profileId)) { living.addScoreboardTag(tag); }"),
+                "every tracked spawn writes its scoreboard tags (including any DE profile tag)");
         check(carrier.contains("carrier.customName(null); carrier.setCustomNameVisible(false);"),
                 "hidden Chagluglu carrier has no custom name either");
         check(carrier.contains("for (final String tag : ZombieTags.carrierTags(kind)) { carrier.addScoreboardTag(tag); }"),

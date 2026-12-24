@@ -95,6 +95,18 @@ public interface MapRules {
     Optional<ZombieStatOverride> zombieStat(String kindId);
 
     /**
+     * Difficulty-scoped stat override (P7 R7-02): a {@code zombie-stats} entry
+     * with {@code difficulty: ez|normal|rip} wins for that difficulty; when none
+     * exists for {@code difficulty}, falls back to the map-wide
+     * {@link #zombieStat(String)} entry, then {@link Optional#empty()}.
+     */
+    default Optional<ZombieStatOverride> zombieStat(
+            final io.github.zombiesaa.core.session.GameDifficulty difficulty,
+            final String kindId) {
+        return zombieStat(kindId);
+    }
+
+    /**
      * Appearance/skin override for a zombie kind id; empty means "use the
      * base appearance", matching {@code MapDefinition.zombieSkin}.
      */

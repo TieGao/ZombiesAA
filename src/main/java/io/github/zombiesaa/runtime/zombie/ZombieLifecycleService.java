@@ -67,6 +67,7 @@ import io.github.zombiesaa.runtime.RuntimeSupport.TrackedZombie;
 public final class ZombieLifecycleService implements ZombieOperations.LifecycleOperations {
 
     private final GameManager host;
+    private final DeadEndMobService deadEndMobs;
     private final Map<UUID, String> deathKillerNames = new HashMap<>();
     private final Map<UUID, GhastVolleyState> ghastVolleys = new HashMap<>();
     private final NamespacedKey ghastFireballKey;
@@ -94,7 +95,14 @@ public final class ZombieLifecycleService implements ZombieOperations.LifecycleO
             throw new NullPointerException("host");
         }
         this.host = host;
+        this.deadEndMobs = new DeadEndMobService(host);
         this.ghastFireballKey = new NamespacedKey(host.plugin(), "aa_ghast_fireball");
+    }
+
+    /** P7 R7-02 hook: forwards an uncancelled, non-downing player hit to the DE profile driver. */
+    public void handleDeadEndPlayerHit(final org.bukkit.event.entity.EntityDamageByEntityEvent event,
+                                       final org.bukkit.entity.Player player) {
+        deadEndMobs.onPlayerHitEvent(event, player);
     }
 
     private static void cancelTask(final BukkitTask task) {
@@ -171,6 +179,7 @@ public final class ZombieLifecycleService implements ZombieOperations.LifecycleO
     }
 
     public void clearZombies() {
+        deadEndMobs.clear();
         host.cancelGiantWarnings();
         host.cancelMobRangedAttacks();
         host.clearUfoRoundState();
@@ -253,6 +262,19 @@ public final class ZombieLifecycleService implements ZombieOperations.LifecycleO
         final String override = deathKillerNames.get(entity.getUniqueId());
         if (override != null) {
             return override;
+        }
+        // P7 R7-02: DE profile tags take precedence over the underlying slot
+        // name (e.g. Bombie must not be reported as "Molten Zombie").
+        final String profileName = DeadEndMobService.profileDisplayName(
+                ZombieTags.profileIdFromTags(entity.getScoreboardTags()));
+        if (profileName != null) {
+            return profileName;
+        }
+        if (entity.getScoreboardTags().contains("zombiesaa_summon_endermite")) {
+            return "Endermite";
+        }
+        if (entity.getScoreboardTags().contains("zombiesaa_summon_silverfish")) {
+            return "Silverfish";
         }
         final ZombieKind taggedDisplayKind = ZombieTags.displayKindFromTags(entity.getScoreboardTags());
         if (taggedDisplayKind != null) {
@@ -405,16 +427,24 @@ public final class ZombieLifecycleService implements ZombieOperations.LifecycleO
         // G-02 (2026-12-20): Da Bomb death explosion. Accounted before the
         // round-clear check; normal death kill/gold above is not repeated and
         // only players are damaged (no blocks/fire/other zombies()).
-        detonateDaBomb(tracked.kind(), event.getEntity());
-        // M5: Slime / Magma Cube death split. Runs BEFORE the round-clear check
-        // so the split children are counted in remainingZombies in the same
-        // tick the parent dies (no "round cleared while children are about to
-        // spawn" window).
-        host.splitCubeOnDeath(tracked.kind(), event.getEntity());
-        // G-02 (2026-12-20): Molten Zombie death -> 3 small magma_blob children.
-        host.spawnMoltenSplit(tracked.kind(), event.getEntity());
-        // M5 (16:0x): Worm Zombie → one Earthworm (baby zombie, Sandworm head).
-        host.spawnWormVariant(tracked.kind(), event.getEntity());
+        final String deathProfile = ZombieTags.profileIdFromTags(event.getEntity().getScoreboardTags());
+        if (deathProfile != null) {
+            // P7 R7-02: a map profile override (e.g. DE) replaces the AA slot's
+            // death hooks so borrowing a slot (Magma/Worm/Molten/FireLord)
+            // never leaks AA worm/molten/bomb behaviours into DE.
+            deadEndMobs.onProfileDeath(deathProfile, event.getEntity());
+        } else {
+            detonateDaBomb(tracked.kind(), event.getEntity());
+            // M5: Slime / Magma Cube death split. Runs BEFORE the round-clear check
+            // so the split children are counted in remainingZombies in the same
+            // tick the parent dies (no "round cleared while children are about to
+            // spawn" window).
+            host.splitCubeOnDeath(tracked.kind(), event.getEntity());
+            // G-02 (2026-12-20): Molten Zombie death -> 3 small magma_blob children.
+            host.spawnMoltenSplit(tracked.kind(), event.getEntity());
+            // M5 (16:0x): Worm Zombie → one Earthworm (baby zombie, Sandworm head).
+            host.spawnWormVariant(tracked.kind(), event.getEntity());
+        }
         if (host.session().getPhase() == GamePhase.RUNNING && host.session().isRoundClear()) {
             onRoundCleared();
         } else {
@@ -651,6 +681,7 @@ public final class ZombieLifecycleService implements ZombieOperations.LifecycleO
         // existing 1-tick task (started with the session() HUD tasks, cancelled
         // on every cleanup), so no extra Bukkit task is needed.
         host.tickSpecialMobs(System.currentTimeMillis());
+        deadEndMobs.tick(System.currentTimeMillis());
     }
 
     private static boolean isChargedCreeperFuseLit(final LivingEntity target) {

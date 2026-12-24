@@ -29,6 +29,7 @@ public abstract class MapRuleSet implements MapRules {
     private final List<AreaDefinition> areas;
     private final List<StartArea> startAreas;
     private final Map<String, ZombieStatOverride> zombieStats;
+    private final Map<io.github.zombiesaa.core.session.GameDifficulty, Map<String, ZombieStatOverride>> zombieStatsByDifficulty;
     private final Map<String, String> zombieSkins;
     private final PowerUpPolicy powerUps;
     private final HotbarPolicy hotbar;
@@ -57,6 +58,18 @@ public abstract class MapRuleSet implements MapRules {
                          final PowerUpPolicy powerUps, final HotbarPolicy hotbar,
                          final MapIntroProfile intro,
                          final boolean ufoEnabled, final boolean endgameEnabled) {
+        this(kind, mapId, displayName, areas, startAreas, zombieStats, Map.of(), zombieSkins,
+                powerUps, hotbar, intro, ufoEnabled, endgameEnabled);
+    }
+
+    protected MapRuleSet(final MapKind kind, final String mapId, final String displayName,
+                         final List<AreaDefinition> areas, final List<StartArea> startAreas,
+                         final Map<String, ZombieStatOverride> zombieStats,
+                         final Map<io.github.zombiesaa.core.session.GameDifficulty, Map<String, ZombieStatOverride>> zombieStatsByDifficulty,
+                         final Map<String, String> zombieSkins,
+                         final PowerUpPolicy powerUps, final HotbarPolicy hotbar,
+                         final MapIntroProfile intro,
+                         final boolean ufoEnabled, final boolean endgameEnabled) {
         if (kind == null || !kind.isKnown()) {
             throw new IllegalArgumentException("kind must be a known MapKind: " + kind);
         }
@@ -66,12 +79,29 @@ public abstract class MapRuleSet implements MapRules {
         this.areas = copyAreas(areas);
         this.startAreas = copyStartAreas(startAreas);
         this.zombieStats = copyStats(zombieStats);
+        this.zombieStatsByDifficulty = copyDifficultyStats(zombieStatsByDifficulty);
         this.zombieSkins = copySkins(zombieSkins);
         this.powerUps = Objects.requireNonNull(powerUps, "powerUps");
         this.hotbar = Objects.requireNonNull(hotbar, "hotbar");
         this.intro = Objects.requireNonNull(intro, "intro");
         this.ufoEnabled = ufoEnabled;
         this.endgameEnabled = endgameEnabled;
+    }
+
+    private static Map<io.github.zombiesaa.core.session.GameDifficulty, Map<String, ZombieStatOverride>>
+            copyDifficultyStats(final Map<io.github.zombiesaa.core.session.GameDifficulty, Map<String, ZombieStatOverride>> raw) {
+        if (raw == null || raw.isEmpty()) {
+            return Map.of();
+        }
+        final Map<io.github.zombiesaa.core.session.GameDifficulty, Map<String, ZombieStatOverride>> out =
+                new java.util.EnumMap<>(io.github.zombiesaa.core.session.GameDifficulty.class);
+        for (final var entry : raw.entrySet()) {
+            if (entry.getKey() == null) {
+                throw new IllegalArgumentException("zombieStatsByDifficulty contains a null difficulty key");
+            }
+            out.put(entry.getKey(), copyStats(entry.getValue()));
+        }
+        return Collections.unmodifiableMap(out);
     }
 
     private static String requireText(final String value, final String name) {
@@ -211,6 +241,21 @@ public abstract class MapRuleSet implements MapRules {
     @Override
     public final Optional<ZombieStatOverride> zombieStat(final String kindId) {
         return Optional.ofNullable(zombieStats.get(normalizeKind(kindId)));
+    }
+
+    @Override
+    public final Optional<ZombieStatOverride> zombieStat(
+            final io.github.zombiesaa.core.session.GameDifficulty difficulty, final String kindId) {
+        if (difficulty != null) {
+            final Map<String, ZombieStatOverride> scoped = zombieStatsByDifficulty.get(difficulty);
+            if (scoped != null && kindId != null) {
+                final ZombieStatOverride hit = scoped.get(normalizeKind(kindId));
+                if (hit != null) {
+                    return Optional.of(hit);
+                }
+            }
+        }
+        return zombieStat(kindId);
     }
 
     @Override
