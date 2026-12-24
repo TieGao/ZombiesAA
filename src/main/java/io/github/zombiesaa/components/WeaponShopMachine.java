@@ -95,7 +95,7 @@ public final class WeaponShopMachine implements MachineHandler {
     private void buyBase(final M4Runtime host, final Player player, final GamePlayer gp,
                          final GameSession session, final ComponentDefinition definition,
                          final WeaponType base) {
-        final int slot = findFreeGunSlot(host, player);
+        final int slot = findFreeGunSlot(host, player, gp);
         if (slot < 0) {
             M4Runtime.message(player, lang -> Component.text(TextLang.fmt(lang,
                     "No free gun slot for {0} — free one of gun slots 2–4 first.",
@@ -162,11 +162,14 @@ public final class WeaponShopMachine implements MachineHandler {
      * {@code DebugCommands.debugGiveWeapon} free-slot rule, or {@code -1} when
      * all three gun slots already hold firearms.
      */
-    private static int findFreeGunSlot(final M4Runtime host, final Player player) {
+    private static int findFreeGunSlot(final M4Runtime host, final Player player, final GamePlayer gp) {
         // R2-04: the active map's HotbarPolicy bounds the gun slots (AA 3
-        // unchanged; Standard30 2 until Extra Weapon exists).
+        // unchanged; Standard30 2 until the Extra Weapon perk is owned, then
+        // 3 — P7 R7-02).
         final MapRules mapRules = host.game.currentMapRules();
-        final int gunSlotCount = HotbarLayout.gunSlotCount(mapRules, false);
+        final boolean hasExtraWeapon = gp != null && gp.hasPerk(
+                io.github.zombiesaa.core.content.PerkType.EXTRA_WEAPON);
+        final int gunSlotCount = HotbarLayout.gunSlotCount(mapRules, hasExtraWeapon);
         final List<WeaponType> gunSlots = new ArrayList<>(gunSlotCount);
         for (int slot = HotbarLayout.FIRST_GUN_SLOT;
              slot < HotbarLayout.FIRST_GUN_SLOT + gunSlotCount; slot++) {
@@ -174,6 +177,6 @@ public final class WeaponShopMachine implements MachineHandler {
             gunSlots.add(existing != null && existing.isFirearm() ? existing : null);
         }
         return WeaponSlotRules.chooseGunSlot(gunSlots,
-                player.getInventory().getHeldItemSlot(), mapRules, false);
+                player.getInventory().getHeldItemSlot(), mapRules, hasExtraWeapon);
     }
 }

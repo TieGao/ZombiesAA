@@ -157,6 +157,9 @@ public final class HotbarPlaceholders {
             case QUICK_REVIVE -> Material.COOKIE;
             case EXTRA_HEALTH -> Material.GOLD_NUGGET;
             case ULTIMATE -> Material.NETHER_STAR;
+            // Map-only Standard30 perks (perk display slot icons).
+            case FLAME_BULLETS -> Material.BLAZE_POWDER;
+            case EXTRA_WEAPON -> Material.ARROW;
         };
     }
 

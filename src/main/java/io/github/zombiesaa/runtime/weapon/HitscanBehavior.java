@@ -1,5 +1,6 @@
 package io.github.zombiesaa.runtime.weapon;
 import io.github.zombiesaa.weapon.*;
+import io.github.zombiesaa.core.content.WeaponFamily;
 import io.github.zombiesaa.core.content.WeaponType;
 
 import io.github.zombiesaa.core.session.CombatRules;
@@ -16,6 +17,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.util.Vector;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -33,81 +35,100 @@ import static io.github.zombiesaa.runtime.RuntimeSupport.WEAPON_RANGE;
  * <p>2026-12-24 low-target headshot fix: a shot landing in the head region of
  * a short / low mob (e.g. a baby zombie) also crits even though hitting it
  * requires aiming downward from the player's eye height.</p>
+ *
+ * <p>P7 R7-02 Sniper penetration: the map-only {@code WeaponFamily.SNIPER}
+ * forms resolve up to {@code SNIPER_PIERCE_TARGETS} (2) live targets along
+ * the same ray, nearest first. Every pierced target is processed exactly like
+ * a primary hit (own critical roll, damage, hit gold, bullet effects, hit
+ * accumulator); the block/wall limits still bound the ray, so a wall behind
+ * the first target stops the penetration. All AA families keep the original
+ * single-target trace unchanged.</p>
  */
 public final class HitscanBehavior implements WeaponBehavior {
     @Override
     public void fire(final WeaponContext ctx, final Player player, final GamePlayer gp,
                      final WeaponType type, final Location eye, final Vector aim,
                      final Location muzzle, final long now, final int firedRounds) {
-        final PelletTrace trace = ctx.tracePellet(eye, aim);
-        final Entity hitEntity = trace.entityHit() == null ? null : trace.entityHit().getHitEntity();
+        final boolean piercing = type.getFamily() == WeaponFamily.SNIPER;
+        final List<PelletTrace> traces = piercing
+                ? ctx.tracePelletPiercing(eye, aim)
+                : List.of(ctx.tracePellet(eye, aim));
         final Map<UUID, HitAccumulator> hits = new LinkedHashMap<>();
         // Zero-spread weapon: the projectile's own direction equals the aim
         // vector, so aim.getY() IS the projectile direction's y (2026-12-20
         // critical follows the projectile's own launch direction). Inside
         // the hit branch it is OR'd with the low-target headshot rule.
         boolean critical = CombatRules.isCriticalShot(aim.getY());
+        boolean anyCritical = critical;
         final GameplayOptions rules = ctx.gameplayOptions();
         long shotGold = 0L;
         int killCount = 0;
         boolean instaKillHit = false;
-        if (hitEntity instanceof LivingEntity target && target.isValid()
-                && !target.isDead() && target.getHealth() > 0.0) {
-            critical = CriticalHitResolver.isCriticalShot(target, eye, aim,
-                    trace.endpoint(), WEAPON_RANGE);
-            // 2026-12-20 10:42 task-40: a critical hit deals 1.5x base damage and
-            // that full 1.5x damage ignores armor; non-critical hits take the flat
-            // 1.8 armor. Gold is 1.5x too.
-            final double damage = critical
-                    ? CombatRules.criticalDamage(type.getDamage(), rules) : type.getDamage();
-            final long baseGold = CombatRules.hitGold(type.getHitGold(), critical, false);
-            final UUID targetId = target.getUniqueId();
-            final TrackedZombie tracked = ctx.zombies().get(targetId);
-            final String targetName = tracked == null ? target.getName() : tracked.kind().displayName();
-            // 2026-12-19 Insta Kill: every hit is lethal and pays the flat +50
-            // kill reward (awarded + announced inside damageZombieFromSession)
-            // instead of this weapon's per-hit / critical hit gold.
-            // G-06 (2026-12-20): target-aware — an immune target (Ghast /
-            // Giants / Bosses, instaKill == false) keeps its normal per-hit /
-            // critical hit gold even while Insta Kill is active.
-            final boolean instaKill = ctx.instaKillActiveFor(target, now);
-            final long gold = ctx.awardHitGold(player, target, baseGold, now);
-            // Critical: the full 1.5x critical damage bypasses armor (flat 1.8
-            // armor + Mega Magma 90); non-critical: 0 bypass, flat armor applies.
-            ctx.damageZombieFromSession(target, player, damage,
-                    CombatRules.armorBypassDamage(damage, critical, rules));
-            final boolean killed = !target.isValid() || target.isDead() || target.getHealth() <= 0.0;
-            if (!killed) {
-                ctx.applyBulletEffects(target, gp, type, now);
+        boolean anyEntityHit = false;
+        for (final PelletTrace trace : traces) {
+            final Entity hitEntity = trace.entityHit() == null ? null : trace.entityHit().getHitEntity();
+            if (hitEntity instanceof LivingEntity target && target.isValid()
+                    && !target.isDead() && target.getHealth() > 0.0) {
+                anyEntityHit = true;
+                critical = CriticalHitResolver.isCriticalShot(target, eye, aim,
+                        trace.endpoint(), WEAPON_RANGE);
+                anyCritical |= critical;
+                // 2026-12-20 10:42 task-40: a critical hit deals 1.5x base damage and
+                // that full 1.5x damage ignores armor; non-critical hits take the flat
+                // 1.8 armor. Gold is 1.5x too.
+                final double damage = critical
+                        ? CombatRules.criticalDamage(type.getDamage(), rules) : type.getDamage();
+                final long baseGold = CombatRules.hitGold(type.getHitGold(), critical, false);
+                final UUID targetId = target.getUniqueId();
+                final TrackedZombie tracked = ctx.zombies().get(targetId);
+                final String targetName = tracked == null ? target.getName() : tracked.kind().displayName();
+                // 2026-12-19 Insta Kill: every hit is lethal and pays the flat +50
+                // kill reward (awarded + announced inside damageZombieFromSession)
+                // instead of this weapon's per-hit / critical hit gold.
+                // G-06 (2026-12-20): target-aware — an immune target (Ghast /
+                // Giants / Bosses, instaKill == false) keeps its normal per-hit /
+                // critical hit gold even while Insta Kill is active.
+                final boolean instaKill = ctx.instaKillActiveFor(target, now);
+                final long gold = ctx.awardHitGold(player, target, baseGold, now);
+                // Critical: the full 1.5x critical damage bypasses armor (flat 1.8
+                // armor + Mega Magma 90); non-critical: 0 bypass, flat armor applies.
+                ctx.damageZombieFromSession(target, player, damage,
+                        CombatRules.armorBypassDamage(damage, critical, rules));
+                final boolean killed = !target.isValid() || target.isDead() || target.getHealth() <= 0.0;
+                if (!killed) {
+                    ctx.applyBulletEffects(target, gp, type, now);
+                }
+                instaKillHit |= instaKill;
+                final HitAccumulator acc = new HitAccumulator(targetName);
+                acc.damage = damage;
+                acc.gold = gold;
+                acc.pelletsHit = 1;
+                acc.projectilesHit = 1;
+                acc.killed = killed;
+                acc.critical = critical;
+                hits.put(targetId, acc);
+                shotGold += gold;
+                if (killed) {
+                    killCount++;
+                }
+                ctx.spawnImpactParticles(type, trace.endpoint(), true);
+            } else if (trace.entityHit() == null && trace.blockHit() != null
+                    && trace.blockHit().getHitPosition() != null
+                    && trace.blockDistance() > 0.3) {
+                ctx.spawnImpactParticles(type, trace.endpoint(), false);
+                player.playSound(trace.endpoint(), Sound.BLOCK_STONE_HIT, 0.4f, 1.8f);
             }
-            instaKillHit = instaKill;
-            final HitAccumulator acc = new HitAccumulator(targetName);
-            acc.damage = damage;
-            acc.gold = gold;
-            acc.pelletsHit = 1;
-            acc.projectilesHit = 1;
-            acc.killed = killed;
-            acc.critical = critical;
-            hits.put(targetId, acc);
-            shotGold = gold;
-            if (killed) {
-                killCount = 1;
-            }
-            ctx.spawnImpactParticles(type, trace.endpoint(), true);
-        } else if (trace.blockHit() != null && trace.blockHit().getHitPosition() != null
-                && trace.blockDistance() > 0.3) {
-            ctx.spawnImpactParticles(type, trace.endpoint(), false);
-            player.playSound(trace.endpoint(), Sound.BLOCK_STONE_HIT, 0.4f, 1.8f);
         }
-        ctx.drawWeaponTracer(type, muzzle, trace.endpoint(), 0.65);
+        final Location endpoint = traces.get(traces.size() - 1).endpoint();
+        ctx.drawWeaponTracer(type, muzzle, endpoint, 0.65);
         if (!hits.isEmpty()) {
             if (killCount < hits.size()) {
-                ctx.playHitSound(player, type, critical);
+                ctx.playHitSound(player, type, anyCritical);
             }
             // Insta Kill kills already printed their own "+50 Gold" line; never
             // follow them with "+0 Gold" or a "(Critical Hit)" tag.
             if (!instaKillHit) {
-                ctx.goldFeedback(player, shotGold, critical);
+                ctx.goldFeedback(player, shotGold, anyCritical);
             }
         }
     }

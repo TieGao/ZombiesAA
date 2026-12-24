@@ -853,7 +853,9 @@ public final class BehaviorCharacterizationSelfTest {
 
     private static List<Object> perkTable() {
         final List<Object> rows = new ArrayList<>();
-        for (final PerkType perk : PerkType.values()) {
+        // R0-04 snapshot is the AA catalog: P7 map-only perks (FLAME_BULLETS,
+        // EXTRA_WEAPON) are filtered out so the frozen baseline stays identical.
+        for (final PerkType perk : PerkType.aaValues()) {
             final List<Object> costs = new ArrayList<>();
             for (int tier = 0; tier <= perk.maxTier(); tier++) {
                 costs.add(obj(
@@ -1108,7 +1110,9 @@ public final class BehaviorCharacterizationSelfTest {
 
     private static List<Object> weaponTable() {
         final List<Object> rows = new ArrayList<>();
-        for (final WeaponType type : WeaponType.values()) {
+        // AA 27-form catalog only; map-only Standard30 forms (Sniper) are not
+        // part of the frozen R0-04 baseline.
+        for (final WeaponType type : WeaponType.aaEntries()) {
             final WeaponType next = type.nextUpgrade();
             rows.add(obj(
                     "id", type.getId(),
@@ -1233,7 +1237,7 @@ public final class BehaviorCharacterizationSelfTest {
                     "priceLabel", AmmoRefillRules.priceLabel(round)));
         }
         final List<Object> eligibility = new ArrayList<>();
-        for (final WeaponType type : WeaponType.values()) {
+        for (final WeaponType type : WeaponType.aaEntries()) {
             eligibility.add(obj("id", type.getId(), "eligible", AmmoRefillRules.isEligible(type)));
         }
         return obj(
@@ -1586,7 +1590,7 @@ public final class BehaviorCharacterizationSelfTest {
         final Map<String, Object> tn = obj();
 
         final List<Object> weapons = new ArrayList<>();
-        for (final WeaponType type : WeaponType.values()) {
+        for (final WeaponType type : WeaponType.aaEntries()) {
             weapons.add(obj(
                     "id", type.getId(),
                     "en", TextNames.weapon(type, "en"),
@@ -1595,7 +1599,7 @@ public final class BehaviorCharacterizationSelfTest {
         tn.put("weapons", weapons);
 
         final List<Object> families = new ArrayList<>();
-        for (final WeaponFamily family : WeaponFamily.values()) {
+        for (final WeaponFamily family : WeaponFamily.aaFamilies()) {
             families.add(obj(
                     "id", family.getId(),
                     "en", TextNames.weaponFamily(family, "en"),
@@ -1604,7 +1608,7 @@ public final class BehaviorCharacterizationSelfTest {
         tn.put("weaponFamilies", families);
 
         final List<Object> perks = new ArrayList<>();
-        for (final PerkType perk : PerkType.values()) {
+        for (final PerkType perk : PerkType.aaValues()) {
             perks.add(obj(
                     "id", perk.getId(),
                     "en", TextNames.perk(perk, "en"),
@@ -1729,7 +1733,7 @@ public final class BehaviorCharacterizationSelfTest {
 
         // Weapon shop: every valid shop weapon, owned vs not owned, both languages.
         final List<Object> weaponRows = new ArrayList<>();
-        for (final WeaponType type : WeaponType.values()) {
+        for (final WeaponType type : WeaponType.aaEntries()) {
             if (!WeaponShopRules.isShopWeapon(type)) {
                 continue;
             }

@@ -29,7 +29,23 @@ public enum PerkType {
      * overload is kept only as a deterministic 4-player fallback for
      * static/legacy display paths.
      */
-    ULTIMATE("ultimate", "Ultimate", 2_500L, true);
+    ULTIMATE("ultimate", "Ultimate", 2_500L, true),
+    /**
+     * Dead End / Prison perk (P7 R7-02, <b>map-only</b>: AA never sells it).
+     * Every bullet hit ignites the target (same 4 s burn as the Flamethrower).
+     * 500 G is the Dead End template machine price; the map's component
+     * {@code cost} stays authoritative for the hologram.
+     */
+    FLAME_BULLETS("flame_bullets", "Flame Bullets", 500L, false),
+    /**
+     * Dead End / Bad Blood / Prison perk (P7 R7-02, <b>map-only</b>): +1 gun
+     * slot (Standard30 2 -> 3). AA always has three gun slots and never sells
+     * it. 500 G is the Dead End template machine price.
+     */
+    EXTRA_WEAPON("extra_weapon", "Extra Weapon", 500L, false);
+
+    /** Number of AA perks in the frozen R0-04 catalog (5 vending perks + ULTIMATE). */
+    public static final int AA_PERK_COUNT = 6;
 
     /** Maximum Extra Health tiers in AA. */
     public static final int MAX_EXTRA_HEALTH_TIER = 10;
@@ -118,5 +134,25 @@ public enum PerkType {
             }
         }
         return null;
+    }
+
+    /**
+     * Whether this perk belongs to the original AA catalog (the five
+     * vending-machine perks + the custom ULTIMATE PERK). Map-only Standard30
+     * perks ({@link #FLAME_BULLETS}, {@link #EXTRA_WEAPON}) return false.
+     */
+    public boolean isAlienArcadium() {
+        return this != FLAME_BULLETS && this != EXTRA_WEAPON;
+    }
+
+    /** The six AA perks in enum order (map-only perks filtered out). */
+    public static java.util.List<PerkType> aaValues() {
+        final java.util.List<PerkType> result = new java.util.ArrayList<>(AA_PERK_COUNT);
+        for (final PerkType perk : values()) {
+            if (perk.isAlienArcadium()) {
+                result.add(perk);
+            }
+        }
+        return java.util.Collections.unmodifiableList(result);
     }
 }

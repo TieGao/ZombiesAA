@@ -33,8 +33,11 @@ import org.bukkit.util.RayTraceResult;
 import org.bukkit.util.Vector;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import io.github.zombiesaa.map.MapRuntime;
 import io.github.zombiesaa.weapon.WeaponFx;
 import io.github.zombiesaa.weapon.WeaponFxHost;
@@ -73,6 +76,8 @@ public final class WeaponFxService implements WeaponFxHost {
         familyFx.put(WeaponFamily.ZAPPER, new ZapperFx());
         familyFx.put(WeaponFamily.RAINBOW_RIFLE, new RainbowRifleFx());
         familyFx.put(WeaponFamily.DOUBLE_BARREL_SHOTGUN, new DoubleBarrelShotgunFx());
+        // P7 R7-02: map-only Standard30 Sniper presentation.
+        familyFx.put(WeaponFamily.SNIPER, new io.github.zombiesaa.weapon.SniperFx());
     }
 
     /** Maximum number of penetrable blocks one shot may pass before it stops. */
@@ -426,6 +431,39 @@ public final class WeaponFxService implements WeaponFxHost {
             endpoint = blockHit.getHitPosition().toLocation(host.activeWorld());
         }
         return new PelletTrace(entityHit, blockHit, blockDistance, endpoint);
+    }
+
+    /**
+     * Piercing hitscan trace (P7 R7-02 Sniper): walks the same hitscan ray and
+     * returns up to {@code maxTargets} live targets nearest-first. The ray
+     * still stops at the first blocking block, so a wall behind the first
+     * target ends the penetration. When no entity is hit the returned list is
+     * the single plain {@link #tracePellet} result (block-only feedback).
+     */
+    public List<PelletTrace> tracePelletPiercing(final Location eye, final Vector direction,
+                                                 final double maxRange, final double hitbox,
+                                                 final int maxTargets) {
+        final int limit = Math.max(1, maxTargets);
+        final PelletTrace first = tracePellet(eye, direction, maxRange, hitbox);
+        if (first.entityHit() == null || first.entityHit().getHitEntity() == null) {
+            return List.of(first);
+        }
+        final boolean blockStops = first.blockHit() != null && first.blockHit().getHitPosition() != null
+                && first.blockDistance() > 0.3;
+        final double limitedRange = blockStops ? Math.min(maxRange, first.blockDistance()) : maxRange;
+        final List<PelletTrace> result = new ArrayList<>(limit);
+        final Set<UUID> alreadyHit = new HashSet<>();
+        for (int i = 0; i < limit; i++) {
+            final RayTraceResult hit = host.activeWorld().rayTraceEntities(eye, direction, limitedRange,
+                    hitbox, entity -> isHitscanTarget(entity) && !alreadyHit.contains(entity.getUniqueId()));
+            if (hit == null || hit.getHitEntity() == null || hit.getHitPosition() == null) {
+                break;
+            }
+            alreadyHit.add(hit.getHitEntity().getUniqueId());
+            result.add(new PelletTrace(hit, first.blockHit(), first.blockDistance(),
+                    hit.getHitPosition().toLocation(host.activeWorld())));
+        }
+        return result.isEmpty() ? List.of(first) : List.copyOf(result);
     }
 
     /**

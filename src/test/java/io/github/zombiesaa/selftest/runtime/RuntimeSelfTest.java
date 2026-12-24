@@ -689,6 +689,8 @@ public final class RuntimeSelfTest {
                 case PISTOL -> Material.WOODEN_HOE;
                 case RIFLE -> Material.STONE_HOE;
                 case SHOTGUN -> Material.IRON_HOE;
+                // P7 R7-02 map-only Standard30 Sniper stand-in ([remake] crossbow).
+                case SNIPER -> Material.CROSSBOW;
             };
             if (WeaponItemFactory.materialFor(type) != want) {
                 explicitMaterials = false;

@@ -239,20 +239,45 @@ public enum WeaponType {
     /** DBSG III: 8 damage x 9 pellets, 8 gold, 2/42 ammo, 2.0 s reload; [remake] 14 degree spread. */
     DOUBLE_BARREL_SHOTGUN_III("double_barrel_shotgun_iii", "Double Barrel Shotgun III",
             WeaponFamily.DOUBLE_BARREL_SHOTGUN, 3, "III", 8.0, 9, 8L, 2, 42, 300L, 2000L,
-            false, false, 14.0, ShotBehavior.SHOTGUN_PELLETS, 0, 0L, 0.0, false, 0.0);
+            false, false, 14.0, ShotBehavior.SHOTGUN_PELLETS, 0, 0L, 0.0, false, 0.0),
+    /**
+     * Sniper (P7 R7-02, map-only Standard30 shop weapon — Dead End / Bad Blood
+     * / Prison; AA never sells it). Published Wiki main-table row: 20 damage,
+     * 40 reserve / 4 magazine, 1.5 s fire interval, 2.0 s reload, 30 hit gold
+     * (45 on a critical). Appended after the 27 AA forms so AA ordinals are
+     * unchanged; {@link #isAlienArcadium()} returns false.
+     */
+    SNIPER("sniper", "Sniper", WeaponFamily.SNIPER, 0, "Base",
+            20.0, 1, 30L, 4, 40, 1500L, 2000L, false, false, 0.0,
+            ShotBehavior.HITSCAN, 0, 0L, 0.0, false, 0.0),
+    /**
+     * Ultimate Sniper (Ultimate Machine upgrade of {@link #SNIPER}): 30
+     * damage, 60 reserve / 5 magazine, 1.5 s fire interval, 1.0 s reload,
+     * 30 hit gold. Published Wiki main-table row.
+     */
+    SNIPER_ULTIMATE("sniper_ultimate", "Ultimate Sniper", WeaponFamily.SNIPER, 1, "Ultimate",
+            30.0, 1, 30L, 5, 60, 1500L, 1000L, false, false, 0.0,
+            ShotBehavior.HITSCAN, 0, 0L, 0.0, false, 0.0);
 
     /** Gold cost of one Ultimate Machine upgrade step (1500 G per the AA data). */
     public static final long UPGRADE_COST = 1500L;
 
+    /** Number of AA weapon forms in the frozen R0-04 catalog (27). */
+    public static final int AA_FORM_COUNT = 27;
+
     private static final List<WeaponType> ENTRIES;
+    private static final List<WeaponType> AA_ENTRIES;
     private static final List<WeaponType> BASE_TYPES;
+    private static final List<WeaponType> AA_BASE_TYPES;
     private static final Map<String, WeaponType> ENTRIES_BY_ID;
     private static final Map<WeaponFamily, WeaponType> BASE_BY_FAMILY;
     private static final Map<WeaponFamily, List<WeaponType>> FORMS_BY_FAMILY;
 
     static {
         final List<WeaponType> entries = List.of(values());
+        final List<WeaponType> aaEntries = new ArrayList<>();
         final List<WeaponType> baseTypes = new ArrayList<>();
+        final List<WeaponType> aaBaseTypes = new ArrayList<>();
         final Map<String, WeaponType> byId = new LinkedHashMap<>();
         final Map<WeaponFamily, WeaponType> baseByFamily = new EnumMap<>(WeaponFamily.class);
         final Map<WeaponFamily, List<WeaponType>> formsByFamily = new EnumMap<>(WeaponFamily.class);
@@ -270,13 +295,21 @@ public enum WeaponType {
                     throw new IllegalStateException("Duplicate base WeaponType for family: " + type.family);
                 }
             }
+            if (type.isAlienArcadium()) {
+                aaEntries.add(type);
+                if (type.upgradeLevel == 0) {
+                    aaBaseTypes.add(type);
+                }
+            }
         }
         final Map<WeaponFamily, List<WeaponType>> immutableForms = new EnumMap<>(WeaponFamily.class);
         for (final Map.Entry<WeaponFamily, List<WeaponType>> entry : formsByFamily.entrySet()) {
             immutableForms.put(entry.getKey(), List.copyOf(entry.getValue()));
         }
         ENTRIES = entries;
+        AA_ENTRIES = List.copyOf(aaEntries);
         BASE_TYPES = List.copyOf(baseTypes);
+        AA_BASE_TYPES = List.copyOf(aaBaseTypes);
         ENTRIES_BY_ID = Collections.unmodifiableMap(byId);
         BASE_BY_FAMILY = Collections.unmodifiableMap(baseByFamily);
         FORMS_BY_FAMILY = Collections.unmodifiableMap(immutableForms);
@@ -522,22 +555,42 @@ public enum WeaponType {
         return flameRange;
     }
 
-    /** Unmodifiable list of all 27 forms in enum order. */
+    /**
+     * Whether this form belongs to the original Alien Arcadium 27-form
+     * catalog (R0-04 characterisation snapshot). The map-only Standard30
+     * forms ({@link #SNIPER}, {@link #SNIPER_ULTIMATE}) return false; every
+     * AA form returns true.
+     */
+    public boolean isAlienArcadium() {
+        return family.isAlienArcadium();
+    }
+
+    /** Unmodifiable list of all forms in enum order (AA 27 + map-only forms). */
     public static List<WeaponType> entries() {
         return ENTRIES;
     }
 
+    /** Unmodifiable list of the 27 AA forms in enum order (map-only forms excluded). */
+    public static List<WeaponType> aaEntries() {
+        return AA_ENTRIES;
+    }
+
     /**
-     * Unmodifiable insertion-ordered map of all 27 forms keyed by
+     * Unmodifiable insertion-ordered map of all forms keyed by
      * {@link #getId()}. Use this for PDC/id lookups without scanning.
      */
     public static Map<String, WeaponType> entriesById() {
         return ENTRIES_BY_ID;
     }
 
-    /** Unmodifiable list of the 10 base (tier-0) forms, one per family. */
+    /** Unmodifiable list of all base (tier-0) forms, one per family (AA + map-only). */
     public static List<WeaponType> baseTypes() {
         return BASE_TYPES;
+    }
+
+    /** Unmodifiable list of the 10 AA base (tier-0) forms, one per AA family. */
+    public static List<WeaponType> aaBaseTypes() {
+        return AA_BASE_TYPES;
     }
 
     /**

@@ -156,6 +156,15 @@ public interface WeaponContext {
     PelletTrace tracePellet(Location eye, Vector direction, double maxRange, double hitbox);
 
     /**
+     * Piercing hitscan trace (P7 R7-02 Sniper): nearest-first live targets
+     * along the ray, up to {@code SNIPER_PIERCE_TARGETS}. The default keeps
+     * non-piercing contexts on the plain single-target trace.
+     */
+    default List<PelletTrace> tracePelletPiercing(final Location eye, final Vector direction) {
+        return List.of(tracePellet(eye, direction));
+    }
+
+    /**
      * Frontal cone / point-blank blast query (Shotgun AOE, Flamethrower and
      * Lightning Rod aim-assist). Since 2026-12-20 task-44 each zombie is judged
      * by its whole bounding box (direct crosshair-ray entry or bbox

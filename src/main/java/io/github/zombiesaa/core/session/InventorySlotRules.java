@@ -47,29 +47,41 @@ public final class InventorySlotRules {
 
     /**
      * Rules-aware gun-slot test (R2-04): AA has gun slots 1–3; Standard30
-     * has only 1–2 until the Extra Weapon perk is implemented
-     * ({@code hasExtraWeapon=false} at every runtime call today), so hotbar
-     * index 3 is treated as an ordinary forbidden loadout slot on Standard30.
+     * has 1–2 without Extra Weapon. The two-arg form is the legacy
+     * {@code hasExtraWeapon=false} view; P7 R7-02 runtime callers that know
+     * the player's perk state use the three-arg overload.
      */
     public static boolean isGunSlot(final int slot, final HotbarPolicy hotbar) {
+        return isGunSlot(slot, hotbar, false);
+    }
+
+    /** Rules-aware gun-slot test with the Extra Weapon (third gun slot) flag (P7 R7-02). */
+    public static boolean isGunSlot(final int slot, final HotbarPolicy hotbar,
+                                    final boolean hasExtraWeapon) {
         final HotbarPolicy policy = hotbar == null ? HotbarPolicy.alienArcadium() : hotbar;
-        return policy.isGunSlot(slot, false);
+        return policy.isGunSlot(slot, hasExtraWeapon);
     }
 
     /** Whether an item of {@code kind} may end up in hotbar index {@code slot} (or -1). */
     public static boolean allowedAt(final ItemKind kind, final int slot, final GamePhase phase) {
-        return allowedAt(kind, slot, phase, HotbarPolicy.alienArcadium());
+        return allowedAt(kind, slot, phase, HotbarPolicy.alienArcadium(), false);
     }
 
-    /** Rules-aware {@link #allowedAt(ItemKind, int, GamePhase)} (R2-04). */
+    /** Rules-aware {@link #allowedAt(ItemKind, int, GamePhase)} (R2-04), no Extra Weapon. */
     public static boolean allowedAt(final ItemKind kind, final int slot, final GamePhase phase,
                                     final HotbarPolicy hotbar) {
+        return allowedAt(kind, slot, phase, hotbar, false);
+    }
+
+    /** Rules-aware {@link #allowedAt(ItemKind, int, GamePhase)} with the Extra Weapon flag (P7 R7-02). */
+    public static boolean allowedAt(final ItemKind kind, final int slot, final GamePhase phase,
+                                    final HotbarPolicy hotbar, final boolean hasExtraWeapon) {
         if (kind == null || kind == ItemKind.EMPTY) {
             return true;
         }
         final boolean countdown = phase == GamePhase.COUNTDOWN;
         return switch (kind) {
-            case GUN, GUN_PLACEHOLDER -> isGunSlot(slot, hotbar);
+            case GUN, GUN_PLACEHOLDER -> isGunSlot(slot, hotbar, hasExtraWeapon);
             case MELEE -> !countdown && slot == HotbarLayout.MELEE_SLOT;
             case GUIDE -> countdown && slot == HotbarLayout.MELEE_SLOT;
             case SKILL -> !countdown && slot == HotbarLayout.SKILL_SLOT;
@@ -126,11 +138,19 @@ public final class InventorySlotRules {
 
     /**
      * Rules-aware {@link #decideClick(ItemKind, ItemKind, int, GamePhase)}
-     * (R2-04): only gun / placeholder placement is policy-dependent.
+     * (R2-04): only gun / placeholder placement is policy-dependent. Legacy
+     * two-arg overload without Extra Weapon (P7 R7-02 adds the five-arg one).
      */
     public static ClickAction decideClick(final ItemKind cursorKind, final ItemKind slotKind,
                                           final int hotbarSlot, final GamePhase phase,
                                           final HotbarPolicy hotbar) {
+        return decideClick(cursorKind, slotKind, hotbarSlot, phase, hotbar, false);
+    }
+
+    /** Rules-aware {@link #decideClick(ItemKind, ItemKind, int, GamePhase)} with the Extra Weapon flag. */
+    public static ClickAction decideClick(final ItemKind cursorKind, final ItemKind slotKind,
+                                          final int hotbarSlot, final GamePhase phase,
+                                          final HotbarPolicy hotbar, final boolean hasExtraWeapon) {
         final ItemKind cursor = cursorKind == null ? ItemKind.EMPTY : cursorKind;
         final ItemKind slot = slotKind == null ? ItemKind.EMPTY : slotKind;
         if (cursor == ItemKind.GUN_PLACEHOLDER) {
@@ -146,7 +166,7 @@ public final class InventorySlotRules {
             return isMovable(slot) ? ClickAction.ALLOW : ClickAction.DENY;
         }
         if (cursor == ItemKind.GUN) {
-            if (!allowedAt(cursor, hotbarSlot, phase, hotbar)) {
+            if (!allowedAt(cursor, hotbarSlot, phase, hotbar, hasExtraWeapon)) {
                 return ClickAction.RETURN_CURSOR_GUN;
             }
             if (slot == ItemKind.GUN_PLACEHOLDER) {
@@ -157,7 +177,7 @@ public final class InventorySlotRules {
             }
             return ClickAction.RETURN_CURSOR_GUN;
         }
-        if (!isMovable(cursor) || !allowedAt(cursor, hotbarSlot, phase, hotbar)) {
+        if (!isMovable(cursor) || !allowedAt(cursor, hotbarSlot, phase, hotbar, hasExtraWeapon)) {
             return ClickAction.DENY;
         }
         if (slot == ItemKind.GUN_PLACEHOLDER) {

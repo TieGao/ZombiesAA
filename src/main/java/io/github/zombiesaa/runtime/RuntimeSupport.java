@@ -191,6 +191,13 @@ public final class RuntimeSupport implements GameContext, GameLifecycleState {
 
     public static final double WEAPON_HITBOX = 0.35;
 
+    /**
+     * P7 R7-02 Sniper penetration: the Wiki row says "爆头穿透 2 僵尸" /
+     * "Penetrate: 1", i.e. one trigger pull can hit the primary target plus
+     * one more zombie lined up behind it (2 targets total). [sourced rule]
+     */
+    public static final int SNIPER_PIERCE_TARGETS = 2;
+
     /** Shotgun AOE blast reach (remake approximation; not an official published range). */
     public static final double SHOTGUN_RANGE = 24.0;
 

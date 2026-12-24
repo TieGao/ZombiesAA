@@ -254,6 +254,15 @@ public final class WeaponCombatService implements WeaponContext {
         return fx.tracePellet(eye, direction, maxRange, hitbox);
     }
 
+    /** P7 R7-02 Sniper: up to {@code SNIPER_PIERCE_TARGETS} targets along one ray, nearest first. */
+    @Override
+    public List<PelletTrace> tracePelletPiercing(final Location eye, final Vector direction) {
+        return fx.tracePelletPiercing(eye, direction,
+                io.github.zombiesaa.runtime.RuntimeSupport.WEAPON_RANGE,
+                io.github.zombiesaa.runtime.RuntimeSupport.WEAPON_HITBOX,
+                io.github.zombiesaa.runtime.RuntimeSupport.SNIPER_PIERCE_TARGETS);
+    }
+
     @Override
     public List<ShotgunTarget> findConeTargets(final Location eye, final Vector aim,
                                                 final double halfAngleDegrees, final double range,
@@ -847,6 +856,12 @@ public void tickWeaponItems() {
         if (type.isFlame()) {
             applyBurn(target, now);
             return;
+        }
+        // P7 R7-02 map-only Flame Bullets perk (Dead End / Prison): every
+        // bullet hit ignites the target with the same 4 s burn as the
+        // Flamethrower. AA never sells this perk, so AA hits are unchanged.
+        if (gp.hasPerk(PerkType.FLAME_BULLETS)) {
+            applyBurn(target, now);
         }
         if (gp.hasPerk(PerkType.FROZEN_BULLETS)) {
             target.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS,

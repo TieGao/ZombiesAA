@@ -88,7 +88,10 @@ public final class P7MapDataSelfTest {
         eq(8, de.areas().size(), "8 DE areas imported");
         check(de.isStartArea("alley"), "Alley is the configured always-active start area");
         check(!de.isStartArea("hotel"), "non-start room is door-gated, not always active");
-        eq(19, de.components().size(), "19 executable components imported of 22 surveyed");
+        // P7 R7-02 completion: all 22 surveyed Dead End components are now
+        // executable (the Sniper shop + Flame Bullets + Extra Weapon machines
+        // were added in Slice 5).
+        eq(22, de.components().size(), "22 executable components imported of 22 surveyed");
 
         final Set<String> areaIds = new HashSet<>();
         for (final AreaDefinition area : de.areas()) {
@@ -122,18 +125,38 @@ public final class P7MapDataSelfTest {
             }
             if (component.type() == ComponentType.WEAPON_SHOP) {
                 final WeaponType weapon = WeaponType.byId(component.weaponId());
-                check(weapon == WeaponType.RIFLE || weapon == WeaponType.SHOTGUN,
+                check(weapon == WeaponType.RIFLE || weapon == WeaponType.SHOTGUN
+                                || weapon == WeaponType.SNIPER,
                         "weapon_shop maps to an implemented base firearm: " + component.id());
             }
         }
-        check(!componentIds.contains("weapon_shop_01"), "unsupported Sniper shop is not silently activated");
-        check(!componentIds.contains("perk_machine_04"), "unsupported Flame Bullets machine is not silently activated");
-        check(!componentIds.contains("perk_machine_05"), "unsupported Extra Weapon machine is not silently activated");
+        check(componentIds.contains("weapon_shop_01"), "Sniper shop is activated (P7 R7-02 Slice 5)");
+        check(componentIds.contains("perk_machine_04"), "Flame Bullets machine is activated (P7 R7-02 Slice 5)");
+        check(componentIds.contains("perk_machine_05"), "Extra Weapon machine is activated (P7 R7-02 Slice 5)");
+        final ComponentDefinition sniperShop = de.components().stream()
+                .filter(c -> c.id().equals("weapon_shop_01")).findFirst().orElseThrow();
+        eq("sniper", sniperShop.weaponId(), "weapon_shop_01 sells the map-only Sniper");
+        eq(750L, sniperShop.cost(), "Sniper shop price is the dead_end.json 750 Gold");
+        eq(new BlockPos(1, 76, 24), sniperShop.trigger(), "Sniper shop trigger is the surveyed oak_wall_sign");
+        final ComponentDefinition flameBullets = de.components().stream()
+                .filter(c -> c.id().equals("perk_machine_04")).findFirst().orElseThrow();
+        eq("flame_bullets", flameBullets.perkId(), "perk_machine_04 sells Flame Bullets");
+        eq(500L, flameBullets.cost(), "Flame Bullets price is the dead_end.json 500 Gold");
+        eq(new BlockPos(9, 69, 5), flameBullets.trigger(), "Flame Bullets trigger is the surveyed stone_button");
+        final ComponentDefinition extraWeapon = de.components().stream()
+                .filter(c -> c.id().equals("perk_machine_05")).findFirst().orElseThrow();
+        eq("extra_weapon", extraWeapon.perkId(), "perk_machine_05 sells Extra Weapon");
+        eq(500L, extraWeapon.cost(), "Extra Weapon price is the dead_end.json 500 Gold");
+        eq(new BlockPos(41, 76, 45), extraWeapon.trigger(), "Extra Weapon trigger is the surveyed stone_button");
+        eq(3L, de.components().stream().filter(c -> c.type() == ComponentType.WEAPON_SHOP).count(),
+                "DE has three weapon shops (Sniper / Shotgun / Rifle)");
+        eq(7L, de.components().stream().filter(c -> c.type() == ComponentType.PERK_MACHINE).count(),
+                "DE has all seven perk machines");
         check(componentIds.contains("perk_machine_07"), "Fast Revive candidate is imported");
         final ComponentDefinition fastRevive = de.components().stream()
                 .filter(c -> c.id().equals("perk_machine_07")).findFirst().orElseThrow();
         eq("quick_revive", fastRevive.perkId(), "Fast Revive uses the real P6 PerkType id");
-        eq(19, componentIds.size(), "component ids are unique");
+        eq(22, componentIds.size(), "component ids are unique");
 
         final MapRules rules = MapRuleResolver.forMap(de);
         eq(MapKind.DE, rules.kind(), "DE resolves to the Standard30 rule set");

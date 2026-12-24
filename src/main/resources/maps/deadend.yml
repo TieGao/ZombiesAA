@@ -1637,6 +1637,17 @@ spawn-points:
   confirmed: false
   note: 'A: dead_end.json spawnLocation; feet/head air, floor solid (minecraft:coal_block).'
 components:
+- id: weapon_shop_01
+  type: weapon_shop
+  name: Sniper
+  trigger:
+    x: 1
+    y: 76
+    z: 24
+  weapon: sniper
+  cost: 750
+  confirmed: false
+  note: 'A: dead_end.json 坐标为 oak_wall_sign；挂牌文本 Sniper / 750 Gold / Refill: 200 Gold。; template metadata refill-cost=200'
 - id: weapon_shop_02
   type: weapon_shop
   name: Shotgun
@@ -1786,6 +1797,28 @@ components:
   cost: 750
   confirmed: false
   note: 'A: dead_end.json 坐标为 stone_button；按钮上方 oak_wall_sign 文本与价格匹配。'
+- id: perk_machine_04
+  type: perk_machine
+  name: Flame Bullets
+  trigger:
+    x: 9
+    y: 69
+    z: 5
+  perk: flame_bullets
+  cost: 500
+  confirmed: false
+  note: 'A: dead_end.json 坐标为 stone_button；按钮上方 oak_wall_sign 文本 Flame Bullets / 500 Gold。'
+- id: perk_machine_05
+  type: perk_machine
+  name: Extra Weapon
+  trigger:
+    x: 41
+    y: 76
+    z: 45
+  perk: extra_weapon
+  cost: 500
+  confirmed: false
+  note: 'A: dead_end.json 坐标为 stone_button；按钮上方 oak_wall_sign 文本 Extra Weapon / 500 Gold。'
 - id: perk_machine_06
   type: perk_machine
   name: Quick Fire

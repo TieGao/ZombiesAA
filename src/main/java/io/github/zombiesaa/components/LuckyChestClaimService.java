@@ -675,10 +675,15 @@ final class LuckyChestClaimService {
 
     private LuckyChestClaimRules.ClaimInventory inventoryOf(final Player player) {
         // R2-04: the snapshot's gun list is bounded by the active map's
-        // HotbarPolicy (AA 3 unchanged; Standard30 2 until Extra Weapon
-        // exists). The pure claim rules then search only those slots, so
-        // Standard30 never claims into index 3 while AA is byte-identical.
-        final int gunSlotCount = HotbarLayout.gunSlotCount(host.game.currentMapRules(), false);
+        // HotbarPolicy (AA 3 unchanged; Standard30 2, or 3 once the Extra
+        // Weapon perk is owned — P7 R7-02). The pure claim rules then search
+        // only those slots, so Standard30 never claims into index 3 without
+        // the perk while AA is byte-identical.
+        final io.github.zombiesaa.core.session.GamePlayer participant = host.game.currentSession() == null
+                ? null : host.game.currentSession().getPlayer(player.getUniqueId());
+        final boolean hasExtraWeapon = participant != null && participant.hasPerk(
+                io.github.zombiesaa.core.content.PerkType.EXTRA_WEAPON);
+        final int gunSlotCount = HotbarLayout.gunSlotCount(host.game.currentMapRules(), hasExtraWeapon);
         final List<WeaponType> guns = new ArrayList<>(gunSlotCount);
         for (int slot = HotbarLayout.FIRST_GUN_SLOT;
              slot < HotbarLayout.FIRST_GUN_SLOT + gunSlotCount; slot++) {

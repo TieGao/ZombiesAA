@@ -68,6 +68,9 @@ public final class TextNames {
             case "double_barrel_shotgun_i" -> "双管霰弹枪 I";
             case "double_barrel_shotgun_ii" -> "双管霰弹枪 II";
             case "double_barrel_shotgun_iii" -> "双管霰弹枪 III";
+            // P7 R7-02 map-only Standard30 weapons (Dead End / Bad Blood / Prison).
+            case "sniper" -> "狙击枪";
+            case "sniper_ultimate" -> "终极狙击枪";
             default -> type.getDisplayName();
         };
     }
@@ -91,6 +94,7 @@ public final class TextNames {
             case "zapper" -> "僵尸电击枪";
             case "rainbow_rifle" -> "彩虹步枪";
             case "double_barrel_shotgun" -> "双管霰弹枪";
+            case "sniper" -> "狙击枪";
             default -> family.getDisplayName();
         };
     }
@@ -132,6 +136,9 @@ public final class TextNames {
             case "quick_revive" -> "快速复活";
             case "extra_health" -> "额外生命";
             case "ultimate" -> "终极";
+            // P7 R7-02 map-only Standard30 perks (Dead End / Bad Blood / Prison).
+            case "flame_bullets" -> "火焰子弹";
+            case "extra_weapon" -> "额外武器";
             default -> perk.getDisplayName();
         };
     }
@@ -149,6 +156,8 @@ public final class TextNames {
                 case QUICK_REVIVE -> "Revive in 0.3 s instead of 1.5 s.";
                 case EXTRA_HEALTH -> "+4 max HP (2 hearts) per tier (10 tiers).";
                 case ULTIMATE -> "Upgrade for a team-size-scaled global damage bonus. Requires full 4/4 diamond armour; survives death.";
+                case FLAME_BULLETS -> "Your bullets set the zombies they hit on fire.";
+                case EXTRA_WEAPON -> "Unlocks a third gun slot.";
             };
         }
         return switch (perk) {
@@ -158,6 +167,8 @@ public final class TextNames {
             case QUICK_REVIVE -> "复活时间从 1.5 秒缩短至 0.3 秒。";
             case EXTRA_HEALTH -> "每阶最大生命 +4（2 颗心），共 10 阶。";
             case ULTIMATE -> "升级获得随当前玩家人数缩放的全局伤害加成；需集齐 4/4 钻石套解锁，死亡后保留。";
+            case FLAME_BULLETS -> "你的子弹会点燃命中的僵尸。";
+            case EXTRA_WEAPON -> "解锁第三个枪械栏位。";
         };
     }
 

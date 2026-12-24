@@ -689,10 +689,15 @@ public final class PlayerCombatService {
     public void applyInGameLoadout(final Player player) {
         final String language = LocalizedText.lang(player);
         // R2-04: the active map's HotbarPolicy owns the gun-slot count. AA = 3
-        // (unchanged); Standard30 = 2 until the Extra Weapon perk exists, so
-        // slot index 3 stays empty and the skill stays fixed at index 4.
+        // (unchanged); Standard30 = 2 until the Extra Weapon perk exists, then
+        // 3 (P7 R7-02). Slot index 3 stays empty without the perk and the
+        // skill stays fixed at index 4.
         final MapRules rules = host.currentMapRules();
-        final int gunSlotCount = HotbarLayout.gunSlotCount(rules, false);
+        final GamePlayer loadoutPlayer = host.session() == null ? null
+                : host.session().getPlayer(player.getUniqueId());
+        final boolean hasExtraWeapon = loadoutPlayer != null
+                && loadoutPlayer.hasPerk(io.github.zombiesaa.core.content.PerkType.EXTRA_WEAPON);
+        final int gunSlotCount = HotbarLayout.gunSlotCount(rules, hasExtraWeapon);
         player.getInventory().clear();
         player.getInventory().setItem(HotbarLayout.MELEE_SLOT,
                 host.weaponItems().create(WeaponType.KNIFE, language));

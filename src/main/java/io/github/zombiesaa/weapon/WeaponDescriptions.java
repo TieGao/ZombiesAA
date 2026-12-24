@@ -53,6 +53,9 @@ public final class WeaponDescriptions {
                 case RAINBOW_RIFLE -> List.of("发射一道彩色弹幕。");
                 case DOUBLE_BARREL_SHOTGUN -> List.of(
                         "快速连续喷射两次，近距离造成高额伤害。");
+                case SNIPER -> type == WeaponType.SNIPER_ULTIMATE
+                        ? List.of("高单发伤害的狙击枪，可击穿一名敌人。")
+                        : List.of("高单发伤害的狙击枪。");
             };
         }
         return switch (type.getFamily()) {
@@ -71,6 +74,9 @@ public final class WeaponDescriptions {
             case RAINBOW_RIFLE -> List.of("Shoots a burst of color.");
             case DOUBLE_BARREL_SHOTGUN -> List.of(
                     "Shoots two blasts in quick succession, dealing heavy damage close range.");
+            case SNIPER -> type == WeaponType.SNIPER_ULTIMATE
+                    ? List.of("A high-damage sniper rifle that can pierce through one enemy.")
+                    : List.of("A high-damage sniper rifle.");
         };
     }
 

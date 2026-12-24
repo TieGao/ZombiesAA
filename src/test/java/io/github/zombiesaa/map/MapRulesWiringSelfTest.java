@@ -494,50 +494,76 @@ public final class MapRulesWiringSelfTest {
                         GamePhase.RUNNING, HotbarPolicy.standard30()),
                 "InventorySlotRules.decideClick: Standard30 cursor gun into index 1 allowed");
 
-        // Dynamic call sites.
-        check(combat.contains("final int gunSlotCount = HotbarLayout.gunSlotCount(rules, false);") &&
+        // P7 R7-02 Extra Weapon: every runtime caller now passes the player's
+        // EXTRA_WEAPON perk flag instead of a hard-coded false (AA is still 3
+        // gun slots either way; Standard30 becomes 2 -> 3 with the perk).
+        check(combat.contains("final int gunSlotCount = HotbarLayout.gunSlotCount(rules, hasExtraWeapon);") &&
                         combat.contains("for (int gunSlot = 2; gunSlot <= gunSlotCount; gunSlot++) { "
                                 + "player.getInventory().setItem(HotbarLayout.FIRST_GUN_SLOT + gunSlot - 1, "
                                 + "HotbarPlaceholders.gunSlot(gunSlot, language)); }"),
-                "PlayerCombatService.applyInGameLoadout: gun placeholders bounded by HotbarLayout.gunSlotCount(rules,false) (AA unchanged, Standard30 no slot 3)");
-        check(combat.contains("applyInGameLoadout:") || combat.indexOf("HotbarLayout.gunSlotCount(rules, false)") <
+                "PlayerCombatService.applyInGameLoadout: gun placeholders bounded by HotbarLayout.gunSlotCount(rules, hasExtraWeapon) (AA unchanged, Standard30 2 or 3 with Extra Weapon)");
+        check(combat.contains("applyInGameLoadout:") || combat.indexOf("HotbarLayout.gunSlotCount(rules, hasExtraWeapon)") <
                         combat.indexOf("HotbarPlaceholders.skillSlot(language)"),
                 "PlayerCombatService.applyInGameLoadout: gun-slot loop runs before the fixed skill slot (index 4 unchanged)");
-        check(playerStatus.contains("final int lastGunSlot = HotbarLayout.lastGunSlot(currentMapRules(), false); "
+        check(playerStatus.contains("final int lastGunSlot = HotbarLayout.lastGunSlot(currentMapRules(), hasExtraWeapon); "
                         + "for (int slot = HotbarLayout.FIRST_GUN_SLOT; slot <= lastGunSlot; slot++) {"),
-                "PlayerStatusHudService.renderHotbarPlaceholders: gun placeholder loop bounded by the active rules");
-        check(quick.contains("final MapRules mapRules = game.currentMapRules(); final int gunSlotCount = "
-                        + "HotbarLayout.gunSlotCount(mapRules, false);"),
-                "QuickMenu.findWeaponSlot: candidate list sized by the active rules");
-        check(quick.contains("WeaponSlotRules.chooseGunSlot(gunSlots, player.getInventory().getHeldItemSlot(), mapRules, false);"),
+                "PlayerStatusHudService.renderHotbarPlaceholders: gun placeholder loop bounded by the active rules + Extra Weapon");
+        check(quick.contains("final int gunSlotCount = HotbarLayout.gunSlotCount(mapRules, hasExtraWeapon);"),
+                "QuickMenu.findWeaponSlot: candidate list sized by the active rules + Extra Weapon");
+        check(quick.contains("WeaponSlotRules.chooseGunSlot(gunSlots, player.getInventory().getHeldItemSlot(), mapRules, hasExtraWeapon);"),
                 "QuickMenu.findWeaponSlot: uses the rules-aware chooseGunSlot overload");
-        check(shop.contains("final MapRules mapRules = host.game.currentMapRules(); final int gunSlotCount = "
-                        + "HotbarLayout.gunSlotCount(mapRules, false);"),
-                "WeaponShopMachine.findFreeGunSlot: candidate list sized by the active rules");
-        check(shop.contains("WeaponSlotRules.chooseGunSlot(gunSlots, player.getInventory().getHeldItemSlot(), mapRules, false);"),
+        check(shop.contains("final int gunSlotCount = HotbarLayout.gunSlotCount(mapRules, hasExtraWeapon);"),
+                "WeaponShopMachine.findFreeGunSlot: candidate list sized by the active rules + Extra Weapon");
+        check(shop.contains("WeaponSlotRules.chooseGunSlot(gunSlots, player.getInventory().getHeldItemSlot(), mapRules, hasExtraWeapon);"),
                 "WeaponShopMachine.findFreeGunSlot: uses the rules-aware chooseGunSlot overload");
         check(debug.contains("final io.github.zombiesaa.core.map.MapRules mapRules = host.mapRules();"),
                 "AdminDebugService.debugGiveWeapon: resolves the active rules through GameContext.mapRules()");
-        check(debug.contains("if (!HotbarLayout.isWeaponSlot(slot, mapRules, false)"),
+        check(debug.contains("if (!HotbarLayout.isWeaponSlot(slot, mapRules, hasExtraWeapon)"),
                 "AdminDebugService.debugGiveWeapon: explicit slot validation uses the rules-aware weapon-slot test");
-        check(debug.contains("final int gunSlotCount = HotbarLayout.gunSlotCount(mapRules, false);")
-                        && debug.contains("WeaponSlotRules.chooseGunSlot( gunSlots, target.getInventory().getHeldItemSlot(), mapRules, false);"),
-                "AdminDebugService.debugGiveWeapon: auto slot choice uses the active rules");
-        check(chest.contains("final int gunSlotCount = HotbarLayout.gunSlotCount(host.game.currentMapRules(), false); "
+        check(debug.contains("final int gunSlotCount = HotbarLayout.gunSlotCount(mapRules, hasExtraWeapon);")
+                        && debug.contains("WeaponSlotRules.chooseGunSlot( gunSlots, target.getInventory().getHeldItemSlot(), mapRules, hasExtraWeapon);"),
+                "AdminDebugService.debugGiveWeapon: auto slot choice uses the active rules + Extra Weapon");
+        check(chest.contains("final int gunSlotCount = HotbarLayout.gunSlotCount(host.game.currentMapRules(), hasExtraWeapon); "
                         + "final List<WeaponType> guns = new ArrayList<>(gunSlotCount); for (int slot = HotbarLayout.FIRST_GUN_SLOT; "
                         + "slot < HotbarLayout.FIRST_GUN_SLOT + gunSlotCount; slot++) {"),
-                "LuckyChestClaimService.inventoryOf: claim snapshot is bounded by the active rules (AA 3 unchanged, Standard30 2)");
+                "LuckyChestClaimService.inventoryOf: claim snapshot is bounded by the active rules + Extra Weapon");
         check(lpl.contains("final HotbarPolicy hotbar = game.currentMapRules().hotbar(); "
+                        + "final GamePlayer clickPlayer = session.getPlayer(player.getUniqueId()); "
+                        + "final boolean hasExtraWeapon = clickPlayer != null && clickPlayer.hasPerk("
+                        + "io.github.zombiesaa.core.content.PerkType.EXTRA_WEAPON); "
                         + "InventorySlotRules.ClickAction action = InventorySlotRules.decideClick( cursorKind, slotKind, hotbarSlot, "
-                        + "session.getPhase(), hotbar);"),
-                "LoadoutProtectionListener.onInventoryClick: guard uses the active HotbarPolicy");
-        check(lpl.contains("InventorySlotRules.allowedAt(slotKind, targetHotbar, session.getPhase(), hotbar) "
-                        + "&& InventorySlotRules.allowedAt(targetKind, sourceHotbar, session.getPhase(), hotbar)"),
-                "LoadoutProtectionListener.handleNumberKey: both allowedAt checks use the active HotbarPolicy");
-        check(lpl.contains("final int lastGunSlot = HotbarLayout.lastGunSlot(game.currentMapRules(), false);"),
-                "LoadoutProtectionListener.returnCursorGunToGunSlot: return target bounded by the active rules");
-        check(lpl.contains("if (HotbarLayout.isGunSlot(slot, rules, false)) { continue; }"),
-                "LoadoutProtectionListener.purgeStrayGunPlaceholders: stray check uses the active rules (Standard30 index 3 is stray)");
+                        + "session.getPhase(), hotbar, hasExtraWeapon);"),
+                "LoadoutProtectionListener.onInventoryClick: guard uses the active HotbarPolicy + Extra Weapon");
+        check(lpl.contains("InventorySlotRules.allowedAt(slotKind, targetHotbar, session.getPhase(), hotbar, hasExtraWeapon) "
+                        + "&& InventorySlotRules.allowedAt(targetKind, sourceHotbar, session.getPhase(), hotbar, hasExtraWeapon)"),
+                "LoadoutProtectionListener.handleNumberKey: both allowedAt checks use the active HotbarPolicy + Extra Weapon");
+        check(lpl.contains("final int lastGunSlot = HotbarLayout.lastGunSlot(game.currentMapRules(), hasExtraWeapon);"),
+                "LoadoutProtectionListener.returnCursorGunToGunSlot: return target bounded by the active rules + Extra Weapon");
+        check(lpl.contains("if (HotbarLayout.isGunSlot(slot, rules, hasExtraWeapon)) { continue; }"),
+                "LoadoutProtectionListener.purgeStrayGunPlaceholders: stray check uses the active rules + Extra Weapon");
+        check(isr.contains("public static boolean isGunSlot(final int slot, final HotbarPolicy hotbar, final boolean hasExtraWeapon) {")
+                        && isr.contains("public static boolean allowedAt(final ItemKind kind, final int slot, final GamePhase phase, "
+                        + "final HotbarPolicy hotbar, final boolean hasExtraWeapon) {")
+                        && isr.contains("public static ClickAction decideClick(final ItemKind cursorKind, final ItemKind slotKind, "
+                        + "final int hotbarSlot, final GamePhase phase, final HotbarPolicy hotbar, final boolean hasExtraWeapon) {"),
+                "InventorySlotRules exposes the hasExtraWeapon overloads (P7 R7-02)");
+        check(InventorySlotRules.allowedAt(InventorySlotRules.ItemKind.GUN, 3, GamePhase.RUNNING,
+                        HotbarPolicy.standard30(), true),
+                "InventorySlotRules: Standard30 + Extra Weapon accepts a gun in index 3");
+        check(!InventorySlotRules.allowedAt(InventorySlotRules.ItemKind.GUN, 3, GamePhase.RUNNING,
+                        HotbarPolicy.standard30(), false),
+                "InventorySlotRules: Standard30 without Extra Weapon still rejects index 3");
+        eq(InventorySlotRules.ClickAction.ALLOW,
+                InventorySlotRules.decideClick(InventorySlotRules.ItemKind.GUN, InventorySlotRules.ItemKind.EMPTY, 3,
+                        GamePhase.RUNNING, HotbarPolicy.standard30(), true),
+                "InventorySlotRules.decideClick: Standard30 + Extra Weapon places a cursor gun into index 3");
+        eq(InventorySlotRules.ClickAction.RETURN_CURSOR_GUN,
+                InventorySlotRules.decideClick(InventorySlotRules.ItemKind.GUN, InventorySlotRules.ItemKind.EMPTY, 3,
+                        GamePhase.RUNNING, HotbarPolicy.standard30(), false),
+                "InventorySlotRules.decideClick: Standard30 without Extra Weapon still returns a cursor gun from index 3");
+        check(InventorySlotRules.allowedAt(InventorySlotRules.ItemKind.GUN, 3, GamePhase.RUNNING,
+                        HotbarPolicy.alienArcadium(), false),
+                "InventorySlotRules: AA index 3 remains a gun slot without any perk");
     }
 
     // ============================================================ main

@@ -113,8 +113,15 @@ public final class ComponentPurchaseSelfTest {
         eq(ArmorTier.GOLD_SET, ArmorTier.byId("gold_set"), "armor byId");
         eq(null, ArmorTier.byId("diamond"), "armor byId rejects unknown");
 
-        eq(6L, PerkType.values().length,
+        // P7 R7-02: the AA catalog is still 6 perks (five vending + ULTIMATE);
+        // the map-only Standard30 Flame Bullets / Extra Weapon are appended.
+        eq(6L, PerkType.aaValues().size(),
                 "five original AA vending-machine perks plus the custom ULTIMATE PERK");
+        eq(8L, PerkType.values().length, "6 AA perks + 2 map-only Standard30 perks");
+        eq(PerkType.FLAME_BULLETS, PerkType.byId("flame_bullets"), "FLAME_BULLETS perk is registered by id");
+        eq(PerkType.EXTRA_WEAPON, PerkType.byId("extra_weapon"), "EXTRA_WEAPON perk is registered by id");
+        check(!PerkType.FLAME_BULLETS.isAlienArcadium() && !PerkType.EXTRA_WEAPON.isAlienArcadium(),
+                "Flame Bullets / Extra Weapon are map-only, not AA catalog perks");
         eq(PerkType.ULTIMATE, PerkType.byId("ultimate"), "ULTIMATE perk is registered by id");
         check(PerkType.ULTIMATE.isTiered() && PerkType.ULTIMATE.maxTier() == 5,
                 "ULTIMATE is a five-tier perk");

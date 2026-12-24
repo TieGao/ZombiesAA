@@ -236,7 +236,7 @@ public final class P5ArchitectureSelfTest {
                 "BossBarService owns the merged power-up and intro bossbars");
         check(tabNames.contains("tabNameUsers") && tabNames.contains("player.playerListName("),
                 "TabNameService owns Tab kill-count names");
-        check(playerStatus.contains("HotbarLayout.lastGunSlot(currentMapRules(), false)")
+        check(playerStatus.contains("HotbarLayout.lastGunSlot(currentMapRules(), hasExtraWeapon)")
                         && playerStatus.contains("WeaponCooldownRules.progress(")
                         && playerStatus.contains("PotionEffectType.SPEED"),
                 "PlayerStatusHudService owns XP-bar, perk effects and hotbar placeholders");

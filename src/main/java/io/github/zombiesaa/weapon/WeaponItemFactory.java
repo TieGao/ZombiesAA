@@ -122,6 +122,10 @@ public final class WeaponItemFactory {
             case ZAPPER -> Material.DIAMOND_PICKAXE;
             case RAINBOW_RIFLE -> Material.GOLDEN_SHOVEL;
             case DOUBLE_BARREL_SHOTGUN -> Material.FLINT_AND_STEEL;
+            // P7 R7-02: map-only Standard30 sniper rifle. No original-item
+            // screenshot evidence exists for the Sniper's vanilla stand-in, so
+            // the crossbow is a documented [remake] visual choice.
+            case SNIPER -> Material.CROSSBOW;
         };
     }
 

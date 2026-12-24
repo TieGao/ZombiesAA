@@ -74,7 +74,8 @@ import java.util.UUID;
 public final class QuickMenu implements Listener, CommandExecutor, TabCompleter {
     private static final int MENU_SIZE = 45;
     private static final int PERKS_START = 1;
-    private static final int PERKS_END = PERKS_START + PerkType.values().length;
+    /** The Quick Menu stays the AA control panel: only the six AA perks are shown. */
+    private static final int PERKS_END = PERKS_START + PerkType.AA_PERK_COUNT;
     // Six perks now occupy slots 1..6 (Extra Health + the custom ULTIMATE
     // PERK); shift the skills/weapon blocks one slot to make room.
     private static final int SKILLS_LABEL_SLOT = 7;
@@ -100,14 +101,16 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
         if (PERKS_END > SKILLS_LABEL_SLOT || SKILLS_START + SkillType.values().length > WEAPONS_START
                 || WEAPONS_START + WEAPON_ORDER.size() > WEAPONS_LABEL_SLOT
                 || CLOSE_SLOT >= MENU_SIZE) {
-            throw new IllegalStateException("QuickMenu layout overflow: perks=" + PerkType.values().length
+            throw new IllegalStateException("QuickMenu layout overflow: perks=" + PerkType.aaValues().size()
                     + " skills=" + SkillType.values().length + " weapons=" + WEAPON_ORDER.size());
         }
     }
 
     private static List<WeaponType> weaponDisplayOrder() {
+        // AA-only catalog (the ten AA families, 27 forms); map-only Standard30
+        // weapons (Sniper) are not part of the AA Quick Menu layout.
         final List<WeaponType> ordered = new ArrayList<>();
-        for (final WeaponFamily family : WeaponFamily.values()) {
+        for (final WeaponFamily family : WeaponFamily.aaFamilies()) {
             ordered.addAll(family.getForms());
         }
         return List.copyOf(ordered);
@@ -295,7 +298,7 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
             return;
         }
         if (slot >= PERKS_START && slot < PERKS_END) {
-            final PerkType perk = PerkType.values()[slot - PERKS_START];
+            final PerkType perk = PerkType.aaValues().get(slot - PERKS_START);
             if (left) {
                 grantPerk(player, gp, perk);
             } else if (right) {
@@ -323,7 +326,7 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
     // ------------------------------------------------------------------
 
     private void giveWeapon(final Player player, final GamePlayer gp, final WeaponType type) {
-        final int slot = findWeaponSlot(player, type);
+        final int slot = findWeaponSlot(player, gp, type);
         final String lang = LocalizedText.lang(player);
         player.getInventory().setItem(slot, weaponItems.create(type, lang));
         gp.getWeapon(type);
@@ -333,15 +336,16 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
                 "已获得 " + TextNames.weapon(type, lang) + "（快捷栏第 " + (slot + 1) + " 格）");
     }
 
-    private int findWeaponSlot(final Player player, final WeaponType type) {
+    private int findWeaponSlot(final Player player, final GamePlayer gp, final WeaponType type) {
         if (type.isMelee()) {
             return HotbarLayout.MELEE_SLOT;
         }
         // R2-04: bound the candidate list by the active map's HotbarPolicy
-        // (AA 3 slots unchanged; Standard30 2 with Extra Weapon not yet
-        // implemented, so slot index 3 is never offered/given).
+        // (AA 3 slots unchanged; Standard30 2, or 3 once the Extra Weapon perk
+        // is owned).
         final MapRules mapRules = game.currentMapRules();
-        final int gunSlotCount = HotbarLayout.gunSlotCount(mapRules, false);
+        final boolean hasExtraWeapon = gp != null && gp.hasPerk(PerkType.EXTRA_WEAPON);
+        final int gunSlotCount = HotbarLayout.gunSlotCount(mapRules, hasExtraWeapon);
         final java.util.List<WeaponType> gunSlots = new java.util.ArrayList<>(gunSlotCount);
         for (int slot = HotbarLayout.FIRST_GUN_SLOT;
              slot < HotbarLayout.FIRST_GUN_SLOT + gunSlotCount; slot++) {
@@ -349,7 +353,7 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
             gunSlots.add(existing != null && existing.isFirearm() ? existing : null);
         }
         final int chosen = WeaponSlotRules.chooseGunSlot(gunSlots,
-                player.getInventory().getHeldItemSlot(), mapRules, false);
+                player.getInventory().getHeldItemSlot(), mapRules, hasExtraWeapon);
         return chosen >= 0 ? chosen : HotbarLayout.FIRST_GUN_SLOT;
     }
 
@@ -534,9 +538,9 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
                         Component.text(TextLang.pick(lang,
                                 "Free, instant, no Gold cost.",
                                 "免费、立即生效，不消耗金币。"), NamedTextColor.DARK_GRAY))));
-        for (int i = 0; i < PerkType.values().length; i++) {
+        for (int i = 0; i < PerkType.aaValues().size(); i++) {
             final GameSession current = game.currentSession();
-            menu.setItem(PERKS_START + i, perkItem(gp, PerkType.values()[i],
+            menu.setItem(PERKS_START + i, perkItem(gp, PerkType.aaValues().get(i),
                     current == null ? 1 : current.getEffectivePlayerCount(), lang));
         }
         menu.setItem(SKILLS_LABEL_SLOT, menuItem(Material.NETHER_STAR,
@@ -656,6 +660,10 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
             case QUICK_REVIVE -> Material.COOKIE;
             case EXTRA_HEALTH -> Material.GOLD_NUGGET;
             case ULTIMATE -> Material.NETHER_STAR;
+            // Map-only Standard30 perks: not shown in the AA Quick Menu, but
+            // the switch stays exhaustive.
+            case FLAME_BULLETS -> Material.BLAZE_POWDER;
+            case EXTRA_WEAPON -> Material.ARROW;
         };
     }
 

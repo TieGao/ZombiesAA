@@ -132,10 +132,14 @@ public final class GameCoreSelfTest {
     // ------------------------------------------------------------------
 
     private static void testWeaponTypes() {
-        eq(27L, WeaponType.values().length, "27 AA weapon forms across 10 families");
-        eq(10L, io.github.zombiesaa.core.content.WeaponFamily.values().length, "10 AA weapon families");
-        eq(27, WeaponType.entries().size(), "WeaponType.entries has all 27 forms");
-        eq(10, WeaponType.baseTypes().size(), "WeaponType.baseTypes has the 10 base forms");
+        // P7 R7-02: the AA 27-form / 10-family catalog is unchanged (aaEntries/
+        // aaFamilies); the map-only Standard30 Sniper family is appended.
+        eq(27, WeaponType.aaEntries().size(), "27 AA weapon forms across 10 AA families");
+        eq(10L, io.github.zombiesaa.core.content.WeaponFamily.aaFamilies().size(), "10 AA weapon families");
+        eq(29L, WeaponType.values().length, "27 AA weapon forms + 2 map-only Sniper forms");
+        eq(11L, io.github.zombiesaa.core.content.WeaponFamily.values().length, "10 AA weapon families + Sniper");
+        eq(29, WeaponType.entries().size(), "WeaponType.entries has all 29 forms");
+        eq(11, WeaponType.baseTypes().size(), "WeaponType.baseTypes has the 11 base forms");
         eq(WeaponType.KNIFE, WeaponType.values()[0], "KNIFE is the first constant");
         eq(WeaponType.PISTOL, WeaponType.values()[1], "PISTOL is the second constant");
         eq(WeaponType.RIFLE, WeaponType.values()[2], "RIFLE is the third constant");
@@ -204,7 +208,9 @@ public final class GameCoreSelfTest {
         check(WeaponType.byId("Pistol") == null, "byId is case-sensitive");
         check(WeaponType.byId("KNIFE") == null, "byId does not accept enum names");
         check(WeaponType.byId("") == null, "byId(empty) is null");
-        check(WeaponType.byId("sniper") == null, "byId(unknown) is null");
+        check(WeaponType.byId("sniper") == WeaponType.SNIPER,
+                "byId(sniper) resolves the map-only Standard30 weapon");
+        check(WeaponType.byId("rocket_launcher") == null, "byId(unknown) is null");
         check(WeaponType.byId(null) == null, "byId(null) is null");
     }
 

@@ -231,6 +231,9 @@ public final class PerkVendingMachine implements MachineHandler {
             case QUICK_REVIVE -> Material.COOKIE;
             case EXTRA_HEALTH -> Material.GOLD_NUGGET;
             case ULTIMATE -> Material.NETHER_STAR;
+            // Map-only Standard30 perks (never listed by the AA vending menu).
+            case FLAME_BULLETS -> Material.BLAZE_POWDER;
+            case EXTRA_WEAPON -> Material.ARROW;
         };
     }
 

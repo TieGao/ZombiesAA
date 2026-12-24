@@ -392,7 +392,7 @@ public final class WeaponServiceSelfTest {
         eq(new LinkedHashSet<>(Arrays.asList("fx", "playGunSound", "playHitSound", "spawnMuzzleEffect", "reloadPitch",
                         "spawnImpactParticles", "drawWeaponTracer", "drawDustLine", "drawRainbowDustLine",
                         "spawnDustBurst", "spawnRainbowDustBurst", "drawParticleLine", "findConeTargets",
-                        "tracePellet", "isHitscanTarget")),
+                        "tracePellet", "tracePelletPiercing", "isHitscanTarget")),
                 publicMethodNames(fxService), "WeaponFxService public responsibilities");
         eq(new LinkedHashSet<>(Arrays.asList("handleSkillUse", "findLightningRodTargets", "applyHeal")),
                 publicMethodNames(skillService), "WeaponSkillService public responsibilities");
@@ -404,7 +404,8 @@ public final class WeaponServiceSelfTest {
                         "scheduleBurst", "cancelBurstTask", "instaKillActiveFor", "awardHitGold", "goldFeedback",
                         "jitter", "coneDirection", "playChainLightningSound", "damageZombieFromSession",
                         "playGunSound", "playHitSound", "spawnMuzzleEffect", "spawnImpactParticles",
-                        "drawWeaponTracer", "drawParticleLine", "tracePellet", "findConeTargets")),
+                        "drawWeaponTracer", "drawParticleLine", "tracePellet", "tracePelletPiercing",
+                        "findConeTargets")),
                 publicMethodNames(combatService), "WeaponCombatService public responsibilities (WeaponContext + entries)");
         // Combat service must not accidentally expose FX-internal or skill-internal methods.
         for (final String fxOnly : new String[]{"spawnDustBurst", "drawRainbowDustLine", "drawDustLine", "reloadSettlementPending"}) {

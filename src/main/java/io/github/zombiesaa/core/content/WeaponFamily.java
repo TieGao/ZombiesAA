@@ -36,7 +36,14 @@ public enum WeaponFamily {
     /** Rainbow Rifle family: base plus tiers I-III (four forms). */
     RAINBOW_RIFLE("rainbow_rifle", "Rainbow Rifle"),
     /** Double Barrel Shotgun family: base plus tiers I-III (four forms). */
-    DOUBLE_BARREL_SHOTGUN("double_barrel_shotgun", "Double Barrel Shotgun");
+    DOUBLE_BARREL_SHOTGUN("double_barrel_shotgun", "Double Barrel Shotgun"),
+    /**
+     * Sniper family (base + Ultimate) — a <b>map-only</b> Standard30 family
+     * (Dead End / Bad Blood / Prison weapon shop). It is appended after the
+     * ten AA families so every AA ordinal is unchanged; the AA catalog
+     * characterisation snapshot filters it out via {@link #isAlienArcadium()}.
+     */
+    SNIPER("sniper", "Sniper");
 
     private final String id;
     private final String displayName;
@@ -84,6 +91,26 @@ public enum WeaponFamily {
      */
     public List<WeaponType> getForms() {
         return WeaponType.formsOf(this);
+    }
+
+    /**
+     * Whether this family belongs to the original Alien Arcadium 27-form
+     * catalog. Map-only families (currently only {@link #SNIPER}) return
+     * false; every AA ordinal and behaviour is unchanged.
+     */
+    public boolean isAlienArcadium() {
+        return this != SNIPER;
+    }
+
+    /** The ten AA families in enum order (map-only families filtered out). */
+    public static List<WeaponFamily> aaFamilies() {
+        final List<WeaponFamily> result = new java.util.ArrayList<>(10);
+        for (final WeaponFamily family : values()) {
+            if (family.isAlienArcadium()) {
+                result.add(family);
+            }
+        }
+        return java.util.Collections.unmodifiableList(result);
     }
 
     /**

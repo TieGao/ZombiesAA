@@ -245,9 +245,11 @@ final class PlayerStatusHudService {
         // Every empty gun slot shows "Gun #N": AA has three gun slots from the
         // start (Pistol + Gun #2 + Gun #3 placeholders until bought). R2-04:
         // the active rules' HotbarPolicy bounds the loop — Standard30 has two
-        // gun slots until the Extra Weapon perk exists (hasExtraWeapon=false),
-        // so index 3 is never touched; AA still loops 1..3 unchanged.
-        final int lastGunSlot = HotbarLayout.lastGunSlot(currentMapRules(), false);
+        // gun slots, or three once the Extra Weapon perk is owned (P7 R7-02);
+        // AA still loops 1..3 unchanged.
+        final boolean hasExtraWeapon = gp.hasPerk(
+                io.github.zombiesaa.core.content.PerkType.EXTRA_WEAPON);
+        final int lastGunSlot = HotbarLayout.lastGunSlot(currentMapRules(), hasExtraWeapon);
         for (int slot = HotbarLayout.FIRST_GUN_SLOT; slot <= lastGunSlot; slot++) {
             final ItemStack current = player.getInventory().getItem(slot);
             if (weaponItems.weaponOf(current) != null) {
