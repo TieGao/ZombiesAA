@@ -1,6 +1,5 @@
 package io.github.zombiesaa.runtime;
 import io.github.zombiesaa.core.session.GameSession;
-import io.github.zombiesaa.core.session.GameRules;
 import io.github.zombiesaa.core.session.DifficultyRules;
 
 import io.github.zombiesaa.platform.WorldView;
@@ -25,34 +24,38 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Hypixel-style AA regeneration (2026-12-19 newest feedback):
+ * Hypixel-style AA regeneration (2026-12-24 combat-hit rewrite):
  *
  * <ul>
  *   <li>Every in-game player permanently carries <b>Mining Fatigue V</b>
- *       (the original server's passive effect). EZ additionally grants
- *       permanent <b>Resistance I</b> (20% damage reduction, 2026-12-23
- *       combined feedback).</li>
- *   <li><b>One regeneration rule for every mode (2026-12-24 correction):</b>
- *       EZ, Normal and RIP all use <b>Regeneration III</b> out of combat and
- *       <b>Regeneration I</b> after real damage. The 2026-12-23 EZ-only
- *       "Regeneration II in combat" bonus was removed: the user reported that
- *       EZ stayed on II the whole game instead of dropping from III
- *       ("EZ 模式生命恢复全程为 2，不符合被打后从 3 降级的全模式统一规则").
- *       No difficulty ever asks for amplifier 1; see
+ *       (the original server's passive effect), and EZ additionally carries
+ *       permanent <b>Resistance I</b> (20% damage reduction). Both are applied
+ *       <b>once per player per session</b> — the 1 s sweep never re-applies or
+ *       clears Resistance, so a player's own stronger Resistance (e.g. a
+ *       manual Resistance V) is never wiped every tick.</li>
+ *   <li><b>One regeneration rule for every mode:</b> EZ, Normal and RIP all
+ *       use <b>Regeneration III</b> out of combat and <b>Regeneration I</b>
+ *       after a hit. No difficulty asks for amplifier 1; see
  *       {@link DifficultyRules#regenerationAmplifier}.</li>
- *   <li>Out-of-combat rule: after the player takes no damage for <b>3 s</b>
- *       (and is not burning/poisoned/withered), the Regeneration effect is
- *       upgraded to <b>Regeneration III</b> (amplifier 2) for fast natural
- *       healing; the next damage reverts it to <b>Regeneration I</b>
- *       (amplifier 0) and restarts the 3 s timer. This replaces the old
- *       "1 HP every 4 s" manual heal.</li>
- *   <li>Damage downgrades <b>immediately</b> in the damage event itself, not on
- *       the next 1 s sweep (user report 2026-12-19: "生命恢复有bug，被打一下不会
- *       立马降级成生命恢复1"). Downgrading also needs an explicit
- *       remove-then-add: a plain {@code addPotionEffect(Regeneration I, infinite)}
- *       is discarded while the player still has infinite Regeneration III,
- *       because vanilla keeps the stronger amplifier for equal duration. See
+ *   <li><b>Any real hit downgrades immediately</b> in the damage event itself,
+ *       even when armor / Resistance reduce {@code getFinalDamage()} to zero
+ *       (Space Blaster and The Old One hits under Resistance V). The decision
+ *       uses {@link DifficultyRules#isCombatHit} on the raw base damage rather
+ *       than final damage, and the listener runs at MONITOR with
+ *       {@code ignoreCancelled = false} so the plugin's own lethal-damage
+ *       interception (which cancels the event and downs the player) is also
+ *       recorded. Downgrading needs an explicit remove-then-add because a
+ *       plain {@code addPotionEffect(Regeneration I, infinite)} is discarded
+ *       while infinite Regeneration III is present; see
  *       {@link #setInfiniteEffect}.</li>
+ *   <li>Out-of-combat rule: after <b>3 s</b> without a hit (and not
+ *       burning/poisoned/withered), the 1 s sweep upgrades Regeneration to III.
+ *       Revive / rejoin / first sighting of a living participant starts at the
+ *       in-combat floor I with a fresh 3 s countdown, so a downed player never
+ *       comes back with stale Regeneration III.</li>
+ *   <li>{@link #setInfiniteEffect} returns without touching the player when
+ *       the wanted infinite effect is already present at the same amplifier,
+ *       so neither Resistance nor Regeneration is re-granted every tick.</li>
  *   <li>World {@code natural_health_regeneration} stays off and any
  *       {@link EntityRegainHealthEvent.RegainReason#SATIATED} heal is denied, so
  *       only the deterministic potion-driven regeneration runs. Heal skill /
@@ -68,9 +71,13 @@ public final class HealthRegenManager implements Listener {
     private final Plugin plugin;
     private final WorldView worldManager;
     private final GameManager gameManager;
-    /** Last real damage time per participant; drives the 3 s out-of-combat rule. */
+    /** Last combat hit per participant; drives the 3 s out-of-combat rule. */
     private final Map<UUID, Long> lastDamageAt = new HashMap<>();
-    /** Session the timestamps belong to; a new session starts with fresh timers. */
+    /** Participants already given their one-time session Resistance decision. */
+    private final Set<UUID> resistanceHandled = new HashSet<>();
+    /** Participants currently living in ADVENTURE, for revive/rejoin detection. */
+    private final Set<UUID> livingAdventure = new HashSet<>();
+    /** Session the per-player state belongs to; a new session starts fresh. */
     private GameSession seenSession;
 
     private BukkitTask healTask;
@@ -100,7 +107,13 @@ public final class HealthRegenManager implements Listener {
             healTask.cancel();
             healTask = null;
         }
+        resetState();
+    }
+
+    private void resetState() {
         lastDamageAt.clear();
+        resistanceHandled.clear();
+        livingAdventure.clear();
         seenSession = null;
     }
 
@@ -112,18 +125,13 @@ public final class HealthRegenManager implements Listener {
 
     private void tick() {
         final GameSession session = gameManager.currentSession();
-        if (session == null) {
+        if (session == null || gameManager.cleaningUp()) {
             // No game running: never carry a stale "last hit" into the next one.
-            if (!lastDamageAt.isEmpty()) {
-                lastDamageAt.clear();
-            }
-            seenSession = null;
+            resetState();
             return;
         }
         if (session != seenSession) {
-            // A new session starts every participant in Regeneration I for 3 s,
-            // even if a previous game ended moments ago.
-            lastDamageAt.clear();
+            resetState();
             seenSession = session;
         }
         final long now = System.currentTimeMillis();
@@ -137,12 +145,28 @@ public final class HealthRegenManager implements Listener {
             if (player.isDead() || player.getGameMode() != GameMode.ADVENTURE) {
                 // Downed players are SPECTATOR corpses; only living participants
                 // carry the AA effects / out-of-combat regeneration.
+                livingAdventure.remove(id);
                 continue;
             }
-            // First sighting of a living participant starts the countdown now.
-            // A missing record must not read as "never damaged" (the old default
-            // of 0 promoted everyone to Regeneration III on the very first sweep
-            // right after the game started).
+            // First sighting of a living participant (including revive and
+            // rejoin) starts a fresh 3 s in-combat floor: Regeneration I.
+            if (!livingAdventure.contains(id)) {
+                livingAdventure.add(id);
+                lastDamageAt.put(id, now);
+                setInfiniteEffect(player, PotionEffectType.REGENERATION,
+                        DifficultyRules.regenerationAmplifier(session.getDifficulty(), false));
+            }
+            // One-time per-session permanent Resistance decision. Even in EZ an
+            // existing Resistance is never downgraded/cleared; other modes do
+            // nothing at all, so player-applied Resistance survives the sweep.
+            if (resistanceHandled.add(id)
+                    && DifficultyRules.shouldGrantPermanentResistance(
+                            session.getDifficulty(), false,
+                            player.hasPotionEffect(PotionEffectType.RESISTANCE))) {
+                setInfiniteEffect(player, PotionEffectType.RESISTANCE,
+                        DifficultyRules.permanentResistanceAmplifier(session.getDifficulty()));
+            }
+            setInfiniteEffect(player, PotionEffectType.MINING_FATIGUE, MINING_FATIGUE_AMPLIFIER);
             final long lastDamage = lastDamageAt.computeIfAbsent(id, ignored -> now);
             final boolean outOfCombat = isOutOfCombat(now, lastDamage,
                     player.getFireTicks() > 0,
@@ -150,18 +174,12 @@ public final class HealthRegenManager implements Listener {
                     player.hasPotionEffect(PotionEffectType.WITHER));
             setInfiniteEffect(player, PotionEffectType.REGENERATION,
                     DifficultyRules.regenerationAmplifier(session.getDifficulty(), outOfCombat));
-            setInfiniteEffect(player, PotionEffectType.MINING_FATIGUE, MINING_FATIGUE_AMPLIFIER);
-            final int resistanceAmplifier = DifficultyRules.permanentResistanceAmplifier(
-                    session.getDifficulty());
-            if (resistanceAmplifier >= 0) {
-                setInfiniteEffect(player, PotionEffectType.RESISTANCE, resistanceAmplifier);
-            } else {
-                clearInfiniteEffect(player, PotionEffectType.RESISTANCE);
-            }
         }
         // Forget players who left / stopped being participants, so a rejoin
         // starts again from Regeneration I.
         lastDamageAt.keySet().retainAll(tracked);
+        resistanceHandled.retainAll(tracked);
+        livingAdventure.retainAll(tracked);
     }
 
     /**
@@ -189,13 +207,13 @@ public final class HealthRegenManager implements Listener {
      * {@code addPotionEffect(effect)} (CraftLivingEntity implements only the
      * one-argument form), so that overload does not help either. Removing the
      * old instance first makes the server accept the wanted amplifier for both
-     * downgrades and upgrades.</p>
+     * downgrades and upgrades. When the wanted infinite effect is already
+     * present this is a pure no-op — no remove, no add, no effect-timer churn.</p>
      */
     private static void setInfiniteEffect(final Player player, final PotionEffectType type, final int amplifier) {
         final PotionEffect current = player.getPotionEffect(type);
         if (current != null && current.getAmplifier() == amplifier
-                && current.getDuration() == PotionEffect.INFINITE_DURATION
-                && !current.isAmbient() && !current.hasParticles() && !current.hasIcon()) {
+                && current.getDuration() == PotionEffect.INFINITE_DURATION) {
             return;
         }
         if (current != null) {
@@ -205,27 +223,30 @@ public final class HealthRegenManager implements Listener {
                 amplifier, false, false, false));
     }
 
-    /** Removes a hidden infinite effect when the current mode no longer grants it. */
-    private static void clearInfiniteEffect(final Player player, final PotionEffectType type) {
-        final PotionEffect current = player.getPotionEffect(type);
-        if (current != null && current.getDuration() == PotionEffect.INFINITE_DURATION) {
-            player.removePotionEffect(type);
-        }
-    }
-
     /**
-     * Records real damage so the next 3 s are "in combat" (Regeneration I only)
-     * and downgrades Regeneration right here, without waiting for the next sweep.
-     * Runs at MONITOR after HIGHEST damage handlers (including the lethal-damage
-     * interception that sends a downed player to SPECTATOR).
+     * Records any combat hit on a participant so the next 3 s are "in combat"
+     * (Regeneration I) and downgrades Regeneration right here, without waiting
+     * for the next sweep. Runs at MONITOR with {@code ignoreCancelled = false}
+     * so both zero-final-damage hits (Space Blaster / The Old One under
+     * Resistance V) and the plugin's cancelled lethal hits are covered;
+     * {@link DifficultyRules#isCombatHit} filters out non-hits.
      */
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
     public void onPlayerDamage(final EntityDamageEvent event) {
-        if (!(event.getEntity() instanceof final Player player) || event.getFinalDamage() <= 0.0) {
+        if (!(event.getEntity() instanceof final Player player)) {
             return;
         }
         final UUID id = player.getUniqueId();
         if (!gameManager.isParticipant(id)) {
+            return;
+        }
+        final GameSession session = gameManager.currentSession();
+        if (session == null || gameManager.cleaningUp()
+                || session.getPhase() != io.github.zombiesaa.core.session.GamePhase.RUNNING
+                || session.getPlayer(id) == null) {
+            return;
+        }
+        if (!DifficultyRules.isCombatHit(event.getDamage(), event.getFinalDamage(), event.isCancelled())) {
             return;
         }
         lastDamageAt.put(id, System.currentTimeMillis());
@@ -233,15 +254,11 @@ public final class HealthRegenManager implements Listener {
             return;
         }
         // Immediate downgrade from III to Regeneration I in every mode (the
-        // 3 s timer is restarted above; EZ's Resistance I stays). No mode
-        // uses Regeneration II any more.
+        // 3 s timer is restarted above; EZ's Resistance I is untouched).
         // The replace must remove the stronger infinite effect first; see
         // setInfiniteEffect for why a plain addPotionEffect would be ignored.
-        final GameSession session = gameManager.currentSession();
-        if (session != null) {
-            setInfiniteEffect(player, PotionEffectType.REGENERATION,
-                    DifficultyRules.regenerationAmplifier(session.getDifficulty(), false));
-        }
+        setInfiniteEffect(player, PotionEffectType.REGENERATION,
+                DifficultyRules.regenerationAmplifier(session.getDifficulty(), false));
     }
 
     /**

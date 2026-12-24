@@ -15,10 +15,16 @@ package io.github.zombiesaa.core.session;
  * user-visible "drop from III to I" change on damage).</p>
  *
  * <p>EZ still keeps its own difficulty bonus: permanent Resistance I (20%
- * damage reduction, amplifier 0). Normal and RIP share the same permanent
- * buffs; RIP adds the encounter mechanics implemented by the monster runtime
- * (pig-zombie half-health anger, Eye Hunter mobile 1.9+ bow movement, the
- * charged-creeper high-damage centre and The Old One's diamond axe roll).</p>
+ * damage reduction, amplifier 0), granted once per player per session instead
+ * of being reset on the regeneration sweep. Normal and RIP share the same
+ * permanent buffs; RIP adds the encounter mechanics implemented by the monster
+ * runtime (pig-zombie half-health anger, Eye Hunter mobile 1.9+ bow movement,
+ * the charged-creeper high-damage centre and The Old One's diamond axe roll).</p>
+ *
+ * <p>2026-12-24 combat-hit rewrite: any damage event on a participant with a
+ * positive base damage downgrades regeneration even when armor / Resistance
+ * reduce {@code getFinalDamage()} to zero (Space Blaster / The Old One hits
+ * under Resistance V), see {@link #isCombatHit}.</p>
  */
 public final class DifficultyRules {
     /** Regeneration III (amplifier 2) after the out-of-combat delay (all modes). */
@@ -80,6 +86,42 @@ public final class DifficultyRules {
      */
     public static int permanentResistanceAmplifier(final GameDifficulty difficulty) {
         return difficulty == GameDifficulty.EZ ? EZ_RESISTANCE_AMPLIFIER : -1;
+    }
+
+    /**
+     * Whether a {@code EntityDamageEvent} is a real hit that should drop a
+     * participant's regeneration to I and restart the 3 s out-of-combat timer.
+     *
+     * <p>Paper 26.2 resolves {@code DamageModifier.ARMOR} and
+     * {@code DamageModifier.RESISTANCE} before MONITOR listeners. A player
+     * carrying strong Resistance (for example Resistance V, 100% reduction in
+     * Minecraft 26.2) can take <b>zero</b> final damage from a Space Blaster
+     * bolt or a The Old One melee hit. The hit still happened, so the combat
+     * downgrade must not be gated on {@code getFinalDamage() > 0}; the raw
+     * {@code BASE} damage decides whether an uncancelled event counts.
+     * Cancelled events count only when they still carry positive final damage
+     * (the plugin's lethal interception cancels the event and downs the player),
+     * so pure invulnerability / non-participant cancellations are ignored.</p>
+     */
+    public static boolean isCombatHit(final double baseDamage, final double finalDamage,
+                                      final boolean cancelled) {
+        if (baseDamage <= 0.0 || Double.isNaN(baseDamage) || Double.isInfinite(baseDamage)) {
+            return false;
+        }
+        return !cancelled || finalDamage > 0.0;
+    }
+
+    /**
+     * Whether EZ's permanent Resistance I should be granted on a participant's
+     * first sighting in a session. It is granted at most once per player per
+     * session, never re-applied or cleared on every tick, and never downgrades
+     * a Resistance the player already has (e.g. a stronger manual Resistance V).
+     * Normal and RIP never touch Resistance at all.
+     */
+    public static boolean shouldGrantPermanentResistance(final GameDifficulty difficulty,
+                                                         final boolean alreadyGranted,
+                                                         final boolean hasResistance) {
+        return difficulty == GameDifficulty.EZ && !alreadyGranted && !hasResistance;
     }
 
     /** Probability that a RIP The Old One spawn rolls a diamond axe. */

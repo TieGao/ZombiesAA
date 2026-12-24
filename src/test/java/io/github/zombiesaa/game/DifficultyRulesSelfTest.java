@@ -258,6 +258,8 @@ public final class DifficultyRulesSelfTest {
         private boolean present;
         private int amplifier;
         private int duration;
+        /** Number of successful infinite-effect grants (remove-then-add calls). */
+        private int grants;
 
         /** Plain {@code addPotionEffect(infinite, amp)} using MobEffectInstance.update semantics. */
         boolean addInfinite(final int amp) {
@@ -265,11 +267,13 @@ public final class DifficultyRulesSelfTest {
                 present = true;
                 amplifier = amp;
                 duration = -1;
+                grants++;
                 return true;
             }
             if (amp > amplifier) {
                 amplifier = amp;
                 duration = -1;
+                grants++;
                 return true;
             }
             // current is infinite, so it is never "shorter" than the new one.
@@ -292,6 +296,74 @@ public final class DifficultyRulesSelfTest {
             }
             addInfinite(wantedAmplifier);
         }
+    }
+
+    /**
+     * 2026-12-24 combat-hit rewrite: a Space Blaster bolt (8.0) or The Old One
+     * melee hit (9.0) under Resistance V / flat armor can resolve to zero final
+     * damage, yet the player was still hit and must drop to Regeneration I.
+     * Cancelled damage only counts when it still carries positive final damage
+     * (the plugin's lethal interception), so invulnerability cancellations do
+     * not reset the 3 s timer. EZ's permanent Resistance I is granted at most
+     * once per player per session and never wipes an existing Resistance.
+     */
+    private static void testCombatHitAndResistancePolicy() {
+        // Ordinary nonlethal hit.
+        check(DifficultyRules.isCombatHit(8.0, 1.6, false),
+                "Space Blaster 8.0 -> 1.6 after armor is a combat hit");
+        check(DifficultyRules.isCombatHit(9.0, 1.8, false),
+                "The Old One 9.0 -> 1.8 after armor is a combat hit");
+        // Zero / negative final damage under Resistance V (100% reduction in 26.2)
+        // or absorption still counts: the raw base damage is positive.
+        check(DifficultyRules.isCombatHit(8.0, 0.0, false),
+                "Space Blaster hit with zero final damage (Resistance V) still downgrades regen");
+        check(DifficultyRules.isCombatHit(9.0, -2.9, false),
+                "The Old One hit with negative final damage (flat armor + Resistance V) still counts");
+        check(DifficultyRules.isCombatHit(3.0, 0.0, false),
+                "Paper Old One 3.0 hit with zero final damage still counts");
+        // Lethal damage cancelled by PlayerCombatService.handleEntityDamage
+        // (downs the player) still counts as a hit.
+        check(DifficultyRules.isCombatHit(18.0, 18.0, true),
+                "cancelled lethal hit still records a combat hit");
+        // Non-hits: zero base damage, pure invulnerability cancellations.
+        check(!DifficultyRules.isCombatHit(0.0, 0.0, false),
+                "zero base damage is not a hit");
+        check(!DifficultyRules.isCombatHit(8.0, 0.0, true),
+                "cancelled invulnerability hit with zero final damage is not a hit");
+        check(!DifficultyRules.isCombatHit(Double.NaN, 0.0, false),
+                "NaN base damage is not a hit");
+        check(!DifficultyRules.isCombatHit(Double.POSITIVE_INFINITY, 1.0, false),
+                "infinite base damage is not a hit");
+
+        // One-time EZ Resistance grant; never clear or downgrade existing Resistance.
+        check(DifficultyRules.shouldGrantPermanentResistance(GameDifficulty.EZ, false, false),
+                "EZ grants Resistance I once on first sighting without Resistance");
+        check(!DifficultyRules.shouldGrantPermanentResistance(GameDifficulty.EZ, true, false),
+                "EZ does not re-grant Resistance on later ticks");
+        check(!DifficultyRules.shouldGrantPermanentResistance(GameDifficulty.EZ, false, true),
+                "EZ does not downgrade a player's own stronger Resistance");
+        check(!DifficultyRules.shouldGrantPermanentResistance(GameDifficulty.NORMAL, false, false),
+                "Normal never grants or clears Resistance");
+        check(!DifficultyRules.shouldGrantPermanentResistance(GameDifficulty.RIP, false, false),
+                "RIP never grants or clears Resistance");
+        eq(0, DifficultyRules.permanentResistanceAmplifier(GameDifficulty.EZ),
+                "EZ still asks for Resistance I when the one-time grant runs");
+        eq(-1, DifficultyRules.permanentResistanceAmplifier(GameDifficulty.NORMAL),
+                "Normal has no permanent Resistance amplifier");
+
+        // setInfiniteEffect equivalent: matching infinite effect is a pure no-op,
+        // so repeated sweeps never reset Resistance or Regeneration.
+        final EffectSlot slot = new EffectSlot();
+        slot.setInfinite(DifficultyRules.permanentResistanceAmplifier(GameDifficulty.EZ));
+        eq(0, slot.amplifier, "EZ Resistance I applied once");
+        final int grantsBefore = slot.grants;
+        slot.setInfinite(0);
+        eq(grantsBefore, slot.grants,
+                "repeated setInfiniteEffect with same amplifier does not re-grant Resistance");
+        slot.setInfinite(2);
+        slot.setInfinite(0);
+        eq(grantsBefore + 2, slot.grants,
+                "only an actual amplifier change removes and re-adds the infinite effect");
     }
 
     private static void testCreeperRipLethal() {
@@ -325,6 +397,7 @@ public final class DifficultyRulesSelfTest {
         testDifficultyTuning();
         testUnifiedRegenScenarioMatrix();
         testPaperInfiniteEffectReplacementSemantics();
+        testCombatHitAndResistancePolicy();
         testCreeperRipLethal();
         testKnifeAxeDisableScale();
         System.out.println("DIFFICULTY_RULES_SELFTEST_PASS=" + passed);
