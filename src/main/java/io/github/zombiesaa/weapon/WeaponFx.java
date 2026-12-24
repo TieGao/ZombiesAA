@@ -20,20 +20,25 @@ public interface WeaponFx {
     float RELOAD_PITCH = 0.4920635f;
 
     /**
-     * Critical-hit pitch multiplier for the hit/gold "ding" layers. The
-     * original plays the <b>same</b> hit sound at a higher pitch on a
-     * headshot / critical hit (2017 forum: "the pitch is higher if you get a
-     * headshot", "sound already exists, slightly higher pitch"); the exact
-     * value was never published. 1.26 is about +4 semitones — a documented
-     * {@code [remake]} value kept below the client's 2.0 pitch clamp: the old
-     * additive {@code +0.30} pushed 1.9–2.0 bases onto the clamp, so crit and
-     * normal hits sounded identical.
+     * Pitch multiplier for the higher-pitched hit variant. 2026-12-24 user
+     * correction: the original game plays this raised pitch on a NORMAL hit
+     * and the captured base pitch on a critical hit; the previous
+     * implementation had the two reversed. The constant keeps its historical
+     * name for compatibility.
      */
     float CRIT_PITCH_RATIO = 1.26f;
 
-    /** Hit-sound pitch for a critical hit: same layer, {@link #CRIT_PITCH_RATIO} higher (capped at 2.0). */
-    static float critPitch(final float normalPitch) {
-        return Math.min(2.0f, normalPitch * CRIT_PITCH_RATIO);
+    /** Legacy helper returning the raised hit variant; kept for compatible callers. */
+    static float critPitch(final float basePitch) {
+        return Math.min(2.0f, basePitch * CRIT_PITCH_RATIO);
+    }
+
+    /**
+     * Pitch for a hit sound: normal hits use the raised variant, critical
+     * hits use the captured base pitch (2026-12-24 user correction).
+     */
+    static float hitPitch(final float basePitch, final boolean critical) {
+        return critical ? basePitch : critPitch(basePitch);
     }
 
     /** Firing sound layer(s). {@code volumeScale} lets burst follow-ups reuse the family sound. */
@@ -55,8 +60,8 @@ public interface WeaponFx {
 
     /**
      * Hit/gold "ding" ({@code ENTITY_EXPERIENCE_ORB_PICKUP}) plus any
-     * family-specific hit layer. On a critical hit the same sound ids play at
-     * {@link #critPitch(float)} instead of the normal pitch.
+     * family-specific hit layer. Normal hits play the raised pitch variant and
+     * critical hits play the base pitch (see {@link #hitPitch(float, boolean)}).
      */
     void hitSound(Player player, boolean critical);
 

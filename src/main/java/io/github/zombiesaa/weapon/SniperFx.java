@@ -29,9 +29,9 @@ public final class SniperFx implements WeaponFx {
     public void hitSound(final Player player, final boolean critical) {
         final Location at = player.getLocation();
         player.playSound(at, Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.24f,
-                critical ? WeaponFx.critPitch(1.50f) : 1.50f);
+                WeaponFx.hitPitch(1.50f, critical));
         player.playSound(at, Sound.ITEM_CROSSBOW_HIT, 0.16f,
-                critical ? WeaponFx.critPitch(1.40f) : 1.40f);
+                WeaponFx.hitPitch(1.40f, critical));
     }
 
     @Override

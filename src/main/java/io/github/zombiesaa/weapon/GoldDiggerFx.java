@@ -24,11 +24,11 @@ public final class GoldDiggerFx implements WeaponFx {
     @Override
     public void hitSound(final Player player, final boolean critical) {
         final Location at = player.getLocation();
-        // Normal 1.50 -> crit 1.89; layer 1.40 -> crit 1.76 (same ids, higher pitch on crit).
+        // Critical = base pitch; normal = raised variant (2026-12-24 swap).
         player.playSound(at, Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.25f,
-                critical ? WeaponFx.critPitch(1.50f) : 1.50f);
+                WeaponFx.hitPitch(1.50f, critical));
         player.playSound(at, Sound.ITEM_CROSSBOW_HIT, 0.15f,
-                critical ? WeaponFx.critPitch(1.40f) : 1.40f);
+                WeaponFx.hitPitch(1.40f, critical));
     }
 
     @Override

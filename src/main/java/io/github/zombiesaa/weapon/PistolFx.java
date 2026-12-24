@@ -37,11 +37,11 @@ public final class PistolFx implements WeaponFx {
     @Override
     public void hitSound(final Player player, final boolean critical) {
         final Location at = player.getLocation();
-        // Normal 1.58 -> crit 1.99; layer 1.45 -> crit 1.83 (same ids, higher pitch on crit).
+        // Critical = base pitch; normal = raised variant (2026-12-24 swap).
         player.playSound(at, Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.26f,
-                critical ? WeaponFx.critPitch(1.58f) : 1.58f);
+                WeaponFx.hitPitch(1.58f, critical));
         player.playSound(at, Sound.ITEM_CROSSBOW_HIT, 0.16f,
-                critical ? WeaponFx.critPitch(1.45f) : 1.45f);
+                WeaponFx.hitPitch(1.45f, critical));
     }
 
     @Override

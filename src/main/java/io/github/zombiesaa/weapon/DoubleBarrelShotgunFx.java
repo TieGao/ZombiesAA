@@ -26,11 +26,11 @@ public final class DoubleBarrelShotgunFx implements WeaponFx {
     @Override
     public void hitSound(final Player player, final boolean critical) {
         final Location at = player.getLocation();
-        // Normal 1.00 -> crit 1.26; layer 0.95 -> crit 1.20 (same ids, higher pitch on crit).
+        // Critical = base pitch; normal = raised variant (2026-12-24 swap).
         player.playSound(at, Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.32f,
-                critical ? WeaponFx.critPitch(1.00f) : 1.00f);
+                WeaponFx.hitPitch(1.00f, critical));
         player.playSound(at, Sound.ITEM_CROSSBOW_HIT, 0.25f,
-                critical ? WeaponFx.critPitch(0.95f) : 0.95f);
+                WeaponFx.hitPitch(0.95f, critical));
     }
 
     @Override

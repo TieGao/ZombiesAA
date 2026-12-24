@@ -37,11 +37,11 @@ public final class RainbowRifleFx implements WeaponFx {
     @Override
     public void hitSound(final Player player, final boolean critical) {
         final Location at = player.getLocation();
-        // Normal 1.55 -> crit 1.95; layer 1.45 -> crit 1.83 (same ids, higher pitch on crit).
+        // Critical = base pitch; normal = raised variant (2026-12-24 swap).
         player.playSound(at, Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.22f,
-                critical ? WeaponFx.critPitch(1.55f) : 1.55f);
+                WeaponFx.hitPitch(1.55f, critical));
         player.playSound(at, Sound.ITEM_CROSSBOW_HIT, 0.12f,
-                critical ? WeaponFx.critPitch(1.45f) : 1.45f);
+                WeaponFx.hitPitch(1.45f, critical));
     }
 
     @Override
