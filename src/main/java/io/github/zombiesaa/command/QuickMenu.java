@@ -143,11 +143,6 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
         return List.copyOf(ordered);
     }
 
-    /** The panel's current item counts / flattened page model (package-visible for the paging self-test). */
-    static QuickMenuPages pageModel() {
-        return PAGES;
-    }
-
     // ------------------------------------------------------------------
     // Command entry (/zgui and /zombies gui)
     // ------------------------------------------------------------------
