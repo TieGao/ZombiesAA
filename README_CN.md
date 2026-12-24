@@ -2,7 +2,7 @@
 
 [English](README.md) | 简体中文
 
-> 灵感来自 Hypixel 已下线的 **Zombies** 小游戏（*Alien Arcadium*）。本项目是独立的、非官方的 Paper/Purpur 复刻，与 Hypixel 无关，也不复制其代码或资源。
+> 本插件亦在还原 Hypixel 上的 **Zombies** 小游戏，为非官方高版本复刻，纯属娱乐。
 
 用原版物品、音效和粒子，把 Hypixel 的 **Zombies: Alien Arcadium** 做成可在 Paper/Purpur 上运行的插件玩法：世界、回合、怪物、武器、Perk、商店、Power-Up 与组队。**不需要资源包或客户端 Mod**。
 
@@ -27,7 +27,8 @@
 2. 放入服务端 `plugins/` 目录并重启。
 3. 首次启动会生成 `plugins/ZombiesAA/config.yml`。
 4. 自行准备世界（仓库不含地图数据）：`level-name=ArcadeLobby` 作为大厅主世界，并提供 `ZombiesAA` 世界及对应地图点位，详见 [地图与配置](#地图与配置)。
-5. *（可选）* 把 jar 内的 `datapacks/zombiesaa_weapon_damage` 解压到主世界的 `datapacks/` 目录（例如 `ArcadeLobby/datapacks/`）。它注册自定义伤害类型 `zombiesaa:weapon`（无视原版受伤冷却）；未安装时武器命中会安全回退。
+
+无需额外安装数据包或资源包：插件在每次武器/技能命中前清除原版受伤无敌窗口，同 tick 电击枪连弹与连发命中均可全额落地。
 
 ---
 

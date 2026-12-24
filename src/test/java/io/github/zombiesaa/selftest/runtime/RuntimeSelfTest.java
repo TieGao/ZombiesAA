@@ -3,7 +3,6 @@ import io.github.zombiesaa.core.content.LuckyReward;
 import io.github.zombiesaa.components.M4Runtime;
 import io.github.zombiesaa.core.content.PowerUpType;
 import io.github.zombiesaa.core.content.PerkType;
-import io.github.zombiesaa.platform.WeaponDamageSource;
 import io.github.zombiesaa.platform.ItemLore;
 import io.github.zombiesaa.core.session.GameSession;
 import io.github.zombiesaa.core.session.GamePlayer;
@@ -1507,19 +1506,12 @@ public final class RuntimeSelfTest {
             }
         }
 
-        // 2026-12-21 19:4x: custom weapon damage type in #minecraft:bypasses_cooldown.
-        // The bundled data pack `datapacks/zombiesaa_weapon_damage` registers
-        // zombiesaa:weapon and lists it in data/minecraft/tags/damage_type/
-        // bypasses_cooldown.json; every damageZombieFromSession hit then skips
-        // vanilla's hurt invulnerability (no damage gap, Zapper repeats land).
-        final org.bukkit.damage.DamageType weaponDamageType =
-                io.github.zombiesaa.platform.WeaponDamageSource.damageType();
-        final boolean weaponBypasses = io.github.zombiesaa.platform.WeaponDamageSource
-                .bypassesCooldown(weaponDamageType);
-        check(lines, counts, "damage.custom_type",
-                weaponDamageType != null && weaponBypasses,
-                "zombiesaa:weapon registered=" + (weaponDamageType != null)
-                        + " bypasses_cooldown=" + weaponBypasses);
+        // 2026-12-24: no world data pack needed. RuntimeSupport.damageZombieFromSession
+        // clears invulnerableTime (setNoDamageTicks(0)) before every hit, so
+        // LivingEntity.hurtServer never enters its
+        // `invulnerableTime > invulnerableDuration / 2 && amount <= lastHurt`
+        // drop branch. Assert both the vanilla control (would drop hits) and the
+        // plugin's cooldown-clearing path (all same-tick hits land in full).
         LivingEntity bypassProbe = null;
         try {
             world.getChunkAt(location);
@@ -1534,35 +1526,42 @@ public final class RuntimeSelfTest {
                 }
                 // Vanilla zombies carry 2 innate armour points (≈1.6% at 5 dmg);
                 // zero it so the expected 3 x 5.0 is exact (this probe checks
-                // the hurt-cooldown bypass, not armour).
+                // the hurt-cooldown clearing, not armour).
                 final AttributeInstance probeArmor = probe.getAttribute(Attribute.ARMOR);
                 if (probeArmor != null) {
                     probeArmor.setBaseValue(0.0);
                 }
                 probe.setHealth(40.0);
-                final org.bukkit.damage.DamageSource probeSource =
-                        io.github.zombiesaa.platform.WeaponDamageSource.create(null);
-                boolean full = probeSource != null;
-                if (full) {
-                    // Three 5.0 hits in ONE tick. With the bypass tag they all land
-                    // (40 -> 25); without it vanilla would drop hits 2 and 3 (5 <= lastHurt 5)
-                    // and leave 35 HP.
-                    probe.damage(5.0, probeSource);
-                    probe.damage(5.0, probeSource);
-                    probe.damage(5.0, probeSource);
-                    full = Math.abs(probe.getHealth() - 25.0) < 0.05;
+                // Control: three 5.0 hits in ONE tick WITHOUT clearing the cooldown
+                // -> vanilla drops hits 2 and 3 (5 <= lastHurt 5) and leaves 35 HP.
+                probe.damage(5.0);
+                probe.damage(5.0);
+                probe.damage(5.0);
+                check(lines, counts, "damage.no_hurt_gap_control",
+                        Math.abs(probe.getHealth() - 35.0) < 0.05,
+                        "3 same-tick hits x 5.0 with vanilla cooldown -> health="
+                                + probe.getHealth() + " (expected 35.0)");
+                // Plugin path: same three hits, clearing invulnerableTime before
+                // each one (exactly as damageZombieFromSession does) -> all land.
+                probe.setHealth(40.0);
+                for (int hit = 0; hit < 3; hit++) {
+                    probe.setNoDamageTicks(0);
+                    probe.damage(5.0);
                 }
-                check(lines, counts, "damage.bypasses_cooldown", full,
-                        "3 same-tick hits x 5.0 on 40 HP zombie -> health=" + probe.getHealth()
-                                + " (expected 25.0; vanilla hurt-cooldown would leave 35.0)");
+                check(lines, counts, "damage.no_hurt_gap",
+                        Math.abs(probe.getHealth() - 25.0) < 0.05,
+                        "3 same-tick hits x 5.0 with setNoDamageTicks(0) -> health="
+                                + probe.getHealth() + " (expected 25.0)");
             } else {
                 if (probeEntity != null) {
                     probeEntity.remove();
                 }
-                check(lines, counts, "damage.bypasses_cooldown", false, "probe entity was not living");
+                check(lines, counts, "damage.no_hurt_gap_control", false, "probe entity was not living");
+                check(lines, counts, "damage.no_hurt_gap", false, "probe entity was not living");
             }
         } catch (final RuntimeException ex) {
-            check(lines, counts, "damage.bypasses_cooldown", false, ex.toString());
+            check(lines, counts, "damage.no_hurt_gap_control", false, ex.toString());
+            check(lines, counts, "damage.no_hurt_gap", false, ex.toString());
         } finally {
             if (bypassProbe != null && bypassProbe.isValid()) {
                 bypassProbe.remove();

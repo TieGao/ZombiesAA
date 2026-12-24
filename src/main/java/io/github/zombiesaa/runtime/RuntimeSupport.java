@@ -1,5 +1,4 @@
 package io.github.zombiesaa.runtime;
-import io.github.zombiesaa.platform.WeaponDamageSource;
 import io.github.zombiesaa.core.session.GameFeedbackText;
 
 import io.github.zombiesaa.core.session.GamePhase;
@@ -1248,24 +1247,20 @@ public final class RuntimeSupport implements GameContext, GameLifecycleState {
             pendingArmorBypass.put(victimId, bypass);
         }
         try {
-            // 2026-12-21 19:4x user ("原版 hypixel zombies 没有伤害间隙";
-            // "tags/damage_type/bypasses_cooldown.json 里塞自定义枪械的伤害类型"):
-            // every session-delivered weapon/skill hit uses the bundled custom
-            // damage type `zombiesaa:weapon`, which the bundled data pack lists
-            // in `minecraft:bypasses_cooldown`. Vanilla's hurtServer then skips
-            // its invulnerableTime/lastHurt drop, so same-tick Zapper bounces
-            // onto the same zombie (A A A A / A B A B), burst hits and several
-            // shooters hitting together all land in full. Without the data pack
-            // (custom type missing) fall back to clearing the hurt cooldown for
-            // this hit so no damage is lost either way.
-            final DamageSource weaponSource =
-                    attacker == null ? null : WeaponDamageSource.create(attacker);
-            if (weaponSource != null) {
-                target.damage(withInstaKill(target, scaledAmount, now), weaponSource);
-            } else {
-                target.setNoDamageTicks(0);
-                target.damage(withInstaKill(target, scaledAmount, now), attacker);
-            }
+            // 2026-12-24: no world data pack required for "原版 hypixel zombies
+            // 没有伤害间隙". In 26.2 LivingEntity.hurtServer, the drop of a hit
+            // whose amount <= lastHurt happens ONLY inside the
+            // `invulnerableTime > invulnerableDuration / 2` branch (unless the
+            // damage source is in #minecraft:bypasses_cooldown). Clearing
+            // invulnerableTime right before every session weapon/skill hit takes
+            // the normal full-damage path instead, so same-tick Zapper bounces
+            // (A A A A / A B A B), burst hits and simultaneous shooters all land
+            // in full. Bukkit's damage(double, Player) uses the vanilla
+            // player_attack damage source (message_id "player", no
+            // bypasses_armor), so death messages and the flat-1.8 armour rule
+            // are unchanged; no custom damage type / datapack install needed.
+            target.setNoDamageTicks(0);
+            target.damage(withInstaKill(target, scaledAmount, now), attacker);
             if (knockbackImmune) {
                 if (target.isValid()) {
                     target.setVelocity(velocityBeforeHit);

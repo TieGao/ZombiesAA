@@ -2,7 +2,7 @@
 
 English | [简体中文](README_CN.md)
 
-> Inspired by Hypixel's removed **Zombies** minigame (*Alien Arcadium*). This is an independent, non-official Paper/Purpur reimplementation, not affiliated with Hypixel, and not a copy of their code or assets.
+> This plugin is also a recreation of the **Zombies** minigame on Hypixel — an unofficial, modern-version reimplementation, purely for fun.
 
 A server-side plugin recreating Hypixel's **Zombies: Alien Arcadium** as a playable Paper/Purpur minigame — worlds, rounds, mobs, weapons, perks, shops, power-ups and parties — built with vanilla items, sounds and particles. No resource pack or client mod is required.
 
@@ -27,7 +27,8 @@ Minimum supported version is **26.1.1**; older servers reject the plugin with `U
 2. Place it in the server's `plugins/` directory and restart.
 3. First start creates `plugins/ZombiesAA/config.yml`.
 4. Prepare your own worlds (no map data is bundled): set `level-name=ArcadeLobby` for the lobby world, and provide the `ZombiesAA` world and its map points — see [Maps & configuration](#maps--configuration).
-5. *(Optional)* Extract the bundled `datapacks/zombiesaa_weapon_damage` from the jar into the main world's `datapacks/` folder (for example `ArcadeLobby/datapacks/`). It registers the `zombiesaa:weapon` damage type, which bypasses the vanilla hurt cooldown; weapon hits fall back cleanly when the data pack is not installed.
+
+No data pack or resource pack is required: the plugin clears the vanilla hurt-invulnerability window before every weapon/skill hit, so same-tick Zapper bounces and burst hits all land in full.
 
 ---
 

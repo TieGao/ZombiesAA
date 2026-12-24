@@ -343,12 +343,13 @@ public final class WeaponBehaviorSelfTest {
             damageBypasses.add(armorBypassAmount);
             final FakeZombie zombie = fakeZombies.get(target.getUniqueId());
             if (zombie != null) {
-                // 2026-12-21 19:4x Zapper repeated-bounce regression: model
-                // vanilla LivingEntity hurt-invulnerability. While
-                // noDamageTicks > 10 a hit that is not bigger than lastHurt is
-                // dropped entirely; a bigger hit only adds the difference.
-                // Clearing the cooldown (setNoDamageTicks(0)) lets the hit
-                // land in full, exactly like the real server.
+                // 2026-12-24: mirrors RuntimeSupport.damageZombieFromSession,
+                // which clears invulnerableTime before every session hit so
+                // vanilla LivingEntity.hurt-invulnerability never drops a
+                // same-tick Zapper bounce / burst hit. The >10 + lastHurt
+                // branch below is the vanilla control that would drop hits
+                // when the cooldown is NOT cleared.
+                target.setNoDamageTicks(0);
                 if (zombie.noDamageTicks > 10) {
                     if (amount <= zombie.lastHurt) {
                         hurtDroppedHits++;
