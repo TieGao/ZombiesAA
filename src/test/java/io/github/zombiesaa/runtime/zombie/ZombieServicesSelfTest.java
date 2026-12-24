@@ -491,6 +491,8 @@ public final class ZombieServicesSelfTest {
         final Class<?> gm = load(GM);
         final Class<?> zm = load(ZM);
         final Class<?> lifecycle = load("io.github.zombiesaa.runtime.lifecycle.GameLifecycleService");
+        final Class<?> lifecycleRound = load("io.github.zombiesaa.runtime.lifecycle.GameRoundService");
+        final Class<?> lifecycleJoin = load("io.github.zombiesaa.runtime.lifecycle.GameJoinService");
         final Class<?> ufo = load(ZP + "ZombieUfoService");
         final Class<?> boss = load(ZP + "ZombieBossService");
         final Class<?> ranged = load(ZP + "ZombieRangedService");
@@ -581,8 +583,8 @@ public final class ZombieServicesSelfTest {
         eq(java.util.Map.class, fieldType(gm, "giantNextAttackAt"), "GameManager.giantNextAttackAt type is Map");
         eq(java.util.Map.class, fieldType(gm, "blazeBurnAttributedUntil"), "GameManager.blazeBurnAttributedUntil type is Map");
         eq(org.bukkit.NamespacedKey.class, fieldType(gm, "blazeFireballKey"), "GameManager.blazeFireballKey type is NamespacedKey");
-        eq(org.bukkit.scheduler.BukkitTask.class, fieldType(lifecycle, "ghastVolleyTask"), "GameLifecycleService.ghastVolleyTask type is BukkitTask");
-        eq(org.bukkit.scheduler.BukkitTask.class, fieldType(lifecycle, "heavyChaserTask"), "GameLifecycleService.heavyChaserTask type is BukkitTask");
+        eq(org.bukkit.scheduler.BukkitTask.class, fieldType(lifecycleRound, "ghastVolleyTask"), "GameRoundService.ghastVolleyTask type is BukkitTask");
+        eq(org.bukkit.scheduler.BukkitTask.class, fieldType(lifecycleRound, "heavyChaserTask"), "GameRoundService.heavyChaserTask type is BukkitTask");
         check(Modifier.isFinal(declaredField(gm, "blazeFireballKey").getModifiers()),
                 "GameManager.blazeFireballKey is final (set once in the constructor)");
         check(Modifier.isFinal(declaredField(gm, "spawnWaveContext").getModifiers())
@@ -727,6 +729,8 @@ public final class ZombieServicesSelfTest {
         final String gmSrc = readSource(root.resolve("game").resolve("GameManager.java"));
         final String baseSrc = readSource(root.resolve("game").resolve("RuntimeSupport.java"));
         final String lifecycleSrc = readSource(root.resolve("runtime").resolve("lifecycle").resolve("GameLifecycleService.java"));
+        final String lifecycleRoundSrc = readSource(root.resolve("runtime").resolve("lifecycle").resolve("GameRoundService.java"));
+        final String lifecycleJoinSrc = readSource(root.resolve("runtime").resolve("lifecycle").resolve("GameJoinService.java"));
         final String opsSrc = readSource(root.resolve("runtime").resolve("zombie").resolve("ZombieOperations.java"));
 
         final int zmLines = zmSrc.split("\n").length;
@@ -762,12 +766,12 @@ public final class ZombieServicesSelfTest {
                         && gmSrc.contains("private final Map<UUID, ZombieOperations.WaveContext> spawnWaveContext = new HashMap<>();")
                         && gmSrc.contains("private final Map<UUID, Long> giantNextAttackAt = new HashMap<>();")
                         && gmSrc.contains("private final Map<UUID, Double> pigZombieBaseSpeed = new HashMap<>();")
-                        && lifecycleSrc.contains("private BukkitTask ghastVolleyTask;")
-                        && lifecycleSrc.contains("private BukkitTask heavyChaserTask;")
+                        && lifecycleRoundSrc.contains("private BukkitTask ghastVolleyTask;")
+                        && lifecycleRoundSrc.contains("private BukkitTask heavyChaserTask;")
                         && gmSrc.contains("private final NamespacedKey blazeFireballKey;"),
-                "GameManager declares the merged zombie glue state/key; the two 1-tick task handles live in GameLifecycleService");
-        eq(1, countOccurrences(lifecycleSrc, "private record RejoinState("),
-                "RejoinState moved with the /rejoin state into GameLifecycleService");
+                "GameManager declares the merged zombie glue state/key; the two 1-tick task handles live in GameRoundService");
+        eq(1, countOccurrences(lifecycleJoinSrc, "private record RejoinState("),
+                "RejoinState moved with the /rejoin state into GameJoinService");
 
         // Constructor order: composition object -> blaze key -> HUD -> Map -> Weapon* -> zombie services
         // -> adminDebugService -> lifecycleService (which owns the settings menu/listeners/dummies).

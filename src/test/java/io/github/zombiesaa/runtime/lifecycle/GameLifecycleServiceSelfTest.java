@@ -171,6 +171,9 @@ public final class GameLifecycleServiceSelfTest {
         final Path root = Path.of("plugin", "src", "main", "java", "io", "github", "zombiesaa");
         final String gmSource = read(root.resolve("game").resolve("GameManager.java"));
         final String svcSource = read(root.resolve("runtime").resolve("lifecycle").resolve("GameLifecycleService.java"));
+        final String joinSource = read(root.resolve("runtime").resolve("lifecycle").resolve("GameJoinService.java"));
+        final String roundSource = read(root.resolve("runtime").resolve("lifecycle").resolve("GameRoundService.java"));
+        final String sessionSource = read(root.resolve("runtime").resolve("lifecycle").resolve("GameSessionService.java"));
         check(gmSource.contains("public final class GameManager implements GameContext, AdminDebugHost, HudHost, MapHost, WeaponHost {"),
                 "GameManager declaration is Object-rooted with the existing host ports");
         check(!gmSource.contains("extends RuntimeSupport"), "GameManager no longer extends RuntimeSupport");
@@ -204,9 +207,14 @@ public final class GameLifecycleServiceSelfTest {
         check(svcSource.contains("public boolean startGame(") && svcSource.contains("public void stopGame(")
                         && svcSource.contains("public void shutdown()") && svcSource.contains("public boolean forceJoin("),
                 "GameLifecycleService declares the moved lifecycle entry points");
-        check(svcSource.contains("private void beginCountdown()") && svcSource.contains("private void readTimingConfig()")
-                        && svcSource.contains("private void tickSession()") && svcSource.contains("public void saveRejoinState("),
-                "countdown/timing/tick/rejoin state logic lives in GameLifecycleService");
+        check(svcSource.contains("return sessionService.startGame(sender, rawKey, requested);")
+                        && svcSource.contains("return rounds.forceStart(sender);")
+                        && svcSource.contains("return joins.rejoin(sender);")
+                        && svcSource.contains("sessionService.cleanupSession(reason);"),
+                "GameLifecycleService delegates start/stop/round/rejoin through its three collaborators");
+        check(roundSource.contains("void beginCountdown()") && sessionSource.contains("private void readTimingConfig()")
+                        && roundSource.contains("private void tickSession()") && joinSource.contains("public void saveRejoinState("),
+                "countdown/timing/tick/rejoin logic lives in GameRoundService/GameSessionService/GameJoinService");
         check(!gmSource.contains("private void beginCountdown()") && !gmSource.contains("private void tickSession()")
                         && !gmSource.contains("private void readTimingConfig()"),
                 "GameManager no longer keeps the moved lifecycle implementations");
@@ -215,26 +223,38 @@ public final class GameLifecycleServiceSelfTest {
     private static void testServiceStateAndSource() {
         final Path root = Path.of("plugin", "src", "main", "java", "io", "github", "zombiesaa");
         final String svcSource = read(root.resolve("runtime").resolve("lifecycle").resolve("GameLifecycleService.java"));
+        final String joinSource = read(root.resolve("runtime").resolve("lifecycle").resolve("GameJoinService.java"));
+        final String roundSource = read(root.resolve("runtime").resolve("lifecycle").resolve("GameRoundService.java"));
+        final String sessionSource = read(root.resolve("runtime").resolve("lifecycle").resolve("GameSessionService.java"));
+        final String allLifecycleSources = svcSource + "\n" + joinSource + "\n" + roundSource + "\n" + sessionSource;
         final String gmSource = read(root.resolve("game").resolve("GameManager.java"));
         final String rsSource = read(root.resolve("game").resolve("RuntimeSupport.java"));
 
-        // Lifecycle-only ownership moved out of GameManager.
+        // Lifecycle-only ownership moved out of GameManager; P5 distributes it
+        // across the facade and its three focused collaborators (single owner each).
         for (final String field : new String[]{
                 "private final GameSettingsMenu settingsMenu;",
                 "private final LoadoutProtectionListener loadoutProtection;",
-                "private final PracticeDummyManager practiceDummies;",
+                "private final PracticeDummyManager practiceDummies;"}) {
+            check(svcSource.contains(field), "GameLifecycleService owns lifecycle resource: " + field);
+        }
+        for (final String field : new String[]{
                 "private final Map<UUID, BukkitTask> lobbyReturnTasks = new HashMap<>();",
                 "private final Set<UUID> hiddenGuides = new HashSet<>();",
                 "private UUID difficultyLeaderId;",
                 "private int initialPartySize = 1;",
-                "private Difficulty worldDifficultyBeforeSession;",
-                "private final Map<UUID, RejoinState> rejoinInventories = new LinkedHashMap<>();",
+                "private final Map<UUID, RejoinState> rejoinInventories = new LinkedHashMap<>();"}) {
+            check(joinSource.contains(field), "GameJoinService owns lifecycle-only state: " + field);
+        }
+        check(sessionSource.contains("private Difficulty worldDifficultyBeforeSession;"),
+                "GameSessionService owns the pre-session world difficulty");
+        for (final String field : new String[]{
                 "private int introQuoteIndex;",
                 "private BukkitTask ghastVolleyTask;",
                 "private BukkitTask heavyChaserTask;"}) {
-            check(svcSource.contains(field), "GameLifecycleService owns lifecycle-only state: " + field);
+            check(roundSource.contains(field), "GameRoundService owns lifecycle-only state: " + field);
         }
-        check(svcSource.contains("private record RejoinState("), "RejoinState moved to GameLifecycleService");
+        check(joinSource.contains("private record RejoinState("), "RejoinState moved to GameJoinService");
         check(!gmSource.contains("private final GameSettingsMenu settingsMenu;")
                         && !gmSource.contains("private final Map<UUID, RejoinState> rejoinInventories")
                         && !gmSource.contains("private int introQuoteIndex;")
@@ -242,20 +262,20 @@ public final class GameLifecycleServiceSelfTest {
                 "GameManager no longer declares the lifecycle-only fields (single owner)");
 
         // The service uses only its host/state ports; it never builds a runtime or reaches into RuntimeSupport fields.
-        check(!svcSource.contains("support."), "GameLifecycleService does not bypass the state port via support.*");
-        check(svcSource.contains("state.setSession(") && svcSource.contains("state.session()")
-                        && svcSource.contains("state.liveWindowRuntimes()") && svcSource.contains("state.setCountdownLeft(")
-                        && svcSource.contains("state.setHudTask(") && svcSource.contains("state.setActiveMap("),
-                "GameLifecycleService reads/writes shared state through GameLifecycleState");
-        check(svcSource.contains("host.currentMapRules()") && svcSource.contains("host.preparePlayer(")
-                        && svcSource.contains("host.broadcast(") && svcSource.contains("host.spawnRound(")
-                        && svcSource.contains("host.performSessionCleanup(") && svcSource.contains("host.updateHud()"),
-                "GameLifecycleService calls the facade/host callbacks for remaining domains");
-        check(!svcSource.contains("new GameManager(") && !svcSource.contains("new M4Runtime(")
-                        && !svcSource.contains("new RuntimeSupport(") && !svcSource.contains("new GameLifecycleService("),
-                "GameLifecycleService constructs no manager/runtime/service");
-        check(!svcSource.contains("extends ") && !svcSource.contains("implements "),
-                "GameLifecycleService has no extends/implements clause");
+        check(!allLifecycleSources.contains("support."), "lifecycle services do not bypass the state port via support.*");
+        check(allLifecycleSources.contains("state.setSession(") && allLifecycleSources.contains("state.session()")
+                        && allLifecycleSources.contains("state.liveWindowRuntimes()") && allLifecycleSources.contains("state.setCountdownLeft(")
+                        && allLifecycleSources.contains("state.setHudTask(") && allLifecycleSources.contains("state.setActiveMap("),
+                "lifecycle services read/write shared state through GameLifecycleState");
+        check(allLifecycleSources.contains("host.currentMapRules()") && allLifecycleSources.contains("host.preparePlayer(")
+                        && allLifecycleSources.contains("host.broadcast(") && allLifecycleSources.contains("host.spawnRound(")
+                        && allLifecycleSources.contains("host.performSessionCleanup(") && allLifecycleSources.contains("host.updateHud()"),
+                "lifecycle services call the facade/host callbacks for remaining domains");
+        check(!allLifecycleSources.contains("new GameManager(") && !allLifecycleSources.contains("new M4Runtime(")
+                        && !allLifecycleSources.contains("new RuntimeSupport(") && !allLifecycleSources.contains("new GameLifecycleService("),
+                "lifecycle services construct no manager/runtime/service");
+        check(!allLifecycleSources.contains("extends ") && !allLifecycleSources.contains("implements "),
+                "lifecycle services have no extends/implements clause");
 
         // RuntimeSupport carries the single state port implementations.
         for (final String method : new String[]{
@@ -270,13 +290,20 @@ public final class GameLifecycleServiceSelfTest {
         check(rsSource.contains("public final class RuntimeSupport implements GameContext, GameLifecycleState {"),
                 "RuntimeSupport declaration: plain final class implementing GameContext + GameLifecycleState");
 
-        // Sizes: the new service and the support object stay under the 2000-line guard.
+        // Sizes: P5/R5-04 splits the lifecycle service into a facade + 3
+        // collaborators, each below 800 lines; GameManager is now below 2000.
         final int svcLines = svcSource.split("\n").length;
+        final int joinLines = joinSource.split("\n").length;
+        final int roundLines = roundSource.split("\n").length;
+        final int sessionLines = sessionSource.split("\n").length;
         final int rsLines = rsSource.split("\n").length;
         final int gmLines = gmSource.split("\n").length;
-        check(svcLines < 2000, "GameLifecycleService stays below 2000 lines (" + svcLines + ")");
+        check(svcLines < 800, "GameLifecycleService facade stays below 800 lines (" + svcLines + ")");
+        check(joinLines < 800, "GameJoinService stays below 800 lines (" + joinLines + ")");
+        check(roundLines < 800, "GameRoundService stays below 800 lines (" + roundLines + ")");
+        check(sessionLines < 800, "GameSessionService stays below 800 lines (" + sessionLines + ")");
         check(rsLines < 2000, "RuntimeSupport stays below 2000 lines (" + rsLines + ")");
-        check(gmLines < 3500, "GameManager facade stays within a sane bound (" + gmLines + "; known >2000 until P5)");
+        check(gmLines < 2000, "GameManager facade is below 2000 lines (" + gmLines + ")");
 
         // Production-wide: no class extends RuntimeSupport / GameRuntimeBase any more.
         int extendsRuntimeSupport = 0;

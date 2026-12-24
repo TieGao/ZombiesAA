@@ -389,7 +389,7 @@ public final class HudServiceSelfTest {
         // R4-02b: the interaction-hint logic lives in the focused MapInteractionService.
         final String mapServiceSource = readSource(root.resolve("runtime").resolve("map").resolve("MapInteractionService.java"));
         final String gmSource = readSource(root.resolve("game").resolve("GameManager.java"));
-        final String lifecycleSource = readSource(root.resolve("runtime").resolve("lifecycle").resolve("GameLifecycleService.java"));
+        final String lifecycleSource = readSource(root.resolve("runtime").resolve("lifecycle").resolve("GameRoundService.java"));
         final String mrSource = readSource(root.resolve("map").resolve("MapRuntime.java"));
         final String zmSource = readSource(root.resolve("zombie").resolve("ZombieManager.java"));
         final String cleanupSource = readSource(root.resolve("runtime").resolve("zombie").resolve("ZombieCleanupService.java"));
@@ -472,7 +472,7 @@ public final class HudServiceSelfTest {
         eq(1, countOccurrences(gmSource, "startPowerUpBarTask();"),
                 "GameManager exposes exactly one R4-07 compatibility wrapper for startPowerUpBarTask()");
         eq(1, countOccurrences(lifecycleSource, "host.startPowerUpBarTask();"),
-                "GameLifecycleService.startHudTask starts the power-up bar refresh through the host wrapper once");
+                "GameRoundService.startHudTask starts the power-up bar refresh through the host wrapper once");
         check(lifecycleSource.contains("host.startPowerUpBarTask();\n        cancelTask(state.windowRepairTask());"),
                 "startHudTask still starts the power-up bar refresh through startPowerUpBarTask()");
         eq(2, countOccurrences(cleanupSource, "cancelPowerUpBarTask();"),

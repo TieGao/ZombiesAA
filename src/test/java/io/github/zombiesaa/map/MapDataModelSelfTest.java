@@ -613,13 +613,13 @@ public final class MapDataModelSelfTest {
                 "GameManager.loadMaps loads maps through MapRegistry");
         check(game.contains("map 'aa' is not loaded; AA gameplay is unavailable"),
                 "GameManager reports AA unavailable when the AA map failed to load");
-        final String lifecycle = source(Path.of("runtime", "lifecycle", "GameLifecycleService.java").toString());
+        final String lifecycle = source(Path.of("runtime", "lifecycle", "GameRoundService.java").toString());
         eq(1, count(lifecycle, "state.activeMap().maxRound(state.session().getDifficulty())"),
-                "GameLifecycleService skip-round max uses session difficulty");
+                "GameRoundService skip-round max uses session difficulty");
         eq(2, count(lifecycle, "state.activeMap().round(targetSource, state.session().getDifficulty()).isEmpty()"),
-                "GameLifecycleService skip-round lookups use session difficulty");
+                "GameRoundService skip-round lookups use session difficulty");
         check(!lifecycle.contains("activeMap.maxRound()") && !lifecycle.contains("activeMap.round(targetSource).isEmpty()"),
-                "GameLifecycleService has no no-difficulty round lookup left");
+                "GameRoundService has no no-difficulty round lookup left");
 
         // R4-02/R4-02b: the spawn-area logic moved from map/MapRuntime to
         // runtime/map/MapService and then to the focused DoorService (door-gated
