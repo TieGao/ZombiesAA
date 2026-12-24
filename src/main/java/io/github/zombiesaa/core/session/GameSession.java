@@ -383,6 +383,10 @@ public final class GameSession {
         return mapId;
     }
 
+    public boolean isAlienArcadium() {
+        return MapDifficultyRules.kindOf(mapId) == MapDifficultyRules.MapKind.ALIEN_ARCARDIUM;
+    }
+
     public GamePhase getPhase() {
         return phase;
     }

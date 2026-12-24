@@ -6,6 +6,7 @@ import io.github.zombiesaa.core.session.GamePhase;
 import io.github.zombiesaa.core.session.GamePlayer;
 import io.github.zombiesaa.map.BlockPos;
 import io.github.zombiesaa.core.content.ZombieKind;
+import io.github.zombiesaa.zombie.AaDamageRules;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
@@ -173,18 +174,11 @@ public final class ZombieRangedService implements ZombieOperations.RangedOperati
         specialMobNextAt.clear();
     }
 
-    /**
-     * One PENDING_AUTHORITY Chagluglu ink pulse: the whole ink hit is disabled
-     * by default because damage / cooldown / range / hit method have no
-     * authoritative values in the sources. When the placeholder flag is
-     * explicitly enabled for future tuning, it draws an ink streak to the
-     * nearest visible participant in range, applies blindness for a duration
-     * rolled from the REAL source window 0.4-0.7 s (8..14 ticks; never shortens
-     * a longer existing blindness), and deals one direct hit attributed to the
-     * tracked Chagluglu squid. The non-numeric rule that the carrier has zero
-     * melee damage stays active even while this pending attack is off.
-     */
+    /** Ink is the squid's sole attack. The hidden carrier cannot melee. */
     private boolean chaglugluInkPulse(final LivingEntity squid) {
+        if (host.session() == null || host.session().getPhase() != GamePhase.RUNNING) {
+            return false;
+        }
         final World world = squid.getWorld();
         final Player target = nearestVolleyTarget(squid, SpecialMobRules.CHAGLUGLU_INK_RANGE);
         if (target == null || target.getWorld() != world) {
@@ -209,9 +203,11 @@ public final class ZombieRangedService implements ZombieOperations.RangedOperati
             target.addPotionEffect(new PotionEffect(PotionEffectType.BLINDNESS,
                     ticks, 0, false, true, true));
         }
-        final int round = host.session() == null ? 1 : host.session().getRound();
+        final int round = host.session().getRound();
         final double damage = StrengthRules.chaglugluInkDamage(round);
-        target.setNoDamageTicks(0);
+        if (!host.session().isAlienArcadium()) {
+            target.setNoDamageTicks(0);
+        }
         target.damage(damage, squid);
         host.plugin().getLogger().fine("[chagluglu] ink hit " + target.getName() + " for "
                 + String.format(Locale.ROOT, "%.1f", damage)
@@ -264,10 +260,8 @@ public final class ZombieRangedService implements ZombieOperations.RangedOperati
 
     /**
      * GameListener bridge for EntityDamageByEntityEvent where the damager is a
-     * projectile: Blaze fireballs only damage through the controlled
-     * ExplosionPrime takeover, and Eye Hunter arrows may hurt only live,
-     * non-downed participants (flat armor still applies normally). Clown no
-     * longer uses a projectile (it throws a TNT item entity with a custom blast).
+     * projectile. AA Ghasts use one controlled blast, Blaze fireballs replace
+     * the direct hit, and Eye Hunter arrows keep velocity-based damage.
      */
     public void handleMobProjectileAttack(final EntityDamageByEntityEvent event,
                                           final Projectile projectile) {
@@ -275,6 +269,11 @@ public final class ZombieRangedService implements ZombieOperations.RangedOperati
             return;
         }
         final var pdc = projectile.getPersistentDataContainer();
+        if (host.session() != null && host.session().isAlienArcadium() && host.isGhastFireball(projectile)) {
+            // One blast from ExplosionPrimeEvent, no extra vanilla direct hit.
+            event.setCancelled(true);
+            return;
+        }
         if (pdc.has(mobArrowKey, PersistentDataType.STRING)) {
             if (!isEligiblePlayerTarget(event.getEntity())) {
                 event.setCancelled(true);
@@ -282,11 +281,17 @@ public final class ZombieRangedService implements ZombieOperations.RangedOperati
             return;
         }
         if (pdc.has(host.blazeFireballKey(), PersistentDataType.STRING)) {
-            // Task-21: authoritative Blaze fireball direct hit = 18.0 HP.
+            // Normal base is 18 HP. Replacement BASE must include difficulty.
             // Overwrite the event damage in place (killer attribution stays the
             // fireball's causing entity = the tracked Blaze) and start the 4 s
             // ground fire at the impact point.
-            event.setDamage(FireballRules.blazeFireballDamage());
+            if (!isEligiblePlayerTarget(event.getEntity())) {
+                event.setCancelled(true);
+                return;
+            }
+            event.setDamage(host.session().isAlienArcadium()
+                    ? AaDamageRules.blazeImpact(host.session().getDifficulty())
+                    : FireballRules.blazeFireballDamage());
             igniteBlazeGround(projectile.getLocation().clone(), blazeOwnerIdOf(projectile));
         }
     }
@@ -556,7 +561,9 @@ public final class ZombieRangedService implements ZombieOperations.RangedOperati
                             player.getLocation().distance(fire.center))) {
                         continue;
                     }
-                    player.setNoDamageTicks(0);
+                    if (!host.session().isAlienArcadium()) {
+                        player.setNoDamageTicks(0);
+                    }
                     player.setFireTicks(Math.max(player.getFireTicks(),
                             FireballRules.BLAZE_GROUND_FIRE_FIRE_TICKS));
                     host.blazeBurnAttributedUntil().put(player.getUniqueId(),
@@ -937,7 +944,8 @@ public final class ZombieRangedService implements ZombieOperations.RangedOperati
             final BukkitTask[] holder = new BukkitTask[1];
             holder[0] = Bukkit.getScheduler().runTaskLater(host.plugin(), () -> {
                 rainbowVolleyTasks.remove(holder[0]);
-                if (generation != host.waveGeneration()) {
+                if (generation != host.waveGeneration() || host.session() == null
+                        || host.session().getPhase() != GamePhase.RUNNING) {
                     finishRainbowVolley(id, token);
                     return;
                 }
@@ -959,7 +967,7 @@ public final class ZombieRangedService implements ZombieOperations.RangedOperati
                 if (kind == ZombieKind.RAINBOW_ZOMBIE) {
                     fireRainbowBolt(tracked.entity(), target, shotIndex);
                 } else {
-                    fireSpaceBlasterBolt(tracked.entity(), target, spec);
+                    fireSpaceBlasterBolt(tracked.entity(), target, spec, kind);
                 }
                 if (shotIndex >= spec.volleySize() - 1) {
                     finishRainbowVolley(id, token);
@@ -1031,7 +1039,7 @@ public final class ZombieRangedService implements ZombieOperations.RangedOperati
      * Controlled Blaze fireball impact (task-21): no block-breaking explosion
      * (vanilla prime cancelled) and no monster damage; the impact starts the
      * authoritative 4.0 s ground fire below the hit point. Player direct hits
-     * are handled at 18.0 HP in {@code handleMobProjectileAttack}.
+     * are handled at 18.0 HP on Normal in {@code handleMobProjectileAttack}.
      */
     public void detonateBlazeFireball(final Fireball fireball) {
         if (fireball == null) {
@@ -1137,7 +1145,7 @@ public final class ZombieRangedService implements ZombieOperations.RangedOperati
      * 0.3 s apart with ±12° spread; after the third shot the next volley is
      * 5.0 s away. Range 24.0 blocks, line of sight required. Vanilla Blaze
      * fireballs are cancelled by {@code GameListener} so only this controlled
-     * path damages players (18.0 direct hit + 4 s ground fire).
+     * path damages players (18.0 direct hit on Normal + 4 s ground fire).
      */
     private void tickBlazeVolleys(final long now) {
         blazeVolleys.keySet().removeIf(id -> {
@@ -1444,7 +1452,7 @@ public final class ZombieRangedService implements ZombieOperations.RangedOperati
      * {@code target} with the ±12° spread. Vanilla block/fire explosion is
      * suppressed; {@link #handleExplosionPrime} routes it to
      * {@link #detonateBlazeFireball} (ground fire only). Direct player hits are
-     * resolved at 18.0 HP by the projectile bridge.
+     * resolved at 18.0 HP on Normal by the projectile bridge.
      */
     private boolean fireBlazeFireball(final LivingEntity blaze, final Player target,
                                       final int shotIndex) {
@@ -1485,8 +1493,8 @@ public final class ZombieRangedService implements ZombieOperations.RangedOperati
      * Fires one Space Blaster / Mini Space Blaster bullet (2026-12-20 16:0x
      * feedback: same bullet style as the Rainbow Zombie but higher single-hit
      * damage). Hit-scan with no projectile entity, {@link SpaceBlasterRules#SPREAD_DEGREES}
-     * (0°, source: 100% hit rate inside range) and the kind's damage from
-     * {@link SpaceBlasterRules#shotDamage(ZombieKind)}. The ray stops at the
+     * (0°, source: 100% hit rate inside range) and the AA round budget
+     * or the map fallback from SpaceBlasterRules. The ray stops at the
      * first solid block and hits the first live session() participant on the
      * line (another participant in the bullet path takes the hit); damage goes
      * through {@link Player#damage(double, org.bukkit.entity.Entity)} with the
@@ -1497,7 +1505,7 @@ public final class ZombieRangedService implements ZombieOperations.RangedOperati
      * it reads as a blaster, distinct from Rainbow's firework blast.
      */
     private void fireSpaceBlasterBolt(final LivingEntity shooter, final Player target,
-                                      final VolleySpec spec) {
+                                      final VolleySpec spec, final ZombieKind kind) {
         final BoltTrace bolt = traceHitScanBolt(shooter, target, spec.spreadDegrees(), spec.maxDistance());
         if (bolt == null) {
             return;
@@ -1507,7 +1515,9 @@ public final class ZombieRangedService implements ZombieOperations.RangedOperati
         // [remake] muzzle spark at the Space Core's eye.
         world.spawnParticle(Particle.END_ROD, eye, 3, 0.05, 0.05, 0.05, 0.01);
         if (bolt.hitPlayer() != null) {
-            bolt.hitPlayer().damage(spec.shotDamage(), shooter);
+            final double damage = host.session().isAlienArcadium()
+                    ? AaDamageRules.bolt(kind, host.session().getRound()) : spec.shotDamage();
+            bolt.hitPlayer().damage(damage, shooter);
             spawnSpaceBlasterBurst(bolt.impact());
         } else if (bolt.hitBlock()) {
             spawnSpaceBlasterBurst(bolt.impact());
@@ -1590,7 +1600,10 @@ public final class ZombieRangedService implements ZombieOperations.RangedOperati
         }
         final Location eye = shooter.getEyeLocation();
         if (bolt.hitPlayer() != null) {
-            bolt.hitPlayer().damage(RangedVolleyRules.SHOT_DAMAGE, shooter);
+            final double damage = host.session().isAlienArcadium()
+                    ? AaDamageRules.bolt(ZombieKind.RAINBOW_ZOMBIE, host.session().getRound())
+                    : RangedVolleyRules.SHOT_DAMAGE;
+            bolt.hitPlayer().damage(damage, shooter);
             spawnRainbowBoltBurst(bolt.impact());
         } else if (bolt.hitBlock()) {
             spawnRainbowBoltBurst(bolt.impact());
@@ -1647,21 +1660,11 @@ public final class ZombieRangedService implements ZombieOperations.RangedOperati
         }
     }
 
-    /**
-     * Applies a plugin()-controlled blast to every living participant around
-     * {@code center} with the [remake] fall-off {@code damageAt} (0 outside
-     * the radius). {@link Player#setNoDamageTicks(int)} is reset to 0 right
-     * before each hit so all three fireballs of a volley (4 ticks apart) —
-     * and a fireball's vanilla direct hit followed by its explosion — actually
-     * land for the remade numbers instead of being swallowed by the vanilla
-     * hurt-immunity window. The damage call fires the normal damage events,
-     * so GameManager.handleEntityDamage still turns lethal damage into the
-     * existing downPlayer path. {@code damager} is the session() zombie that
-     * gets blamed for a knock-down (null -> generic damage, "Unknown").
-     */
+    /** AA blasts share the victim's ordinary hurt window, even across different attackers. */
     public int damagePlayersAround(final Location center, final java.util.function.DoubleUnaryOperator damageAt,
                                     final Entity damager) {
-        return damagePlayersAround(center, damageAt, damager, true);
+        return damagePlayersAround(center, damageAt, damager,
+                host.session() != null && !host.session().isAlienArcadium());
     }
 
     /**
@@ -1679,7 +1682,10 @@ public final class ZombieRangedService implements ZombieOperations.RangedOperati
         }
         int hit = 0;
         for (final GamePlayer gp : host.session().getPlayers()) {
-            if (gp.isDowned() || host.session().getPhase() != GamePhase.RUNNING) {
+            if (host.session() == null || host.session().getPhase() != GamePhase.RUNNING) {
+                break;
+            }
+            if (gp.isDowned()) {
                 continue;
             }
             final Player player = Bukkit.getPlayer(gp.getUuid());
@@ -1763,10 +1769,8 @@ public final class ZombieRangedService implements ZombieOperations.RangedOperati
     /**
      * Spawns one tagged, non-pickup Eye Hunter arrow toward {@code target}:
      * real 1.8 skeleton launch speed 1.6 with no plugin()-added spread. The
-     * vanilla 1.8 skeleton base damage 2.0 * charge factor is passed to
-     * {@code setDamage}; the server resolves the actual arrow hit using real
-     * arrow physics and the existing flat armor formula. No special
-     * armor-specific reduction is applied.
+     * AA coefficient depends on range and round. Paper resolves the hit using
+     * actual arrow speed, then the participant's flat armor applies.
      */
     private void fireEyeHunterArrow(final LivingEntity shooter, final Player target,
                                     final double distance) {
@@ -1785,7 +1789,9 @@ public final class ZombieRangedService implements ZombieOperations.RangedOperati
                     (float) RangedVolleyRules.EYE_HUNTER_ARROW_SPEED, 0.0f,
                     org.bukkit.entity.Arrow.class);
             arrow.setShooter(shooter);
-            arrow.setDamage(RangedVolleyRules.eyeHunterArrowBaseDamage(distance));
+            arrow.setDamage(host.session().isAlienArcadium()
+                    ? AaDamageRules.arrowCoefficient(host.session().getRound(), distance)
+                    : RangedVolleyRules.eyeHunterArrowBaseDamage(distance));
             arrow.setCritical(false);
             arrow.setKnockbackStrength(0);
             arrow.setPickupStatus(org.bukkit.entity.AbstractArrow.PickupStatus.DISALLOWED);

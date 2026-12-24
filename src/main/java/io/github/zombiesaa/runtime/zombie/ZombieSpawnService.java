@@ -12,6 +12,7 @@ import io.github.zombiesaa.map.RoundDefinition;
 import io.github.zombiesaa.map.SpawnPointDefinition;
 import io.github.zombiesaa.map.SpawnPos;
 import io.github.zombiesaa.core.content.ZombieKind;
+import io.github.zombiesaa.zombie.AaDamageRules;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
@@ -35,6 +36,7 @@ import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
+import io.papermc.paper.datacomponent.DataComponentTypes;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.scheduler.BukkitTask;
 import java.util.ArrayList;
@@ -364,6 +366,11 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
         }
     }
 
+    private static String equippedHand(final LivingEntity entity) {
+        final EntityEquipment gear = entity.getEquipment();
+        return gear == null ? "AIR" : gear.getItemInMainHand().getType().name();
+    }
+
     /**
      * Spawns, configures (appearance / attributes / equipment / PDC) and tracks
      * ONE zombie at an explicit location. Does NOT touch the remaining-zombie
@@ -409,8 +416,7 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
         // tofix3 (16:59): Alien HP follows the round anchors (R8 22, R11 25,
         // R15 30, R17 34, R50 80); other kinds use their ZombieKind value.
         final int round = host.session() == null ? 1 : host.session().getRound();
-        // 2026-12-20 endgame G-01: R102-R105's Old One is the "paper Old One"
-        // (archived: 900 HP, almost no attack): [remake] attack 1.0.
+        // R102-R105 use the paper Old One with a separate melee budget.
         // R2-04: the paper-Old-One stat override is AA Endgame behaviour
         // and is gated by the active rules' endgame flag.
         final boolean paperOldOne = kind == ZombieKind.THE_OLD_ONE
@@ -478,11 +484,11 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
                     ? healthOverride
                     : (paperOldOne ? baseMaxHp
                             : ZombieOverridePolicy.maxHealth(mapRules, difficulty, kind, round, baseMaxHp));
-            // 2026-12-20 xAlign attack table: the Giant kinds list a base 50.0
-            // with Weakness 8, whose vanilla -4/level reduction makes the
-            // effective melee 18.0; every other kind uses its table value.
-            final double baseAttack = paperOldOne ? EndgameRules.PAPER_OLD_ONE_ATTACK
-                    : ZombieRoundStats.effectiveAttackDamage(kind);
+            // Resolve the rolled hand after the loadout callback, including the
+            // RIP axe and the per-wave Rainbow Giant sword. Preserve map overrides.
+            final double baseAttack = host.session().isAlienArcadium()
+                    ? AaDamageRules.attack(kind, round, equippedHand(living))
+                    : paperOldOne ? EndgameRules.PAPER_OLD_ONE_ATTACK : ZombieRoundStats.effectiveAttackDamage(kind);
             final double attack = attackOverride > 0.0
                     ? attackOverride
                     : (paperOldOne ? baseAttack
@@ -492,13 +498,7 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
                 maxHealth.setBaseValue(maxHp);
             }
             living.setHealth(maxHp);
-            // Each kind fights with its xAlign attack damage and task-51
-            // per-round movement-speed staircase (held between steps, never
-            // interpolated; wave context handles Pig Zombie R16). Iron Golem
-            // uses the user-authoritative 18-row per-round / per-wave table
-            // (2026-12-21 18:30) via StrengthRules.ironGolemSpeed with the same
-            // wave context as HP and melee. Kinds without the attribute are
-            // skipped.
+            // Manual attacks and ranged-only kinds do not gain a second melee hit.
             final AttributeInstance attackDamage = living.getAttribute(Attribute.ATTACK_DAMAGE);
             if (attackDamage != null) {
                 // Task-35: Rainbow Zombie is ranged-only; its normal contact /
@@ -938,6 +938,15 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
                 && ThreadLocalRandom.current().nextDouble()
                         < DifficultyRules.oldOneDiamondAxeChance(host.session().getDifficulty())) {
             equipment.setItemInMainHand(new ItemStack(Material.DIAMOND_AXE));
+        }
+        if (host.session().isAlienArcadium()) {
+            // AA budgets already include the weapon. Remove its modern modifiers
+            // before tracking starts, including the shovel on ranged-only mobs.
+            final ItemStack hand = equipment.getItemInMainHand();
+            if (!hand.getType().isAir() && hand.hasData(DataComponentTypes.ATTRIBUTE_MODIFIERS)) {
+                hand.unsetData(DataComponentTypes.ATTRIBUTE_MODIFIERS);
+                equipment.setItemInMainHand(hand);
+            }
         }
         // 彩虹皮革盔甲: these leather pieces are re-dyed every 2 ticks, and
         // each slot change replays the item's vanilla
