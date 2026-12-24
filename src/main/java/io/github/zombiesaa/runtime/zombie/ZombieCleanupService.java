@@ -28,7 +28,7 @@ import io.github.zombiesaa.zombie.ZombieManager;
  * in ZombieManager. All base state is read/written through live host ports;
  * no state is copied.
  */
-public final class ZombieCleanupService implements GameManager.CleanupOperations {
+public final class ZombieCleanupService implements ZombieOperations.CleanupOperations {
 
     private final GameManager host;
 

@@ -194,7 +194,7 @@ public final class ZombieServicesSelfTest {
     }
 
     private static Class<?> opsOf(final String opsName) {
-        return load(GM + "$" + opsName);
+        return load(ZP + "ZombieOperations$" + opsName);
     }
 
     // ------------------------------------------------- 1. chain / static shim / nested ports
@@ -299,29 +299,32 @@ public final class ZombieServicesSelfTest {
                         && ZombieManager.isLargeCube(ZombieKind.MEGA_MAGMA) && !ZombieManager.isLargeCube(ZombieKind.BLOB),
                 "ZombieManager cube kind helpers behaviour unchanged");
 
-        // Nested operation interfaces + shared WaveContext record now live on GameManager.
-        final int interfaces = gm.getDeclaredClasses().length;
+        // P5: the operation ports + WaveContext record now live in runtime.zombie.ZombieOperations.
+        final Class<?> opsHolder = load(ZP + "ZombieOperations");
+        check(Modifier.isFinal(opsHolder.getModifiers()), "ZombieOperations is a final utility holder");
+        eq(0, gm.getDeclaredClasses().length, "GameManager declares no nested operation ports after P5");
+        final int interfaces = opsHolder.getDeclaredClasses().length;
         final Set<String> ifaceNames = new LinkedHashSet<>();
-        for (final Class<?> nested : gm.getDeclaredClasses()) {
+        for (final Class<?> nested : opsHolder.getDeclaredClasses()) {
             if (nested.isInterface()) {
                 check(Modifier.isPublic(nested.getModifiers()),
-                        "GameManager nested operations interface is public: " + nested.getSimpleName());
+                        "ZombieOperations nested operations interface is public: " + nested.getSimpleName());
                 ifaceNames.add(nested.getSimpleName());
             }
         }
         eq(new LinkedHashSet<>(Arrays.asList("UfoOperations", "BossOperations", "RangedOperations",
                         "CubeOperations", "SpawnOperations", "LifecycleOperations", "AiOperations",
                         "CarrierOperations", "CleanupOperations", "FxOperations")),
-                ifaceNames, "GameManager declares exactly the 10 former ZombieManager operations interfaces");
-        eq(11, interfaces, "GameManager declares 10 nested ops interfaces + WaveContext (RejoinState moved to GameLifecycleService)");
-        final Class<?> waveContext = load(GM + "$WaveContext");
-        check(waveContext.isRecord(), "GameManager.WaveContext is a nested record");
+                ifaceNames, "ZombieOperations declares exactly the 10 former ZombieManager operations interfaces");
+        eq(11, interfaces, "ZombieOperations declares 10 nested ops interfaces + WaveContext");
+        final Class<?> waveContext = load(ZP + "ZombieOperations$WaveContext");
+        check(waveContext.isRecord(), "ZombieOperations.WaveContext is a nested record");
         eq(new LinkedHashSet<>(Arrays.asList("waveIndex", "waveAtSeconds")),
                 new LinkedHashSet<>(Arrays.stream(waveContext.getRecordComponents()).map(RecordComponent::getName).toList()),
-                "GameManager.WaveContext components unchanged");
+                "ZombieOperations.WaveContext components unchanged");
         eq(Arrays.asList(int.class, int.class),
                 Arrays.stream(waveContext.getRecordComponents()).map(RecordComponent::getType).toList(),
-                "GameManager.WaveContext component types unchanged");
+                "ZombieOperations.WaveContext component types unchanged");
     }
 
     // ------------------------------------------------- 2. service shapes / exact ports / public API
@@ -351,9 +354,10 @@ public final class ZombieServicesSelfTest {
                     sname + ".host is private final");
 
             check(ops.isInterface() && Modifier.isPublic(ops.getModifiers()),
-                    "GameManager." + SERVICES[i][1] + " is a public nested interface");
-            eq(gm, ops.getDeclaringClass(), "GameManager." + SERVICES[i][1] + " is declared on GameManager");
-            check(ops.isAssignableFrom(svc), sname + " implements GameManager." + SERVICES[i][1]);
+                    "ZombieOperations." + SERVICES[i][1] + " is a public nested interface");
+            eq(load(ZP + "ZombieOperations"), ops.getDeclaringClass(),
+                    "ZombieOperations." + SERVICES[i][1] + " is declared on ZombieOperations");
+            check(ops.isAssignableFrom(svc), sname + " implements ZombieOperations." + SERVICES[i][1]);
             check(!load("io.github.zombiesaa.runtime.weapon.WeaponHost").isAssignableFrom(svc)
                             && !load("io.github.zombiesaa.runtime.map.MapHost").isAssignableFrom(svc)
                             && !load("io.github.zombiesaa.runtime.hud.HudHost").isAssignableFrom(svc)
@@ -723,13 +727,14 @@ public final class ZombieServicesSelfTest {
         final String gmSrc = readSource(root.resolve("game").resolve("GameManager.java"));
         final String baseSrc = readSource(root.resolve("game").resolve("RuntimeSupport.java"));
         final String lifecycleSrc = readSource(root.resolve("runtime").resolve("lifecycle").resolve("GameLifecycleService.java"));
+        final String opsSrc = readSource(root.resolve("runtime").resolve("zombie").resolve("ZombieOperations.java"));
 
         final int zmLines = zmSrc.split("\n").length;
         final int gmLines = gmSrc.split("\n").length;
         final int baseLines = baseSrc.split("\n").length;
         check(zmLines < 250, "ZombieManager static shim is small (" + zmLines + " lines, was 1978)");
-        check(gmLines > 2000, "GameManager remains the one known >2000 class (merged former superclass glue; " + gmLines + " lines)");
-        check(gmLines < 5000, "GameManager merged glue stays within a sane bound (" + gmLines + " lines)");
+        check(gmLines < 2000, "P5: GameManager facade is below 2000 lines (" + gmLines + " lines)");
+        check(gmLines > 1200, "GameManager still holds the real facade/host glue (" + gmLines + " lines)");
         check(baseLines < 2000, "RuntimeSupport stays below 2000 lines (" + baseLines + ")");
         for (final String[] pair : SERVICES) {
             final int lines = readSource(root.resolve("runtime").resolve("zombie").resolve(pair[0] + ".java")).split("\n").length;
@@ -747,14 +752,14 @@ public final class ZombieServicesSelfTest {
 
         // GameManager declares the 10 nested operations interfaces + WaveContext + merged fields.
         for (final String[] pair : SERVICES) {
-            check(gmSrc.contains("public interface " + pair[1] + " {"),
-                    "GameManager declares nested interface " + pair[1]);
+            check(opsSrc.contains("public interface " + pair[1] + " {"),
+                    "ZombieOperations declares nested interface " + pair[1]);
         }
-        check(gmSrc.contains("public record WaveContext(int waveIndex, int waveAtSeconds) {"),
-                "GameManager declares WaveContext record");
+        check(opsSrc.contains("public record WaveContext(int waveIndex, int waveAtSeconds) {"),
+                "ZombieOperations declares WaveContext record");
         check(gmSrc.contains("private int waveGeneration;")
                         && gmSrc.contains("private final Map<UUID, Long> blazeBurnAttributedUntil = new HashMap<>();")
-                        && gmSrc.contains("private final Map<UUID, WaveContext> spawnWaveContext = new HashMap<>();")
+                        && gmSrc.contains("private final Map<UUID, ZombieOperations.WaveContext> spawnWaveContext = new HashMap<>();")
                         && gmSrc.contains("private final Map<UUID, Long> giantNextAttackAt = new HashMap<>();")
                         && gmSrc.contains("private final Map<UUID, Double> pigZombieBaseSpeed = new HashMap<>();")
                         && lifecycleSrc.contains("private BukkitTask ghastVolleyTask;")
@@ -825,17 +830,17 @@ public final class ZombieServicesSelfTest {
             check(gmSrc.contains(oldOneLine),
                     "thin one-line delegator preserved on GameManager: " + oldOneLine.substring(0, Math.min(56, oldOneLine.length())));
         }
-        check(gmSrc.contains("protected void installZombieServices(final UfoOperations ufo, final BossOperations boss) {")
+        check(gmSrc.contains("protected void installZombieServices(final ZombieOperations.UfoOperations ufo, final ZombieOperations.BossOperations boss) {")
                         && gmSrc.contains("this.ufoOperations = ufo;") && gmSrc.contains("this.bossOperations = boss;"),
                 "GameManager declares installZombieServices and stores the two references once");
-        check(gmSrc.contains("protected void installRangedService(final RangedOperations ranged) {")
-                        && gmSrc.contains("protected void installCubeService(final CubeOperations cube) {"),
+        check(gmSrc.contains("protected void installRangedService(final ZombieOperations.RangedOperations ranged) {")
+                        && gmSrc.contains("protected void installCubeService(final ZombieOperations.CubeOperations cube) {"),
                 "GameManager declares the R4-03b installers");
-        check(gmSrc.contains("protected void installSpawnService(final SpawnOperations spawn) {")
-                        && gmSrc.contains("protected void installLifecycleService(final LifecycleOperations lifecycle) {"),
+        check(gmSrc.contains("protected void installSpawnService(final ZombieOperations.SpawnOperations spawn) {")
+                        && gmSrc.contains("protected void installLifecycleService(final ZombieOperations.LifecycleOperations lifecycle) {"),
                 "GameManager declares the R4-03c installers");
-        for (final String install : new String[]{"installAiService(final AiOperations ai)", "installCarrierService(final CarrierOperations carrier)",
-                "installCleanupService(final CleanupOperations cleanup)", "installFxService(final FxOperations fx)"}) {
+        for (final String install : new String[]{"installAiService(final ZombieOperations.AiOperations ai)", "installCarrierService(final ZombieOperations.CarrierOperations carrier)",
+                "installCleanupService(final ZombieOperations.CleanupOperations cleanup)", "installFxService(final ZombieOperations.FxOperations fx)"}) {
             check(gmSrc.contains("protected void " + install + " {"), "GameManager declares " + install);
         }
 
@@ -870,7 +875,7 @@ public final class ZombieServicesSelfTest {
         // Each service source: GameManager host + GameManager.<Ops> interface, no manager/runtime construction.
         for (final String[] pair : SERVICES) {
             final String svcSrc = readSource(root.resolve("runtime").resolve("zombie").resolve(pair[0] + ".java"));
-            check(svcSrc.contains("implements GameManager." + pair[1]), pair[0] + " implements GameManager." + pair[1]);
+            check(svcSrc.contains("implements ZombieOperations." + pair[1]), pair[0] + " implements ZombieOperations." + pair[1]);
             check(svcSrc.contains("private final GameManager host;"), pair[0] + " holds one final GameManager host");
             check(svcSrc.contains("import io.github.zombiesaa.game.GameManager;"), pair[0] + " imports GameManager");
             check(!svcSrc.contains("implements ZombieManager.") && !svcSrc.contains("private final ZombieManager host;"),
@@ -1000,7 +1005,7 @@ public final class ZombieServicesSelfTest {
         final Class<?> gm = load(GM);
         for (final String[] pair : SERVICES) {
             final Class<?> ops = opsOf(pair[1]);
-            eq(gm, ops.getDeclaringClass(), pair[1] + " is declared on GameManager (the glue holder)");
+            eq(load(ZP + "ZombieOperations"), ops.getDeclaringClass(), pair[1] + " is declared on ZombieOperations (the port holder)");
             check(ops.isAssignableFrom(load(ZP + pair[0])), pair[0] + " is assignable to the " + pair[1] + " install slot");
         }
         // ZombieManager is a pure utility: it implements no host port and is assignable from nothing in the runtime.

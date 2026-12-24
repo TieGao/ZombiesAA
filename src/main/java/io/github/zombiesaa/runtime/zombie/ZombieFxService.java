@@ -25,7 +25,7 @@ import io.github.zombiesaa.zombie.ZombieAppearance;
  * floating name-tag hide/release helpers that used to live in ZombieManager.
  * Pure static helpers stay static; the frame counter is the only state.
  */
-public final class ZombieFxService implements GameManager.FxOperations {
+public final class ZombieFxService implements ZombieOperations.FxOperations {
 
     private final GameManager host;
     private int rainbowArmorFrame;

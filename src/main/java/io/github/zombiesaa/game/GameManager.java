@@ -12,6 +12,7 @@ import io.github.zombiesaa.dev.RuntimeSelfTestBridge;
 import io.github.zombiesaa.runtime.admin.AdminDebugHost;
 import io.github.zombiesaa.runtime.admin.AdminDebugService;
 import io.github.zombiesaa.runtime.lifecycle.GameLifecycleService;
+import io.github.zombiesaa.runtime.combat.PlayerCombatService;
 import io.github.zombiesaa.game.PlayerSnapshot;
 import io.github.zombiesaa.game.GameDifficulty;
 
@@ -152,6 +153,7 @@ import io.github.zombiesaa.runtime.zombie.ZombieCubeService;
 import io.github.zombiesaa.runtime.zombie.ZombieLifecycleService;
 import io.github.zombiesaa.runtime.zombie.ZombieRangedService;
 import io.github.zombiesaa.runtime.zombie.ZombieSpawnService;
+import io.github.zombiesaa.runtime.zombie.ZombieOperations;
 import io.github.zombiesaa.runtime.zombie.ZombieUfoService;
 import io.github.zombiesaa.zombie.ZombieManager;
 import static io.github.zombiesaa.hud.HudManager.lockHunger;
@@ -180,43 +182,11 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
     /** R4-06: session lifecycle, countdown/round transitions, rejoin and lobby helpers. */
     private final GameLifecycleService lifecycleService;
 
-    /**
-     * Index (0..2) of the subtitle quote picked for the current game's intro
-     * ({@code GameIntroText.QUOTES_EN/QUOTES_ZH} hold three strictly paired
-     * quotes).
-     * One index per game, so every player gets the matching quote in their own
-     * language; re-rolled each time {@link #beginCountdown()} runs.
-     */
-        /** Preparation-phase rules menu; also owns the transient centre-slot entry item. */
-        /** Inventory move/drop/offhand protection for the session loadout. */
-        /** Two waiting-hall target zombies + prompt holograms (COUNTDOWN only). */
-        /** Pending 3-second "Return to Lobby" bed actions, keyed by participant. */
-        /** Players who used the Guide's captured "/hidetutorials" link (in-memory preference). */
-        /** Party leader/host allowed to change map difficulty (official rule). */
-        /** Starting group size; Normal/RIP require at least three. */
-        /**
-     * World difficulty before this session applied its game difficulty. The
-     * EZ/Normal/RIP mapping sets the active game world to EASY/NORMAL/HARD
-     * (vanilla then supplies the 1.5x HARD monster damage); cleanup restores
-     * this original value.
-     */
-    
-    /**
-     * In-game state of a participant who quit during RUNNING, keyed by UUID,
-     * so {@code /rejoin} (or {@code /forcejoin} for a quitter) can put the
-     * exact loadout back. Captured in {@link #handlePlayerQuit} BEFORE the
-     * lobby snapshot overwrites the inventory; consumed on rejoin; cleared when
-     * the session ends ({@link #cleanupSession} / {@link #abortSetup}) and at
-     * the start of every new game.
-     */
-    
-    /**
-     * What a RUNNING quitter takes out of the game: the deep-cloned inventory
-     * (armor pieces and off-hand included, since they are part of
-     * {@code PlayerInventory.getContents()}), the held hotbar slot, and the
-     * perk state at the moment of quitting (task-41 keeps perks on the
-     * downed/dead state, so the saved copy is simply restored exactly).
-     */
+    /** P5: player combat/damage/death rules, loadout preparation and area queries. */
+    private final PlayerCombatService combatService;
+
+    /** P5: player-free runtime self-test diagnostic entry. */
+    private final RuntimeDiagnosticsService diagnosticsService;
 
     // ------------------------------------------- R4-03e: zombie service glue
     //
@@ -226,16 +196,16 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
     // merged into this class, which already owns the single live runtime. The 10
     // focused runtime.zombie services keep the only subsystem state and now take
     // this GameManager as their live host. No state was copied.
-    private UfoOperations ufoOperations;
-    private BossOperations bossOperations;
-    private RangedOperations rangedOperations;
-    private CubeOperations cubeOperations;
-    private SpawnOperations spawnOperations;
-    private LifecycleOperations lifecycleOperations;
-    private AiOperations aiOperations;
-    private CarrierOperations carrierOperations;
-    private CleanupOperations cleanupOperations;
-    private FxOperations fxOperations;
+    private ZombieOperations.UfoOperations ufoOperations;
+    private ZombieOperations.BossOperations bossOperations;
+    private ZombieOperations.RangedOperations rangedOperations;
+    private ZombieOperations.CubeOperations cubeOperations;
+    private ZombieOperations.SpawnOperations spawnOperations;
+    private ZombieOperations.LifecycleOperations lifecycleOperations;
+    private ZombieOperations.AiOperations aiOperations;
+    private ZombieOperations.CarrierOperations carrierOperations;
+    private ZombieOperations.CleanupOperations cleanupOperations;
+    private ZombieOperations.FxOperations fxOperations;
 
     /** Monotonic token of the round being spawned (delayed wave tasks are guarded by it). */
     private int waveGeneration;
@@ -244,11 +214,7 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
     private final Map<UUID, Long> blazeBurnAttributedUntil = new HashMap<>();
 
     /** Per-zombie spawn wave context (Iron Golem HP/speed/Strength rows are wave-sensitive; see StrengthRules). */
-    private final Map<UUID, WaveContext> spawnWaveContext = new HashMap<>();
-
-    /** Wave context captured at spawn for wave-sensitive Iron Golem rows (HP / speed / melee Strength). */
-    public record WaveContext(int waveIndex, int waveAtSeconds) {
-    }
+    private final Map<UUID, ZombieOperations.WaveContext> spawnWaveContext = new HashMap<>();
 
     /** PDC owner key (String UUID) on Blaze fireballs. */
     private final NamespacedKey blazeFireballKey;
@@ -259,10 +225,6 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
     /** Pig Zombie UUID -> CSV base MOVEMENT_SPEED chosen at spawn (before the RIP-only half-health +0.05 base bump). */
     private final Map<UUID, Double> pigZombieBaseSpeed = new HashMap<>();
 
-    /** 1-tick task driving tickGhastVolleys(); started with the session HUD tasks and cancelled on cleanup. */
-    
-    /** 1-tick task driving tickHeavyChasers() (4 Giant kinds + Iron Golem targeting / Giant walk + melee). */
-    
     public GameManager(final ZombiesAAPlugin plugin, final WorldManager worldManager) {
         this.support = new RuntimeSupport(plugin, worldManager, this);
         // R4-03e: the former ZombieManager constructor created the Blaze fireball
@@ -285,6 +247,97 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
         installFxService(new ZombieFxService(this));
         this.adminDebugService = new AdminDebugService(this);
         this.lifecycleService = new GameLifecycleService(this, support);
+        this.combatService = new PlayerCombatService(this);
+        this.diagnosticsService = new RuntimeDiagnosticsService(this);
+    }
+
+
+    // ------------------------------------------- P5: player combat/event service
+    //
+    // The damage/death/quit rules and loadout helpers now live in
+    // runtime.combat.PlayerCombatService. These entry points keep their old
+    // public signatures and forward one line; the service reads/writes the
+    // single live state through the existing host accessors/callbacks.
+
+    public void handleEntityDamageByEntity(final EntityDamageByEntityEvent event) {
+        combatService.handleEntityDamageByEntity(event);
+    }
+
+    public void applyBurn(final LivingEntity target, final long now) {
+        combatService.applyBurn(target, now);
+    }
+
+    /** Keeps the old public entry; the monster-vs-monster guard lives in the combat service. */
+    public void handleEntityTarget(final EntityTargetEvent event) {
+        if (combatService.cancelMonsterTarget(event)) {
+            return;
+        }
+        aiOperations.handleEntityTarget(event);
+    }
+
+    public void handleEntityDamage(final EntityDamageEvent event) {
+        combatService.handleEntityDamage(event);
+    }
+
+    public void applySessionArmorRules(final EntityDamageEvent event) {
+        combatService.applySessionArmorRules(event);
+    }
+
+    public void handlePlayerDeath(final PlayerDeathEvent event) {
+        combatService.handlePlayerDeath(event);
+    }
+
+    public void handlePlayerRespawn(final PlayerRespawnEvent event) {
+        combatService.handlePlayerRespawn(event);
+    }
+
+    public void handlePlayerQuit(final Player player) {
+        combatService.handlePlayerQuit(player);
+    }
+
+    public void preparePlayer(final Player player, final Location spawn) {
+        combatService.preparePlayer(player, spawn);
+    }
+
+    public void applyInGameLoadout(final Player player) {
+        combatService.applyInGameLoadout(player);
+    }
+
+    public void applyPreGameLoadout(final Player player, final GamePlayer gp) {
+        combatService.applyPreGameLoadout(player, gp);
+    }
+
+    public int countZombiesNear(final Location center, final double radius) {
+        return combatService.countZombiesNear(center, radius);
+    }
+
+    public int killZombiesNear(final Location center, final double radius, final Player killer) {
+        return combatService.killZombiesNear(center, radius, killer);
+    }
+
+    public void restoreAllBrokenWindows() {
+        combatService.restoreAllBrokenWindows();
+    }
+
+    // Narrow callbacks used by PlayerCombatService; each forwards to the one live owner.
+    public void handleBaseEntityDamageByEntity(final EntityDamageByEntityEvent event) {
+        support.handleEntityDamageByEntity(event);
+    }
+
+    public void applyBaseBurn(final LivingEntity target, final long now) {
+        support.applyBurn(target, now);
+    }
+
+    public void cancelLobbyReturnTask(final UUID id) {
+        lifecycleService.cancelLobbyReturnTask(id);
+    }
+
+    public void saveRejoinState(final Player player, final GamePlayer gp) {
+        lifecycleService.saveRejoinState(player, gp);
+    }
+
+    public boolean isGuideHidden(final UUID id) {
+        return lifecycleService.isGuideHidden(id);
     }
 
     // ---------------------------------------------------------- R4-01 HUD host
@@ -666,43 +719,11 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
         support.handleInteract(event);
     }
 
-    /**
-     * Applies the session's EZ/Normal/RIP world difficulty to the active game
-     * world. The vanilla HARD difficulty supplies the requested 1.5x monster
-     * damage for non-player mob attacks/projectiles; no additional global
-     * player-damage multiplier is layered on top.
-     */
-
-    /** Restores the difficulty captured before the session (if we changed it). */
-
-    /** Map-specific difficulty gate shared by the settings menu and click handler. */
-
     /** Hitscan may hit tracked session zombies and the two COUNTDOWN practice dummies. */
     protected boolean isHitscanTarget(final org.bukkit.entity.Entity entity) {
         return support.isHitscanTarget(entity)
                 || (lifecycleService.practiceDummies() != null && lifecycleService.practiceDummies().isDummy(entity));
     }
-
-    /**
-     * Implements the captured Guide link {@code /hidetutorials}: toggles the
-     * preparation Guide in slot 1 and remembers the choice for this server run.
-     */
-
-    // ------------------------------------------------- pre-game return bed
-
-    /** Intercepts right-click on the COUNTDOWN-only "Return to Lobby" bed. */
-
-    /** Starts the fixed 3-second countdown before the player is sent to the lobby. */
-
-
-    /**
-     * Removes one COUNTDOWN participant from the active session, restores their
-     * pre-join snapshot (inventory/stats/scoreboard) and sends them to the
-     * configured lobby spawn. Remaining participants keep their preparation
-     * countdown; if nobody is left, the whole session is cleaned up.
-     */
-
-
 
     /**
      * Loads the bundled maps listed by {@code maps:} in config.yml; called on
@@ -804,933 +825,9 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
         handleReload(player, gp, type);
     }
 
-    // ----------------------------------------------------------- start/stop
-
-    /**
-     * Starts an AA session for the given players. All validation is done before
-     * any player is changed, so failure leaves the server untouched.
-     */
-
-    /** Admin stop: cleanup immediately. */
-
-    /** Called from onDisable: restore blocks/inventories, cancel tasks, remove zombies. */
-
-    /**
-     * Session end: drop every saved /rejoin loadout before the normal cleanup
-     * runs (the snapshots of the players still in the game are restored by the
-     * superclass as usual).
-     */
-
-    /** Failed start rollback: nothing saved for /rejoin may outlive the attempt. */
-
-    /** Prints a deterministic, RCON-friendly status snapshot. */
-
-
-    /**
-     * Player-free runtime self-test (admin command). Only allowed while no
-     * session is active so its temporary block/entity checks cannot collide
-     * with live gameplay.
-     */
+    /** P5: delegates to the diagnostics service; same admin command contract. */
     public boolean runRuntimeSelfTest(final CommandSender sender) {
-        if (support.session != null) {
-            reply(sender, NamedTextColor.RED,
-                    "Stop the active game before running /zombies selftest.",
-                    "请先停止当前对局，再运行 /zombies selftest。");
-            return false;
-        }
-        final MapDefinition definition = support.maps.get("aa");
-        if (definition == null) {
-            reply(sender, NamedTextColor.RED,
-                    "AA map config is not loaded.", "AA 地图配置未加载。");
-            return false;
-        }
-        final World world = Bukkit.getWorld(definition.world());
-        if (world == null) {
-            replyf(sender, NamedTextColor.RED,
-                    "AA world is not loaded: {0}", "AA 世界未加载：{0}", definition.world());
-            return false;
-        }
-        final List<String> lines;
-        try {
-            lines = RuntimeSelfTestBridge.run(definition, world, support.weaponItems, support.zombieKey);
-        } catch (final RuntimeException ex) {
-            support.plugin.getLogger().log(Level.WARNING, "Runtime self-test aborted unexpectedly", ex);
-            send(sender, "RUNTIME_SELFTEST_ABORTED " + ex, NamedTextColor.RED);
-            return false;
-        }
-        boolean allPass = true;
-        for (final String line : lines) {
-            support.plugin.getLogger().info(line);
-            send(sender, line, line.contains("=FAIL") ? NamedTextColor.RED : NamedTextColor.GRAY);
-            if (line.contains("=FAIL") || line.contains("FAIL=") && !line.endsWith("FAIL=0")) {
-                allPass = false;
-            }
-        }
-        return allPass;
-    }
-
-    // -------------------------------------------------------------- countdown
-
-
-
-    /**
-     * Sends the ONE countdown title: red {@code Zombies} (en) / {@code 僵尸末日}
-     * (zh) over a gray subtitle quote picked for this game
-     * ({@link #introQuoteIndex}), each player in their own client language.
-     * 2026-12-20 09:xx user feedback ("intro text 大约只会存在 4s 左右"): the
-     * title exists for about 4.0 s only — 500 ms fade-in / 3000 ms stay /
-     * 500 ms fade-out ({@link GameIntroText#introTitleTiming(int)}); a
-     * countdown shorter than 4 s caps the total to the remaining countdown.
-     * It is never re-sent; the sidebar and PINK bossbar stay for the whole
-     * countdown.
-     */
-
-    /**
-     * One chat countdown line per online participant in their own language:
-     * {@code The game starts in N seconds!} (en) / {@code 游戏将在N秒后开始！} (zh),
-     * N = the current {@code countdownLeft}. Called only when
-     * {@link GameIntroText#isCountdownAnnouncementSecond(int)} holds (20, 10
-     * once each, then 5, 4, 3, 2, 1 every second; the 15 s slot was removed on
-     * 2026-12-20 10:04), both at the initial value and after each one-second
-     * decrement.
-     */
-
-    /**
-     * One BLOCK_NOTE_BLOCK_HAT countdown tick (volume 1.0, pitch 1.0, [remake])
-     * for every online participant; called only for the final 5 seconds
-     * ({@link GameIntroText#isCountdownTickSoundSecond(int)}).
-     */
-
-
-    /**
-     * 2026-12-20 feedback ("forcestart命令"): ends the COUNTDOWN intro phase
-     * immediately and starts round 1. Usable by console or any op — the sender
-     * does not have to be a participant; only online participants are
-     * broadcast to. Returns {@code false} with a reason when there is no active
-     * game or the game is not in COUNTDOWN.
-     */
-
-    // -------------------------------------------------------- rejoin / forcejoin
-
-    /**
-     * {@code /rejoin}: puts a participant who quit during RUNNING back into the
-     * current game.
-     *
-     * <p>Allowed only when the sender is a player, an active session exists,
-     * the sender is one of its participants ({@code session.getPlayer(uuid) !=
-     * null}), the sender is not currently in the game (no snapshot) and the
-     * session is RUNNING. COUNTDOWN quits cancel the session and GAME_OVER
-     * refuses rejoin. On success the player's session state (gold, kills,
-     * weapons/ammo, armor, skill, saved inventory + held slot, perks) is back,
-     * the downed/dead flag left by the quit is cleared, and
-     * {@code <name> rejoined the game!} is broadcast in gold.</p>
-     */
-
-    /**
-     * {@code /forcejoin [player]}: joins the active session mid-game.
-     *
-     * <p>With no argument a player joins as themselves; with an argument (or
-     * from the console, which must pass a name) the named online player is
-     * used — a non-admin player may only target themselves. COUNTDOWN and
-     * RUNNING accept new participants (a COUNTDOWN joiner simply starts with
-     * the team); GAME_OVER refuses. A participant who quit earlier goes
-     * through the same restore path as {@link #rejoin} (only while RUNNING,
-     * restoring their saved inventory), while a brand-new participant is added
-     * through {@link GameSession#addPlayer(GamePlayer)} with the default
-     * starting loadout. New joiners are refused with "The game is full." once
-     * {@code session.getPlayers().size() >= activeMap.maxPlayers()}. A join
-     * broadcasts {@code <name> joined the game!} in gold.</p>
-     */
-
-    /**
-     * Saves the RUNNING quitter's in-game loadout + perk state before the lobby
-     * snapshot restore overwrites the inventory. Only a player who is actually
-     * in the game (has a snapshot) is saved: a player who already quit, then
-     * logged back into the lobby and quits again, keeps the earlier game
-     * save. Quitting again after a rejoin saves the new state.
-     */
-
-    /**
-     * Shared by {@link #rejoin} and {@link #forceJoin} for a participant who
-     * quit earlier: captures the player's current lobby state as the new
-     * snapshot, clears the downed/dead flag left by the quit, restores the
-     * saved perk state and loadout (or keeps preparePlayer's default
-     * Knife + Pistol loadout when nothing was saved), re-applies armor/perk
-     * effects + max health and rebuilds the HUD.
-     */
-
-    // -------------------------------------------------------------- skip round
-
-    /**
-     * {@code /skipround [round]} and {@code /zombies skip [round]}: jump the
-     * running game to another round through {@link #jumpToRound(int)}, the same
-     * wave-scheduler path used by {@code /zombies debug round}.
-     *
-     * <p>With {@code targetRound == null} the current round is skipped and the
-     * next displayed one starts. In EZ/Alien Arcadium the displayed range is
-     * 1..75 and displayed 71-75 map to source rounds 101-105 (source 71-100
-     * are removed). A displayed round number in the current mode's valid range
-     * jumps straight to that round, forward or backward;
-     * naming the round the game is already on is a no-op with a yellow hint.
-     * Only a RUNNING session can be skipped. A player sender must be a
-     * participant of the current game ({@code session.getPlayer(uuid) != null}),
-     * unless they hold {@code zombies.admin} (ops); the console is always
-     * allowed. Any participant may start a skip without a vote.</p>
-     *
-     * <p>{@code jumpToRound} cancels pending wave/round tasks (including a
-     * {@code startNextRound} queued in the round-clear gap), clears every live
-     * zombie and spawns the target round through {@code spawnRound}, so no
-     * gold or kill is credited, the cumulative round clock keeps running and
-     * the normal red ROUND banner + Wither sound still appear. This method
-     * deliberately does not call {@code showTitleAll}, so that banner is not
-     * overwritten. On success the team receives a gold chat line in their own
-     * client language: {@code Skipped to round N!} / {@code 已跳过至第 N 回合！}.</p>
-     */
-
-    // ------------------------------------------------------------------- HUD
-
-
-
-    /**
-     * 2026-12-20 gap G-05: a tagged Ghast fireball (see
-     * {@code ZombieManager#isGhastFireball}) must never hurt another session
-     * monster (tracked zombie or hidden Chagluglu carrier) — neither by direct
-     * hit nor by its explosion — even after its Ghast died, because the generic
-     * zombie-owned-projectile guard in
-     * {@code WeaponCombat.handleEntityDamageByEntity} requires the shooter to
-     * still be a tracked zombie. Player hits fall through to the normal
-     * damage -> {@link #handleEntityDamage} / vanilla direct-hit handling.
-     */
-    public void handleEntityDamageByEntity(final EntityDamageByEntityEvent event) {
-        if (support.session != null && !support.cleaningUp() && event.getDamager() instanceof final Fireball fireball
-                && isGhastFireball(fireball) && isSessionMonster(event.getEntity())) {
-            event.setCancelled(true);
-            return;
-        }
-        support.handleEntityDamageByEntity(event);
-        // Task-36: direct Knife / Puncher primary melee never enters
-        // damageZombieFromSession. After WeaponCombat has resolved its hit
-        // rewards, a player-caused hit on a live tracked Charged Creeper
-        // cancels the ordinary damage and self-detonates immediately (the
-        // chain is settled inside detonateChargedCreeper).
-        if (event != null && !event.isCancelled() && support.session != null && !support.cleaningUp()
-                && support.session.getPhase() == GamePhase.RUNNING
-                && event.getEntity() instanceof LivingEntity living
-                && isPlayerCausedDamage(event)
-                && isTrackedChargedCreeper(living)) {
-            event.setCancelled(true);
-            if (event.getDamager() instanceof Player attacker) {
-                detonateChargedCreeperOnPlayerHit(attacker, living);
-            } else {
-                detonateChargedCreeperOnPlayerHit(living);
-            }
-        }
-    }
-
-    /**
-     * Task-36 fire immunity: Flamethrower / flame attacks ignite through this
-     * hook ({@code WeaponCombat.applyBurn}, called both by FlameStreamBehavior
-     * and {@code applyBulletEffects}). Pig Zombie and ordinary Magma Blob
-     * (incl. fixed Magma Cubes and chain children sharing kind MAGMA_BLOB)
-     * refuse ignition and shed any pre-existing fire immediately; direct
-     * non-fire hit damage in damageZombieFromSession is unaffected. Does not
-     * alter Mega Magma defence values owned by task-40.
-     */
-    public void applyBurn(final LivingEntity target, final long now) {
-        if (target == null) {
-            return;
-        }
-        if (isFireImmuneTarget(target)) {
-            if (target.getFireTicks() > 0) {
-                target.setFireTicks(0);
-            }
-            support.burnUntil.remove(target.getUniqueId());
-            return;
-        }
-        support.applyBurn(target, now);
-    }
-
-    /**
-     * 2026-12-20 user feedback "还要做好防止怪物内讧": the target layer.
-     *
-     * <p>Every session monster (all tracked zombies, including the tracked
-     * Chagluglu squid, and the hidden Chagluglu carrier zombie) must never
-     * acquire another session monster as its mob target. A null target
-     * (forget) and a Player / non-session target pass through; the old
-     * {@code ZombieAiService.handleEntityTarget} Giant / Iron Golem player-only
-     * rule still runs afterwards via the AI service.</p>
-     *
-     * <p>This covers every vanilla target goal, not just the heavy chasers:
-     * the Iron Golem's {@code NearestAttackableTargetGoal<Mob>}, the Zombie /
-     * Wither Skeleton {@code NearestAttackableTargetGoal<IronGolem>} and the
-     * {@code HurtByTargetGoal} retaliation after a stray projectile hit that
-     * caused the historical "Skeleton arrow -> Alien -> Eye Hunter" chain.</p>
-     */
-    public void handleEntityTarget(final EntityTargetEvent event) {
-        if (event == null) {
-            return;
-        }
-        if (support.session != null && !support.cleaningUp() && isSessionMonster(event.getEntity())) {
-            final Entity target = event.getTarget();
-            if (target != null && isSessionMonster(target)) {
-                event.setCancelled(true);
-                return;
-            }
-        }
-        aiOperations.handleEntityTarget(event);
-    }
-
-    /** Called at HIGHEST priority for all damage: intercept lethal damage before death. */
-    public void handleEntityDamage(final EntityDamageEvent event) {
-        if (event == null || event.isCancelled() || support.session == null || support.cleaningUp()) {
-            return;
-        }
-        // Task-36 fallback for any player-caused damage that does not settle
-        // through damageZombieFromSession / the direct-melee hook above
-        // (e.g. a player-owned arrow): immediate Charged Creeper detonation.
-        if (support.session.getPhase() == GamePhase.RUNNING
-                && event.getEntity() instanceof LivingEntity living
-                && isPlayerCausedDamage(event)
-                && isTrackedChargedCreeper(living)) {
-            event.setCancelled(true);
-            final Entity causing = event.getDamageSource().getCausingEntity();
-            final Entity direct = event.getDamageSource().getDirectEntity();
-            final Player sourcePlayer = causing instanceof Player p ? p
-                    : (direct instanceof Player d ? d : null);
-            if (sourcePlayer != null) {
-                detonateChargedCreeperOnPlayerHit(sourcePlayer, living);
-            } else {
-                detonateChargedCreeperOnPlayerHit(living);
-            }
-            return;
-        }
-        if (handleSessionMonsterDamage(event)) {
-            return;
-        }
-        if (!(event.getEntity() instanceof Player player)) {
-            return;
-        }
-        final GamePlayer gp = support.session.getPlayer(player.getUniqueId());
-        if (gp == null) {
-            return;
-        }
-        if (support.session.getPhase() != GamePhase.RUNNING || gp.isDowned()) {
-            event.setCancelled(true);
-            return;
-        }
-        // Task-21: the Blaze ground fire is a real placed Fire block; its vanilla
-        // fire tick is replaced by the authoritative 1.0 HP / 0.5 s pulse
-        // (2.0 HP/s) applied by ZombieManager so no extra fire damage stacks.
-        if ((event.getCause() == EntityDamageEvent.DamageCause.FIRE
-                || event.getCause() == EntityDamageEvent.DamageCause.FIRE_TICK)
-                && isInBlazeGroundFire(player)) {
-            event.setCancelled(true);
-            return;
-        }
-        if (event.getFinalDamage() >= player.getHealth()) {
-            event.setCancelled(true);
-            // 2026-12-20 chat restore: attribute the down to the actual
-            // attacker for "X was knocked down by <killer> in <Area>!" — a
-            // tracked zombie uses its kind display name (Sentinel / Blob /
-            // Alien ...), projectile damage resolves to its shooter through
-            // getCausingEntity(), any other entity uses its name.
-            final Entity causing = event.getDamageSource().getCausingEntity();
-            final Entity direct = event.getDamageSource().getDirectEntity();
-            downPlayer(player, killerDisplayName(causing != null ? causing : direct));
-        }
-    }
-
-    /**
-     * 2026-12-20 user feedback "还要做好防止怪物内讧": one belt-and-braces
-     * guard for every damage event, called at HIGHEST from
-     * {@link #handleEntityDamage}. Cancels damage to a session monster when
-     * another session monster caused it.
-     *
-     * <p>Covered victims: every tracked zombie of any kind (the tracked
-     * Chagluglu squid included), the hidden Chagluglu carrier zombie and any
-     * orphan zombie still carrying this session's PDC tag. Covered attackers:
-     * a tracked zombie / carrier melee hit, a projectile shot by either, a TNT
-     * they primed, and any explosion whose {@link org.bukkit.damage.DamageSource}
-     * resolves to one of those (belt and braces: the plugin's own Ghast
-     * fireball / Charged Creeper / Da Bomb blasts already damage players
-     * only).</p>
-     *
-     * <p>Player damage is never touched — a {@link Player} as the direct or
-     * causing entity is not a session monster, so guns, skills, Puncher,
-     * Chain Lightning, Lightning Rod, Dragon's Wrath and player-caused
-     * explosions keep damaging zombies normally. Monster -> player damage is
-     * untouched too because the victim is a player. Environmental damage
-     * (fall, suffocation, lava, drowning, ...) keeps its original behaviour;
-     * only FIRE / FIRE_TICK are special-cased because a Blaze fireball can
-     * ignite a zombie without leaving an attributable entity on the fire-tick
-     * event. A fire tick covered by the player Flamethrower's
-     * {@link #burnUntil} window is still allowed (and the legacy 500 ms fire
-     * clear in {@code maintainZombies} would otherwise extinguish it anyway).</p>
-     */
-    private boolean handleSessionMonsterDamage(final EntityDamageEvent event) {
-        if (event == null || event.isCancelled() || support.session == null || support.cleaningUp()) {
-            return false;
-        }
-        final Entity victim = event.getEntity();
-        if (!isSessionMonster(victim)) {
-            return false;
-        }
-        if (sessionMonsterDamager(event) != null) {
-            event.setCancelled(true);
-            return true;
-        }
-        // Task-21: the Blaze ground fire places a real Fire block so players
-        // burn at the authoritative 2.0 HP/s; session monsters standing in it
-        // must not take that fire damage (only players are damaged).
-        if ((event.getCause() == EntityDamageEvent.DamageCause.FIRE
-                || event.getCause() == EntityDamageEvent.DamageCause.FIRE_TICK)
-                && isInsideBlazeGroundFire(victim)) {
-            if (victim instanceof LivingEntity livingInFire && livingInFire.getFireTicks() > 0) {
-                livingInFire.setFireTicks(0);
-            }
-            support.burnUntil.remove(victim.getUniqueId());
-            event.setCancelled(true);
-            return true;
-        }
-        // Task-36 permanent fire immunity: Pig Zombie and ordinary Magma Blob
-        // (incl. fixed Magma Cubes / chain children of kind MAGMA_BLOB) take
-        // no fire-type damage even if a stale burnUntil window exists; clear
-        // any ignited state immediately instead of letting it tick.
-        if (victim instanceof LivingEntity livingVictim) {
-            final TrackedZombie trackedVictim = support.zombies.get(livingVictim.getUniqueId());
-            if (trackedVictim != null && ZombieRoundStats.isFireImmune(trackedVictim.kind())
-                    && isFireDamageCause(event.getCause())) {
-                if (livingVictim.getFireTicks() > 0) {
-                    livingVictim.setFireTicks(0);
-                }
-                support.burnUntil.remove(livingVictim.getUniqueId());
-                event.setCancelled(true);
-                return true;
-            }
-        }
-        if ((event.getCause() == EntityDamageEvent.DamageCause.FIRE_TICK
-                || event.getCause() == EntityDamageEvent.DamageCause.FIRE)
-                && !support.burnUntil.containsKey(victim.getUniqueId())) {
-            event.setCancelled(true);
-            return true;
-        }
-        return false;
-    }
-
-    /** True when {@code entity} is a currently tracked Charged Creeper. */
-    private boolean isTrackedChargedCreeper(final Entity entity) {
-        if (entity == null) {
-            return false;
-        }
-        final TrackedZombie tracked = support.zombies.get(entity.getUniqueId());
-        return tracked != null && tracked.kind() == ZombieKind.CHARGED_CREEPER;
-    }
-
-    /** True when {@code entity} is a tracked zombie kind with task-36 fire immunity. */
-    private boolean isFireImmuneTarget(final Entity entity) {
-        if (entity == null) {
-            return false;
-        }
-        final TrackedZombie tracked = support.zombies.get(entity.getUniqueId());
-        return tracked != null && ZombieRoundStats.isFireImmune(tracked.kind());
-    }
-
-    /**
-     * True when the event originates from a participant player: direct player
-     * melee/projectile damager or a player as the damage source's causing /
-     * direct entity. Environmental and other-monster damage returns false.
-     */
-    private static boolean isPlayerCausedDamage(final EntityDamageEvent event) {
-        if (event == null) {
-            return false;
-        }
-        if (event instanceof EntityDamageByEntityEvent byEntity
-                && byEntity.getDamager() instanceof Player) {
-            return true;
-        }
-        final org.bukkit.damage.DamageSource source = event.getDamageSource();
-        if (source == null) {
-            return false;
-        }
-        return source.getCausingEntity() instanceof Player
-                || source.getDirectEntity() instanceof Player;
-    }
-
-    /**
-     * Fire-family damage causes refused by fire-immune zombies: direct burning,
-     * fire ticks, lava, magma blocks (hot floor), campfires and melting.
-     */
-    private static boolean isFireDamageCause(final EntityDamageEvent.DamageCause cause) {
-        if (cause == null) {
-            return false;
-        }
-        switch (cause) {
-            case FIRE:
-            case FIRE_TICK:
-            case LAVA:
-            case HOT_FLOOR:
-            case CAMPFIRE:
-            case MELTING:
-                return true;
-            default:
-                return false;
-        }
-    }
-
-    /**
-     * Session armor rules at EntityDamageEvent MONITOR (2026-12-20; task-40
-     * flat Minecraft-1.8 armor for session players and tracked session zombies,
-     * plus the 10:42 critical rule: 1.5x damage that ignores armor).
-     *
-     * <h2>1. Flat 1.8 armor rule (user 2026-12-20 10:16; task-40)</h2>
-     * <p>The original ran the Minecraft-1.8 armor mechanism: 1 armor point = 4%
-     * reduction, cap 80%, independent of damage and toughness:
-     * {@code factor = min(20, max(0, armorPoints)) / 25}
-     * ({@link DamageReductionRules}). Paper 26.2's server-side modern formula
-     * (toughness + damage attenuation) is deliberately replaced here for both
-     * sides:</p>
-     * <ul>
-     *   <li><b>Session players</b> — the server's negative modern
-     *       {@code ARMOR} modifier is overwritten with {@code -base * factor}
-     *       from the player's ARMOR attribute (equipment included): leather 7
-     *       → 28%, gold 11 → 44%, chain 12 → 48%, iron 15 → 60%, diamond 20 →
-     *       80%; AA ladder boots 16 → 64%, helmet 17 → 68%, leggings 18 → 72%,
-     *       chestplate 20 → 80%.</li>
-     *   <li><b>Tracked session zombies (non Mega Magma)</b> — the modern ARMOR
-     *       value is not used either; the ARMOR attribute (innate 2 defense +
-     *       equipment; World Ender base 20 + diamond gear) gives the flat
-     *       factor and {@code ARMOR} becomes {@code -(base - bypass) * factor}.
-     *       Ordinary pistol 6: leather 8 → 32% → 4.08, chain 14 → 56% → 2.64,
-     *       iron 17 → 68% → 1.92; World Ender 20+ → 80% cap.</li>
-     *   <li><b>Giants (gold / iron / diamond / rainbow; task-29, 2026-12-20)</b>
-     *       — the authoritative defence points come from
-     *       {@link ZombieRoundStats#defensePoints(ZombieKind)} instead of the
-     *       ARMOR attribute: gold 9 → 36%, iron 15 → 60%, diamond 20 → 80%,
-     *       rainbow leather 7 → 28% (the vanilla innate + equipment sums
-     *       11/15/19/8 are not the original defence points). The ARMOR
-     *       modifier is still {@code -(base - bypass) * factor}, so the
-     *       critical 1.5x share keeps ignoring armor. No other tracked zombie
-     *       is affected.</li>
-     *   <li><b>Mega Magma family</b> (kind {@code MEGA_MAGMA} or a flagged
-     *       {@code MAGMA_BLOB} in {@code megaChainCubes}, {@code AbstractCubeMob})
-     *       — the custom G-07 layer uses {@code CubeSplitRules.megaMagmaArmor(size)}
-     *       (king 90; child (Size+1)×3): 90 → capped 80% (6 → 1.2), 48/36/24 →
-     *       80%, 12 → 48%, 6 → 24%, 3 → 12%. The ARMOR attribute stays 0 on
-     *       these cubes so no double reduction happens.</li>
-     * </ul>
-     *
-     * <h2>2. Critical hits = 1.5x damage that ignores armor (10:42 correction)</h2>
-     * <p>A critical hit deals {@code base × 1.5} damage and that full 1.5x
-     * amount ignores armor. {@link #pendingArmorBypass} carries the critical
-     * share recorded by {@code RuntimeSupport.damageZombieFromSession}; here
-     * {@code bypass = min(base, max(0, pendingArmorBypass.get(uuid)))}. Only
-     * {@code base - bypass} is reduced by the flat factor (or by the Mega
-     * Magma layer via {@link DamageReductionRules#applyArmorWithBypass}): a
-     * fully critical hit keeps its whole 1.5x damage — pistol 6 → 9.0 on
-     * leather, chain, iron, Mega Magma king and World Ender alike — and a
-     * mixed hit keeps armor only on its non-critical share (e.g. Shotgun 3
-     * critical + 3 normal pellets, 33.75 base / 20.25 bypass, on armor 8:
-     * 20.25 + 13.5 × 0.68 = 29.43). Ordinary hits ({@code bypass == 0}) simply
-     * use the flat armor.</p>
-     *
-     * <p>Called from {@code GameListener.onEntityDamageMonitor} at
-     * {@link org.bukkit.event.EventPriority#MONITOR} with
-     * {@code ignoreCancelled = true}, so every HIGHEST handler has already
-     * produced the base damage of this event (the melee override, the
-     * {@code damageZombieFromSession} base damage of every gun/skill/chain/
-     * flame hit, and the Insta Kill boost — which never applies to Mega Magma,
-     * Insta-Kill-immune G-06). Session players who are not participants,
-     * non-tracked entities and damage types where the ARMOR modifier is not
-     * applicable (fire ticks, magic, fall, ...) are left untouched; the Mega
-     * Magma branch keeps its old all-causes behaviour. Other modifiers
-     * (RESISTANCE etc.) are zero for session zombies and left alone.</p>
-     */
-    public void applySessionArmorRules(final EntityDamageEvent event) {
-        if (event == null || event.isCancelled() || support.session == null || support.cleaningUp()) {
-            return;
-        }
-        final double base = event.getDamage();
-        if (base <= 0.0 || Double.isNaN(base)) {
-            return;
-        }
-        // ---- 1) Session players: overwrite the modern ARMOR modifier with the
-        // flat 1.8 rule (min(20, armor) / 25). handleEntityDamage at HIGHEST has
-        // already cancelled damage to non-RUNNING / downed players, so MONITOR
-        // (ignoreCancelled) only sees damage that will actually apply.
-        if (event.getEntity() instanceof Player player) {
-            if (support.session.getPlayer(player.getUniqueId()) == null) {
-                return;
-            }
-            if (!event.isApplicable(EntityDamageEvent.DamageModifier.ARMOR)) {
-                // Armor-bypassing damage type (fire tick, magic, fall, ...):
-                // keep the server's classification, no flat armor layer.
-                return;
-            }
-            final AttributeInstance armorAttr = player.getAttribute(Attribute.ARMOR);
-            final double armorPoints = armorAttr == null ? 0.0 : Math.max(0.0, armorAttr.getValue());
-            final AttributeInstance toughnessAttr = player.getAttribute(Attribute.ARMOR_TOUGHNESS);
-            final double toughness = toughnessAttr == null ? 0.0 : Math.max(0.0, toughnessAttr.getValue());
-            // Official blocking reduces damage before armor. The previous
-            // local behavior (Enhanced) intentionally kept applying the armor
-            // modifier to the full pre-block base, which stacks with 0.5
-            // blocking to effective full immunity at high armor.
-            final double blockingModifier = event.isApplicable(
-                    EntityDamageEvent.DamageModifier.BLOCKING)
-                    ? event.getDamage(EntityDamageEvent.DamageModifier.BLOCKING) : 0.0;
-            final double armorBase = CombatRules.playerArmorDamageBase(base, blockingModifier,
-                    support.session.getGameplayOptions().enhancedSwordBlock());
-            // Flat rule: damage and toughness do not change the factor.
-            final double factor = DamageReductionRules.armorReductionFactor(armorPoints, armorBase, toughness);
-            event.setDamage(EntityDamageEvent.DamageModifier.ARMOR, -armorBase * factor);
-            return;
-        }
-        // ---- 2) Tracked session zombies.
-        if (!(event.getEntity() instanceof LivingEntity living)) {
-            return;
-        }
-        final UUID victimId = living.getUniqueId();
-        final TrackedZombie tracked = support.zombies.get(victimId);
-        if (tracked == null) {
-            return;
-        }
-        // Critical share of this hit (the ×1.5 crit damage), never more than the
-        // base damage the event is about to apply.
-        final double bypass = Math.min(base, Math.max(0.0, support.pendingArmorBypass.getOrDefault(victimId, 0.0)));
-        final ZombieKind kind = tracked.kind();
-        final boolean magmaChain = kind == ZombieKind.MEGA_MAGMA
-                || (kind == ZombieKind.MAGMA_BLOB && megaChainCubes().contains(victimId));
-        if (magmaChain) {
-            if (!CubeMobCompat.isCube(living)) {
-                return;
-            }
-            // CubeSplitRules tables use NBT Size; cube getSize() returns
-            // internal size (NBT Size + 1, minimum 1) on 26.2+ and on 26.1.x
-            // too (Slime#getSize); CubeMobCompat hides the API difference.
-            final double armor = CubeSplitRules.megaMagmaArmor(
-                    CubeSplitRules.nbtSize(CubeMobCompat.getApiSize(living)));
-            if (armor <= 0.0) {
-                return;
-            }
-            final AttributeInstance toughnessAttr = living.getAttribute(Attribute.ARMOR_TOUGHNESS);
-            final double toughness = toughnessAttr == null ? 0.0 : Math.max(0.0, toughnessAttr.getValue());
-            // G-07 custom 90-armor layer under the flat 1.8 formula: the
-            // critical 1.5x share lands in full, the rest takes flat armor
-            // (90 -> capped 80%: 6 dmg normal -> 1.2, crit 9 -> 9.0).
-            final double reduced = DamageReductionRules.applyArmorWithBypass(armor, base, toughness, bypass);
-            event.setDamage(Math.max(0.0, reduced));
-            return;
-        }
-        // Ordinary tracked zombie (incl. World Ender, base ARMOR=20 + diamond
-        // gear): do NOT scale the server's modern ARMOR modifier. Compute the
-        // flat 1.8 factor from the ARMOR attribute (innate 2 + equipment) and
-        // overwrite ARMOR with -(base - bypass) * factor. bypass == 0 covers
-        // all ordinary hits (flat armor); bypass > 0 leaves the critical 1.5x
-        // share at full damage and applies flat armor only to base - bypass.
-        if (!event.isApplicable(EntityDamageEvent.DamageModifier.ARMOR)) {
-            return;
-        }
-        // 2026-12-20 task-29: Giant forms use the authoritative defence table
-        // (gold 9 / iron 15 / diamond 20 / rainbow leather 7 → 36% / 60% /
-        // 80% / 28% under min(20, defence) / 25) instead of the ARMOR
-        // attribute: the vanilla innate + equipment sums (gold 11 / iron 15 /
-        // diamond 19 / leather 8 with innate 2) are NOT the original defence
-        // points. Only the four Giant kinds are affected; every other tracked
-        // zombie (World Ender included), the Mega Magma branch above and
-        // players are unchanged.
-        final double giantDefense = ZombieRoundStats.defensePoints(kind);
-        final double armorPoints;
-        if (giantDefense >= 0.0) {
-            armorPoints = giantDefense;
-        } else {
-            final AttributeInstance armorAttr = living.getAttribute(Attribute.ARMOR);
-            armorPoints = armorAttr == null ? 0.0 : Math.max(0.0, armorAttr.getValue());
-        }
-        final double factor = DamageReductionRules.armorReductionFactor(armorPoints, base, 0.0);
-        event.setDamage(EntityDamageEvent.DamageModifier.ARMOR,
-                -Math.max(0.0, base - bypass) * factor);
-    }
-
-    /** Fallback if something bypasses EntityDamageEvent and fires PlayerDeathEvent. */
-    public void handlePlayerDeath(final PlayerDeathEvent event) {
-        final Player player = event.getEntity();
-        if (support.session == null || support.cleaningUp() || support.session.getPlayer(player.getUniqueId()) == null) {
-            return;
-        }
-        event.setCancelled(true);
-        event.setKeepInventory(true);
-        event.setKeepLevel(true);
-        event.setDroppedExp(0);
-        event.getDrops().clear();
-        if (support.session.getPhase() == GamePhase.RUNNING && !support.session.getPlayer(player.getUniqueId()).isDowned()) {
-            player.setHealth(1.0);
-            downPlayer(player, deathKillerName(player));
-        } else {
-            final AttributeInstance maxHealth = player.getAttribute(Attribute.MAX_HEALTH);
-            player.setHealth(Math.min(1.0, maxHealth == null ? 20.0 : maxHealth.getValue()));
-        }
-    }
-
-    /**
-     * Killer display name for the PlayerDeathEvent fallback: the vanilla
-     * player killer when present, otherwise the causing/direct entity of the
-     * last damage (tracked zombies map to their kind display name), otherwise
-     * "Unknown".
-     */
-    private String deathKillerName(final Player player) {
-        final Entity killer = player.getKiller();
-        if (killer != null) {
-            return killerDisplayName(killer);
-        }
-        final EntityDamageEvent last = player.getLastDamageCause();
-        if (last != null) {
-            final Entity causing = last.getDamageSource().getCausingEntity();
-            if (causing != null) {
-                return killerDisplayName(causing);
-            }
-            final Entity direct = last.getDamageSource().getDirectEntity();
-            if (direct != null) {
-                return killerDisplayName(direct);
-            }
-        }
-        return "Unknown";
-    }
-
-    public void handlePlayerRespawn(final PlayerRespawnEvent event) {
-        if (support.session == null || support.activeSpawn == null || support.session.getPlayer(event.getPlayer().getUniqueId()) == null) {
-            return;
-        }
-        event.setRespawnLocation(support.activeSpawn.clone());
-        final UUID id = event.getPlayer().getUniqueId();
-        Bukkit.getScheduler().runTask(support.plugin, () -> {
-            if (support.session == null || !support.snapshots.containsKey(id)) {
-                return;
-            }
-            final Player online = Bukkit.getPlayer(id);
-            final GamePlayer gp = support.session.getPlayer(id);
-            if (online == null || gp == null) {
-                return;
-            }
-            if (support.session.getPhase() == GamePhase.RUNNING) {
-                if (!gp.isDowned()) {
-                    online.setHealth(1.0);
-                    downPlayer(online);
-                } else {
-                    online.setGameMode(GameMode.SPECTATOR);
-                }
-            }
-        });
-    }
-
-    // ------------------------------------------------------------------ quit
-
-    public void handlePlayerQuit(final Player player) {
-        if (support.session == null || support.cleaningUp()) {
-            return;
-        }
-        final UUID id = player.getUniqueId();
-        lifecycleService.cancelLobbyReturnTask(id);
-        final GamePlayer gp = support.session.getPlayer(id);
-        if (gp == null) {
-            return;
-        }
-        // RUNNING quitters keep their in-game loadout + perks so /rejoin (or
-        // /forcejoin) can restore them. Must happen before the lobby snapshot
-        // overwrites the inventory.
-        if (support.session.getPhase() == GamePhase.RUNNING) {
-            lifecycleService.saveRejoinState(player, gp);
-        }
-        support.m4Runtime.onPlayerQuit(id);
-        final PlayerSnapshot snapshot = support.snapshots.remove(id);
-        if (snapshot != null) {
-            try {
-                snapshot.restore(player, null);
-            } catch (final RuntimeException ex) {
-                support.plugin.getLogger().warning("Could not restore quitting player " + player.getName() + ": " + ex);
-            }
-        }
-        support.huds.remove(id);
-        clearPowerUpBars(id);
-        if (support.session.getPhase() == GamePhase.COUNTDOWN) {
-            broadcast(lang -> Component.text(TextLang.fmt(lang,
-                    "{0} disconnected during countdown; session cancelled.",
-                    "{0} 在倒计时期间断开连接，对局已取消。", gp.getName()),
-                    NamedTextColor.YELLOW));
-            lifecycleService.cleanupSession("player quit during countdown");
-            return;
-        }
-        if (support.session.getPhase() == GamePhase.RUNNING) {
-            if (!gp.isDowned()) {
-                final GameSession.DownResult result = support.session.markPlayerDowned(id);
-                if (result.justDowned()) {
-                    broadcast(lang -> Component.text(TextLang.fmt(lang,
-                            "{0} disconnected and is out of the game.",
-                            "{0} 已断开连接并退出游戏。", gp.getName()),
-                            NamedTextColor.YELLOW));
-                }
-                if (result.allDown()) {
-                    handleGameOverAfterState(false);
-                }
-            }
-            // 2026-12-22 user rule: quitting is its own sidebar state ("已退出")
-            // and the next-round auto-revive must skip this participant even if
-            // the session continues.
-            gp.markQuit();
-            return;
-        }
-        if (support.session.getPhase() == GamePhase.GAME_OVER && support.snapshots.isEmpty()) {
-            lifecycleService.cleanupSession("last player quit");
-        }
-    }
-
-    public void preparePlayer(final Player player, final Location spawn) {
-        player.getInventory().clear();
-        for (final PotionEffect effect : new ArrayList<>(player.getActivePotionEffects())) {
-            player.removePotionEffect(effect.getType());
-        }
-        // Never let lobby comfort buffs (invulnerability/flight/Speed) leak
-        // into a game session: the lobby manager also strips them on world
-        // change, but this makes preparePlayer safe on its own.
-        player.setInvulnerable(false);
-        player.setGameMode(GameMode.ADVENTURE);
-        player.setAllowFlight(false);
-        player.setFlying(false);
-        player.teleport(spawn.clone());
-        final AttributeInstance maxHealth = player.getAttribute(Attribute.MAX_HEALTH);
-        if (maxHealth != null) {
-            maxHealth.setBaseValue(20.0);
-        }
-        player.setHealth(20.0);
-        // task-43: same hunger lock as the per-HUD-tick enforcement (the
-        // constants live in HungerLock); preparePlayer runs for start, new
-        // forcejoin and rejoin.
-        lockHunger(player);
-        player.setExp(0.0f);
-        player.setLevel(0);
-        player.setFireTicks(0);
-        player.setFallDistance(0.0f);
-        applyInGameLoadout(player);
-    }
-
-    /**
-     * In-game AA hotbar: Knife in slot 1, Pistol in slot 2, two gun-slot
-     * placeholders, the skill placeholder in the centre slot and three perk
-     * display placeholders. The HUD later replaces placeholders/icons as items
-     * are bought.
-     */
-    public void applyInGameLoadout(final Player player) {
-        final String language = LocalizedText.lang(player);
-        // R2-04: the active map's HotbarPolicy owns the gun-slot count. AA = 3
-        // (unchanged); Standard30 = 2 until the Extra Weapon perk exists, so
-        // slot index 3 stays empty and the skill stays fixed at index 4.
-        final MapRules rules = currentMapRules();
-        final int gunSlotCount = HotbarLayout.gunSlotCount(rules, false);
-        player.getInventory().clear();
-        player.getInventory().setItem(HotbarLayout.MELEE_SLOT,
-                support.weaponItems.create(WeaponType.KNIFE, language));
-        player.getInventory().setItem(HotbarLayout.FIRST_GUN_SLOT,
-                support.weaponItems.create(WeaponType.PISTOL, language));
-        for (int gunSlot = 2; gunSlot <= gunSlotCount; gunSlot++) {
-            player.getInventory().setItem(HotbarLayout.FIRST_GUN_SLOT + gunSlot - 1,
-                    HotbarPlaceholders.gunSlot(gunSlot, language));
-        }
-        player.getInventory().setItem(HotbarLayout.SKILL_SLOT,
-                HotbarPlaceholders.skillSlot(language));
-        for (int i = 0; i < HotbarLayout.PERK_DISPLAY_SLOT_COUNT; i++) {
-            player.getInventory().setItem(HotbarLayout.FIRST_PERK_SLOT + i,
-                    HotbarPlaceholders.perkSlot(i + 1, language));
-        }
-        player.getInventory().setHeldItemSlot(HotbarLayout.FIRST_GUN_SLOT);
-    }
-
-    /**
-     * Preparation-phase hotbar: blank Guide in slot 1, usable Pistol in the
-     * normal gun slot with 10 in the magazine and 999 reserve, and no in-game
-     * placeholders. Settings is added at the centre slot by GameSettingsMenu.
-     */
-    public void applyPreGameLoadout(final Player player, final GamePlayer gp) {
-        if (player == null || gp == null) {
-            return;
-        }
-        final String language = LocalizedText.lang(player);
-        player.getInventory().clear();
-        gp.prepareForCountdown();
-        if (!lifecycleService.isGuideHidden(player.getUniqueId())) {
-            player.getInventory().setItem(HotbarLayout.MELEE_SLOT, HotbarPlaceholders.guide(language));
-        }
-        player.getInventory().setItem(HotbarLayout.FIRST_GUN_SLOT,
-                support.weaponItems.create(WeaponType.PISTOL, language));
-        player.getInventory().setItem(HotbarLayout.LAST_PERK_SLOT,
-                HotbarPlaceholders.lobbyBed(language));
-        player.getInventory().setHeldItemSlot(HotbarLayout.FIRST_GUN_SLOT);
-    }
-
-    /** Number of live tracked zombies within {@code radius} of {@code center}. */
-    public int countZombiesNear(final Location center, final double radius) {
-        if (center == null || center.getWorld() == null || radius < 0.0) {
-            return 0;
-        }
-        final double radiusSquared = radius * radius;
-        int count = 0;
-        for (final TrackedZombie tracked : support.zombies.values()) {
-            final LivingEntity entity = tracked.entity();
-            if (entity.isValid() && !entity.isDead() && entity.getHealth() > 0.0
-                    && entity.getWorld() == center.getWorld()
-                    && entity.getLocation().distanceSquared(center) <= radiusSquared) {
-                count++;
-            }
-        }
-        return count;
-    }
-
-    /**
-     * Kills every live tracked zombie within {@code radius} of {@code center}
-     * through the normal damage/death path, crediting {@code killer}. Used by
-     * the Team Machine's Dragon's Wrath (15-block radius around the machine).
-     */
-    public int killZombiesNear(final Location center, final double radius, final Player killer) {
-        if (center == null || center.getWorld() == null || killer == null || radius < 0.0) {
-            return 0;
-        }
-        final double radiusSquared = radius * radius;
-        final List<LivingEntity> targets = new ArrayList<>();
-        for (final TrackedZombie tracked : support.zombies.values()) {
-            final LivingEntity entity = tracked.entity();
-            if (entity.isValid() && !entity.isDead() && entity.getHealth() > 0.0
-                    && entity.getWorld() == center.getWorld()
-                    && entity.getLocation().distanceSquared(center) <= radiusSquared) {
-                targets.add(entity);
-            }
-        }
-        int killed = 0;
-        for (final LivingEntity target : targets) {
-            if (target.isValid() && !target.isDead()) {
-                damageZombieFromSession(target, killer,
-                        Math.max(1_000.0, target.getHealth() + 100.0));
-                killed++;
-            }
-        }
-        return killed;
-    }
-
-    /**
-     * Restores every runtime-broken window board to its pre-session BlockData
-     * after the Carpenter power-up clears the pure session damage map.
-     */
-    public void restoreAllBrokenWindows() {
-        if (support.activeWorld == null) {
-            return;
-        }
-        for (final WindowRuntime runtime : support.windowRuntimes.values()) {
-            for (int i = 0; i < runtime.positions.size(); i++) {
-                if (!runtime.broken[i]) {
-                    continue;
-                }
-                runtime.broken[i] = false;
-                final BlockPos pos = runtime.positions.get(i);
-                final Block block = support.activeWorld.getBlockAt(pos.x(), pos.y(), pos.z());
-                setSessionBlock(block, runtime.originalData.get(i).clone());
-            }
-        }
+        return diagnosticsService.runRuntimeSelfTest(sender);
     }
 
     // ------------------------------------ R4-03e: merged zombie service glue
@@ -1744,7 +841,7 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
     // GameManager glue below keeps the live host accessors.
 
     /** Install the focused zombie services once from the GameManager constructor. */
-    protected void installZombieServices(final UfoOperations ufo, final BossOperations boss) {
+    protected void installZombieServices(final ZombieOperations.UfoOperations ufo, final ZombieOperations.BossOperations boss) {
         if (ufo == null || boss == null) {
             throw new NullPointerException("zombie services");
         }
@@ -1839,40 +936,8 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
         bossOperations.onWorldEnderSlain();
     }
 
-    /** Operations that GameManager calls on the focused UFO service (no runtime import needed here). */
-    public interface UfoOperations {
-        void spawnUfoDropZombie(ZombieKind kind);
-
-        void clearUfoRoundState();
-
-        void setupUfoVisualsForRound();
-
-        void startUfoOpeningAnimation(int roundNumber);
-
-        void tickUfoDropStates();
-
-        boolean isUfoDropEntity(Entity entity);
-
-        void clearUfoDropState(Entity entity);
-
-        void tickUfoVisuals();
-    }
-
-    /** Operations that GameManager calls on the focused World Ender boss service. */
-    public interface BossOperations {
-        void resetWorldEnderState();
-
-        Location worldEnderSpawnLocation();
-
-        void onWorldEnderSpawned(LivingEntity boss);
-
-        void tickWorldEnderWarning(long now);
-
-        void onWorldEnderSlain();
-    }
-
     /** Install the R4-03b ranged/special-mob service once from the GameManager constructor. */
-    protected void installRangedService(final RangedOperations ranged) {
+    protected void installRangedService(final ZombieOperations.RangedOperations ranged) {
         if (ranged == null) {
             throw new NullPointerException("ranged operations");
         }
@@ -1990,51 +1055,8 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
         rangedOperations.tickSpecialMobs(now);
     }
 
-    /** Operations that GameManager calls on the focused ranged/special-mob service. */
-    public interface RangedOperations {
-        boolean isManagedMobProjectile(Projectile projectile);
-
-        String blazeGroundFireKillerNear(final Player player);
-
-        void cancelMobRangedAttacks();
-
-        void clearMobRangedState(final UUID id, final ZombieKind kind);
-
-        void clearRainbowVolleyState(final UUID id);
-
-        int damagePlayersAround(final Location center, final java.util.function.DoubleUnaryOperator damageAt, final Entity damager);
-
-        int damagePlayersAround(final Location center, final java.util.function.DoubleUnaryOperator damageAt, final Entity damager, final boolean resetHurtCooldown);
-
-        void detonateBlazeFireball(final Fireball fireball);
-
-        void handleMobProjectileAttack(final EntityDamageByEntityEvent event, final Projectile projectile);
-
-        void handleMobProjectileHit(final Projectile projectile);
-
-        boolean isCustomBowMob(final Entity entity);
-
-        boolean isInBlazeGroundFire(final Player player);
-
-        boolean isInsideBlazeGroundFire(final Entity entity);
-
-        boolean isOutsideWindow(final Location where);
-
-        void maintainRangedVolley(final TrackedZombie tracked, final LivingEntity entity, final long now);
-
-        Player nearestVolleyTarget(final LivingEntity shooter, final double maxDistance);
-
-        boolean shouldCancelVanillaBlazeProjectile(final Projectile projectile);
-
-        void tickSpecialMobs(final long now);
-
-        void scheduleFirstVolley(final UUID id, final ZombieKind kind);
-
-        void clearSpecialMobNextAt();
-    }
-
     /** Install the R4-03b cube/slime service once from the GameManager constructor. */
-    protected void installCubeService(final CubeOperations cube) {
+    protected void installCubeService(final ZombieOperations.CubeOperations cube) {
         if (cube == null) {
             throw new NullPointerException("cube operations");
         }
@@ -2074,41 +1096,8 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
         cubeOperations.tickSlimeWalking();
     }
 
-    /** Operations that GameManager calls on the focused cube/slime service. */
-    public interface CubeOperations {
-        void growCube(final TrackedZombie tracked, final LivingEntity entity, final long now);
-
-        void handleSlimeSplit(final SlimeSplitEvent event);
-
-        Location pickCubeSpawnLocation(final ZombieKind kind, final Location preferred, final List<SpawnPointDefinition> points, final int index);
-
-        Location pickMegaCubeSpawnLocation(final ZombieKind kind, final Location streetPreferred, final List<SpawnPointDefinition> points, final int index);
-
-        void spawnMoltenSplit(final ZombieKind kind, final LivingEntity dead);
-
-        void spawnWormVariant(final ZombieKind kind, final LivingEntity dead);
-
-        void splitCubeOnDeath(final ZombieKind kind, final LivingEntity dead);
-
-        void tickSlimeWalking();
-
-        Map<UUID, Long> cubeNextGrowAt();
-
-        Map<UUID, Integer> cubeGrowAttempts();
-
-        Set<UUID> megaChainCubes();
-
-        Set<UUID> fixedMagmaCubes();
-
-        Map<UUID, Long> slimeNextAttackAt();
-
-        Map<UUID, UUID> chainLineageRoot();
-
-        Map<UUID, Integer> chainLineageSpawned();
-    }
-
     /** Install the R4-03c spawn service once from the GameManager constructor. */
-    protected void installSpawnService(final SpawnOperations spawn) {
+    protected void installSpawnService(final ZombieOperations.SpawnOperations spawn) {
         if (spawn == null) {
             throw new NullPointerException("spawn operations");
         }
@@ -2116,7 +1105,7 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
     }
 
     /** Install the R4-03c lifecycle service once from the GameManager constructor. */
-    protected void installLifecycleService(final LifecycleOperations lifecycle) {
+    protected void installLifecycleService(final ZombieOperations.LifecycleOperations lifecycle) {
         if (lifecycle == null) {
             throw new NullPointerException("lifecycle operations");
         }
@@ -2125,7 +1114,7 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
 
     // ---- live host wrappers for R4-03c services
     public void putSpawnWaveContext(final UUID id, final int waveIndex, final int atSeconds) {
-        spawnWaveContext.put(id, new WaveContext(waveIndex, atSeconds));
+        spawnWaveContext.put(id, new ZombieOperations.WaveContext(waveIndex, atSeconds));
     }
 
     public void clearSpawnWaveContext() {
@@ -2435,91 +1424,15 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
         lifecycleOperations.tickGhastVolleys();
     }
 
-    /** Operations that GameManager calls on the focused spawn service. */
-    public interface SpawnOperations {
-        void cancelGiantWarnings();
-
-        Location pickStreetSpawnLocation();
-
-        void scheduleGiantWarnings(final RoundDefinition round);
-
-        void spawnRound(final int roundNumber);
-
-        void spawnWave(final int roundNumber, final int waveIndex, final int generation, final long roundStartMillis);
-
-        LivingEntity spawnWaveZombieAt(final ZombieKind kind, final Location location);
-
-        void spawnZombie(final ZombieKind kind, final int index);
-
-        LivingEntity spawnZombieAt(final ZombieKind kind, final Location location, final int slimeSizeOverride, final double healthOverride, final double attackOverride);
-
-        LivingEntity spawnZombieAt(final ZombieKind kind, final Location location, final int slimeSizeOverride, final double healthOverride, final double attackOverride, final boolean growingBlob);
-
-        int nextRoundSpawnIndex();
-
-        int spawningWaveIndex();
-
-        int spawningWaveAtSeconds();
-    }
-
-    /** Operations that GameManager calls on the focused lifecycle service. */
-    public interface LifecycleOperations {
-        void clearZombies();
-
-        void damageZombieFromSession(final LivingEntity target, final Player attacker, final double amount);
-
-        void damageZombieFromSession(final LivingEntity target, final Player attacker, final double amount, final double armorBypassAmount);
-
-        boolean detonateChargedCreeperOnPlayerHit(final LivingEntity target);
-
-        boolean detonateChargedCreeperOnPlayerHit(final Player attacker, final LivingEntity target);
-
-        void downPlayer(final Player player);
-
-        void downPlayer(final Player player, final String killerName);
-
-        void fireLordAuraPulse(final LivingEntity fireLord);
-
-        boolean guardianLaserPulse(final LivingEntity guardian);
-
-        void handleEntityDeath(final EntityDeathEvent event);
-
-        void handleEntityExplode(final EntityExplodeEvent event);
-
-        void handleExplosionPrime(final ExplosionPrimeEvent event);
-
-        void handleGameOverAfterState(final boolean victory);
-
-        void igniteChargedCreeper(final LivingEntity creeper);
-
-        boolean isBlazeFireball(final Projectile projectile);
-
-        boolean isGhastFireball(final Projectile projectile);
-
-        boolean jumpToRound(final int roundNumber);
-
-        String killerDisplayName(final Entity entity);
-
-        void lookGhastAtPlayer(final org.bukkit.entity.Ghast ghast);
-
-        void onRoundCleared();
-
-        void showRoundBanner(final int roundNumber);
-
-        void startNextRound();
-
-        void tickGhastVolleys();
-    }
-
     /** Install the R4-03d AI/maintenance service once from the GameManager constructor. */
-    protected void installAiService(final AiOperations ai) {
+    protected void installAiService(final ZombieOperations.AiOperations ai) {
         if (ai == null) {
             throw new NullPointerException("ai operations");
         }
         this.aiOperations = ai;
     }
 
-    public Map<UUID, WaveContext> spawnWaveContext() {
+    public Map<UUID, ZombieOperations.WaveContext> spawnWaveContext() {
         return spawnWaveContext;
     }
 
@@ -2662,27 +1575,8 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
         aiOperations.tickHeavyChasers();
     }
 
-    /** Operations that GameManager calls on the focused AI/maintenance service. */
-    public interface AiOperations {
-        void handleCreatureSpawn(final CreatureSpawnEvent event);
-
-        void handleEntityJump(final com.destroystokyo.paper.event.entity.EntityJumpEvent event);
-
-        void handleEntityMount(final EntityMountEvent event);
-
-        void handleEntityTarget(final EntityTargetEvent event);
-
-        void handleEntityTransform(final EntityTransformEvent event);
-
-        void maintainZombies(final long now);
-
-        void retargetToPlayer(final Mob mob, final Location loc);
-
-        void tickHeavyChasers();
-    }
-
     /** Install the R4-03d Chagluglu carrier service once from the GameManager constructor. */
-    protected void installCarrierService(final CarrierOperations carrier) {
+    protected void installCarrierService(final ZombieOperations.CarrierOperations carrier) {
         if (carrier == null) {
             throw new NullPointerException("carrier operations");
         }
@@ -2718,27 +1612,8 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
         carrierOperations.removeChaglugluCarrier(squidId);
     }
 
-    /** Operations that GameManager calls on the focused Chagluglu carrier service. */
-    public interface CarrierOperations {
-        boolean attachChaglugluCarrier(final org.bukkit.entity.Squid squid, final ZombieKind kind, final Location location);
-
-        Entity chaglugluCarrierEntity(final UUID squidId);
-
-        NamespacedKey chaglugluCarrierKey();
-
-        void handleChaglugluCarrierDeath(final Entity dead);
-
-        boolean hasValidChaglugluCarrier(final UUID squidId);
-
-        boolean isChaglugluCarrier(final Entity entity);
-
-        void removeAllChaglugluCarriers();
-
-        void removeChaglugluCarrier(final UUID squidId);
-    }
-
     /** Install the R4-03d cleanup service once from the GameManager constructor. */
-    protected void installCleanupService(final CleanupOperations cleanup) {
+    protected void installCleanupService(final ZombieOperations.CleanupOperations cleanup) {
         if (cleanup == null) {
             throw new NullPointerException("cleanup operations");
         }
@@ -2748,28 +1623,14 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
     // ---- old cleanup names: abortSetup / cleanupSession are the existing
     // GameManager session-end overrides above (they forward to cleanupOperations).
 
-    /** Operations that GameManager calls on the focused cleanup service. */
-    public interface CleanupOperations {
-        void abortSetup();
-
-        void cleanupSession(final String reason);
-    }
-
     /** Install the R4-03d FX service once from the GameManager constructor. */
-    protected void installFxService(final FxOperations fx) {
+    protected void installFxService(final ZombieOperations.FxOperations fx) {
         if (fx == null) {
             throw new NullPointerException("fx operations");
         }
         this.fxOperations = fx;
     }
 
-
-    /** Operations that GameManager calls on the focused FX service. */
-    public interface FxOperations {
-        void tickRainbowArmor();
-
-        int rainbowArmorFrame();
-    }
 
     // ------------------------------------------------- R4-07 composition compatibility
     //
@@ -2940,11 +1801,11 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
         return support.isGunKnockbackImmune(entity);
     }
 
-    protected boolean isSessionMonster(final Entity entity) {
+    public boolean isSessionMonster(final Entity entity) {
         return support.isSessionMonster(entity);
     }
 
-    protected Entity sessionMonsterDamager(final EntityDamageEvent event) {
+    public Entity sessionMonsterDamager(final EntityDamageEvent event) {
         return support.sessionMonsterDamager(event);
     }
 

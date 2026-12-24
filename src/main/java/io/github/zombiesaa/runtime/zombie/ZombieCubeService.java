@@ -48,7 +48,7 @@ import io.github.zombiesaa.zombie.ZombieRoundStats;
  * constants; the live runtime is reached through the {@link ZombieManager}
  * host (no state copies).
  */
-public final class ZombieCubeService implements GameManager.CubeOperations {
+public final class ZombieCubeService implements ZombieOperations.CubeOperations {
 
     private final GameManager host;
     private final Map<UUID, Long> cubeNextGrowAt = new HashMap<>();

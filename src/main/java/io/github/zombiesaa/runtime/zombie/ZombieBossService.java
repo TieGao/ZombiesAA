@@ -31,7 +31,7 @@ import io.github.zombiesaa.zombie.ZombieManager;
  * {@code worldEnderWipeTask}; the live runtime is reached through the
  * {@link ZombieManager} host (no state is copied).
  */
-public final class ZombieBossService implements GameManager.BossOperations {
+public final class ZombieBossService implements ZombieOperations.BossOperations {
 
     private final GameManager host;
     private UUID worldEnderId;

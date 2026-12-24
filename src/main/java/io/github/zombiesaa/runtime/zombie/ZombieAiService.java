@@ -51,7 +51,7 @@ import io.github.zombiesaa.zombie.ZombieAppearance;
 import io.github.zombiesaa.zombie.ZombieCollisionTeams;
 import io.github.zombiesaa.zombie.ZombieRoundStats;
 import io.github.zombiesaa.game.RuntimeSupport.TrackedZombie;
-import io.github.zombiesaa.game.GameManager.WaveContext;
+import io.github.zombiesaa.runtime.zombie.ZombieOperations.WaveContext;
 
 /**
  * Zombie AI / maintenance service (R4-03d): per-tick maintenance, navigation,
@@ -59,7 +59,7 @@ import io.github.zombiesaa.game.GameManager.WaveContext;
  * that used to live inside ZombieManager. The live runtime is reached through
  * the {@link ZombieManager} host (no state copies).
  */
-public final class ZombieAiService implements GameManager.AiOperations {
+public final class ZombieAiService implements ZombieOperations.AiOperations {
 
     private final GameManager host;
     private final NamespacedKey pigZombieSpeedCompensationKey;

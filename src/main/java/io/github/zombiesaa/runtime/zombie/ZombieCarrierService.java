@@ -35,7 +35,7 @@ import io.github.zombiesaa.zombie.ZombieTags;
  * Owns the carrier map + PDC ownership key; the live runtime is reached
  * through the {@link ZombieManager} host (no state copies).
  */
-public final class ZombieCarrierService implements GameManager.CarrierOperations {
+public final class ZombieCarrierService implements ZombieOperations.CarrierOperations {
 
     private final GameManager host;
     private final Map<UUID, UUID> chaglugluCarriers = new HashMap<>();

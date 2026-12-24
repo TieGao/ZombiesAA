@@ -68,7 +68,7 @@ import static io.github.zombiesaa.zombie.ZombieManager.BLAZE_WINDOW_EXIT_SEARCH_
  * Owns the former ranged/special state fields and nested state types; the live
  * runtime is reached through the {@link ZombieManager} host (no state copies).
  */
-public final class ZombieRangedService implements GameManager.RangedOperations {
+public final class ZombieRangedService implements ZombieOperations.RangedOperations {
 
     private final GameManager host;
     private final Map<UUID, Long> specialMobNextAt = new HashMap<>();

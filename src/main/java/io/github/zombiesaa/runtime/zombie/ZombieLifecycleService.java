@@ -64,7 +64,7 @@ import io.github.zombiesaa.game.RuntimeSupport.TrackedZombie;
  * Zombie lifecycle service (R4-03c): round clear/next round, death/down, explosion/detonation, Ghast/FireLord/Guardian, abort/cleanup.
  * Live runtime is reached through the {@link ZombieManager} host (no state copies).
  */
-public final class ZombieLifecycleService implements GameManager.LifecycleOperations {
+public final class ZombieLifecycleService implements ZombieOperations.LifecycleOperations {
 
     private final GameManager host;
     private final Map<UUID, String> deathKillerNames = new HashMap<>();

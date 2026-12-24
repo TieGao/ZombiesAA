@@ -382,6 +382,7 @@ public final class MapRulesWiringSelfTest {
         final String isr = readSource("src/main/java/io/github/zombiesaa/game/InventorySlotRules.java");
         final String lpl = readSource("src/main/java/io/github/zombiesaa/game/LoadoutProtectionListener.java");
         final String gm = readSource("src/main/java/io/github/zombiesaa/game/GameManager.java");
+        final String combat = readSource("src/main/java/io/github/zombiesaa/runtime/combat/PlayerCombatService.java");
         final String hud = readSource("src/main/java/io/github/zombiesaa/hud/HudManager.java");
         final String hudService = readSource("src/main/java/io/github/zombiesaa/runtime/hud/HudService.java");
         final String quick = readSource("src/main/java/io/github/zombiesaa/command/QuickMenu.java");
@@ -489,14 +490,14 @@ public final class MapRulesWiringSelfTest {
                 "InventorySlotRules.decideClick: Standard30 cursor gun into index 1 allowed");
 
         // Dynamic call sites.
-        check(gm.contains("final int gunSlotCount = HotbarLayout.gunSlotCount(rules, false);") &&
-                        gm.contains("for (int gunSlot = 2; gunSlot <= gunSlotCount; gunSlot++) { "
+        check(combat.contains("final int gunSlotCount = HotbarLayout.gunSlotCount(rules, false);") &&
+                        combat.contains("for (int gunSlot = 2; gunSlot <= gunSlotCount; gunSlot++) { "
                                 + "player.getInventory().setItem(HotbarLayout.FIRST_GUN_SLOT + gunSlot - 1, "
                                 + "HotbarPlaceholders.gunSlot(gunSlot, language)); }"),
-                "GameManager.applyInGameLoadout: gun placeholders bounded by HotbarLayout.gunSlotCount(rules,false) (AA unchanged, Standard30 no slot 3)");
-        check(gm.contains("applyInGameLoadout:") || gm.indexOf("HotbarLayout.gunSlotCount(rules, false)") <
-                        gm.indexOf("HotbarPlaceholders.skillSlot(language)"),
-                "GameManager.applyInGameLoadout: gun-slot loop runs before the fixed skill slot (index 4 unchanged)");
+                "PlayerCombatService.applyInGameLoadout: gun placeholders bounded by HotbarLayout.gunSlotCount(rules,false) (AA unchanged, Standard30 no slot 3)");
+        check(combat.contains("applyInGameLoadout:") || combat.indexOf("HotbarLayout.gunSlotCount(rules, false)") <
+                        combat.indexOf("HotbarPlaceholders.skillSlot(language)"),
+                "PlayerCombatService.applyInGameLoadout: gun-slot loop runs before the fixed skill slot (index 4 unchanged)");
         check(hudService.contains("final int lastGunSlot = HotbarLayout.lastGunSlot(currentMapRules(), false); "
                         + "for (int slot = HotbarLayout.FIRST_GUN_SLOT; slot <= lastGunSlot; slot++) {"),
                 "HudService.renderHotbarPlaceholders: gun placeholder loop bounded by the active rules");

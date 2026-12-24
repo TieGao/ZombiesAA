@@ -43,7 +43,7 @@ import static io.github.zombiesaa.zombie.ZombieManager.UFO_DROP_TAG;
  * Owns the 10 UFO state fields + its 7 private layout constants in the shared
  * live {@link ZombieManager} host; no state is copied.
  */
-public final class ZombieUfoService implements GameManager.UfoOperations {
+public final class ZombieUfoService implements ZombieOperations.UfoOperations {
 
     private final GameManager host;
     private static final double UFO_DROP_Y = 101.0;

@@ -70,7 +70,7 @@ import io.github.zombiesaa.game.RuntimeSupport.TrackedZombie;
  * Zombie spawn service (R4-03c): round/wave scheduling, giant warnings, spawn placement and spawnZombieAt; owns the spawn counters and giant warning task list.
  * Live runtime is reached through the {@link ZombieManager} host (no state copies).
  */
-public final class ZombieSpawnService implements GameManager.SpawnOperations {
+public final class ZombieSpawnService implements ZombieOperations.SpawnOperations {
 
     private final GameManager host;
     private int roundSpawnIndex;
