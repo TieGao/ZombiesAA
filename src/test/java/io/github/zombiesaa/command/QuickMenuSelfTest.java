@@ -1,8 +1,12 @@
 package io.github.zombiesaa.command;
 
-import io.github.zombiesaa.core.session.GamePlayer;
+import io.github.zombiesaa.core.content.ArmorTier;
 import io.github.zombiesaa.core.content.PerkType;
+import io.github.zombiesaa.core.content.PowerUpType;
+import io.github.zombiesaa.core.content.SkillType;
+import io.github.zombiesaa.core.content.WeaponFamily;
 import io.github.zombiesaa.core.content.WeaponType;
+import io.github.zombiesaa.core.session.GamePlayer;
 
 import java.util.UUID;
 
@@ -33,7 +37,74 @@ public final class QuickMenuSelfTest {
         testRemovePerk();
         testClearPerks();
         testPerkCapAndReplace();
+        testDebugPanelPaging();
         System.out.println("QUICK_MENU_SELFTEST_PASS=" + passed);
+    }
+
+    private static void testDebugPanelPaging() {
+        final QuickMenuPages pages = QuickMenu.pageModel();
+        final QuickMenuPages.Category[] categories = QuickMenuPages.Category.values();
+        eq(6, categories.length, "debug panel has six category tabs");
+
+        int weaponCount = 0;
+        for (final WeaponFamily family : WeaponFamily.values()) {
+            weaponCount += family.getForms().size();
+        }
+        eq(29, weaponCount, "all-map weapon catalog = 27 AA forms + 2 Sniper forms");
+        eq(29, pages.itemCount(QuickMenuPages.Category.WEAPONS), "weapon tab count follows the live family catalog");
+        eq(PerkType.values().length, pages.itemCount(QuickMenuPages.Category.PERKS), "perk tab exposes every perk");
+        eq(PowerUpType.values().length, pages.itemCount(QuickMenuPages.Category.POWER_UPS),
+                "power-up tab exposes every power-up");
+        eq(ArmorTier.values().length, pages.itemCount(QuickMenuPages.Category.ARMOR),
+                "armor tab exposes the complete armor ladder");
+        eq(SkillType.values().length, pages.itemCount(QuickMenuPages.Category.SKILLS),
+                "skill tab exposes every skill");
+        eq(6, pages.itemCount(QuickMenuPages.Category.UTILITY),
+                "utility tab exposes refill, clear perks, clear armor, clear skill, reset cooldown and add gold");
+
+        eq(2, pages.pagesInCategory(QuickMenuPages.Category.WEAPONS), "29 weapons need 2 pages of 27");
+        eq(1, pages.pagesInCategory(QuickMenuPages.Category.PERKS), "perks fit on one page");
+        eq(1, pages.pagesInCategory(QuickMenuPages.Category.POWER_UPS), "power-ups fit on one page");
+        eq(1, pages.pagesInCategory(QuickMenuPages.Category.ARMOR), "armor fits on one page");
+        eq(1, pages.pagesInCategory(QuickMenuPages.Category.SKILLS), "skills fit on one page");
+        eq(1, pages.pagesInCategory(QuickMenuPages.Category.UTILITY), "utility fits on one page");
+        eq(7, pages.totalPages(), "flattened debug-panel page count");
+
+        eq(0, pages.firstPage(QuickMenuPages.Category.WEAPONS), "weapon tab jumps to page 1");
+        eq(2, pages.firstPage(QuickMenuPages.Category.PERKS), "perk tab jumps past weapon page 2");
+        eq(3, pages.firstPage(QuickMenuPages.Category.POWER_UPS), "power-up tab page");
+        eq(4, pages.firstPage(QuickMenuPages.Category.ARMOR), "armor tab page");
+        eq(5, pages.firstPage(QuickMenuPages.Category.SKILLS), "skill tab page");
+        eq(6, pages.firstPage(QuickMenuPages.Category.UTILITY), "utility tab page");
+
+        eq(QuickMenuPages.Category.WEAPONS, pages.categoryAt(0), "page 0 is weapons");
+        eq(QuickMenuPages.Category.WEAPONS, pages.categoryAt(1), "weapon page 2 stays in the weapon category");
+        eq(QuickMenuPages.Category.PERKS, pages.categoryAt(2), "page 3 is perks");
+        eq(QuickMenuPages.Category.UTILITY, pages.categoryAt(6), "last page is utility");
+        eq(0, pages.pageWithinCategory(0), "first weapon page is local page 0");
+        eq(1, pages.pageWithinCategory(1), "second weapon page is local page 1");
+        eq(0, pages.itemOffset(0), "first weapon page starts at item 0");
+        eq(QuickMenuPages.PAGE_SIZE, pages.itemOffset(1), "second weapon page starts at item 27");
+        eq(27, pages.itemOffset(1), "page size is the 3x9 content grid");
+
+        check(!pages.hasPrevious(0), "page 1 has no previous page");
+        eq(0, pages.previous(0), "previous clamps at page 1");
+        check(pages.hasNext(0), "page 1 has a next page");
+        eq(1, pages.next(0), "next moves from page 1 to page 2");
+        check(pages.hasPrevious(1) && pages.hasNext(1), "middle page has both arrows enabled");
+        eq(2, pages.next(1), "next crosses from weapon page 2 into the perk tab page");
+        eq(0, pages.previous(1), "previous returns from weapon page 2 to page 1");
+        eq(QuickMenuPages.Category.PERKS, pages.categoryAt(pages.next(1)),
+                "next arrow crosses a category boundary without skipping a tab");
+        eq(1, pages.previous(2), "previous from perks returns to weapon page 2");
+        check(!pages.hasNext(6), "last page has no next page");
+        eq(6, pages.next(6), "next clamps at the last page");
+        eq(6, pages.clamp(99), "clamp caps oversized page requests");
+        eq(0, pages.clamp(-5), "clamp floors negative page requests");
+        eq(1, pages.pageFor(QuickMenuPages.Category.WEAPONS, 1), "pageFor resolves weapon local page 2 to flattened page 2");
+        eq(1, pages.pageFor(QuickMenuPages.Category.WEAPONS, 99), "pageFor clamps local pages at the last one");
+        eq(0, pages.pageFor(QuickMenuPages.Category.WEAPONS, -1), "pageFor clamps local pages at zero");
+        eq(4, pages.pageFor(QuickMenuPages.Category.ARMOR, 7), "single-page categories clamp to their sole page");
     }
 
     private static void testRemovePerk() {

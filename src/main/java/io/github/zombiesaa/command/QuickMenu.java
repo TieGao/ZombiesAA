@@ -1,25 +1,27 @@
 package io.github.zombiesaa.command;
 
-import org.bukkit.plugin.Plugin;
-import io.github.zombiesaa.runtime.GameManager;
+import io.github.zombiesaa.components.SkillItemFactory;
+import io.github.zombiesaa.core.content.ArmorTier;
+import io.github.zombiesaa.core.content.PerkType;
+import io.github.zombiesaa.core.content.PowerUpType;
+import io.github.zombiesaa.core.content.SkillType;
+import io.github.zombiesaa.core.content.UltimatePerkRules;
+import io.github.zombiesaa.core.content.WeaponFamily;
+import io.github.zombiesaa.core.content.WeaponType;
+import io.github.zombiesaa.core.map.MapRules;
 import io.github.zombiesaa.core.session.GamePhase;
 import io.github.zombiesaa.core.session.GamePlayer;
 import io.github.zombiesaa.core.session.GameSession;
 import io.github.zombiesaa.core.session.HotbarLayout;
+import io.github.zombiesaa.core.session.TextNames;
 import io.github.zombiesaa.core.session.WeaponSlotRules;
-import io.github.zombiesaa.platform.ItemLore;
-import io.github.zombiesaa.core.content.PerkType;
-import io.github.zombiesaa.components.SkillItemFactory;
-import io.github.zombiesaa.core.content.SkillType;
-import io.github.zombiesaa.core.content.UltimatePerkRules;
-import io.github.zombiesaa.core.map.MapRules;
+import io.github.zombiesaa.core.session.WeaponState;
+import io.github.zombiesaa.hud.HotbarPlaceholders;
 import io.github.zombiesaa.i18n.LocalizedText;
 import io.github.zombiesaa.i18n.TextLang;
-import io.github.zombiesaa.core.session.TextNames;
-import io.github.zombiesaa.core.content.WeaponFamily;
+import io.github.zombiesaa.platform.ItemLore;
+import io.github.zombiesaa.runtime.GameManager;
 import io.github.zombiesaa.weapon.WeaponItemFactory;
-import io.github.zombiesaa.core.session.WeaponState;
-import io.github.zombiesaa.core.content.WeaponType;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
@@ -41,6 +43,7 @@ import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemFlag;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.plugin.Plugin;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -50,20 +53,35 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Admin quick-give container menu: a 45-slot chest inventory opened for a
- * player in an active RUNNING game. It replaces repetitive
- * {@code /zombies debug ...} commands for testing:
+ * Admin quick-give / debug container menu opened for a player in an active
+ * RUNNING game. It replaces repetitive {@code /zombies debug ...} commands
+ * and testing flows:
  *
  * <ul>
- *   <li>Left-click a perk: grant it; Extra Health gains one tier (up to 10).
- *       A player may hold at most 3 distinct perks: choosing a 4th opens a
- *       picker to select which owned perk to replace.</li>
- *   <li>Right-click a perk: remove that perk completely; Extra Health loses
- *       all tiers.</li>
- *   <li>Left-click a weapon: place that exact form into its weapon-slot rule
- *       (melee slot 1, firearms slots 2-4), matching {@code debug weapon}.</li>
- *   <li>Left-click a skill: equip it in the slot-5 skill slot.</li>
- *   <li>Bottom-row buttons refill owned firearms, clear all perks, or close.</li>
+ *   <li>The top row is a category tab bar: Weapons, Perks, Power-ups, Armor,
+ *       Skills and Utility. Clicking a tab jumps to that category's first
+ *       page.</li>
+ *   <li>A page holds up to 27 content slots (3 rows × 9 columns). Previous
+ *       and next arrows sit at the bottom-left (slot 36) and bottom-right
+ *       (slot 44); they turn one flattened page at a time and continue into
+ *       the next category after a category's last page.</li>
+ *   <li>Weapons: left-click gives that exact form into its matching weapon
+ *       slot (melee slot 1, firearms slots 2–4, filtered by the active
+ *       map rules and Extra Weapon). The catalog includes all families,
+ *       including the map-only Sniper forms.</li>
+ *   <li>Perks: left-click grants it (Extra Health / Ultimate gain one tier);
+ *       right-click removes the whole perk. The 3-perk cap still opens the
+ *       existing replacement picker, and the callback returns to the same
+ *       debug-panel page.</li>
+ *   <li>Power-ups: left-click applies the selected power-up through the
+ *       normal runtime path, with its team-wide effect and feedback.</li>
+ *   <li>Armor: left-click sets that exact ladder tier (a debug shortcut, not
+ *       a sequential purchase); right-click clears all armor.</li>
+ *   <li>Skills: left-click equips into slot 5 and resets cooldown.</li>
+ *   <li>Utility collects the common non-item effects: refill firearms, clear
+ *       perks, clear armor, unequip skill, reset skill cooldown and add Gold.
+ *       Refill / clear-perks / close remain available in the bottom row on
+ *       every page.</li>
  * </ul>
  *
  * <p>Every click and drag in the menu is cancelled, so the container is a
@@ -73,47 +91,61 @@ import java.util.UUID;
  */
 public final class QuickMenu implements Listener, CommandExecutor, TabCompleter {
     private static final int MENU_SIZE = 45;
-    private static final int PERKS_START = 1;
-    /** The Quick Menu stays the AA control panel: only the six AA perks are shown. */
-    private static final int PERKS_END = PERKS_START + PerkType.AA_PERK_COUNT;
-    // Six perks now occupy slots 1..6 (Extra Health + the custom ULTIMATE
-    // PERK); shift the skills/weapon blocks one slot to make room.
-    private static final int SKILLS_LABEL_SLOT = 7;
-    private static final int SKILLS_START = 8;
-    private static final int WEAPONS_START = 10;
-    private static final int WEAPONS_LABEL_SLOT = 37;
-    private static final int REFILL_SLOT = 38;
-    private static final int CLEAR_PERKS_SLOT = 40;
-    private static final int CLOSE_SLOT = 44;
+    private static final int CATEGORY_TAB_START = 1;
+    private static final int CATEGORY_TAB_COUNT = QuickMenuPages.Category.values().length;
+    private static final int PAGE_INFO_SLOT = 8;
+    private static final int CONTENT_START = 9;
+    private static final int CONTENT_ROWS = 3;
+    private static final int PAGE_SIZE = QuickMenuPages.PAGE_SIZE;
+    private static final int PREVIOUS_PAGE_SLOT = 36;
+    private static final int REFILL_SLOT = 37;
+    private static final int CLEAR_PERKS_SLOT = 39;
+    private static final int CLOSE_SLOT = 40;
+    private static final int NEXT_PAGE_SLOT = 44;
     private static final String ADMIN_PERMISSION = "zombies.admin";
+    private static final long UTILITY_GOLD_AMOUNT = 1_000L;
     private static final List<WeaponType> WEAPON_ORDER = weaponDisplayOrder();
+    private static final QuickMenuPages PAGES = new QuickMenuPages(
+            WEAPON_ORDER.size(),
+            PerkType.values().length,
+            PowerUpType.values().length,
+            ArmorTier.values().length,
+            SkillType.values().length,
+            UtilityAction.values().length);
 
     private final GameManager game;
     private final WeaponItemFactory weaponItems;
     private final SkillItemFactory skillItems;
-    /** Player UUID -> the exact top inventory opened by this menu. */
-    private final Map<UUID, Inventory> openMenus = new HashMap<>();
+    /** Player UUID -> the exact top inventory and current flattened page. */
+    private final Map<UUID, MenuState> openMenus = new HashMap<>();
 
     public QuickMenu(final Plugin plugin, final GameManager game) {
         this.game = game;
         this.weaponItems = new WeaponItemFactory(plugin);
         this.skillItems = new SkillItemFactory(plugin);
-        if (PERKS_END > SKILLS_LABEL_SLOT || SKILLS_START + SkillType.values().length > WEAPONS_START
-                || WEAPONS_START + WEAPON_ORDER.size() > WEAPONS_LABEL_SLOT
-                || CLOSE_SLOT >= MENU_SIZE) {
-            throw new IllegalStateException("QuickMenu layout overflow: perks=" + PerkType.aaValues().size()
-                    + " skills=" + SkillType.values().length + " weapons=" + WEAPON_ORDER.size());
+        if (CATEGORY_TAB_START + CATEGORY_TAB_COUNT > PAGE_INFO_SLOT
+                || PAGE_SIZE != CONTENT_ROWS * 9
+                || CONTENT_START + PAGE_SIZE > PREVIOUS_PAGE_SLOT
+                || NEXT_PAGE_SLOT != MENU_SIZE - 1
+                || PAGES.totalPages() < 1) {
+            throw new IllegalStateException("QuickMenu layout overflow: tabs=" + CATEGORY_TAB_COUNT
+                    + " pages=" + PAGES.totalPages());
         }
     }
 
     private static List<WeaponType> weaponDisplayOrder() {
-        // AA-only catalog (the ten AA families, 27 forms); map-only Standard30
-        // weapons (Sniper) are not part of the AA Quick Menu layout.
+        // Include every current family. AA keeps its 27 forms in the first
+        // 27 slots (page 1); the map-only Sniper forms continue on page 2.
         final List<WeaponType> ordered = new ArrayList<>();
-        for (final WeaponFamily family : WeaponFamily.aaFamilies()) {
+        for (final WeaponFamily family : WeaponFamily.values()) {
             ordered.addAll(family.getForms());
         }
         return List.copyOf(ordered);
+    }
+
+    /** The panel's current item counts / flattened page model (package-visible for the paging self-test). */
+    static QuickMenuPages pageModel() {
+        return PAGES;
     }
 
     // ------------------------------------------------------------------
@@ -150,11 +182,16 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
     }
 
     /**
-     * Opens the quick menu for {@code targetName}, or for the sender when
+     * Opens the debug panel for {@code targetName}, or for the sender when
      * omitted. The target must be online, hold {@code zombies.admin}, and be a
-     * participant in the current RUNNING game.
+     * participant in the current RUNNING game. A fresh command open starts on
+     * the Weapon tab's first page.
      */
     public void open(final CommandSender sender, final String targetName) {
+        openAt(sender, targetName, 0);
+    }
+
+    private void openAt(final CommandSender sender, final String targetName, final int requestedPage) {
         final Player target;
         if (targetName == null || targetName.isBlank()) {
             if (!(sender instanceof Player player)) {
@@ -193,14 +230,15 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
         }
         final String lang = LocalizedText.lang(target);
         final Inventory menu = Bukkit.createInventory(null, MENU_SIZE,
-                Component.text(TextLang.pick(lang, "ZombiesAA Quick Give", "ZombiesAA 快速获取"),
+                Component.text(TextLang.pick(lang, "ZombiesAA Debug Panel", "ZombiesAA 调试面板"),
                         NamedTextColor.DARK_PURPLE));
-        render(menu, gp, lang);
-        openMenus.put(target.getUniqueId(), menu);
+        final MenuState state = new MenuState(menu, PAGES.clamp(requestedPage));
+        render(state, gp, lang);
+        openMenus.put(target.getUniqueId(), state);
         target.openInventory(menu);
         if (!target.equals(sender)) {
             sendf(sender, NamedTextColor.GREEN,
-                    "Opened the quick menu for {0}.", "已为 {0} 打开快速获取菜单。", target.getName());
+                    "Opened the debug panel for {0}.", "已为 {0} 打开调试面板。", target.getName());
         }
     }
 
@@ -213,10 +251,11 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
         if (!(event.getWhoClicked() instanceof Player player)) {
             return;
         }
-        final Inventory menu = openMenus.get(player.getUniqueId());
-        if (menu == null || !menu.equals(event.getView().getTopInventory())) {
+        final MenuState state = openMenus.get(player.getUniqueId());
+        if (state == null || !state.inventory.equals(event.getView().getTopInventory())) {
             return;
         }
+        final Inventory menu = state.inventory;
         // Cancel every click in this container, including bottom-inventory,
         // shift-click, double-click, number-key and drop actions.
         event.setCancelled(true);
@@ -246,22 +285,22 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
         if (session == null || session.getPhase() != GamePhase.RUNNING) {
             player.closeInventory();
             send(player, NamedTextColor.RED,
-                    "The game has ended; the quick menu has been closed.",
-                    "对局已结束，快速获取菜单已关闭。");
+                    "The game has ended; the debug panel has been closed.",
+                    "对局已结束，调试面板已关闭。");
             return;
         }
         final GamePlayer gp = session.getPlayer(player.getUniqueId());
         if (gp == null) {
             player.closeInventory();
             send(player, NamedTextColor.RED,
-                    "You are not in the current game; the quick menu has been closed.",
-                    "你不在当前对局中，快速获取菜单已关闭。");
+                    "You are not in the current game; the debug panel has been closed.",
+                    "你不在当前对局中，调试面板已关闭。");
             return;
         }
-        handleSlotAction(player, gp, slot, left, right);
+        handleSlotAction(player, gp, state, slot, left, right);
         // Re-render only if the menu was not replaced/closed by the action.
-        if (menu.equals(openMenus.get(player.getUniqueId()))) {
-            render(menu, gp, LocalizedText.lang(player));
+        if (openMenus.get(player.getUniqueId()) == state) {
+            render(state, gp, LocalizedText.lang(player));
         }
         game.refreshHud();
     }
@@ -271,8 +310,8 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
         if (!(event.getWhoClicked() instanceof Player player)) {
             return;
         }
-        final Inventory menu = openMenus.get(player.getUniqueId());
-        if (menu != null && menu.equals(event.getView().getTopInventory())) {
+        final MenuState state = openMenus.get(player.getUniqueId());
+        if (state != null && state.inventory.equals(event.getView().getTopInventory())) {
             event.setCancelled(true);
         }
     }
@@ -280,7 +319,10 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
     @EventHandler
     public void onInventoryClose(final InventoryCloseEvent event) {
         if (event.getPlayer() instanceof Player player) {
-            openMenus.remove(player.getUniqueId(), event.getInventory());
+            final MenuState state = openMenus.get(player.getUniqueId());
+            if (state != null && state.inventory.equals(event.getInventory())) {
+                openMenus.remove(player.getUniqueId(), state);
+            }
         }
     }
 
@@ -289,26 +331,24 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
         openMenus.remove(event.getPlayer().getUniqueId());
     }
 
-    private void handleSlotAction(final Player player, final GamePlayer gp, final int slot,
-                                  final boolean left, final boolean right) {
-        if (slot >= WEAPONS_START && slot < WEAPONS_START + WEAPON_ORDER.size()) {
+    private void handleSlotAction(final Player player, final GamePlayer gp, final MenuState state,
+                                  final int slot, final boolean left, final boolean right) {
+        if (slot == PREVIOUS_PAGE_SLOT) {
             if (left) {
-                giveWeapon(player, gp, WEAPON_ORDER.get(slot - WEAPONS_START));
+                stepPage(player, state, -1);
             }
             return;
         }
-        if (slot >= PERKS_START && slot < PERKS_END) {
-            final PerkType perk = PerkType.aaValues().get(slot - PERKS_START);
+        if (slot == NEXT_PAGE_SLOT) {
             if (left) {
-                grantPerk(player, gp, perk);
-            } else if (right) {
-                removePerk(player, gp, perk);
+                stepPage(player, state, 1);
             }
             return;
         }
-        if (slot >= SKILLS_START && slot < SKILLS_START + SkillType.values().length) {
+        if (slot >= CATEGORY_TAB_START && slot < CATEGORY_TAB_START + CATEGORY_TAB_COUNT) {
             if (left) {
-                equipSkill(player, gp, SkillType.values()[slot - SKILLS_START]);
+                selectCategory(player, state,
+                        QuickMenuPages.Category.values()[slot - CATEGORY_TAB_START]);
             }
             return;
         }
@@ -318,6 +358,87 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
         }
         if (slot == CLEAR_PERKS_SLOT && left) {
             clearPerks(player, gp);
+            return;
+        }
+        if (slot < CONTENT_START || slot >= CONTENT_START + PAGE_SIZE) {
+            return;
+        }
+        final QuickMenuPages.Category category = PAGES.categoryAt(state.page);
+        final int index = PAGES.itemOffset(state.page) + (slot - CONTENT_START);
+        if (index >= PAGES.itemCount(category)) {
+            return;
+        }
+        switch (category) {
+            case WEAPONS -> {
+                if (left) {
+                    giveWeapon(player, gp, WEAPON_ORDER.get(index));
+                }
+            }
+            case PERKS -> {
+                final PerkType perk = PerkType.values()[index];
+                if (left) {
+                    grantPerk(player, gp, perk, state.page);
+                } else if (right) {
+                    removePerk(player, gp, perk);
+                }
+            }
+            case POWER_UPS -> {
+                if (left) {
+                    applyPowerUp(player, PowerUpType.values()[index]);
+                }
+            }
+            case ARMOR -> {
+                final ArmorTier tier = ArmorTier.values()[index];
+                if (left) {
+                    setArmor(player, gp, tier);
+                } else if (right) {
+                    clearArmor(player, gp);
+                }
+            }
+            case SKILLS -> {
+                if (left) {
+                    equipSkill(player, gp, SkillType.values()[index]);
+                }
+            }
+            case UTILITY -> {
+                if (left) {
+                    handleUtility(player, gp, UtilityAction.values()[index]);
+                }
+            }
+            default -> {
+            }
+        }
+    }
+
+    private void stepPage(final Player player, final MenuState state, final int delta) {
+        final int target = delta < 0 ? PAGES.previous(state.page) : PAGES.next(state.page);
+        if (target == state.page) {
+            return;
+        }
+        state.page = target;
+        player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.55f, delta < 0 ? 0.95f : 1.2f);
+    }
+
+    private void selectCategory(final Player player, final MenuState state,
+                                final QuickMenuPages.Category category) {
+        final int target = PAGES.firstPage(category);
+        if (target == state.page) {
+            return;
+        }
+        state.page = target;
+        player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.55f, 1.2f);
+    }
+
+    private void handleUtility(final Player player, final GamePlayer gp, final UtilityAction action) {
+        switch (action) {
+            case REFILL -> refillFirearms(player, gp);
+            case CLEAR_PERKS -> clearPerks(player, gp);
+            case CLEAR_ARMOR -> clearArmor(player, gp);
+            case CLEAR_SKILL -> clearSkill(player, gp);
+            case RESET_SKILL_COOLDOWN -> resetSkillCooldown(player, gp);
+            case ADD_GOLD -> addGold(player, gp);
+            default -> {
+            }
         }
     }
 
@@ -357,7 +478,8 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
         return chosen >= 0 ? chosen : HotbarLayout.FIRST_GUN_SLOT;
     }
 
-    private void grantPerk(final Player player, final GamePlayer gp, final PerkType perk) {
+    private void grantPerk(final Player player, final GamePlayer gp, final PerkType perk,
+                           final int returnPage) {
         final String lang = LocalizedText.lang(player);
         final GameSession session = game.currentSession();
         if (perk == PerkType.ULTIMATE
@@ -406,10 +528,11 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
             return;
         }
         if (!gp.hasPerkSlotFor(perk)) {
-            // The Quick Menu is free/admin, but it still enforces the same
-            // 3-perk cap: choose one of the currently owned perks to replace.
+            // The debug panel is free, but it still enforces the same 3-perk
+            // cap: choose one of the currently owned perks to replace. The
+            // callback returns to this exact flattened page.
             game.m4Runtime().openFreePerkReplacementMenu(player, gp, perk,
-                    () -> open(player, null));
+                    () -> openAt(player, null, returnPage));
             return;
         }
         if (!gp.grantPerk(perk)) {
@@ -480,6 +603,39 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
                 "已装备技能：" + TextNames.skill(skill, lang) + "（快捷栏第 5 格）");
     }
 
+    private void clearSkill(final Player player, final GamePlayer gp) {
+        final String lang = LocalizedText.lang(player);
+        if (gp.getSkill() == null) {
+            toast(player, NamedTextColor.YELLOW,
+                    "No skill is currently equipped.", "当前没有已装备的技能。");
+            player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.55f, 1.0f);
+            return;
+        }
+        gp.setSkill(null);
+        player.getInventory().setItem(HotbarLayout.SKILL_SLOT, HotbarPlaceholders.skillSlot(lang));
+        game.refreshHud();
+        player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 0.65f, 0.6f);
+        toast(player, NamedTextColor.YELLOW,
+                "Unequipped the current skill.", "已卸下当前技能。");
+    }
+
+    private void resetSkillCooldown(final Player player, final GamePlayer gp) {
+        final String lang = LocalizedText.lang(player);
+        final SkillType skill = gp.getSkill();
+        if (skill == null) {
+            toast(player, NamedTextColor.YELLOW,
+                    "No skill is currently equipped.", "当前没有已装备的技能。");
+            player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.55f, 1.0f);
+            return;
+        }
+        gp.setSkill(skill);
+        player.getInventory().setItem(HotbarLayout.SKILL_SLOT, skillItems.create(skill, lang));
+        player.playSound(player.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.55f, 1.6f);
+        toast(player, NamedTextColor.AQUA,
+                "Skill cooldown reset: " + TextNames.skill(skill, TextLang.EN),
+                "已重置技能冷却：" + TextNames.skill(skill, lang));
+    }
+
     private void refillFirearms(final Player player, final GamePlayer gp) {
         int refilled = 0;
         for (final WeaponState state : gp.getOwnedWeaponStates()) {
@@ -492,6 +648,56 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
         toast(player, NamedTextColor.GREEN,
                 "Refilled ammo for all owned firearms (" + refilled + ").",
                 "已补满已拥有的枪械弹药（" + refilled + " 把）。");
+    }
+
+    private void setArmor(final Player player, final GamePlayer gp, final ArmorTier tier) {
+        final String lang = LocalizedText.lang(player);
+        gp.setArmorTier(tier);
+        game.m4Runtime().applyArmor(player, gp);
+        game.refreshHud();
+        player.playSound(player.getLocation(), armorEquipSound(tier), 0.75f, 1.0f);
+        toast(player, NamedTextColor.GREEN,
+                "Armor set to " + TextNames.armor(tier, TextLang.EN) + " (tier "
+                        + tier.getOrder() + "/" + ArmorTier.values().length + ").",
+                "护甲已设为" + TextNames.armor(tier, lang) + "（第 "
+                        + tier.getOrder() + "/" + ArmorTier.values().length + " 阶）。");
+    }
+
+    private void clearArmor(final Player player, final GamePlayer gp) {
+        gp.setArmorTier(null);
+        player.getInventory().setHelmet(null);
+        player.getInventory().setChestplate(null);
+        player.getInventory().setLeggings(null);
+        player.getInventory().setBoots(null);
+        game.refreshHud();
+        player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 0.65f, 0.6f);
+        toast(player, NamedTextColor.YELLOW,
+                "Cleared all armor and reset the armor tier.",
+                "已清除全部护甲并清空护甲阶位。");
+    }
+
+    private void addGold(final Player player, final GamePlayer gp) {
+        final String lang = LocalizedText.lang(player);
+        gp.addGold(UTILITY_GOLD_AMOUNT);
+        game.refreshHud();
+        player.playSound(player.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.65f, 1.3f);
+        toast(player, NamedTextColor.GOLD,
+                "Added " + UTILITY_GOLD_AMOUNT + " Gold (now " + gp.getGold() + ").",
+                "已增加 " + UTILITY_GOLD_AMOUNT + " 金币（当前 " + gp.getGold() + "）。");
+    }
+
+    private void applyPowerUp(final Player player, final PowerUpType type) {
+        final String lang = LocalizedText.lang(player);
+        final boolean applied = game.m4Runtime().applyPowerUp(player, type, "debug panel");
+        if (applied) {
+            toast(player, NamedTextColor.GREEN,
+                    "Applied power-up: " + TextNames.powerUp(type, TextLang.EN),
+                    "已施加道具：" + TextNames.powerUp(type, lang));
+        } else {
+            toast(player, NamedTextColor.YELLOW,
+                    "Could not apply power-up: " + TextNames.powerUp(type, TextLang.EN),
+                    "无法施加道具：" + TextNames.powerUp(type, lang));
+        }
     }
 
     /** task-49: localised actionbar + chat toast for the acting player. */
@@ -519,60 +725,119 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
     // Rendering
     // ------------------------------------------------------------------
 
-    private void render(final Inventory menu, final GamePlayer gp, final String lang) {
-        final boolean zh = TextLang.isChinese(lang);
+    private void render(final MenuState state, final GamePlayer gp, final String lang) {
+        final Inventory menu = state.inventory;
+        state.page = PAGES.clamp(state.page);
+        final int page = state.page;
         for (int slot = 0; slot < MENU_SIZE; slot++) {
             menu.setItem(slot, menuItem(Material.GRAY_STAINED_GLASS_PANE, Component.text(" "), List.of()));
         }
-        menu.setItem(0, menuItem(Material.NETHER_STAR,
-                Component.text(TextLang.pick(lang,
-                        "Perks · Left-click to obtain / Right-click to remove",
-                        "增益 · 左键获取 / 右键移除"), NamedTextColor.LIGHT_PURPLE),
-                List.of(
-                        Component.text(TextLang.pick(lang,
-                                "Left-click perk: obtain; Extra Health +1 tier each time.",
-                                "左键增益：获取；额外生命每次 +1 阶。"), NamedTextColor.GRAY),
-                        Component.text(TextLang.pick(lang,
-                                "Right-click perk: remove the whole perk; Extra Health clears all tiers.",
-                                "右键增益：移除整个增益；额外生命清空全部阶数。"), NamedTextColor.GRAY),
-                        Component.text(TextLang.pick(lang,
-                                "Free, instant, no Gold cost.",
-                                "免费、立即生效，不消耗金币。"), NamedTextColor.DARK_GRAY))));
-        for (int i = 0; i < PerkType.aaValues().size(); i++) {
-            final GameSession current = game.currentSession();
-            menu.setItem(PERKS_START + i, perkItem(gp, PerkType.aaValues().get(i),
-                    current == null ? 1 : current.getEffectivePlayerCount(), lang));
+        final QuickMenuPages.Category current = PAGES.categoryAt(page);
+        for (final QuickMenuPages.Category category : QuickMenuPages.Category.values()) {
+            menu.setItem(CATEGORY_TAB_START + category.ordinal(),
+                    categoryTabItem(category, category == current, lang));
         }
-        menu.setItem(SKILLS_LABEL_SLOT, menuItem(Material.NETHER_STAR,
-                Component.text(TextLang.pick(lang, "Skills · Left-click to equip", "技能 · 左键装备"),
-                        NamedTextColor.AQUA),
-                List.of(
-                        Component.text(TextLang.pick(lang,
-                                "Left-click skill: equip into the skill slot (hotbar slot 5).",
-                                "左键技能：装备到技能槽（快捷栏第 5 格）。"), NamedTextColor.GRAY),
-                        Component.text(TextLang.pick(lang,
-                                "Resets that skill's current cooldown.",
-                                "会清空该技能当前冷却。"), NamedTextColor.DARK_GRAY))));
-        for (int i = 0; i < SkillType.values().length; i++) {
-            menu.setItem(SKILLS_START + i, skillItem(gp, SkillType.values()[i], lang));
+        menu.setItem(PAGE_INFO_SLOT, pageInfoItem(page, gp, lang));
+        final int start = PAGES.itemOffset(page);
+        final int end = Math.min(PAGES.itemCount(current), start + PAGE_SIZE);
+        for (int index = start; index < end; index++) {
+            menu.setItem(CONTENT_START + (index - start), contentItem(current, index, gp, lang));
         }
-        for (int i = 0; i < WEAPON_ORDER.size(); i++) {
-            menu.setItem(WEAPONS_START + i, weaponItem(WEAPON_ORDER.get(i), lang));
-        }
-        menu.setItem(WEAPONS_LABEL_SLOT, menuItem(Material.NETHER_STAR,
-                Component.text(TextLang.pick(lang, "Weapons · Left-click to take", "武器 · 左键直接拿"),
-                        NamedTextColor.GOLD),
+        menu.setItem(PREVIOUS_PAGE_SLOT, pageArrowItem(false, PAGES.hasPrevious(page), lang));
+        menu.setItem(REFILL_SLOT, refillButton(lang));
+        menu.setItem(CLEAR_PERKS_SLOT, clearPerksButton(lang));
+        menu.setItem(CLOSE_SLOT, closeButton(lang));
+        menu.setItem(NEXT_PAGE_SLOT, pageArrowItem(true, PAGES.hasNext(page), lang));
+    }
+
+    private ItemStack contentItem(final QuickMenuPages.Category category, final int index,
+                                  final GamePlayer gp, final String lang) {
+        return switch (category) {
+            case WEAPONS -> weaponItem(WEAPON_ORDER.get(index), lang);
+            case PERKS -> {
+                final GameSession current = game.currentSession();
+                yield perkItem(gp, PerkType.values()[index],
+                        current == null ? 1 : current.getEffectivePlayerCount(), lang);
+            }
+            case POWER_UPS -> powerUpItem(PowerUpType.values()[index], lang);
+            case ARMOR -> armorItem(gp, ArmorTier.values()[index], lang);
+            case SKILLS -> skillItem(gp, SkillType.values()[index], lang);
+            case UTILITY -> utilityItem(UtilityAction.values()[index], gp, lang);
+        };
+    }
+
+    private static ItemStack categoryTabItem(final QuickMenuPages.Category category,
+                                             final boolean active, final String lang) {
+        final String name = categoryName(category, lang);
+        final ItemStack item = menuItem(categoryIcon(category),
+                Component.text(active ? "> " + name : name,
+                        active ? NamedTextColor.YELLOW : NamedTextColor.GRAY),
                 List.of(
+                        Component.text(TextLang.pick(lang, active ? "Current category" : "Click to switch category",
+                                active ? "当前分类" : "点击切换到此分类"),
+                                active ? NamedTextColor.AQUA : NamedTextColor.GRAY),
                         Component.text(TextLang.pick(lang,
-                                "Left-click weapon: take directly into the matching weapon slot.",
-                                "左键武器：直接放入对应武器槽。"), NamedTextColor.GRAY),
-                        Component.text(TextLang.pick(lang,
-                                "Melee → slot 1; firearms → slots 2–4.",
-                                "近战 → 第 1 格；枪械 → 第 2–4 格。"), NamedTextColor.GRAY),
-                        Component.text(TextLang.pick(lang,
-                                "When gun slots are full, replaces the held gun; otherwise replaces slot 2.",
-                                "枪槽已满时替换当前手持枪，否则替换第 2 格。"), NamedTextColor.DARK_GRAY))));
-        menu.setItem(REFILL_SLOT, menuItem(Material.ARROW,
+                                "Tabs jump to page 1 of that category.",
+                                "点击后会跳到该分类的第 1 页。"), NamedTextColor.DARK_GRAY)));
+        if (active) {
+            final ItemMeta meta = item.getItemMeta();
+            if (meta != null) {
+                meta.setEnchantmentGlintOverride(Boolean.TRUE);
+                item.setItemMeta(meta);
+            }
+        }
+        return item;
+    }
+
+    private static ItemStack pageInfoItem(final int page, final GamePlayer gp, final String lang) {
+        final QuickMenuPages.Category category = PAGES.categoryAt(page);
+        final int localPage = PAGES.pageWithinCategory(page) + 1;
+        final int categoryPages = PAGES.pagesInCategory(category);
+        final String title = TextLang.isChinese(lang)
+                ? "第 " + (page + 1) + "/" + PAGES.totalPages() + " 页 · "
+                        + categoryName(category, lang) + " " + localPage + "/" + categoryPages
+                : "Page " + (page + 1) + "/" + PAGES.totalPages() + " · "
+                        + categoryName(category, lang) + " " + localPage + "/" + categoryPages;
+        final List<Component> lore = new ArrayList<>();
+        lore.add(Component.text(TextLang.pick(lang,
+                "Bottom-left arrow: previous page", "左下角箭头：上一页"),
+                PAGES.hasPrevious(page) ? NamedTextColor.GREEN : NamedTextColor.GRAY));
+        lore.add(Component.text(TextLang.pick(lang,
+                "Bottom-right arrow: next page", "右下角箭头：下一页"),
+                PAGES.hasNext(page) ? NamedTextColor.GREEN : NamedTextColor.GRAY));
+        lore.add(Component.text(TextLang.pick(lang,
+                "Click a top tab to jump directly to that category.",
+                "点击顶部分类标签可直接切换到该分类。"), NamedTextColor.GRAY));
+        lore.add(Component.text(TextLang.pick(lang, "Current Gold: ", "当前金币：")
+                + gp.getGold(), NamedTextColor.GOLD));
+        return menuItem(Material.BOOK, Component.text(title, NamedTextColor.YELLOW), lore);
+    }
+
+    private static ItemStack pageArrowItem(final boolean next, final boolean enabled, final String lang) {
+        final boolean zh = TextLang.isChinese(lang);
+        final String base = next ? (zh ? "下一页" : "Next page") : (zh ? "上一页" : "Previous page");
+        final String suffix = enabled ? "" : (next ? (zh ? "（已到最后一页）" : " (last page)")
+                : (zh ? "（已到第一页）" : " (first page)"));
+        final NamedTextColor color = enabled ? NamedTextColor.YELLOW : NamedTextColor.DARK_GRAY;
+        final List<Component> lore = new ArrayList<>();
+        if (enabled) {
+            lore.add(Component.text(next
+                            ? (zh ? "左键：翻到下一页（翻完当前分类会继续进入下一个分类）。"
+                                    : "Left-click: next page (continues into the next category if needed).")
+                            : (zh ? "左键：翻到上一页（可返回上一个分类的末页）。"
+                                    : "Left-click: previous page (can cross into the previous category)."),
+                    NamedTextColor.GREEN));
+        } else {
+            lore.add(Component.text(next
+                            ? (zh ? "已到最后一页。" : "Already at the last page.")
+                            : (zh ? "已到第一页。" : "Already at the first page."),
+                    NamedTextColor.GRAY));
+        }
+        return menuItem(Material.ARROW, Component.text(base + suffix, color), lore);
+    }
+
+    private static ItemStack refillButton(final String lang) {
+        return menuItem(Material.CROSSBOW,
                 Component.text(TextLang.pick(lang, "Refill all firearms", "补满全部枪械"),
                         NamedTextColor.YELLOW),
                 List.of(
@@ -580,8 +845,11 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
                                 "Left-click: refill magazine and reserve of every owned firearm.",
                                 "左键：补满已拥有枪械的弹匣与备弹。"), NamedTextColor.GRAY),
                         Component.text(TextLang.pick(lang, "No Gold cost.", "不消耗金币。"),
-                                NamedTextColor.DARK_GRAY))));
-        menu.setItem(CLEAR_PERKS_SLOT, menuItem(Material.MILK_BUCKET,
+                                NamedTextColor.DARK_GRAY)));
+    }
+
+    private static ItemStack clearPerksButton(final String lang) {
+        return menuItem(Material.MILK_BUCKET,
                 Component.text(TextLang.pick(lang, "Clear all perks", "清除全部增益"),
                         NamedTextColor.RED),
                 List.of(
@@ -589,12 +857,38 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
                                 "Left-click: remove all perks and reset Extra Health.",
                                 "左键：移除全部增益，并把额外生命清零。"), NamedTextColor.GRAY),
                         Component.text(TextLang.pick(lang, "Cannot be undone.", "不可撤销。"),
-                                NamedTextColor.DARK_GRAY))));
-        menu.setItem(CLOSE_SLOT, menuItem(Material.BARRIER,
+                                NamedTextColor.DARK_GRAY)));
+    }
+
+    private static ItemStack closeButton(final String lang) {
+        return menuItem(Material.BARRIER,
                 Component.text(TextLang.pick(lang, "Close", "关闭"), NamedTextColor.RED),
                 List.of(Component.text(TextLang.pick(lang,
-                        "Left-click: close the quick menu.",
-                        "左键：关闭快速获取菜单。"), NamedTextColor.GRAY))));
+                        "Left-click: close the debug panel.",
+                        "左键：关闭调试面板。"), NamedTextColor.GRAY)));
+    }
+
+    private static String categoryName(final QuickMenuPages.Category category, final String lang) {
+        final boolean zh = TextLang.isChinese(lang);
+        return switch (category) {
+            case WEAPONS -> zh ? "武器" : "Weapons";
+            case PERKS -> zh ? "增益" : "Perks";
+            case POWER_UPS -> zh ? "道具" : "Power-ups";
+            case ARMOR -> zh ? "盔甲" : "Armor";
+            case SKILLS -> zh ? "技能" : "Skills";
+            case UTILITY -> zh ? "其他效果" : "Utility";
+        };
+    }
+
+    private static Material categoryIcon(final QuickMenuPages.Category category) {
+        return switch (category) {
+            case WEAPONS -> Material.IRON_SWORD;
+            case PERKS -> Material.NETHER_STAR;
+            case POWER_UPS -> Material.BEACON;
+            case ARMOR -> Material.DIAMOND_CHESTPLATE;
+            case SKILLS -> Material.BLAZE_ROD;
+            case UTILITY -> Material.COMPARATOR;
+        };
     }
 
     private static ItemStack perkItem(final GamePlayer gp, final PerkType perk,
@@ -622,6 +916,10 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
                     : UltimatePerkRules.playerCount(playerCount) + " player(s): +"
                             + UltimatePerkRules.bonusPercent(playerCount, tier) + "% global damage",
                     NamedTextColor.AQUA));
+        }
+        if (!perk.isAlienArcadium()) {
+            lore.add(Component.text(TextLang.pick(lang, "Map-only perk", "地图专属增益"),
+                    NamedTextColor.DARK_GRAY));
         }
         lore.add(Component.empty());
         if (perk.isTiered()) {
@@ -660,10 +958,162 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
             case QUICK_REVIVE -> Material.COOKIE;
             case EXTRA_HEALTH -> Material.GOLD_NUGGET;
             case ULTIMATE -> Material.NETHER_STAR;
-            // Map-only Standard30 perks: not shown in the AA Quick Menu, but
-            // the switch stays exhaustive.
             case FLAME_BULLETS -> Material.BLAZE_POWDER;
             case EXTRA_WEAPON -> Material.ARROW;
+        };
+    }
+
+    private ItemStack powerUpItem(final PowerUpType type, final String lang) {
+        final boolean zh = TextLang.isChinese(lang);
+        final GameSession session = game.currentSession();
+        final long now = System.currentTimeMillis();
+        final List<Component> lore = new ArrayList<>();
+        if (type.isTimed()) {
+            final long remaining = session == null ? 0L : session.getPowerUpRemainingMillis(type, now);
+            final String seconds = String.format(Locale.ROOT, "%.1f", remaining / 1000.0);
+            lore.add(Component.text(remaining > 0L
+                            ? (zh ? "生效中：剩余 " + seconds + " 秒" : "Active: " + seconds + "s left")
+                            : TextLang.pick(lang, "Not active", "未生效"),
+                    remaining > 0L ? NamedTextColor.GREEN : NamedTextColor.GRAY));
+        } else if (type == PowerUpType.BONUS_GOLD) {
+            final boolean used = session != null && session.hasUsedBonusGold();
+            lore.add(Component.text(used
+                            ? TextLang.pick(lang, "Already used this game", "本局已使用")
+                            : TextLang.pick(lang, "Available this game", "本局可用"),
+                    used ? NamedTextColor.RED : NamedTextColor.GREEN));
+        } else {
+            lore.add(Component.text(TextLang.pick(lang, "Instant team effect", "全队立即生效"),
+                    NamedTextColor.AQUA));
+        }
+        lore.add(Component.text(powerUpDescription(type, zh), NamedTextColor.GRAY));
+        lore.add(Component.empty());
+        lore.add(Component.text(TextLang.pick(lang,
+                "Left-click: apply this power-up to the whole team",
+                "左键：对全队施加此道具效果"), NamedTextColor.GREEN));
+        lore.add(Component.text("ID: " + type.getId(), NamedTextColor.DARK_GRAY));
+        return menuItem(powerUpIcon(type),
+                Component.text(TextNames.powerUp(type, lang), powerUpColor(type)), lore);
+    }
+
+    private static Material powerUpIcon(final PowerUpType type) {
+        return switch (type.dropModel()) {
+            case SUNFLOWER -> Material.SUNFLOWER;
+            case ARROW -> Material.ARROW;
+            case GOLD_BLOCK -> Material.GOLD_BLOCK;
+            case ENDER_CHEST -> Material.ENDER_CHEST;
+            case PLAYER_HEAD -> Material.PLAYER_HEAD;
+        };
+    }
+
+    private static NamedTextColor powerUpColor(final PowerUpType type) {
+        return switch (type.themedColorCode()) {
+            case 'c' -> NamedTextColor.RED;
+            case '9' -> NamedTextColor.BLUE;
+            case '6' -> NamedTextColor.GOLD;
+            case '5' -> NamedTextColor.DARK_PURPLE;
+            default -> NamedTextColor.WHITE;
+        };
+    }
+
+    private static String powerUpDescription(final PowerUpType type, final boolean zh) {
+        return switch (type) {
+            case INSTA_KILL -> zh
+                    ? "全队 10 秒内获得瞬间击杀效果。"
+                    : "Team-wide Insta Kill for 10 seconds.";
+            case MAX_AMMO -> zh
+                    ? "全队已拥有枪械的弹匣与备弹立即补满。"
+                    : "Immediately refills magazines and reserve ammo for every owned firearm on the team.";
+            case DOUBLE_GOLD -> zh
+                    ? "全队 30 秒内所有金币收入翻倍。"
+                    : "Team-wide double Gold income for 30 seconds.";
+            case SHOPPING_SPREE -> zh
+                    ? "全队 20 秒内幸运箱费用降至最多 100 金币。"
+                    : "Team-wide Lucky Chest cost drops to at most 100 Gold for 20 seconds.";
+            case CARPENTER -> zh
+                    ? "修复全部木窗，并给全队每人 200 金币（受双倍金钱影响）。"
+                    : "Repairs all windows and gives every team member 200 Gold (affected by Double Gold).";
+            case BONUS_GOLD -> zh
+                    ? "给全队每人 500 金币（受双倍金钱影响）；每局只能触发一次。"
+                    : "Gives every team member 500 Gold (affected by Double Gold); once per game.";
+        };
+    }
+
+    private static ItemStack armorItem(final GamePlayer gp, final ArmorTier tier, final String lang) {
+        final boolean zh = TextLang.isChinese(lang);
+        final ArmorTier current = gp.getArmorTier();
+        final boolean selected = current == tier;
+        final String currentText = current == null
+                ? (zh ? "无" : "None")
+                : TextNames.armor(current, lang);
+        final List<Component> lore = new ArrayList<>();
+        lore.add(Component.text(zh ? "当前护甲：" : "Current armor: ", NamedTextColor.GRAY)
+                .append(Component.text(currentText, current == null ? NamedTextColor.GRAY : NamedTextColor.GREEN)));
+        lore.add(Component.text(zh
+                        ? "阶梯位置：" + tier.getOrder() + "/" + ArmorTier.values().length
+                        : "Ladder tier: " + tier.getOrder() + "/" + ArmorTier.values().length,
+                NamedTextColor.GRAY));
+        lore.add(Component.text(armorDescription(tier, zh), NamedTextColor.GRAY));
+        lore.add(Component.empty());
+        if (selected) {
+            lore.add(Component.text(TextLang.pick(lang,
+                    "Left-click: already current (re-equip)",
+                    "左键：已是当前护甲（重新装备）"), NamedTextColor.GRAY));
+        } else {
+            lore.add(Component.text(TextLang.pick(lang,
+                    "Left-click: set this exact armor tier (debug shortcut)",
+                    "左键：直接设为该阶护甲（调试快捷方式）"), NamedTextColor.GREEN));
+        }
+        lore.add(Component.text(TextLang.pick(lang,
+                "Right-click: clear all armor", "右键：清除全部护甲"), NamedTextColor.RED));
+        lore.add(Component.text("ID: " + tier.getId(), NamedTextColor.DARK_GRAY));
+        return menuItem(armorIcon(tier),
+                Component.text(TextNames.armor(tier, lang),
+                        selected ? NamedTextColor.GREEN : NamedTextColor.GOLD), lore);
+    }
+
+    private static Material armorIcon(final ArmorTier tier) {
+        return switch (tier) {
+            case LEATHER_SET -> Material.LEATHER_CHESTPLATE;
+            case GOLD_SET -> Material.GOLDEN_CHESTPLATE;
+            case IRON_SET -> Material.IRON_CHESTPLATE;
+            case DIAMOND_BOOTS -> Material.DIAMOND_BOOTS;
+            case DIAMOND_HELMET -> Material.DIAMOND_HELMET;
+            case DIAMOND_LEGGINGS -> Material.DIAMOND_LEGGINGS;
+            case DIAMOND_CHESTPLATE -> Material.DIAMOND_CHESTPLATE;
+        };
+    }
+
+    private static Sound armorEquipSound(final ArmorTier tier) {
+        final int order = tier.getOrder();
+        if (order == 1) {
+            return Sound.ITEM_ARMOR_EQUIP_LEATHER;
+        }
+        if (order == 2) {
+            return Sound.ITEM_ARMOR_EQUIP_GOLD;
+        }
+        if (order <= 6) {
+            return Sound.ITEM_ARMOR_EQUIP_IRON;
+        }
+        return Sound.ITEM_ARMOR_EQUIP_DIAMOND;
+    }
+
+    private static String armorDescription(final ArmorTier tier, final boolean zh) {
+        return switch (tier) {
+            case LEATHER_SET -> zh ? "整套皮革护甲。" : "Full leather armor set.";
+            case GOLD_SET -> zh ? "整套黄金护甲。" : "Full gold armor set.";
+            case IRON_SET -> zh ? "整套铁护甲。" : "Full iron armor set.";
+            case DIAMOND_BOOTS -> zh
+                    ? "钻石靴子 + 铁头盔 / 铁胸甲 / 铁护腿。"
+                    : "Diamond boots + iron helmet, chestplate and leggings.";
+            case DIAMOND_HELMET -> zh
+                    ? "钻石头盔与靴子 + 铁胸甲 / 铁护腿。"
+                    : "Diamond helmet and boots + iron chestplate and leggings.";
+            case DIAMOND_LEGGINGS -> zh
+                    ? "钻石头盔 / 护腿 / 靴子 + 铁胸甲。"
+                    : "Diamond helmet, leggings and boots + iron chestplate.";
+            case DIAMOND_CHESTPLATE -> zh
+                    ? "完整 4/4 钻石护甲，并解锁终极增益。"
+                    : "Complete 4/4 diamond armor; also unlocks the Ultimate Perk.";
         };
     }
 
@@ -692,6 +1142,101 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
                         "Left-click: take directly (auto-placed into the matching weapon slot)",
                         "左键：直接拿（自动放入对应武器槽）"), NamedTextColor.GREEN),
                 Component.text("ID: " + type.getId(), NamedTextColor.DARK_GRAY)));
+    }
+
+    private static ItemStack utilityItem(final UtilityAction action, final GamePlayer gp, final String lang) {
+        final boolean zh = TextLang.isChinese(lang);
+        final List<Component> lore = new ArrayList<>();
+        switch (action) {
+            case REFILL -> {
+                lore.add(Component.text(zh
+                        ? "当前已拥有枪械：" + ownedFirearmCount(gp) + " 把"
+                        : "Owned firearms: " + ownedFirearmCount(gp), NamedTextColor.GRAY));
+                lore.add(Component.text(TextLang.pick(lang,
+                        "Left-click: refill magazine and reserve of every owned firearm.",
+                        "左键：补满已拥有枪械的弹匣与备弹。"), NamedTextColor.GREEN));
+                lore.add(Component.text(TextLang.pick(lang, "No Gold cost.", "不消耗金币。"),
+                        NamedTextColor.DARK_GRAY));
+            }
+            case CLEAR_PERKS -> {
+                lore.add(Component.text(zh
+                        ? "当前拥有增益：" + gp.getPerks().size() + " 个"
+                        : "Owned perks: " + gp.getPerks().size(), NamedTextColor.GRAY));
+                lore.add(Component.text(TextLang.pick(lang,
+                        "Left-click: remove all perks and reset Extra Health.",
+                        "左键：移除全部增益，并把额外生命清零。"), NamedTextColor.GREEN));
+                lore.add(Component.text(TextLang.pick(lang, "Cannot be undone.", "不可撤销。"),
+                        NamedTextColor.DARK_GRAY));
+            }
+            case CLEAR_ARMOR -> {
+                final ArmorTier current = gp.getArmorTier();
+                lore.add(Component.text(TextLang.pick(lang, "Current armor: ", "当前护甲：")
+                        + (current == null ? TextLang.pick(lang, "None", "无")
+                                : TextNames.armor(current, lang)),
+                        current == null ? NamedTextColor.GRAY : NamedTextColor.GREEN));
+                lore.add(Component.text(TextLang.pick(lang,
+                        "Left-click: clear all armor and reset the armor tier.",
+                        "左键：清除全部护甲并清空护甲阶位。"), NamedTextColor.GREEN));
+                lore.add(Component.text(TextLang.pick(lang, "Cannot be undone.", "不可撤销。"),
+                        NamedTextColor.DARK_GRAY));
+            }
+            case CLEAR_SKILL -> {
+                final SkillType current = gp.getSkill();
+                lore.add(Component.text(TextLang.pick(lang, "Current skill: ", "当前技能：")
+                        + (current == null ? TextLang.pick(lang, "None", "无")
+                                : TextNames.skill(current, lang)),
+                        current == null ? NamedTextColor.GRAY : NamedTextColor.AQUA));
+                lore.add(Component.text(TextLang.pick(lang,
+                        "Left-click: unequip the skill in hotbar slot 5.",
+                        "左键：卸下快捷栏第 5 格技能并恢复技能占位。"), NamedTextColor.GREEN));
+                lore.add(Component.text(TextLang.pick(lang, "Cannot be undone.", "不可撤销。"),
+                        NamedTextColor.DARK_GRAY));
+            }
+            case RESET_SKILL_COOLDOWN -> {
+                final SkillType current = gp.getSkill();
+                lore.add(Component.text(TextLang.pick(lang, "Current skill: ", "当前技能：")
+                        + (current == null ? TextLang.pick(lang, "None", "无")
+                                : TextNames.skill(current, lang)),
+                        current == null ? NamedTextColor.GRAY : NamedTextColor.AQUA));
+                lore.add(Component.text(TextLang.pick(lang,
+                        "Left-click: reset the current skill's cooldown.",
+                        "左键：立即清空当前技能的冷却时间。"), NamedTextColor.GREEN));
+            }
+            case ADD_GOLD -> {
+                lore.add(Component.text(TextLang.pick(lang, "Current Gold: ", "当前金币：")
+                        + gp.getGold(), NamedTextColor.GOLD));
+                lore.add(Component.text(TextLang.pick(lang,
+                        "Left-click: add " + UTILITY_GOLD_AMOUNT + " Gold immediately (no multiplier).",
+                        "左键：立即增加 " + UTILITY_GOLD_AMOUNT + " 金币（不触发双倍）。"),
+                        NamedTextColor.GREEN));
+            }
+            default -> {
+                lore.add(Component.text("Left-click: apply.", NamedTextColor.GRAY));
+            }
+        }
+        return menuItem(action.icon, Component.text(utilityName(action, lang), action.color), lore);
+    }
+
+    private static int ownedFirearmCount(final GamePlayer gp) {
+        int count = 0;
+        for (final WeaponState state : gp.getOwnedWeaponStates()) {
+            if (!state.getType().isMelee()) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private static String utilityName(final UtilityAction action, final String lang) {
+        final boolean zh = TextLang.isChinese(lang);
+        return switch (action) {
+            case REFILL -> zh ? "补满全部枪械" : "Refill all firearms";
+            case CLEAR_PERKS -> zh ? "清除全部增益" : "Clear all perks";
+            case CLEAR_ARMOR -> zh ? "清除全部护甲" : "Clear all armor";
+            case CLEAR_SKILL -> zh ? "卸下当前技能" : "Unequip skill";
+            case RESET_SKILL_COOLDOWN -> zh ? "重置技能冷却" : "Reset skill cooldown";
+            case ADD_GOLD -> zh ? "金币 +" + UTILITY_GOLD_AMOUNT : "+" + UTILITY_GOLD_AMOUNT + " Gold";
+        };
     }
 
     private static ItemStack appendLore(final ItemStack item, final List<Component> extra) {
@@ -727,5 +1272,34 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
             item.setItemMeta(meta);
         }
         return item;
+    }
+
+    /** Per-player view state; the mutable page index is advanced by tabs / the corner arrows. */
+    private static final class MenuState {
+        private final Inventory inventory;
+        private int page;
+
+        private MenuState(final Inventory inventory, final int page) {
+            this.inventory = inventory;
+            this.page = page;
+        }
+    }
+
+    /** Non-item debug effects shown by the final "Utility" tab. */
+    private enum UtilityAction {
+        REFILL(Material.CROSSBOW, NamedTextColor.YELLOW),
+        CLEAR_PERKS(Material.MILK_BUCKET, NamedTextColor.RED),
+        CLEAR_ARMOR(Material.LEATHER_CHESTPLATE, NamedTextColor.RED),
+        CLEAR_SKILL(Material.BLAZE_ROD, NamedTextColor.RED),
+        RESET_SKILL_COOLDOWN(Material.GOLDEN_APPLE, NamedTextColor.AQUA),
+        ADD_GOLD(Material.GOLD_INGOT, NamedTextColor.GOLD);
+
+        private final Material icon;
+        private final NamedTextColor color;
+
+        UtilityAction(final Material icon, final NamedTextColor color) {
+            this.icon = icon;
+            this.color = color;
+        }
     }
 }
