@@ -1859,14 +1859,13 @@ components:
     + lever (23,72,35) + 3x3 iron_block backboard (23,68-70,32-34); trigger integer-aligned from float candidate [24.0, 69.5,
     35.0] to [23, 69, 35] (chest/button anchor)
 lucky-chest-pool:
-- skill:heal
-- skill:lightning_rod
-- weapon:flamethrower
+- weapon:zapper
 - weapon:gold_digger
 - weapon:puncher
-- weapon:zapper
-- weapon:rainbow_rifle
-- weapon:double_barrel_shotgun
+- weapon:zombie_soaker
+- weapon:elder_gun
+- weapon:flamethrower
+- weapon:blow_dart
 rounds-by-difficulty:
   ez:
   - round: 1

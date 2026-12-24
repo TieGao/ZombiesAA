@@ -1872,14 +1872,13 @@ components:
   note: 'B: dead_end.json 没有 ultimate 字段（Lama06 插件无该组件）。本点位由 Garden 内唯一 anvil×2+hopper+stone_button 结构 + Fandom/地图文档“Garden
     有 Ultimate”推断；模板仓 x48,y83,z-3 的“ULTIMATE WEAPON MACHINE”样板同样是 anvil+hopper+button，可作结构旁证。价格 1500 来自 Fandom/地图文档（B 级），不能从存档证实。'
 lucky-chest-pool:
-- skill:heal
-- skill:lightning_rod
-- weapon:flamethrower
+- weapon:zapper
 - weapon:gold_digger
 - weapon:puncher
-- weapon:zapper
-- weapon:rainbow_rifle
-- weapon:double_barrel_shotgun
+- weapon:zombie_soaker
+- weapon:elder_gun
+- weapon:flamethrower
+- weapon:blow_dart
 zombie-skins:
   alien: de_zombie
   pig_zombie: de_pig_zombie

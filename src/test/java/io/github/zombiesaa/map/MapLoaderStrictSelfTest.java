@@ -793,9 +793,49 @@ public final class MapLoaderStrictSelfTest {
         testNoSilentAaDefaults();
         testUnknownKeyWarnings();
         testAaYmlExplicitFields();
+        testDeBbLuckyPools();
         testAreaLoaderValidation();
         testRoundsByDifficultyValidation();
         testZombieOverridesFromLoader();
         System.out.println("MAP_LOADER_STRICT_SELFTEST_PASS=" + passed);
+    }
+
+    /**
+     * Weapon-first phase: DE and BB now use their documented Lucky Chest
+     * pool (7 weapons) instead of the AA placeholder pool. Every token must
+     * resolve through LuckyReward.parse with the current map-only catalogue.
+     */
+    private static void testDeBbLuckyPools() throws Exception {
+        final List<String> expected = List.of(
+                "weapon:zapper",
+                "weapon:gold_digger",
+                "weapon:puncher",
+                "weapon:zombie_soaker",
+                "weapon:elder_gun",
+                "weapon:flamethrower",
+                "weapon:blow_dart");
+        for (final String id : List.of("deadend", "badblood")) {
+            final Path path = Path.of("plugin", "src", "main", "resources", "maps", id + ".yml");
+            check(Files.exists(path), "bundled " + id + ".yml exists: " + path.toAbsolutePath());
+            final List<String> warnings = new ArrayList<>();
+            final MapDefinition map;
+            try (InputStream in = Files.newInputStream(path)) {
+                map = MapLoader.load(in, warnings::add);
+            }
+            eq(List.of(), warnings, id + ".yml loads without warnings");
+            eq(expected, map.luckyChestPool(), id + " documented 7-weapon Lucky Chest pool");
+            for (final String token : map.luckyChestPool()) {
+                final io.github.zombiesaa.core.content.LuckyReward parsed =
+                        io.github.zombiesaa.core.content.LuckyReward.parse(token);
+                check(parsed != null, id + " pool token parses: " + token);
+            }
+            check(map.luckyChestPool().contains("weapon:elder_gun")
+                            && map.luckyChestPool().contains("weapon:zombie_soaker")
+                            && map.luckyChestPool().contains("weapon:blow_dart"),
+                    id + " pool includes the three new DE/BB Lucky weapons");
+            check(!map.luckyChestPool().contains("weapon:rainbow_rifle")
+                            && !map.luckyChestPool().contains("weapon:double_barrel_shotgun"),
+                    id + " pool no longer leaks AA-exclusive weapons");
+        }
     }
 }
