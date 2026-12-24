@@ -37,11 +37,15 @@ import io.github.zombiesaa.core.content.ZombieKind;
  * against the plugin's flat 1.8 armor rule ({@code armor / 25} reduction, so
  * full diamond = 80%):</p>
  * <ul>
- *   <li><b>4.5 s (90 ticks)</b> per volley for both kinds — one volley is a
- *       single shot, so the effective fire rate is one bullet every 4.5 s
- *       (Rainbow Zombie: 5.0 s per 3-bolt volley). The existing 500 ms
- *       {@code maintainZombies} pass adds at most 0.5 s of scheduling
- *       jitter, exactly like the Rainbow volley.</li>
+ *   <li><b>Separate timers per kind</b> (2026-12-24 user: "space blaster/mini
+ *       space blaster 共用了一个 timer" is a bug — do not confuse the two):
+ *       regular Space Blaster keeps <b>4.5 s (90 ticks)</b> between shots;
+ *       Mini Space Blaster uses its own faster <b>1.5 s (30 ticks)</b>
+ *       interval ("bullets rain down from all directions"). One volley is a
+ *       single shot. Each zombie also stores its deadline by its own entity
+ *       UUID, so firing/spawning one kind never resets or delays another.
+ *       The existing 500 ms {@code maintainZombies} pass adds at most 0.5 s of
+ *       scheduling jitter, exactly like the Rainbow volley.</li>
  *   <li><b>1 bullet per volley</b>, 0 ticks between bullets (a single shot,
  *       no burst).</li>
  *   <li><b>8.0 damage</b> for a regular Space Blaster: top of the lead's
@@ -72,8 +76,18 @@ import io.github.zombiesaa.core.content.ZombieKind;
  * {@link SpecialMobRules}.</p>
  */
 public final class SpaceBlasterRules {
-    /** [remake] interval between two bullets of the same Space Blaster: 4.5 s. */
-    public static final long VOLLEY_INTERVAL_MILLIS = 4_500L;
+    /** [remake] interval between two shots of a regular Space Blaster: 4.5 s. */
+    public static final long SPACE_BLASTER_VOLLEY_INTERVAL_MILLIS = 4_500L;
+
+    /** [remake] interval between two shots of a Mini Space Blaster: 1.5 s (independent, faster timer). */
+    public static final long MINI_SPACE_BLASTER_VOLLEY_INTERVAL_MILLIS = 1_500L;
+
+    /**
+     * Legacy alias for the regular Space Blaster interval. Prefer
+     * {@link #volleyIntervalMillis(ZombieKind)} so Mini Space Blaster never
+     * shares the regular kind's timer.
+     */
+    public static final long VOLLEY_INTERVAL_MILLIS = SPACE_BLASTER_VOLLEY_INTERVAL_MILLIS;
 
     /** [remake] bullets per volley: a single high-damage shot. */
     public static final int VOLLEY_SIZE = 1;
@@ -127,7 +141,21 @@ public final class SpaceBlasterRules {
 
     /** Milliseconds between two volleys of the same zombie. */
     public static long volleyIntervalMillis() {
-        return VOLLEY_INTERVAL_MILLIS;
+        return SPACE_BLASTER_VOLLEY_INTERVAL_MILLIS;
+    }
+
+    /**
+     * Per-kind shot interval in milliseconds: regular Space Blaster 4500 ms,
+     * Mini Space Blaster 1500 ms, and 0 for kinds outside the family.
+     */
+    public static long volleyIntervalMillis(final ZombieKind kind) {
+        if (kind == ZombieKind.SPACE_BLASTER) {
+            return SPACE_BLASTER_VOLLEY_INTERVAL_MILLIS;
+        }
+        if (kind == ZombieKind.MINI_SPACE_BLASTER) {
+            return MINI_SPACE_BLASTER_VOLLEY_INTERVAL_MILLIS;
+        }
+        return 0L;
     }
 
     /** Per-bullet spread half-angle in degrees. */
@@ -152,7 +180,12 @@ public final class SpaceBlasterRules {
 
     /** Deadline of the next bullet when one fires at {@code nowMillis}. */
     public static long nextVolleyAt(final long nowMillis) {
-        return nowMillis + VOLLEY_INTERVAL_MILLIS;
+        return nowMillis + SPACE_BLASTER_VOLLEY_INTERVAL_MILLIS;
+    }
+
+    /** Per-kind deadline of the next shot when one fires (or first spawns) at {@code nowMillis}. */
+    public static long nextVolleyAt(final ZombieKind kind, final long nowMillis) {
+        return nowMillis + volleyIntervalMillis(kind);
     }
 
     /**

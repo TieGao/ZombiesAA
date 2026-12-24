@@ -165,7 +165,7 @@ public final class ZombieRangedService implements ZombieOperations.RangedOperati
         if (kind == ZombieKind.RAINBOW_ZOMBIE) {
             rainbowVolleyNextAt.put(id, System.currentTimeMillis() + RangedVolleyRules.VOLLEY_INTERVAL_MILLIS);
         } else if (SpaceBlasterRules.isSpaceBlaster(kind)) {
-            rainbowVolleyNextAt.put(id, System.currentTimeMillis() + SpaceBlasterRules.VOLLEY_INTERVAL_MILLIS);
+            rainbowVolleyNextAt.put(id, SpaceBlasterRules.nextVolleyAt(kind, System.currentTimeMillis()));
         }
     }
 
@@ -230,7 +230,7 @@ public final class ZombieRangedService implements ZombieOperations.RangedOperati
             return RAINBOW_VOLLEY_SPEC;
         }
         if (SpaceBlasterRules.isSpaceBlaster(kind)) {
-            return new VolleySpec(SpaceBlasterRules.VOLLEY_INTERVAL_MILLIS, SpaceBlasterRules.VOLLEY_SIZE,
+            return new VolleySpec(SpaceBlasterRules.volleyIntervalMillis(kind), SpaceBlasterRules.VOLLEY_SIZE,
                     SpaceBlasterRules.SHOT_INTERVAL_TICKS, SpaceBlasterRules.shotDamage(kind),
                     SpaceBlasterRules.SPREAD_DEGREES, SpaceBlasterRules.MAX_TARGET_DISTANCE);
         }

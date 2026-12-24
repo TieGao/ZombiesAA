@@ -88,6 +88,25 @@ public final class SpaceBlasterRulesSelfTest {
         eq(0L, (long) SpaceBlasterRules.shotDelayTicks(-2), "shotDelayTicks clamps negative index");
         eq(4_500L, SpaceBlasterRules.nextVolleyAt(0L), "nextVolleyAt(0) = 4500");
         eq(5_500L, SpaceBlasterRules.nextVolleyAt(1_000L), "nextVolleyAt(1000) = 5500");
+        // 2026-12-24 user: space blaster / mini space blaster must NOT share one timer.
+        eq(4_500L, SpaceBlasterRules.SPACE_BLASTER_VOLLEY_INTERVAL_MILLIS,
+                "regular Space Blaster keeps 4500 ms timer");
+        eq(1_500L, SpaceBlasterRules.MINI_SPACE_BLASTER_VOLLEY_INTERVAL_MILLIS,
+                "Mini Space Blaster has its own 1500 ms timer");
+        eq(4_500L, SpaceBlasterRules.volleyIntervalMillis(ZombieKind.SPACE_BLASTER),
+                "volleyIntervalMillis(SPACE_BLASTER) = 4500");
+        eq(1_500L, SpaceBlasterRules.volleyIntervalMillis(ZombieKind.MINI_SPACE_BLASTER),
+                "volleyIntervalMillis(MINI_SPACE_BLASTER) = 1500");
+        eq(0L, SpaceBlasterRules.volleyIntervalMillis(ZombieKind.ALIEN),
+                "volleyIntervalMillis(non-blaster) = 0");
+        eq(0L, SpaceBlasterRules.volleyIntervalMillis(null), "volleyIntervalMillis(null) = 0");
+        check(SpaceBlasterRules.volleyIntervalMillis(ZombieKind.MINI_SPACE_BLASTER)
+                        < SpaceBlasterRules.volleyIntervalMillis(ZombieKind.SPACE_BLASTER),
+                "mini timer is faster and distinct from regular timer");
+        eq(10_500L, SpaceBlasterRules.nextVolleyAt(ZombieKind.SPACE_BLASTER, 6_000L),
+                "regular nextVolleyAt uses regular interval");
+        eq(7_500L, SpaceBlasterRules.nextVolleyAt(ZombieKind.MINI_SPACE_BLASTER, 6_000L),
+                "mini nextVolleyAt uses mini interval");
         check(!SpaceBlasterRules.ready(1_000L, 999L), "not ready 1 ms before the deadline");
         check(SpaceBlasterRules.ready(1_000L, 1_000L), "ready exactly at the deadline");
         check(SpaceBlasterRules.ready(1_000L, 1_001L), "ready after the deadline");

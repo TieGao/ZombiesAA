@@ -1575,7 +1575,7 @@ public final class RuntimeSelfTest {
                 // slots (chest/legs/boots) must hold the table's pieces for
                 // every kind that configures them - the four baby kinds
                 // (Da Bomb black leather 3/4, The Old One green leather 3/4,
-                // Mini Space Blaster iron 3/4, Earthworm head-only) and every
+                // Mini Space Blaster iron 3/4, Earthworm dark-pink leather 3/4) and every
                 // armoured adult (e.g. Space Blaster's white leather 3/4).
                 // Before this check only the head slot was asserted, so a
                 // regression that dropped the body pieces went unnoticed here.

@@ -236,7 +236,9 @@ public final class ZombieAppearance {
                 "worm", "earthworm_zombie");
         register(new Builder("earthworm", "Earthworm", EntityType.ZOMBIE)
                 .baby(true).head(ZombieHead.SANDWORM)
-                .note("§4 summoned earthworm = baby zombie with Sandworm head").build(),
+                .chestplate(Material.LEATHER_CHESTPLATE).leggings(Material.LEATHER_LEGGINGS)
+                .boots(Material.LEATHER_BOOTS).leatherColor(0x8C3F58)
+                .note("§4 summoned earthworm = baby zombie with Sandworm head + Worm Zombie's 3/4 dark-pink leather armour (0x8C3F58); 2026-12-24 user: earthworm naked is a bug").build(),
                 "earthworm_summon");
         register(new Builder("space_grunt", "Space Grunt", EntityType.ZOMBIE)
                 .head(ZombieHead.ASTRONAUT_HELMET)

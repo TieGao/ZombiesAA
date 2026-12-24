@@ -137,9 +137,14 @@ public final class ZombieAppearanceSelfTest {
         final ZombieAppearance earthworm = ZombieAppearance.byId("earthworm");
         check(earthworm != null && earthworm.baby() && earthworm.head() == ZombieHead.SANDWORM
                         && earthworm.helmetMaterial() == null
-                        && earthworm.chestplate() == null && earthworm.leggings() == null
-                        && earthworm.boots() == null && earthworm.mainHand() == null,
-                "Earthworm is a baby zombie with the Sandworm head and no armour (table)");
+                        && earthworm.chestplate() == Material.LEATHER_CHESTPLATE
+                        && earthworm.leggings() == Material.LEATHER_LEGGINGS
+                        && earthworm.boots() == Material.LEATHER_BOOTS
+                        && earthworm.leatherColor() == 0x8C3F58
+                        && earthworm.leatherLeggingsColor() == 0x8C3F58
+                        && earthworm.leatherBootsColor() == 0x8C3F58
+                        && earthworm.mainHand() == null,
+                "Earthworm is a baby zombie with the Sandworm head + Worm Zombie's 3/4 dark-pink leather armour");
         check(daBomb != null && daBomb.baby() && daBomb.head() == ZombieHead.BOB_OMB
                         && daBomb.helmetMaterial() == null
                         && daBomb.chestplate() == Material.LEATHER_CHESTPLATE
