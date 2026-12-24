@@ -1,9 +1,17 @@
 package io.github.zombiesaa.game;
+import io.github.zombiesaa.core.session.PreGameRules;
+import io.github.zombiesaa.core.session.MapDifficultyRules;
+import io.github.zombiesaa.core.session.InventorySlotRules;
+import io.github.zombiesaa.core.session.HotbarLayout;
+import io.github.zombiesaa.core.session.GameSession;
+import io.github.zombiesaa.core.session.GamePlayer;
+import io.github.zombiesaa.core.session.GamePhase;
+import io.github.zombiesaa.core.session.GameDifficulty;
 
 import io.github.zombiesaa.hud.GuideBook;
 import io.github.zombiesaa.hud.HudManager;
-import io.github.zombiesaa.weapon.WeaponState;
-import io.github.zombiesaa.weapon.WeaponType;
+import io.github.zombiesaa.core.session.WeaponState;
+import io.github.zombiesaa.core.content.WeaponType;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 

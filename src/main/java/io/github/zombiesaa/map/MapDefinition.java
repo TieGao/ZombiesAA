@@ -4,7 +4,7 @@ import io.github.zombiesaa.core.map.AreaDefinition;
 import io.github.zombiesaa.core.map.MapKind;
 import io.github.zombiesaa.core.map.StartArea;
 import io.github.zombiesaa.core.map.ZombieStatOverride;
-import io.github.zombiesaa.game.GameDifficulty;
+import io.github.zombiesaa.core.session.GameDifficulty;
 
 import java.util.ArrayList;
 import java.util.Collections;

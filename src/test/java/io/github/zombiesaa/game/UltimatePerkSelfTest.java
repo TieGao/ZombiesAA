@@ -1,9 +1,13 @@
 package io.github.zombiesaa.game;
+import io.github.zombiesaa.core.session.GameplayOptions;
+import io.github.zombiesaa.core.session.GameSession;
+import io.github.zombiesaa.core.session.GamePlayer;
+import io.github.zombiesaa.core.session.CombatRules;
 
-import io.github.zombiesaa.components.ArmorTier;
-import io.github.zombiesaa.components.PerkType;
-import io.github.zombiesaa.components.TeamService;
-import io.github.zombiesaa.components.UltimatePerkRules;
+import io.github.zombiesaa.core.content.ArmorTier;
+import io.github.zombiesaa.core.content.PerkType;
+import io.github.zombiesaa.core.content.TeamService;
+import io.github.zombiesaa.core.content.UltimatePerkRules;
 
 import java.util.List;
 import java.util.UUID;

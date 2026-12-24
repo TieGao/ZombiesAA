@@ -1,4 +1,6 @@
 package io.github.zombiesaa.zombie;
+import io.github.zombiesaa.core.session.GameSession;
+import io.github.zombiesaa.core.session.GamePlayer;
 
 import io.github.zombiesaa.map.MapDefinition;
 import io.github.zombiesaa.map.MapLoader;
@@ -21,9 +23,9 @@ import io.github.zombiesaa.zombie.StrengthRules;
 import io.github.zombiesaa.zombie.UfoDropRules;
 import io.github.zombiesaa.zombie.UfoVisualRules;
 import io.github.zombiesaa.zombie.ZombieRoundStats;
-import io.github.zombiesaa.zombie.ZombieKind;
-import io.github.zombiesaa.weapon.WeaponState;
-import io.github.zombiesaa.weapon.WeaponType;
+import io.github.zombiesaa.core.content.ZombieKind;
+import io.github.zombiesaa.core.session.WeaponState;
+import io.github.zombiesaa.core.content.WeaponType;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;

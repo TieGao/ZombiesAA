@@ -1,10 +1,9 @@
 package io.github.zombiesaa.runtime.hud;
 
 import io.github.zombiesaa.core.map.MapIntroProfile;
-import io.github.zombiesaa.game.GameDifficulty;
-import io.github.zombiesaa.game.GamePlayer;
+import io.github.zombiesaa.core.session.GameDifficulty;
 import io.github.zombiesaa.game.RuntimeSupport;
-import io.github.zombiesaa.game.GameSession;
+import io.github.zombiesaa.core.session.GameSession;
 import io.github.zombiesaa.hud.HudManager;
 import io.github.zombiesaa.hud.PlayerHud;
 import io.github.zombiesaa.runtime.GameContext;
@@ -257,14 +256,14 @@ public final class HudServiceSelfTest {
         final String[][] staticNames = {
                 {"reloadingActionBar"}, {"lockHunger", "org.bukkit.entity.Player"},
                 {"tabNameComponent", "java.lang.String", "int"},
-                {"powerUpBarView", "io.github.zombiesaa.game.GameSession", "long"},
-                {"powerUpBarView", "java.lang.String", "io.github.zombiesaa.game.GameSession", "long"},
+                {"powerUpBarView", "io.github.zombiesaa.core.session.GameSession", "long"},
+                {"powerUpBarView", "java.lang.String", "io.github.zombiesaa.core.session.GameSession", "long"},
                 {"powerUpBarTitle", "java.util.List", "long"},
                 {"powerUpBarTitle", "java.lang.String", "java.util.List", "long"},
                 {"formatPowerUpSeconds", "long"},
                 {"introBossBarTitle", "java.lang.String"},
                 {"introBossBarTitle", "io.github.zombiesaa.core.map.MapIntroProfile", "java.lang.String"},
-                {"difficultyLabel", "io.github.zombiesaa.game.GameDifficulty", "boolean"}
+                {"difficultyLabel", "io.github.zombiesaa.core.session.GameDifficulty", "boolean"}
         };
         for (final String[] entry : staticNames) {
             final Class<?>[] params = new Class<?>[entry.length - 1];
@@ -412,9 +411,9 @@ public final class HudServiceSelfTest {
 
         final String[][] forwarders = {
                 {"updateHud"}, {"updateTabNames"}, {"restoreTabNames"},
-                {"updateXpBar", "org.bukkit.entity.Player", "io.github.zombiesaa.game.GamePlayer", "long"},
-                {"syncPerkEffects", "org.bukkit.entity.Player", "io.github.zombiesaa.game.GamePlayer"},
-                {"renderHotbarPlaceholders", "org.bukkit.entity.Player", "io.github.zombiesaa.game.GamePlayer"},
+                {"updateXpBar", "org.bukkit.entity.Player", "io.github.zombiesaa.core.session.GamePlayer", "long"},
+                {"syncPerkEffects", "org.bukkit.entity.Player", "io.github.zombiesaa.core.session.GamePlayer"},
+                {"renderHotbarPlaceholders", "org.bukkit.entity.Player", "io.github.zombiesaa.core.session.GamePlayer"},
                 {"tickPowerUpBars"}, {"clearPowerUpBars"}, {"clearPowerUpBars", "java.util.UUID"},
                 {"clearIntroBars"}, {"startPowerUpBarTask"}, {"cancelPowerUpBarTask"}
         };

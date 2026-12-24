@@ -1,6 +1,7 @@
 package io.github.zombiesaa.game;
+import io.github.zombiesaa.core.session.WeaponSlotRules;
 
-import io.github.zombiesaa.weapon.WeaponType;
+import io.github.zombiesaa.core.content.WeaponType;
 
 import java.util.Arrays;
 import java.util.List;

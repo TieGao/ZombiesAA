@@ -1,4 +1,7 @@
 package io.github.zombiesaa.game;
+import io.github.zombiesaa.core.session.GameSession;
+import io.github.zombiesaa.core.session.GameRules;
+import io.github.zombiesaa.core.session.DifficultyRules;
 
 import io.github.zombiesaa.platform.WorldView;
 import org.bukkit.plugin.Plugin;

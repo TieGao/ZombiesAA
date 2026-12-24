@@ -1,4 +1,13 @@
 package io.github.zombiesaa.selftest.runtime;
+import io.github.zombiesaa.core.content.PowerUpType;
+import io.github.zombiesaa.core.content.PerkType;
+import io.github.zombiesaa.platform.WeaponDamageSource;
+import io.github.zombiesaa.platform.ItemLore;
+import io.github.zombiesaa.core.session.GameSession;
+import io.github.zombiesaa.core.session.GamePlayer;
+import io.github.zombiesaa.core.session.GameIntroText;
+import io.github.zombiesaa.core.session.GameFeedbackText;
+import io.github.zombiesaa.core.session.CombatRules;
 
 import io.github.zombiesaa.compat.CubeMobCompat;
 import io.github.zombiesaa.compat.SoundCompat;
@@ -20,8 +29,8 @@ import io.github.zombiesaa.components.ReviveHologramRules;
 import io.github.zombiesaa.components.ReviveService;
 import io.github.zombiesaa.weapon.WeaponItemFactory;
 import io.github.zombiesaa.weapon.WeaponCombat;
-import io.github.zombiesaa.weapon.WeaponState;
-import io.github.zombiesaa.weapon.WeaponType;
+import io.github.zombiesaa.core.session.WeaponState;
+import io.github.zombiesaa.core.content.WeaponType;
 import io.github.zombiesaa.zombie.CubeSpawnSafety;
 import io.github.zombiesaa.zombie.CubeSplitRules;
 import io.github.zombiesaa.zombie.CubeGroundMovement;
@@ -38,7 +47,7 @@ import io.github.zombiesaa.zombie.UfoVisualRules;
 import io.github.zombiesaa.zombie.VanillaMobVariants;
 import io.github.zombiesaa.zombie.ZombieAppearance;
 import io.github.zombiesaa.zombie.ZombieHead;
-import io.github.zombiesaa.zombie.ZombieKind;
+import io.github.zombiesaa.core.content.ZombieKind;
 import io.github.zombiesaa.zombie.ZombieManager;
 import io.github.zombiesaa.zombie.ZombieRoundStats;
 import io.github.zombiesaa.zombie.ZombieTags;
@@ -1426,8 +1435,8 @@ public final class RuntimeSelfTest {
         // bypasses_cooldown.json; every damageZombieFromSession hit then skips
         // vanilla's hurt invulnerability (no damage gap, Zapper repeats land).
         final org.bukkit.damage.DamageType weaponDamageType =
-                io.github.zombiesaa.game.WeaponDamageSource.damageType();
-        final boolean weaponBypasses = io.github.zombiesaa.game.WeaponDamageSource
+                io.github.zombiesaa.platform.WeaponDamageSource.damageType();
+        final boolean weaponBypasses = io.github.zombiesaa.platform.WeaponDamageSource
                 .bypassesCooldown(weaponDamageType);
         check(lines, counts, "damage.custom_type",
                 weaponDamageType != null && weaponBypasses,
@@ -1454,7 +1463,7 @@ public final class RuntimeSelfTest {
                 }
                 probe.setHealth(40.0);
                 final org.bukkit.damage.DamageSource probeSource =
-                        io.github.zombiesaa.game.WeaponDamageSource.create(null);
+                        io.github.zombiesaa.platform.WeaponDamageSource.create(null);
                 boolean full = probeSource != null;
                 if (full) {
                     // Three 5.0 hits in ONE tick. With the bypass tag they all land
@@ -1832,8 +1841,8 @@ public final class RuntimeSelfTest {
                 case TEAM_MACHINE -> teamMachines++;
                 case PERK_MACHINE -> {
                     perkMachines++;
-                    final io.github.zombiesaa.components.PerkType perk =
-                            io.github.zombiesaa.components.PerkType.byId(component.perkId());
+                    final io.github.zombiesaa.core.content.PerkType perk =
+                            io.github.zombiesaa.core.content.PerkType.byId(component.perkId());
                     check(lines, counts, "m4.perk." + component.id() + ".valid_perk",
                             perk != null, "perk=" + component.perkId());
                     check(lines, counts, "m4.perk." + component.id() + ".power_gated",
@@ -1995,9 +2004,9 @@ public final class RuntimeSelfTest {
                 "no active timed power-up -> no bar");
         barSession.markRunning();
         final long barT0 = 1_000_000L;
-        barSession.activatePowerUp(io.github.zombiesaa.components.PowerUpType.DOUBLE_GOLD, barT0);
-        barSession.activatePowerUp(io.github.zombiesaa.components.PowerUpType.INSTA_KILL, barT0 + 1_000L);
-        barSession.activatePowerUp(io.github.zombiesaa.components.PowerUpType.SHOPPING_SPREE, barT0 + 2_000L);
+        barSession.activatePowerUp(io.github.zombiesaa.core.content.PowerUpType.DOUBLE_GOLD, barT0);
+        barSession.activatePowerUp(io.github.zombiesaa.core.content.PowerUpType.INSTA_KILL, barT0 + 1_000L);
+        barSession.activatePowerUp(io.github.zombiesaa.core.content.PowerUpType.SHOPPING_SPREE, barT0 + 2_000L);
         final long barNow = barT0 + 4_400L;
         final io.github.zombiesaa.hud.HudManager.PowerUpBarView barView =
                 io.github.zombiesaa.hud.HudManager.powerUpBarView(barSession, barNow);
@@ -2007,8 +2016,8 @@ public final class RuntimeSelfTest {
         check(lines, counts, "powerup.bossbar.screenshot_title",
                 "Double Gold, Insta Kill - 6.6s".equals(plainSerializer.serialize(
                         io.github.zombiesaa.hud.HudManager.powerUpBarTitle(
-                                java.util.List.of(io.github.zombiesaa.components.PowerUpType.INSTA_KILL,
-                                        io.github.zombiesaa.components.PowerUpType.DOUBLE_GOLD), 6_600L))),
+                                java.util.List.of(io.github.zombiesaa.core.content.PowerUpType.INSTA_KILL,
+                                        io.github.zombiesaa.core.content.PowerUpType.DOUBLE_GOLD), 6_600L))),
                 "title(Double Gold + Insta Kill, 6.6s) = Double Gold, Insta Kill - 6.6s");
         check(lines, counts, "powerup.bossbar.merged_title",
                 "Double Gold, Insta Kill, Shopping Spree - 25.6s".equals(barPlain),
@@ -2050,7 +2059,7 @@ public final class RuntimeSelfTest {
         final GameSession instantSession = new GameSession("aa_bossbar_instant",
                 new GamePlayer(java.util.UUID.randomUUID(), "InstantSelftest"));
         instantSession.markRunning();
-        instantSession.activatePowerUp(io.github.zombiesaa.components.PowerUpType.MAX_AMMO, barT0);
+        instantSession.activatePowerUp(io.github.zombiesaa.core.content.PowerUpType.MAX_AMMO, barT0);
         check(lines, counts, "powerup.bossbar.instant_only_no_bar",
                 io.github.zombiesaa.hud.HudManager.powerUpBarView(instantSession, barT0 + 100L) == null,
                 "MAX_AMMO alone must not create a bar");
@@ -3236,26 +3245,26 @@ public final class RuntimeSelfTest {
             p52TableOk &= p52Table.onZombieSpawned(new java.util.UUID(0L, 5_300L + s)) == null;
         }
         p52TableOk &= p52Table.onZombieSpawned(p52Ik)
-                == io.github.zombiesaa.components.PowerUpType.INSTA_KILL;
+                == io.github.zombiesaa.core.content.PowerUpType.INSTA_KILL;
         for (int s = 6; s <= 9; s++) {
             p52TableOk &= p52Table.onZombieSpawned(new java.util.UUID(0L, 5_300L + s)) == null;
         }
         p52TableOk &= p52Table.onZombieSpawned(p52Ma)
-                == io.github.zombiesaa.components.PowerUpType.MAX_AMMO;
+                == io.github.zombiesaa.core.content.PowerUpType.MAX_AMMO;
         for (int s = 11; s <= 14; s++) {
             p52TableOk &= p52Table.onZombieSpawned(new java.util.UUID(0L, 5_300L + s)) == null;
         }
         p52TableOk &= p52Table.onZombieSpawned(p52Shop)
-                == io.github.zombiesaa.components.PowerUpType.SHOPPING_SPREE;
+                == io.github.zombiesaa.core.content.PowerUpType.SHOPPING_SPREE;
         p52TableOk &= p52Table.onZombieKilled(new java.util.UUID(0L, 5_999L)) == null
                 && p52Table.onZombieKilled(p52Ik)
-                == io.github.zombiesaa.components.PowerUpType.INSTA_KILL
+                == io.github.zombiesaa.core.content.PowerUpType.INSTA_KILL
                 && p52Table.onZombieKilled(p52Ik) == null
                 && p52Table.onZombieKilled(p52Ma)
-                == io.github.zombiesaa.components.PowerUpType.MAX_AMMO;
-        final List<io.github.zombiesaa.components.PowerUpType> p52Left =
+                == io.github.zombiesaa.core.content.PowerUpType.MAX_AMMO;
+        final List<io.github.zombiesaa.core.content.PowerUpType> p52Left =
                 p52Table.onRoundCleared();
-        p52TableOk &= p52Left.equals(List.of(io.github.zombiesaa.components.PowerUpType.SHOPPING_SPREE))
+        p52TableOk &= p52Left.equals(List.of(io.github.zombiesaa.core.content.PowerUpType.SHOPPING_SPREE))
                 && p52Table.onZombieKilled(p52Shop) == null
                 && p52Table.onZombieSpawned(new java.util.UUID(0L, 5_998L)) == null
                 && p52Table.pendingCount() == 0;
@@ -3266,13 +3275,13 @@ public final class RuntimeSelfTest {
 
         boolean p52ScheduleOk = io.github.zombiesaa.components.PowerUpScheduleRules
                         .dropsForRound(102, 1, 1, 1)
-                        .equals(List.of(io.github.zombiesaa.components.PowerUpType.MAX_AMMO))
+                        .equals(List.of(io.github.zombiesaa.core.content.PowerUpType.MAX_AMMO))
                 && io.github.zombiesaa.components.PowerUpScheduleRules.dropsForRound(102, 2, 2, 3)
-                        .equals(List.of(io.github.zombiesaa.components.PowerUpType.MAX_AMMO))
+                        .equals(List.of(io.github.zombiesaa.core.content.PowerUpType.MAX_AMMO))
                 && io.github.zombiesaa.components.PowerUpScheduleRules.dropsForRound(55, 1, 1, 1)
-                        .equals(List.of(io.github.zombiesaa.components.PowerUpType.SHOPPING_SPREE))
+                        .equals(List.of(io.github.zombiesaa.core.content.PowerUpType.SHOPPING_SPREE))
                 && io.github.zombiesaa.components.PowerUpScheduleRules.dropsForRound(105, 1, 1, 1)
-                        .equals(List.of(io.github.zombiesaa.components.PowerUpType.SHOPPING_SPREE));
+                        .equals(List.of(io.github.zombiesaa.core.content.PowerUpType.SHOPPING_SPREE));
         for (final int bossRound : io.github.zombiesaa.components.PowerUpScheduleRules.bossRounds()) {
             p52ScheduleOk &= io.github.zombiesaa.components.PowerUpScheduleRules
                     .dropsForRound(bossRound, 1, 1, 1).isEmpty();
@@ -3365,18 +3374,18 @@ public final class RuntimeSelfTest {
         final boolean i18nHudHoloOk =
                 "双倍金钱, 瞬间击杀 - 6.6秒".equals(plain49.serialize(
                         io.github.zombiesaa.hud.HudManager.powerUpBarTitle("zh",
-                                List.of(io.github.zombiesaa.components.PowerUpType.INSTA_KILL,
-                                        io.github.zombiesaa.components.PowerUpType.DOUBLE_GOLD), 6_600L)))
+                                List.of(io.github.zombiesaa.core.content.PowerUpType.INSTA_KILL,
+                                        io.github.zombiesaa.core.content.PowerUpType.DOUBLE_GOLD), 6_600L)))
                         && "Double Gold, Insta Kill - 6.6s".equals(plain49.serialize(
                                 io.github.zombiesaa.hud.HudManager.powerUpBarTitle("en",
-                                        List.of(io.github.zombiesaa.components.PowerUpType.INSTA_KILL,
-                                                io.github.zombiesaa.components.PowerUpType.DOUBLE_GOLD),
+                                        List.of(io.github.zombiesaa.core.content.PowerUpType.INSTA_KILL,
+                                                io.github.zombiesaa.core.content.PowerUpType.DOUBLE_GOLD),
                                         6_600L)))
                         && "幸运箱".equals(io.github.zombiesaa.components.ComponentHologramText.hologram(
                                 ComponentType.LUCKY_CHEST, "", "", "", 1_000L, null, 0, 1, false, "zh").name())
                         && "1,000 金币".equals(io.github.zombiesaa.components.ComponentHologramText.hologram(
                                 ComponentType.LUCKY_CHEST, "", "", "", 1_000L, null, 0, 1, false, "zh").price())
-                        && "+50 金币（电击棒）".equals(io.github.zombiesaa.game.GameFeedbackText.goldLine(
+                        && "+50 金币（电击棒）".equals(io.github.zombiesaa.core.session.GameFeedbackText.goldLine(
                                 "zh", 50L, false, "电击棒"));
         check(lines, counts, "i18n.hud_hologram_powerup_zh", i18nHudHoloOk,
                 "powerUpBarZh=双倍金钱, 瞬间击杀 - 6.6秒; powerUpBarEn=Double Gold, Insta Kill - 6.6s; "

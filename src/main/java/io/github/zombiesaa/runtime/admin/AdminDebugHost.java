@@ -1,6 +1,6 @@
 package io.github.zombiesaa.runtime.admin;
 
-import io.github.zombiesaa.game.GamePlayer;
+import io.github.zombiesaa.core.session.GamePlayer;
 import io.github.zombiesaa.game.RuntimeSupport.WindowRuntime;
 import io.github.zombiesaa.runtime.GameContext;
 import net.kyori.adventure.text.format.NamedTextColor;

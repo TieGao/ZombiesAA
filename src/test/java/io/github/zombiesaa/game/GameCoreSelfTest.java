@@ -1,14 +1,21 @@
 package io.github.zombiesaa.game;
+import io.github.zombiesaa.core.content.WeaponFamily;
+import io.github.zombiesaa.core.session.ReviveRules;
+import io.github.zombiesaa.core.session.HungerLock;
+import io.github.zombiesaa.core.session.GameSession;
+import io.github.zombiesaa.core.session.GameRules;
+import io.github.zombiesaa.core.session.GamePlayer;
+import io.github.zombiesaa.core.session.GamePhase;
 
-import io.github.zombiesaa.components.ArmorTier;
-import io.github.zombiesaa.components.PerkType;
-import io.github.zombiesaa.components.SkillType;
-import io.github.zombiesaa.components.TeamService;
+import io.github.zombiesaa.core.content.ArmorTier;
+import io.github.zombiesaa.core.content.PerkType;
+import io.github.zombiesaa.core.content.SkillType;
+import io.github.zombiesaa.core.content.TeamService;
 import io.github.zombiesaa.hud.SidebarPlayerStatus;
 import io.github.zombiesaa.hud.TabDisplayName;
-import io.github.zombiesaa.weapon.WeaponState;
-import io.github.zombiesaa.weapon.WeaponState.FireResult;
-import io.github.zombiesaa.weapon.WeaponType;
+import io.github.zombiesaa.core.session.WeaponState;
+import io.github.zombiesaa.core.session.WeaponState.FireResult;
+import io.github.zombiesaa.core.content.WeaponType;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -125,7 +132,7 @@ public final class GameCoreSelfTest {
 
     private static void testWeaponTypes() {
         eq(27L, WeaponType.values().length, "27 AA weapon forms across 10 families");
-        eq(10L, io.github.zombiesaa.weapon.WeaponFamily.values().length, "10 AA weapon families");
+        eq(10L, io.github.zombiesaa.core.content.WeaponFamily.values().length, "10 AA weapon families");
         eq(27, WeaponType.entries().size(), "WeaponType.entries has all 27 forms");
         eq(10, WeaponType.baseTypes().size(), "WeaponType.baseTypes has the 10 base forms");
         eq(WeaponType.KNIFE, WeaponType.values()[0], "KNIFE is the first constant");

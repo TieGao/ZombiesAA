@@ -5,7 +5,7 @@ import java.util.Optional;
 
 /**
  * The power-up kinds known to the pure map-rule layer. Pure JDK; the runtime
- * {@code io.github.zombiesaa.components.PowerUpType} enum is mapped by the
+ * {@code io.github.zombiesaa.core.content.PowerUpType} enum is mapped by the
  * wiring layer through {@link #id()}, so this package never imports the
  * legacy {@code components} package.
  *

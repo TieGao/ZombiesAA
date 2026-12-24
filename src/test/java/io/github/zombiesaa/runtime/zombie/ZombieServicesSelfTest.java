@@ -1,6 +1,6 @@
 package io.github.zombiesaa.runtime.zombie;
 
-import io.github.zombiesaa.zombie.ZombieKind;
+import io.github.zombiesaa.core.content.ZombieKind;
 import io.github.zombiesaa.zombie.ZombieManager;
 
 import java.io.IOException;
@@ -639,8 +639,8 @@ public final class ZombieServicesSelfTest {
                         "net.kyori.adventure.text.format.NamedTextColor"},
                 {"waveGeneration", "int"},
                 {"nextRoundSpawnIndex", "int"},
-                {"spawnZombie", "void", "io.github.zombiesaa.zombie.ZombieKind", "int"},
-                {"spawnWaveZombieAt", "org.bukkit.entity.LivingEntity", "io.github.zombiesaa.zombie.ZombieKind",
+                {"spawnZombie", "void", "io.github.zombiesaa.core.content.ZombieKind", "int"},
+                {"spawnWaveZombieAt", "org.bukkit.entity.LivingEntity", "io.github.zombiesaa.core.content.ZombieKind",
                         "org.bukkit.Location"},
                 {"downPlayer", "void", "org.bukkit.entity.Player", "java.lang.String"},
                 {"nearestAlivePlayer", "org.bukkit.entity.Player", "org.bukkit.Location"},

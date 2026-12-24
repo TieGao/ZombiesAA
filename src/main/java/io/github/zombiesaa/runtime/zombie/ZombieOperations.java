@@ -3,7 +3,7 @@ package io.github.zombiesaa.runtime.zombie;
 import io.github.zombiesaa.game.RuntimeSupport.TrackedZombie;
 import io.github.zombiesaa.map.SpawnPointDefinition;
 import io.github.zombiesaa.map.RoundDefinition;
-import io.github.zombiesaa.zombie.ZombieKind;
+import io.github.zombiesaa.core.content.ZombieKind;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Entity;

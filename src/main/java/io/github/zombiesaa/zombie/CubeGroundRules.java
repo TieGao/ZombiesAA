@@ -1,4 +1,5 @@
 package io.github.zombiesaa.zombie;
+import io.github.zombiesaa.core.content.ZombieKind;
 
 /**
  * Pure-JDK rules for the 2026-12-22 Slime / MagmaCube ground-walk rewrite.

@@ -2,16 +2,16 @@ package io.github.zombiesaa.map;
 
 import io.github.zombiesaa.components.ComponentType;
 import io.github.zombiesaa.components.LuckyReward;
-import io.github.zombiesaa.components.PerkType;
-import io.github.zombiesaa.components.WeaponShopRules;
+import io.github.zombiesaa.core.content.PerkType;
+import io.github.zombiesaa.core.content.WeaponShopRules;
 import io.github.zombiesaa.core.map.AreaDefinition;
 import io.github.zombiesaa.core.map.MapKind;
 import io.github.zombiesaa.core.map.StartArea;
 import io.github.zombiesaa.core.map.ZombieStatOverride;
-import io.github.zombiesaa.game.GameDifficulty;
-import io.github.zombiesaa.game.GameRules;
-import io.github.zombiesaa.weapon.WeaponType;
-import io.github.zombiesaa.zombie.ZombieKind;
+import io.github.zombiesaa.core.session.GameDifficulty;
+import io.github.zombiesaa.core.session.GameRules;
+import io.github.zombiesaa.core.content.WeaponType;
+import io.github.zombiesaa.core.content.ZombieKind;
 import org.yaml.snakeyaml.Yaml;
 
 import java.io.IOException;

@@ -1,8 +1,8 @@
 package io.github.zombiesaa.weapon;
 
-import io.github.zombiesaa.game.GameFeedbackText;
+import io.github.zombiesaa.core.session.GameFeedbackText;
 import io.github.zombiesaa.i18n.TextLang;
-import io.github.zombiesaa.game.TextNames;
+import io.github.zombiesaa.core.session.TextNames;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;

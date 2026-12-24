@@ -1,4 +1,5 @@
 package io.github.zombiesaa.zombie;
+import io.github.zombiesaa.core.content.ZombieKind;
 
 /**
  * Pure routing rule for the R10+ central-UFO airdrop (task-39, 2026-12-21;

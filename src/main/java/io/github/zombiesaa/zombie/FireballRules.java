@@ -1,6 +1,6 @@
 package io.github.zombiesaa.zombie;
 
-import io.github.zombiesaa.game.GameDifficulty;
+import io.github.zombiesaa.core.session.GameDifficulty;
 
 /**
  * Pure rules for the two plugin-controlled explosion attacks added for the

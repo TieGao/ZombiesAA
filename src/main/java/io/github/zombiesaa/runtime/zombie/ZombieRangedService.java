@@ -1,11 +1,11 @@
 package io.github.zombiesaa.runtime.zombie;
 
 import io.github.zombiesaa.game.GameManager;
-import io.github.zombiesaa.game.DifficultyRules;
-import io.github.zombiesaa.game.GamePhase;
-import io.github.zombiesaa.game.GamePlayer;
+import io.github.zombiesaa.core.session.DifficultyRules;
+import io.github.zombiesaa.core.session.GamePhase;
+import io.github.zombiesaa.core.session.GamePlayer;
 import io.github.zombiesaa.map.BlockPos;
-import io.github.zombiesaa.zombie.ZombieKind;
+import io.github.zombiesaa.core.content.ZombieKind;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;

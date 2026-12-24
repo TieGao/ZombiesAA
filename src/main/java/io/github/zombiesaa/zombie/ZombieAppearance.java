@@ -1,4 +1,5 @@
 package io.github.zombiesaa.zombie;
+import io.github.zombiesaa.core.content.ZombieKind;
 
 import org.bukkit.Color;
 import org.bukkit.Material;

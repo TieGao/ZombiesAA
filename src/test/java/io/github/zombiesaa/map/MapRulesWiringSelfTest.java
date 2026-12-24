@@ -3,11 +3,11 @@ package io.github.zombiesaa.map;
 import io.github.zombiesaa.core.map.HotbarPolicy;
 import io.github.zombiesaa.core.map.MapRules;
 import io.github.zombiesaa.core.map.rules.Standard30MapRules;
-import io.github.zombiesaa.game.GamePhase;
-import io.github.zombiesaa.game.HotbarLayout;
-import io.github.zombiesaa.game.InventorySlotRules;
-import io.github.zombiesaa.game.WeaponSlotRules;
-import io.github.zombiesaa.weapon.WeaponType;
+import io.github.zombiesaa.core.session.GamePhase;
+import io.github.zombiesaa.core.session.HotbarLayout;
+import io.github.zombiesaa.core.session.InventorySlotRules;
+import io.github.zombiesaa.core.session.WeaponSlotRules;
+import io.github.zombiesaa.core.content.WeaponType;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -284,7 +284,7 @@ public final class MapRulesWiringSelfTest {
         final String sidebar = readSource("src/main/java/io/github/zombiesaa/runtime/hud/SidebarService.java");
         final String bossBars = readSource("src/main/java/io/github/zombiesaa/runtime/hud/BossBarService.java");
         final String ph = readSource("src/main/java/io/github/zombiesaa/hud/PlayerHud.java");
-        final String git = readSource("src/main/java/io/github/zombiesaa/game/GameIntroText.java");
+        final String git = readSource("src/main/java/io/github/zombiesaa/core/session/GameIntroText.java");
         final String base = readSource("src/main/java/io/github/zombiesaa/game/RuntimeSupport.java");
         final String lifecycle = readSource("src/main/java/io/github/zombiesaa/runtime/lifecycle/GameLifecycleService.java");
         final String lifecycleSession = readSource("src/main/java/io/github/zombiesaa/runtime/lifecycle/GameSessionService.java");
@@ -381,9 +381,9 @@ public final class MapRulesWiringSelfTest {
     // ============================================================ Hotbar wiring
 
     private static void testHotbarWiring() {
-        final String hl = readSource("src/main/java/io/github/zombiesaa/game/HotbarLayout.java");
-        final String wsr = readSource("src/main/java/io/github/zombiesaa/game/WeaponSlotRules.java");
-        final String isr = readSource("src/main/java/io/github/zombiesaa/game/InventorySlotRules.java");
+        final String hl = readSource("src/main/java/io/github/zombiesaa/core/session/HotbarLayout.java");
+        final String wsr = readSource("src/main/java/io/github/zombiesaa/core/session/WeaponSlotRules.java");
+        final String isr = readSource("src/main/java/io/github/zombiesaa/core/session/InventorySlotRules.java");
         final String lpl = readSource("src/main/java/io/github/zombiesaa/game/LoadoutProtectionListener.java");
         final String gm = readSource("src/main/java/io/github/zombiesaa/game/GameManager.java");
         final String combat = readSource("src/main/java/io/github/zombiesaa/runtime/combat/PlayerCombatService.java");

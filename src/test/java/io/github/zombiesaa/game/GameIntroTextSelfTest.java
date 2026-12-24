@@ -1,4 +1,5 @@
 package io.github.zombiesaa.game;
+import io.github.zombiesaa.core.session.GameIntroText;
 
 import java.util.HashSet;
 import java.util.List;
@@ -15,7 +16,7 @@ import java.util.Set;
  * javac -encoding UTF-8 -cp plugin/target/classes -d plugin/target/test-classes \
  *     plugin/src/test/java/io/github/zombiesaa/game/GameIntroTextSelfTest.java
  * java -cp "plugin/target/test-classes;plugin/target/classes" \
- *     io.github.zombiesaa.game.GameIntroTextSelfTest
+ *     io.github.zombiesaa.core.session.GameIntroTextSelfTest
  * </pre>
  */
 public final class GameIntroTextSelfTest {

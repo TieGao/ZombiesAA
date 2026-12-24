@@ -1,6 +1,7 @@
 package io.github.zombiesaa.zombie;
+import io.github.zombiesaa.core.content.ZombieKind;
 
-import io.github.zombiesaa.game.TextNames;
+import io.github.zombiesaa.core.session.TextNames;
 
 import java.io.IOException;
 import java.nio.file.Files;

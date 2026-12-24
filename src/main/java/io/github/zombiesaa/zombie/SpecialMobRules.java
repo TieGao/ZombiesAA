@@ -1,4 +1,5 @@
 package io.github.zombiesaa.zombie;
+import io.github.zombiesaa.core.content.ZombieKind;
 
 /**
  * Pure rules for four R61-R105 special-mob mechanics (gap G-02, implemented

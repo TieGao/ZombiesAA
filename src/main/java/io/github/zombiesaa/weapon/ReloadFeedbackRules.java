@@ -1,4 +1,6 @@
 package io.github.zombiesaa.weapon;
+import io.github.zombiesaa.core.session.WeaponState;
+import io.github.zombiesaa.core.content.WeaponType;
 
 /**
  * Pure rules for firearm reload feedback (2026-12-20 task-50 "枪械换弹体验").

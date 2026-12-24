@@ -1,13 +1,13 @@
 package io.github.zombiesaa.hud;
 
-import io.github.zombiesaa.components.PowerUpType;
+import io.github.zombiesaa.core.content.PowerUpType;
 import io.github.zombiesaa.core.map.MapIntroProfile;
-import io.github.zombiesaa.game.GameDifficulty;
-import io.github.zombiesaa.game.GameIntroText;
-import io.github.zombiesaa.game.GameSession;
-import io.github.zombiesaa.game.HungerLock;
+import io.github.zombiesaa.core.session.GameDifficulty;
+import io.github.zombiesaa.core.session.GameIntroText;
+import io.github.zombiesaa.core.session.GameSession;
+import io.github.zombiesaa.core.session.HungerLock;
 import io.github.zombiesaa.i18n.TextLang;
-import io.github.zombiesaa.game.TextNames;
+import io.github.zombiesaa.core.session.TextNames;
 import io.github.zombiesaa.weapon.ReloadFeedbackRules;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;

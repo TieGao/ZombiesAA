@@ -1,4 +1,5 @@
 package io.github.zombiesaa.runtime.map;
+import io.github.zombiesaa.core.session.GameSession;
 
 import io.github.zombiesaa.components.ComponentType;
 import io.github.zombiesaa.hud.HudManager;
@@ -336,9 +337,9 @@ public final class MapServiceSelfTest {
             eq(java.util.Map.class, state.getDeclaredField("doorPriceHolograms").getType(), "doorPriceHolograms is a Map");
             eq(java.util.Map.class, state.getDeclaredField("doorHologramLanguages").getType(), "doorHologramLanguages is a Map");
             eq(java.util.Map.class, state.getDeclaredField("windowRepairStates").getType(), "windowRepairStates is a Map");
-            eq(io.github.zombiesaa.game.GameSession.class, state.getDeclaredField("interactionHintSession").getType(),
+            eq(io.github.zombiesaa.core.session.GameSession.class, state.getDeclaredField("interactionHintSession").getType(),
                     "interactionHintSession is a GameSession marker");
-            eq(io.github.zombiesaa.game.GameSession.class, state.getDeclaredField("windowRepairSession").getType(),
+            eq(io.github.zombiesaa.core.session.GameSession.class, state.getDeclaredField("windowRepairSession").getType(),
                     "windowRepairSession is a GameSession marker");
         } catch (final NoSuchFieldException ex) {
             throw new AssertionError("FAIL: missing MapServiceState field: " + ex);
@@ -591,7 +592,7 @@ public final class MapServiceSelfTest {
                 {"interiorWindowSpot", "Location", "P", "WindowRuntime"},
                 {"breakWindowBoardAt", "boolean", "P", "WindowRuntime", "int"},
                 {"initWindowRuntimes", "void", "P"},
-                {"handleDoorClick", "void", "P", "org.bukkit.entity.Player", "io.github.zombiesaa.game.GamePlayer", "io.github.zombiesaa.map.DoorDefinition"},
+                {"handleDoorClick", "void", "P", "org.bukkit.entity.Player", "io.github.zombiesaa.core.session.GamePlayer", "io.github.zombiesaa.map.DoorDefinition"},
                 {"restoreBlocks", "void", "P"},
                 {"setSessionBlock", "void", "P", "org.bukkit.block.Block", "org.bukkit.block.data.BlockData"},
                 {"restoreSessionBlocks", "void", "P", "java.util.Set"},

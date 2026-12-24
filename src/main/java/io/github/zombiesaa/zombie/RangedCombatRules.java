@@ -1,4 +1,5 @@
 package io.github.zombiesaa.zombie;
+import io.github.zombiesaa.core.content.ZombieKind;
 
 /**
  * Pure combat-stance rules for the zombie families whose attacks are purely

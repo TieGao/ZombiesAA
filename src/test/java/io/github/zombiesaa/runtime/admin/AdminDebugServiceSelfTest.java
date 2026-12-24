@@ -1,9 +1,8 @@
 package io.github.zombiesaa.runtime.admin;
 
 import io.github.zombiesaa.platform.WorldView;
-import io.github.zombiesaa.components.PerkType;
-import io.github.zombiesaa.game.GamePlayer;
-import io.github.zombiesaa.game.GameSession;
+import io.github.zombiesaa.core.content.PerkType;
+import io.github.zombiesaa.core.session.GameSession;
 import io.github.zombiesaa.weapon.WeaponCombat;
 import io.github.zombiesaa.map.MapDefinition;
 import io.github.zombiesaa.runtime.GameContext;

@@ -1,7 +1,7 @@
 package io.github.zombiesaa.runtime.zombie;
 
 import io.github.zombiesaa.game.GameManager;
-import io.github.zombiesaa.zombie.ZombieKind;
+import io.github.zombiesaa.core.content.ZombieKind;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;

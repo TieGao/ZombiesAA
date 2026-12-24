@@ -1,13 +1,15 @@
 package io.github.zombiesaa.components;
+import io.github.zombiesaa.core.content.UltimatePerkRules;
+import io.github.zombiesaa.core.content.PerkType;
 
-import io.github.zombiesaa.game.GamePhase;
-import io.github.zombiesaa.game.GamePlayer;
-import io.github.zombiesaa.game.GameFeedbackText;
-import io.github.zombiesaa.game.GameSession;
-import io.github.zombiesaa.game.ItemLore;
+import io.github.zombiesaa.core.session.GamePhase;
+import io.github.zombiesaa.core.session.GamePlayer;
+import io.github.zombiesaa.core.session.GameFeedbackText;
+import io.github.zombiesaa.core.session.GameSession;
+import io.github.zombiesaa.platform.ItemLore;
 import io.github.zombiesaa.i18n.LocalizedText;
 import io.github.zombiesaa.i18n.TextLang;
-import io.github.zombiesaa.game.TextNames;
+import io.github.zombiesaa.core.session.TextNames;
 import io.github.zombiesaa.map.ComponentDefinition;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;

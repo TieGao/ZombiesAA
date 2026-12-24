@@ -1,4 +1,5 @@
 package io.github.zombiesaa.components;
+import io.github.zombiesaa.core.content.PowerUpType;
 
 import io.github.zombiesaa.core.map.PowerUpKind;
 import io.github.zombiesaa.core.map.PowerUpPattern;

@@ -14,8 +14,8 @@ import io.github.zombiesaa.core.map.rules.AlienArcadiumPowerUpPolicy;
 import io.github.zombiesaa.core.map.rules.AlienArcadiumRules;
 import io.github.zombiesaa.core.map.rules.Standard30MapRules;
 import io.github.zombiesaa.core.map.rules.Standard30PowerUpPolicy;
-import io.github.zombiesaa.game.GameIntroText;
-import io.github.zombiesaa.game.HotbarLayout;
+import io.github.zombiesaa.core.session.GameIntroText;
+import io.github.zombiesaa.core.session.HotbarLayout;
 
 import java.io.IOException;
 import java.nio.file.Files;

@@ -1,15 +1,15 @@
 package io.github.zombiesaa.runtime.map;
 
-import io.github.zombiesaa.game.GamePlayer;
-import io.github.zombiesaa.components.ArmorTier;
+import io.github.zombiesaa.core.session.GamePlayer;
+import io.github.zombiesaa.core.content.ArmorTier;
 import io.github.zombiesaa.components.ComponentHologramText;
 import io.github.zombiesaa.components.ComponentType;
-import io.github.zombiesaa.components.WeaponShopRules;
+import io.github.zombiesaa.core.content.WeaponShopRules;
 import io.github.zombiesaa.i18n.LocalizedText;
 import io.github.zombiesaa.i18n.TextLang;
 import io.github.zombiesaa.map.BlockPos;
 import io.github.zombiesaa.map.ComponentDefinition;
-import io.github.zombiesaa.weapon.WeaponType;
+import io.github.zombiesaa.core.content.WeaponType;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;

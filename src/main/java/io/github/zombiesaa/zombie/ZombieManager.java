@@ -1,6 +1,7 @@
 package io.github.zombiesaa.zombie;
+import io.github.zombiesaa.core.content.ZombieKind;
 
-import io.github.zombiesaa.game.GameIntroText;
+import io.github.zombiesaa.core.session.GameIntroText;
 import net.kyori.adventure.text.format.NamedTextColor;
 
 /**

@@ -1,6 +1,7 @@
 package io.github.zombiesaa.components;
+import io.github.zombiesaa.core.content.PowerUpType;
 
-import io.github.zombiesaa.game.GameplayOptions;
+import io.github.zombiesaa.core.session.GameplayOptions;
 
 import java.util.EnumSet;
 import java.util.Set;

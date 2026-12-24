@@ -1,22 +1,22 @@
 package io.github.zombiesaa.i18n;
 
-import io.github.zombiesaa.components.ArmorTier;
+import io.github.zombiesaa.core.content.ArmorTier;
 import io.github.zombiesaa.components.ComponentHologramText;
 import io.github.zombiesaa.components.ComponentType;
-import io.github.zombiesaa.components.PerkType;
-import io.github.zombiesaa.game.TextNames;
-import io.github.zombiesaa.components.PowerUpType;
-import io.github.zombiesaa.components.SkillType;
-import io.github.zombiesaa.components.TeamService;
-import io.github.zombiesaa.game.GameFeedbackText;
-import io.github.zombiesaa.game.GameIntroText;
+import io.github.zombiesaa.core.content.PerkType;
+import io.github.zombiesaa.core.session.TextNames;
+import io.github.zombiesaa.core.content.PowerUpType;
+import io.github.zombiesaa.core.content.SkillType;
+import io.github.zombiesaa.core.content.TeamService;
+import io.github.zombiesaa.core.session.GameFeedbackText;
+import io.github.zombiesaa.core.session.GameIntroText;
 import io.github.zombiesaa.map.AARegions;
 import io.github.zombiesaa.map.MapInterfaceText;
 import io.github.zombiesaa.weapon.WeaponDescriptions;
-import io.github.zombiesaa.weapon.WeaponFamily;
-import io.github.zombiesaa.weapon.WeaponType;
+import io.github.zombiesaa.core.content.WeaponFamily;
+import io.github.zombiesaa.core.content.WeaponType;
 import io.github.zombiesaa.zombie.EndgameRules;
-import io.github.zombiesaa.zombie.ZombieKind;
+import io.github.zombiesaa.core.content.ZombieKind;
 
 import java.util.ArrayList;
 import java.util.List;

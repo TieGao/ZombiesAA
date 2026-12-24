@@ -1,6 +1,6 @@
 package io.github.zombiesaa.runtime.map;
 
-import io.github.zombiesaa.game.GameSession;
+import io.github.zombiesaa.core.session.GameSession;
 import io.github.zombiesaa.map.WindowRepairRules;
 import net.kyori.adventure.text.Component;
 

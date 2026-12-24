@@ -1,4 +1,13 @@
 package io.github.zombiesaa.game;
+import io.github.zombiesaa.core.session.MapDifficultyRules;
+import io.github.zombiesaa.core.session.HotbarLayout;
+import io.github.zombiesaa.core.session.GameplayPreset;
+import io.github.zombiesaa.core.session.GameplayOptions;
+import io.github.zombiesaa.core.session.GameplayOption;
+import io.github.zombiesaa.core.session.GameSession;
+import io.github.zombiesaa.core.session.GamePlayer;
+import io.github.zombiesaa.core.session.GamePhase;
+import io.github.zombiesaa.core.session.GameDifficulty;
 
 import io.github.zombiesaa.i18n.LocalizedText;
 import io.github.zombiesaa.i18n.TextLang;

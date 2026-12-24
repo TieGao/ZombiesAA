@@ -1,4 +1,5 @@
 package io.github.zombiesaa.weapon;
+import io.github.zombiesaa.core.content.WeaponType;
 
 import java.util.ArrayList;
 import java.util.HashMap;

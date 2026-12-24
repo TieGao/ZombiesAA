@@ -1,0 +1,107 @@
+package io.github.zombiesaa.core.content;
+
+import java.util.List;
+
+/**
+ * The ten Alien Arcadium weapon families represented by the 27 forms in
+ * {@link WeaponType}.
+ *
+ * <p>Families group the base weapon with its upgrade chain. They are pure
+ * catalog metadata (no Bukkit/Paper types, no mutable state) and are ordered
+ * as Knife, the three base guns, then the other AA families from
+ * {@code 02_数值表/武器资料与机制全解.md} and
+ * {@code 09_AA复刻/docs/插件缺口-武器与组件.md}.</p>
+ *
+ * <p>{@link #getBaseType()} and {@link #getForms()} delegate to
+ * {@link WeaponType}, so there is no static initialization cycle between the
+ * two enums.</p>
+ */
+public enum WeaponFamily {
+    /** Starting knife family (one form). */
+    KNIFE("knife", "Knife"),
+    /** Pistol family: base plus Ultimate. */
+    PISTOL("pistol", "Pistol"),
+    /** Rifle family: base plus Ultimate. */
+    RIFLE("rifle", "Rifle"),
+    /** Shotgun family: base plus Ultimate. */
+    SHOTGUN("shotgun", "Shotgun"),
+    /** Flamethrower family: base plus Ultimate. */
+    FLAMETHROWER("flamethrower", "Flamethrower"),
+    /** Gold Digger family: base plus tiers I-V (six forms). */
+    GOLD_DIGGER("gold_digger", "Gold Digger"),
+    /** The Puncher family: base plus Upgraded. */
+    PUNCHER("puncher", "The Puncher"),
+    /** Zombie Zapper family: base plus Ultimate. */
+    ZAPPER("zapper", "Zombie Zapper"),
+    /** Rainbow Rifle family: base plus tiers I-III (four forms). */
+    RAINBOW_RIFLE("rainbow_rifle", "Rainbow Rifle"),
+    /** Double Barrel Shotgun family: base plus tiers I-III (four forms). */
+    DOUBLE_BARREL_SHOTGUN("double_barrel_shotgun", "Double Barrel Shotgun");
+
+    private final String id;
+    private final String displayName;
+
+    WeaponFamily(final String id, final String displayName) {
+        this.id = id;
+        this.displayName = displayName;
+    }
+
+    /**
+     * Stable lowercase family id, e.g. {@code "gold_digger"}.
+     *
+     * @return the stable lowercase id
+     */
+    public String getId() {
+        return id;
+    }
+
+    /**
+     * Human-readable family name, e.g. {@code "Gold Digger"}.
+     *
+     * @return the display name
+     */
+    public String getDisplayName() {
+        return displayName;
+    }
+
+    /**
+     * Returns the tier-0 form of this family (for example
+     * {@link WeaponType#GOLD_DIGGER}). Never {@code null} for a family
+     * constant.
+     *
+     * @return the base weapon form
+     */
+    public WeaponType getBaseType() {
+        return WeaponType.baseOf(this);
+    }
+
+    /**
+     * Returns every form of this family in upgrade order, starting with the
+     * base form and ending with the highest tier. The returned list is
+     * unmodifiable.
+     *
+     * @return unmodifiable forms in upgrade order
+     */
+    public List<WeaponType> getForms() {
+        return WeaponType.formsOf(this);
+    }
+
+    /**
+     * Looks up a family by its stable id. Matching is exact and
+     * case-sensitive.
+     *
+     * @param id id such as {@code "rainbow_rifle"}; may be null
+     * @return the matching family, or {@code null} for null/unknown ids
+     */
+    public static WeaponFamily byId(final String id) {
+        if (id == null) {
+            return null;
+        }
+        for (final WeaponFamily family : values()) {
+            if (family.id.equals(id)) {
+                return family;
+            }
+        }
+        return null;
+    }
+}

@@ -1,16 +1,17 @@
 package io.github.zombiesaa.components;
+import io.github.zombiesaa.core.session.ReviveRules;
 
-import io.github.zombiesaa.game.GameIntroText;
-import io.github.zombiesaa.game.HungerLock;
-import io.github.zombiesaa.game.GamePhase;
-import io.github.zombiesaa.game.GamePlayer;
-import io.github.zombiesaa.game.GameSession;
+import io.github.zombiesaa.core.session.GameIntroText;
+import io.github.zombiesaa.core.session.HungerLock;
+import io.github.zombiesaa.core.session.GamePhase;
+import io.github.zombiesaa.core.session.GamePlayer;
+import io.github.zombiesaa.core.session.GameSession;
 import io.github.zombiesaa.i18n.LocalizedText;
 import io.github.zombiesaa.i18n.TextLang;
-import io.github.zombiesaa.game.TextNames;
+import io.github.zombiesaa.core.session.TextNames;
 import io.github.zombiesaa.map.AARegions;
 import io.github.zombiesaa.map.MapDefinition;
-import io.github.zombiesaa.zombie.ZombieKind;
+import io.github.zombiesaa.core.content.ZombieKind;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
@@ -933,7 +934,7 @@ public final class ReviveService {
      * Pure helper so the table can be pinned by self-tests.
      */
     public static double reviveHealth(final double maxHealth) {
-        return io.github.zombiesaa.game.ReviveRules.reviveHealth(maxHealth);
+        return io.github.zombiesaa.core.session.ReviveRules.reviveHealth(maxHealth);
     }
 
     /** Restores a downed player at {@code location} (also used by Team Machine Full Revive). */

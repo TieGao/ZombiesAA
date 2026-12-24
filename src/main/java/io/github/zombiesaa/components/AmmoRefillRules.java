@@ -1,8 +1,8 @@
 package io.github.zombiesaa.components;
 
-import io.github.zombiesaa.game.GamePlayer;
-import io.github.zombiesaa.weapon.WeaponState;
-import io.github.zombiesaa.weapon.WeaponType;
+import io.github.zombiesaa.core.session.GamePlayer;
+import io.github.zombiesaa.core.session.WeaponState;
+import io.github.zombiesaa.core.content.WeaponType;
 
 /**
  * Pure rules for the Park Entrance generic Ammo Refill point and the fixed

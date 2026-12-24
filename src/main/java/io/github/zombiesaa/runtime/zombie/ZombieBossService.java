@@ -1,12 +1,12 @@
 package io.github.zombiesaa.runtime.zombie;
 
 import io.github.zombiesaa.game.GameManager;
-import io.github.zombiesaa.game.GamePhase;
-import io.github.zombiesaa.game.GamePlayer;
+import io.github.zombiesaa.core.session.GamePhase;
+import io.github.zombiesaa.core.session.GamePlayer;
 import io.github.zombiesaa.game.RuntimeSupport.TrackedZombie;
 import io.github.zombiesaa.i18n.LocalizedText;
 import io.github.zombiesaa.zombie.EndgameRules;
-import io.github.zombiesaa.zombie.ZombieKind;
+import io.github.zombiesaa.core.content.ZombieKind;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;

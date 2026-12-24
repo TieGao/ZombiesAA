@@ -1,4 +1,5 @@
 package io.github.zombiesaa.zombie;
+import io.github.zombiesaa.core.content.ZombieKind;
 
 /**
  * Dependency-free self-test for {@link RangedCombatRules}: exactly the four

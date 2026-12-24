@@ -1,6 +1,10 @@
 package io.github.zombiesaa.weapon;
+import io.github.zombiesaa.core.session.WeaponState;
+import io.github.zombiesaa.core.content.ShotBehavior;
+import io.github.zombiesaa.core.content.WeaponFamily;
+import io.github.zombiesaa.core.content.WeaponType;
 
-import io.github.zombiesaa.weapon.WeaponState.FireResult;
+import io.github.zombiesaa.core.session.WeaponState.FireResult;
 
 import java.util.ArrayList;
 import java.util.EnumMap;

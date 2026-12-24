@@ -1,9 +1,12 @@
 package io.github.zombiesaa.components;
+import io.github.zombiesaa.core.content.WeaponShopRules;
+import io.github.zombiesaa.core.content.PerkType;
+import io.github.zombiesaa.core.content.ArmorTier;
 
 import io.github.zombiesaa.i18n.TextLang;
-import io.github.zombiesaa.game.TextNames;
+import io.github.zombiesaa.core.session.TextNames;
 import io.github.zombiesaa.map.ComponentDefinition;
-import io.github.zombiesaa.weapon.WeaponType;
+import io.github.zombiesaa.core.content.WeaponType;
 
 import java.util.Locale;
 

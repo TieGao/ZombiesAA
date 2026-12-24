@@ -1,6 +1,7 @@
 package io.github.zombiesaa.weapon;
+import io.github.zombiesaa.core.content.WeaponType;
 
-import io.github.zombiesaa.game.GamePlayer;
+import io.github.zombiesaa.core.session.GamePlayer;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.bukkit.util.Vector;

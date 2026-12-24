@@ -14,7 +14,7 @@ import java.util.UUID;
  *
  * <p><b>Not wired yet.</b> No production class reads or writes this holder in
  * P3. In particular this class is <b>not</b>
- * {@code io.github.zombiesaa.weapon.WeaponState}: per-weapon magazine, reserve
+ * {@code io.github.zombiesaa.core.session.WeaponState}: per-weapon magazine, reserve
  * ammo, reload and next-fire authority stays in
  * {@code GamePlayer}'s weapon states. The {@code fireCooldownUntilMillis}
  * view below is only a planned per-player/per-weapon aggregate for a future

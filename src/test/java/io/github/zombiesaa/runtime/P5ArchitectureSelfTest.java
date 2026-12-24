@@ -332,7 +332,7 @@ public final class P5ArchitectureSelfTest {
         }
         check(lines(ROOT.resolve("game").resolve("RuntimeSupport.java")) < 2000,
                 "RuntimeSupport remains below 2000 lines");
-        check(lines(ROOT.resolve("game").resolve("GameSession.java")) < 2000,
+        check(lines(ROOT.resolve("core").resolve("session").resolve("GameSession.java")) < 2000,
                 "GameSession remains below 2000 lines");
     }
 

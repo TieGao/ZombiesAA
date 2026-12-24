@@ -1,7 +1,8 @@
 package io.github.zombiesaa.components;
+import io.github.zombiesaa.core.content.SkillType;
 
-import io.github.zombiesaa.weapon.WeaponType;
-import io.github.zombiesaa.weapon.WeaponFamily;
+import io.github.zombiesaa.core.content.WeaponType;
+import io.github.zombiesaa.core.content.WeaponFamily;
 
 /**
  * One token in the map's {@code lucky-chest-pool}. Supported syntax:

@@ -1,11 +1,15 @@
 package io.github.zombiesaa.game;
+import io.github.zombiesaa.core.session.InventorySlotRules;
+import io.github.zombiesaa.core.session.HotbarLayout;
+import io.github.zombiesaa.core.session.GameSession;
+import io.github.zombiesaa.core.session.GamePlayer;
 
 import io.github.zombiesaa.components.SkillItemFactory;
-import io.github.zombiesaa.components.SkillType;
+import io.github.zombiesaa.core.content.SkillType;
 import io.github.zombiesaa.core.map.HotbarPolicy;
 import io.github.zombiesaa.hud.HotbarPlaceholders;
 import io.github.zombiesaa.weapon.WeaponItemFactory;
-import io.github.zombiesaa.weapon.WeaponType;
+import io.github.zombiesaa.core.content.WeaponType;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;

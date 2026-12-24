@@ -1,4 +1,5 @@
 package io.github.zombiesaa.zombie;
+import io.github.zombiesaa.core.content.ZombieKind;
 
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Entity;

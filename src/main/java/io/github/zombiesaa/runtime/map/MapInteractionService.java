@@ -1,7 +1,7 @@
 package io.github.zombiesaa.runtime.map;
 
-import io.github.zombiesaa.game.GamePhase;
-import io.github.zombiesaa.game.GamePlayer;
+import io.github.zombiesaa.core.session.GamePhase;
+import io.github.zombiesaa.core.session.GamePlayer;
 import io.github.zombiesaa.components.ComponentType;
 import io.github.zombiesaa.i18n.LocalizedText;
 import io.github.zombiesaa.map.BlockPos;

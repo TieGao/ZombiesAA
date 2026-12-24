@@ -1,12 +1,19 @@
 package io.github.zombiesaa.game;
+import io.github.zombiesaa.core.session.GameplayPreset;
+import io.github.zombiesaa.core.session.GameplayOptions;
+import io.github.zombiesaa.core.session.GameplayOption;
+import io.github.zombiesaa.core.session.GameSession;
+import io.github.zombiesaa.core.session.GamePlayer;
+import io.github.zombiesaa.core.session.GameDifficulty;
+import io.github.zombiesaa.core.session.CombatRules;
 
-import io.github.zombiesaa.components.ArmorTier;
-import io.github.zombiesaa.components.PerkType;
+import io.github.zombiesaa.core.content.ArmorTier;
+import io.github.zombiesaa.core.content.PerkType;
 import io.github.zombiesaa.components.PerksVendingDisplayProbe;
 import io.github.zombiesaa.components.PowerUpDropLimit;
-import io.github.zombiesaa.components.PowerUpType;
+import io.github.zombiesaa.core.content.PowerUpType;
 import io.github.zombiesaa.weapon.ChainLightningRules;
-import io.github.zombiesaa.weapon.WeaponType;
+import io.github.zombiesaa.core.content.WeaponType;
 import org.bukkit.Material;
 
 import java.util.List;

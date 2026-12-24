@@ -1,9 +1,9 @@
 package io.github.zombiesaa.command;
 
-import io.github.zombiesaa.components.PerkType;
-import io.github.zombiesaa.components.PowerUpType;
-import io.github.zombiesaa.components.SkillType;
-import io.github.zombiesaa.weapon.WeaponType;
+import io.github.zombiesaa.core.content.PerkType;
+import io.github.zombiesaa.core.content.PowerUpType;
+import io.github.zombiesaa.core.content.SkillType;
+import io.github.zombiesaa.core.content.WeaponType;
 import org.bukkit.Bukkit;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;

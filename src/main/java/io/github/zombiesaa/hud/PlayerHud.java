@@ -1,15 +1,8 @@
 package io.github.zombiesaa.hud;
 
-import io.github.zombiesaa.game.CombatRules;
-import io.github.zombiesaa.game.GameIntroText;
+import io.github.zombiesaa.core.session.GameIntroText;
 import io.github.zombiesaa.core.map.MapIntroProfile;
-import io.github.zombiesaa.game.GamePhase;
-import io.github.zombiesaa.game.GamePlayer;
-import io.github.zombiesaa.game.GameRules;
-import io.github.zombiesaa.game.GameSession;
-import io.github.zombiesaa.game.HotbarLayout;
 import io.github.zombiesaa.components.M4Runtime;
-import io.github.zombiesaa.game.PlayerSnapshot;
 import io.github.zombiesaa.i18n.TextLang;
 import io.github.zombiesaa.zombie.HiddenNameTagTeams;
 import io.github.zombiesaa.zombie.ZombieCollisionTeams;

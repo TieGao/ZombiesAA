@@ -1,4 +1,5 @@
 package io.github.zombiesaa.weapon;
+import io.github.zombiesaa.core.session.WeaponState;
 
 /**
  * Pure timing helper for held-right-click automatic fire.

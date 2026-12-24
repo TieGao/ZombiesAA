@@ -1,6 +1,6 @@
 package io.github.zombiesaa.map;
 
-import io.github.zombiesaa.zombie.ZombieKind;
+import io.github.zombiesaa.core.content.ZombieKind;
 
 import java.util.Collections;
 import java.util.EnumMap;

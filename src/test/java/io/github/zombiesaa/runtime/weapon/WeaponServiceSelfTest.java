@@ -1,13 +1,12 @@
 package io.github.zombiesaa.runtime.weapon;
 
-import io.github.zombiesaa.game.GamePlayer;
-import io.github.zombiesaa.weapon.WeaponState;
+import io.github.zombiesaa.core.session.WeaponState;
 import io.github.zombiesaa.weapon.WeaponCombat;
 import io.github.zombiesaa.weapon.WeaponEffects;
 import io.github.zombiesaa.weapon.WeaponFx;
 import io.github.zombiesaa.weapon.WeaponFxHost;
 import io.github.zombiesaa.weapon.WeaponSkills;
-import io.github.zombiesaa.weapon.WeaponType;
+import io.github.zombiesaa.core.content.WeaponType;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Location;
 import org.bukkit.util.Vector;
@@ -512,9 +511,9 @@ public final class WeaponServiceSelfTest {
                 {"applyBurn", "void", "U", "org.bukkit.entity.LivingEntity", "long"},
                 {"isHitscanTarget", "boolean", "P", "org.bukkit.entity.Entity"},
                 {"tickWeaponItems", "void", "P"},
-                {"handleReload", "void", "P", "org.bukkit.entity.Player", "io.github.zombiesaa.game.GamePlayer",
-                        "io.github.zombiesaa.weapon.WeaponType"},
-                {"reloadPitch", "float", "P", "io.github.zombiesaa.weapon.WeaponType"}
+                {"handleReload", "void", "P", "org.bukkit.entity.Player", "io.github.zombiesaa.core.session.GamePlayer",
+                        "io.github.zombiesaa.core.content.WeaponType"},
+                {"reloadPitch", "float", "P", "io.github.zombiesaa.core.content.WeaponType"}
         };
         for (final Object[] entry : forwarders) {
             final String name = (String) entry[0];

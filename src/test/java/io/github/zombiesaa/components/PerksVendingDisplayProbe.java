@@ -1,6 +1,7 @@
 package io.github.zombiesaa.components;
+import io.github.zombiesaa.core.content.PerkType;
 
-import io.github.zombiesaa.game.GameSession;
+import io.github.zombiesaa.core.session.GameSession;
 import org.bukkit.Material;
 
 /**

@@ -1,8 +1,8 @@
 package io.github.zombiesaa.command;
 
-import io.github.zombiesaa.game.GamePlayer;
-import io.github.zombiesaa.components.PerkType;
-import io.github.zombiesaa.weapon.WeaponType;
+import io.github.zombiesaa.core.session.GamePlayer;
+import io.github.zombiesaa.core.content.PerkType;
+import io.github.zombiesaa.core.content.WeaponType;
 
 import java.util.UUID;
 

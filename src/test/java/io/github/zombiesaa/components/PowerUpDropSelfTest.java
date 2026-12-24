@@ -4,7 +4,7 @@ import io.github.zombiesaa.components.PowerUpDisplayRules;
 import io.github.zombiesaa.components.PowerUpDropAssignments;
 import io.github.zombiesaa.components.PowerUpHoverRules;
 import io.github.zombiesaa.components.PowerUpScheduleRules;
-import io.github.zombiesaa.components.PowerUpType;
+import io.github.zombiesaa.core.content.PowerUpType;
 import io.github.zombiesaa.map.BlockPos;
 import io.github.zombiesaa.map.WindowDefinition;
 

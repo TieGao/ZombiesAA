@@ -135,7 +135,7 @@ public final class GameLifecycleServiceSelfTest {
         final Class<?> lifecycle = Class.forName("io.github.zombiesaa.runtime.lifecycle.GameLifecycleService");
         final Class<?> sender = Class.forName("org.bukkit.command.CommandSender");
         final Class<?> player = Class.forName("org.bukkit.entity.Player");
-        final Class<?> difficulty = Class.forName("io.github.zombiesaa.game.GameDifficulty");
+        final Class<?> difficulty = Class.forName("io.github.zombiesaa.core.session.GameDifficulty");
 
         final Object[][] methods = {
                 {"startGame", new Class<?>[]{sender, String.class, List.class}},

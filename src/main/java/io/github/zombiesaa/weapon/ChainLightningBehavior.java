@@ -1,9 +1,10 @@
 package io.github.zombiesaa.weapon;
+import io.github.zombiesaa.core.content.WeaponType;
 
-import io.github.zombiesaa.game.CombatRules;
-import io.github.zombiesaa.game.GamePhase;
-import io.github.zombiesaa.game.GamePlayer;
-import io.github.zombiesaa.game.GameplayOptions;
+import io.github.zombiesaa.core.session.CombatRules;
+import io.github.zombiesaa.core.session.GamePhase;
+import io.github.zombiesaa.core.session.GamePlayer;
+import io.github.zombiesaa.core.session.GameplayOptions;
 import io.github.zombiesaa.game.RuntimeSupport;
 import io.github.zombiesaa.game.RuntimeSupport.HitAccumulator;
 import io.github.zombiesaa.game.RuntimeSupport.PelletTrace;

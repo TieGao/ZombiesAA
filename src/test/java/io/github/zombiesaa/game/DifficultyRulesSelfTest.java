@@ -1,4 +1,9 @@
 package io.github.zombiesaa.game;
+import io.github.zombiesaa.core.session.GameSession;
+import io.github.zombiesaa.core.session.GamePlayer;
+import io.github.zombiesaa.core.session.GameDifficulty;
+import io.github.zombiesaa.core.session.DifficultyRules;
+import io.github.zombiesaa.core.session.DifficultyRoundRules;
 
 import io.github.zombiesaa.weapon.WeaponItemFactory;
 import io.github.zombiesaa.zombie.FireballRules;
