@@ -96,6 +96,8 @@ public final class WeaponFxService implements WeaponFxHost {
         familyFx.put(WeaponFamily.RAIL_GUN, new RailGunFx());
         // Weapon-first phase: Prison Black Hole Gun presentation.
         familyFx.put(WeaponFamily.BLACK_HOLE_GUN, new BlackHoleGunFx());
+        // Prison Bowler/Baller is a melee family; reuse the melee-no-ranged-FX strategy.
+        familyFx.put(WeaponFamily.BOWLER, new PuncherFx());
     }
 
 /** The presentation strategy for a weapon form's family, or null for unknown families. */

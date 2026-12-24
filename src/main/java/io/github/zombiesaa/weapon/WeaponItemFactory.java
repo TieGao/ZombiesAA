@@ -144,6 +144,9 @@ public final class WeaponItemFactory {
             // Weapon-first phase: no source material for Black Hole Gun;
             // netherite shovel is a documented [remake] damageable stand-in.
             case BLACK_HOLE_GUN -> Material.NETHERITE_SHOVEL;
+            // Prison Bowler/Baller is a melee weapon; no source material, so
+            // a damageable wooden shovel is the documented [remake] stand-in.
+            case BOWLER -> Material.WOODEN_SHOVEL;
         };
     }
 

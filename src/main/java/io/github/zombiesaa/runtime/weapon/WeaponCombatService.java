@@ -13,6 +13,7 @@ import io.github.zombiesaa.i18n.LocalizedText;
 import io.github.zombiesaa.i18n.TextLang;
 import io.github.zombiesaa.core.content.ComponentType;
 import io.github.zombiesaa.core.content.BlowDartRules;
+import io.github.zombiesaa.core.content.BowlerRules;
 import io.github.zombiesaa.core.content.ElderGunRules;
 import io.github.zombiesaa.core.content.PerkType;
 import io.github.zombiesaa.core.content.SkillType;
@@ -1160,6 +1161,14 @@ public void tickWeaponItems() {
                 * session().getOutgoingDamageMultiplier(gp.getUuid());
         final double damage = host.withInstaKill(primary, scaledMeleeDamage, now);
         event.setDamage(damage);
+        if (BowlerRules.isBowler(held) && primary.isValid() && !primary.isDead()) {
+            // 2024 Prison melee control weapon: hit applies a [remake] heavy
+            // Slowness root for the published 1.0 s base / 1.5 s upgraded
+            // duration. No AI toggle, so stationary mobs keep their state.
+            primary.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS,
+                    BowlerRules.stunDurationTicks(held), BowlerRules.STUN_SLOWNESS_AMPLIFIER,
+                    false, false, false));
+        }
         final TrackedZombie tracked = host.zombies().get(primary.getUniqueId());
         final String targetName = tracked == null ? primary.getName() : tracked.kind().displayName();
         final boolean lethal = primary.getHealth() <= damage;

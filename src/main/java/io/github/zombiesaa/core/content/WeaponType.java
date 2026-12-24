@@ -387,7 +387,21 @@ public enum WeaponType {
      */
     BLACK_HOLE_GUN("black_hole_gun", "Black Hole Gun", WeaponFamily.BLACK_HOLE_GUN, 0, "Base",
             20.0, 1, 20L, 8, 0, 1500L, 2000L, false, false, 0.0,
-            ShotBehavior.BLACK_HOLE, 0, 0L, 0.0, false, 0.0);
+            ShotBehavior.BLACK_HOLE, 0, 0L, 0.0, false, 0.0),
+    /**
+     * Bowler base (Prison-only melee slot 1, 1200 G). Published: damage 4,
+     * hit stun/slow 1.0 s; upgraded Baller deals 6 and slows 1.5 s. It is a
+     * melee weapon (infinite ammo, 0.5 s swing like Knife/Puncher). Hit gold
+     * 10 is a documented {@code [remake]} placeholder; the high-level
+     * Slowness root is implemented through {@link BowlerRules}.
+     */
+    BOWLER("bowler", "Bowler", WeaponFamily.BOWLER, 0, "Base",
+            4.0, 1, 10L, 0, 0, 500L, 0L, true, true, 0.0,
+            ShotBehavior.MELEE, 0, 0L, 0.0, false, 0.0),
+    /** Upgraded Bowler ("Baller"): published 6 damage and 1.5 s stun/slow. */
+    BALLER("baller", "Baller", WeaponFamily.BOWLER, 1, "Upgraded",
+            6.0, 1, 10L, 0, 0, 500L, 0L, true, true, 0.0,
+            ShotBehavior.MELEE, 0, 0L, 0.0, false, 0.0);
 
     /** Gold cost of one Ultimate Machine upgrade step (1500 G per the AA data). */
     public static final long UPGRADE_COST = 1500L;

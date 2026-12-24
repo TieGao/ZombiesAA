@@ -136,11 +136,11 @@ public final class GameCoreSelfTest {
         // aaFamilies); the map-only Standard30 Sniper family is appended.
         eq(27, WeaponType.aaEntries().size(), "27 AA weapon forms across 10 AA families");
         eq(10L, io.github.zombiesaa.core.content.WeaponFamily.aaFamilies().size(), "10 AA weapon families");
-        eq(46L, WeaponType.values().length, "45 + Black Hole Gun (single form)");
-        eq(18L, io.github.zombiesaa.core.content.WeaponFamily.values().length,
-                "10 AA weapon families + 8 map-only families");
-        eq(46, WeaponType.entries().size(), "WeaponType.entries has all 46 forms");
-        eq(18, WeaponType.baseTypes().size(), "WeaponType.baseTypes has the 18 base forms");
+        eq(48L, WeaponType.values().length, "46 + Bowler/Baller (two forms)");
+        eq(19L, io.github.zombiesaa.core.content.WeaponFamily.values().length,
+                "10 AA weapon families + 9 map-only families");
+        eq(48, WeaponType.entries().size(), "WeaponType.entries has all 48 forms");
+        eq(19, WeaponType.baseTypes().size(), "WeaponType.baseTypes has the 19 base forms");
         eq(WeaponType.KNIFE, WeaponType.values()[0], "KNIFE is the first constant");
         eq(WeaponType.PISTOL, WeaponType.values()[1], "PISTOL is the second constant");
         eq(WeaponType.RIFLE, WeaponType.values()[2], "RIFLE is the third constant");

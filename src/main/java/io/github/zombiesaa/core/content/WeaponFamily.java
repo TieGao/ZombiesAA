@@ -83,7 +83,13 @@ public enum WeaponFamily {
      * form only, 20 damage, 8 shots, pulls/roots nearby enemies for 7 s even
      * bosses.
      */
-    BLACK_HOLE_GUN("black_hole_gun", "Black Hole Gun");
+    BLACK_HOLE_GUN("black_hole_gun", "Black Hole Gun"),
+    /**
+     * Bowler / Baller — <b>map-only</b> Prison melee control weapon (slot 1,
+     * 1200 G): base Bowler 4 damage / 1.0 s stun, upgraded Baller 6 damage /
+     * 1.5 s stun.
+     */
+    BOWLER("bowler", "Bowler");
 
     private final String id;
     private final String displayName;
@@ -138,8 +144,8 @@ public enum WeaponFamily {
      * catalog. Families appended after the ten AA families (currently
      * {@link #SNIPER}, {@link #ROCKET_LAUNCHER}, {@link #ELDER_GUN},
      * {@link #ZOMBIE_SOAKER}, {@link #BLOW_DART}, {@link #NAIL_GUN},
-     * {@link #RAIL_GUN} and {@link #BLACK_HOLE_GUN}) return false; every AA
-     * ordinal and behaviour is unchanged.
+     * {@link #RAIL_GUN}, {@link #BLACK_HOLE_GUN} and {@link #BOWLER}) return
+     * false; every AA ordinal and behaviour is unchanged.
      */
     public boolean isAlienArcadium() {
         return ordinal() < SNIPER.ordinal();

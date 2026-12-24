@@ -88,6 +88,8 @@ public final class TextNames {
             case "rail_gun_ii" -> "轨道炮 II";
             case "rail_gun_iii" -> "轨道炮 III";
             case "black_hole_gun" -> "黑洞枪";
+            case "bowler" -> "投球手";
+            case "baller" -> "强化投球手";
             default -> type.getDisplayName();
         };
     }
@@ -119,6 +121,7 @@ public final class TextNames {
             case "nail_gun" -> "钉枪";
             case "rail_gun" -> "轨道炮";
             case "black_hole_gun" -> "黑洞枪";
+            case "bowler" -> "投球手";
             default -> family.getDisplayName();
         };
     }
