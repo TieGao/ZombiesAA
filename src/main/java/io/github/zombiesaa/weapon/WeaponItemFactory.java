@@ -138,6 +138,9 @@ public final class WeaponItemFactory {
             // Weapon-first phase: no source material for Nail Gun; iron shovel
             // is a documented [remake] damageable stand-in (reload bar needs it).
             case NAIL_GUN -> Material.IRON_SHOVEL;
+            // Weapon-first phase: no source material for Rail Gun; diamond
+            // shovel is a documented [remake] damageable stand-in.
+            case RAIL_GUN -> Material.DIAMOND_SHOVEL;
         };
     }
 

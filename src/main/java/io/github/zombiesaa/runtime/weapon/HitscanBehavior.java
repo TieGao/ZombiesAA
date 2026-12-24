@@ -2,6 +2,7 @@ package io.github.zombiesaa.runtime.weapon;
 import io.github.zombiesaa.weapon.*;
 import io.github.zombiesaa.core.content.ElderGunRules;
 import io.github.zombiesaa.core.content.NailGunRules;
+import io.github.zombiesaa.core.content.RailGunRules;
 import io.github.zombiesaa.core.content.WeaponFamily;
 import io.github.zombiesaa.core.content.WeaponType;
 import io.github.zombiesaa.core.content.ZombieSoakerRules;
@@ -63,9 +64,12 @@ public final class HitscanBehavior implements WeaponBehavior {
         final boolean soaker = type.getFamily() == WeaponFamily.ZOMBIE_SOAKER;
         final boolean blowDart = type.getFamily() == WeaponFamily.BLOW_DART;
         final boolean nailGun = type.getFamily() == WeaponFamily.NAIL_GUN;
+        final boolean railGun = type.getFamily() == WeaponFamily.RAIL_GUN;
         final double hitRange = nailGun ? NailGunRules.EFFECTIVE_RANGE : WEAPON_RANGE;
-        final boolean piercing = type.getFamily() == WeaponFamily.SNIPER || elder;
-        final List<PelletTrace> traces = elder
+        final boolean piercing = type.getFamily() == WeaponFamily.SNIPER || elder || railGun;
+        final List<PelletTrace> traces = railGun
+                ? ctx.tracePelletPiercing(eye, aim, RailGunRules.PIERCE_TARGET_LIMIT)
+                : elder
                 ? ctx.tracePelletPiercing(eye, aim, ElderGunRules.UNLIMITED_PIERCE_TARGETS)
                 : piercing ? ctx.tracePelletPiercing(eye, aim)
                 : List.of(ctx.tracePellet(eye, aim, hitRange));
@@ -103,8 +107,9 @@ public final class HitscanBehavior implements WeaponBehavior {
                 final boolean fireTarget = soaker && ZombieSoakerRules.isFireTarget(
                         tracked == null ? null : tracked.kind(),
                         ZombieTags.profileIdFromTags(target.getScoreboardTags()));
-                final double baseDamage = soaker
-                        ? ZombieSoakerRules.damageAgainst(type, fireTarget) : type.getDamage();
+                final double baseDamage = railGun
+                        ? RailGunRules.volleyDamage(type)
+                        : soaker ? ZombieSoakerRules.damageAgainst(type, fireTarget) : type.getDamage();
                 final double damage = critical
                         ? CombatRules.criticalDamage(baseDamage, rules) : baseDamage;
                 // 2026-12-19 Insta Kill: every hit is lethal and pays the flat +50

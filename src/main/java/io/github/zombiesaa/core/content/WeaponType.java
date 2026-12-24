@@ -354,6 +354,28 @@ public enum WeaponType {
     /** Nail Gun III: published damage 5, DPS anchor 50 -> 100 ms cadence [remake other fields]. */
     NAIL_GUN_III("nail_gun_iii", "Nail Gun III", WeaponFamily.NAIL_GUN, 3, "III",
             5.0, 1, 3L, 32, 1200, 100L, 1200L, false, false, 0.0,
+            ShotBehavior.HITSCAN, 0, 0L, 0.0, false, 0.0),
+    /**
+     * Rail Gun base (Prison-only, 820 G): published 5 damage x 10 bullets per
+     * shot, total ammo 24, fully piercing volley. Magazine 2, 600 ms cadence,
+     * 2.0 s reload and 10 hit gold per pierced target are [remake] values
+     * where no source value exists; III's magazine 2 and the 600 ms cadence
+     * derived from its published DPS anchor 150 are the calibration points.
+     */
+    RAIL_GUN("rail_gun", "Rail Gun", WeaponFamily.RAIL_GUN, 0, "Base",
+            5.0, 10, 10L, 2, 24, 600L, 2000L, false, false, 0.0,
+            ShotBehavior.HITSCAN, 0, 0L, 0.0, false, 0.0),
+    /** Rail Gun I: published 6 damage x 10 bullets; other stats as base [remake]. */
+    RAIL_GUN_I("rail_gun_i", "Rail Gun I", WeaponFamily.RAIL_GUN, 1, "I",
+            6.0, 10, 10L, 2, 24, 600L, 2000L, false, false, 0.0,
+            ShotBehavior.HITSCAN, 0, 0L, 0.0, false, 0.0),
+    /** Rail Gun II: published 7 damage x 10 bullets; other stats as base [remake]. */
+    RAIL_GUN_II("rail_gun_ii", "Rail Gun II", WeaponFamily.RAIL_GUN, 2, "II",
+            7.0, 10, 10L, 2, 24, 600L, 2000L, false, false, 0.0,
+            ShotBehavior.HITSCAN, 0, 0L, 0.0, false, 0.0),
+    /** Rail Gun III: published 9 damage x 10 bullets, magazine 2, DPS 150 @ 600 ms [remake gold/reload]. */
+    RAIL_GUN_III("rail_gun_iii", "Rail Gun III", WeaponFamily.RAIL_GUN, 3, "III",
+            9.0, 10, 10L, 2, 24, 600L, 2000L, false, false, 0.0,
             ShotBehavior.HITSCAN, 0, 0L, 0.0, false, 0.0);
 
     /** Gold cost of one Ultimate Machine upgrade step (1500 G per the AA data). */

@@ -83,6 +83,10 @@ public final class TextNames {
             case "nail_gun_i" -> "钉枪 I";
             case "nail_gun_ii" -> "钉枪 II";
             case "nail_gun_iii" -> "钉枪 III";
+            case "rail_gun" -> "轨道炮";
+            case "rail_gun_i" -> "轨道炮 I";
+            case "rail_gun_ii" -> "轨道炮 II";
+            case "rail_gun_iii" -> "轨道炮 III";
             default -> type.getDisplayName();
         };
     }
@@ -112,6 +116,7 @@ public final class TextNames {
             case "zombie_soaker" -> "灭僵水枪";
             case "blow_dart" -> "吹箭";
             case "nail_gun" -> "钉枪";
+            case "rail_gun" -> "轨道炮";
             default -> family.getDisplayName();
         };
     }

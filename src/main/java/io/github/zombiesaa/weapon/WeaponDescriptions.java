@@ -61,6 +61,7 @@ public final class WeaponDescriptions {
                 case ZOMBIE_SOAKER -> List.of("对火焰僵尸造成额外伤害！");
                 case BLOW_DART -> List.of("射出毒镖，使命中的敌人中毒并减速！");
                 case NAIL_GUN -> List.of("一把射程极短、伤害很低的钉枪。");
+                case RAIL_GUN -> List.of("它发射多枚极具破坏力的子弹，几乎像 QuakeCraft！");
             };
         }
         return switch (type.getFamily()) {
@@ -87,6 +88,7 @@ public final class WeaponDescriptions {
             case ZOMBIE_SOAKER -> List.of("Deals bonus damage to fire zombies!");
             case BLOW_DART -> List.of("Shoots poisonous darts, briefly poisoning enemies and slowing any hit enemies!");
             case NAIL_GUN -> List.of("A short range nail that deals very low damage.");
+            case RAIL_GUN -> List.of("It fires several very destructive bullets. It's almost like QuakeCraft!");
         };
     }
 
