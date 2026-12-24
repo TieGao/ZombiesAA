@@ -16,8 +16,9 @@ import io.github.zombiesaa.core.content.ComponentType;
  * already had no drop Item, so {@link IconKind#NONE} now covers all three.
  * Every other machine keeps its icon: enchanted book for the perk machines
  * (Perk Machine / Vending Machine), comparator for the Team Machine, lever for
- * the Power Switch, arrow for the Ammo Refill, and the sold base gun for a
- * Weapon Shop.
+ * the Power Switch, the supplied "Refill Ammo" player head for the Ammo Refill
+ * (2026-12-24: replaced the vanilla arrow — the Max Ammo power-up's arrow is a
+ * different item and is untouched), and the sold base gun for a Weapon Shop.
  */
 public final class ComponentDisplayRules {
     /** Which floating drop item (if any) a component type shows. */
@@ -30,8 +31,8 @@ public final class ComponentDisplayRules {
         COMPARATOR,
         /** Lever (Power Switch). */
         LEVER,
-        /** Arrow (Ammo Refill). */
-        ARROW,
+        /** "Refill Ammo" player head (Ammo Refill; replaced the vanilla arrow 2026-12-24). */
+        REFILL_AMMO_HEAD,
         /** The sold base gun's material (Weapon Shop); resolved by MapRuntime from weaponId. */
         WEAPON
     }
@@ -54,7 +55,7 @@ public final class ComponentDisplayRules {
             case PERK_MACHINE, PERK_VENDING -> IconKind.ENCHANTED_BOOK;
             case TEAM_MACHINE -> IconKind.COMPARATOR;
             case POWER_SWITCH -> IconKind.LEVER;
-            case AMMO_REFILL -> IconKind.ARROW;
+            case AMMO_REFILL -> IconKind.REFILL_AMMO_HEAD;
             case WEAPON_SHOP -> IconKind.WEAPON;
         };
     }

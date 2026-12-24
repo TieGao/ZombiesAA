@@ -8,8 +8,10 @@ import io.github.zombiesaa.core.content.WeaponShopRules;
 import io.github.zombiesaa.i18n.LocalizedText;
 import io.github.zombiesaa.i18n.TextLang;
 import io.github.zombiesaa.map.BlockPos;
+import io.github.zombiesaa.map.ComponentDisplayRules;
 import io.github.zombiesaa.map.ComponentDefinition;
 import io.github.zombiesaa.core.content.WeaponType;
+import io.github.zombiesaa.platform.SpecialHead;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
@@ -164,7 +166,10 @@ public final class ComponentDisplayService {
             final boolean armorShop = component.type() == ComponentType.ARMOR_SHOP;
             // Floating drop-item icon for this component type; null = no drop
             // Item at all (Armor Shop, Lucky Chest, Ultimate Machine). The
-            // type -> icon table lives in the pure ComponentDisplayRules.
+            // type -> icon table lives in the pure ComponentDisplayRules. The
+            // Ammo Refill entry is PLAYER_HEAD here and the textured "Refill
+            // Ammo" head below (2026-12-24; the Max Ammo power-up keeps its
+            // own arrow drop).
             final Material icon = componentDisplayIcon(component.type(), component.weaponId());
             // Live text: the Ammo Refill price follows the current round and the
             // armor ladder / weapon ownership follow the nearest player, so the
@@ -247,8 +252,17 @@ public final class ComponentDisplayService {
                 // entirely, so nothing is dropped or registered; every other
                 // machine still gets one.
                 if (icon != null) {
+                    // 2026-12-24 user: replace the Ammo Refill arrow with the
+                    // supplied "Refill Ammo" player head. A Material cannot
+                    // carry a skull profile, so the drop stack is built here
+                    // from SpecialHead; every other icon stays a plain item.
+                    final ItemStack displayItem =
+                            ComponentDisplayRules.iconKind(component.type())
+                                    == ComponentDisplayRules.IconKind.REFILL_AMMO_HEAD
+                                    ? SpecialHead.REFILL_AMMO.createItem()
+                                    : new ItemStack(icon);
                     final org.bukkit.entity.Item drop = host.activeWorld().dropItem(
-                            displayBase.clone().add(0.0, itemOffset, 0.0), new ItemStack(icon));
+                            displayBase.clone().add(0.0, itemOffset, 0.0), displayItem);
                     drop.setGravity(false);
                     drop.setVelocity(new org.bukkit.util.Vector(0.0, 0.0, 0.0));
                     drop.setPickupDelay(Integer.MAX_VALUE);

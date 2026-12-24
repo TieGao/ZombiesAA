@@ -1,5 +1,6 @@
 package io.github.zombiesaa.zombie;
 import io.github.zombiesaa.core.content.ZombieKind;
+import io.github.zombiesaa.platform.SpecialHead;
 
 import org.bukkit.Color;
 import org.bukkit.Material;
@@ -53,6 +54,10 @@ import java.util.Map;
  * skin's own outfit colours (teal chest, purple leggings, dark-grey boots, no
  * helmet); Mini Space Blaster wears iron chest/legs/boots (Space Core head,
  * baby body and IRON_HORSE_ARMOR gun unchanged).</p>
+ *
+ * <p>2026-12-24 user: the Clown holds the supplied "Coffee TNT" player head
+ * ({@link SpecialHead#COFFEE_TNT}) in its main hand; the same head is the item
+ * its juggling throw spawns (see {@code ZombieRangedService.throwClownBall}).</p>
  */
 public final class ZombieAppearance {
     private static final Map<String, ZombieAppearance> BY_ID = new LinkedHashMap<>();
@@ -68,6 +73,8 @@ public final class ZombieAppearance {
     private final Material leggings;
     private final Material boots;
     private final Material mainHand;
+    /** Special textured head held in the main hand (Clown → Coffee TNT), or null. */
+    private final SpecialHead mainHandHead;
     private final Material offHand;
     private final boolean charged;
     private final boolean angry;
@@ -94,6 +101,7 @@ public final class ZombieAppearance {
         this.leggings = b.leggings;
         this.boots = b.boots;
         this.mainHand = b.mainHand;
+        this.mainHandHead = b.mainHandHead;
         this.offHand = b.offHand;
         this.charged = b.charged;
         this.angry = b.angry;
@@ -178,9 +186,17 @@ public final class ZombieAppearance {
         return boots;
     }
 
-    /** Configured main-hand material, or null. */
+    /** Main-hand item material (PLAYER_HEAD when {@link #mainHandHead()} is set), or null. */
     public Material mainHand() {
+        if (mainHandHead != null) {
+            return Material.PLAYER_HEAD;
+        }
         return mainHand;
+    }
+
+    /** Special textured head held in the main hand (Clown → Coffee TNT), or null. */
+    public SpecialHead mainHandHead() {
+        return mainHandHead;
     }
 
     public boolean charged() {
@@ -270,7 +286,10 @@ public final class ZombieAppearance {
                 // trousers purple #463AA5, shoes dark grey #3F3F3F.
                 // [remake] exact original dye colours pending xAlign confirmation.
                 .leatherColors(0x00AFAF, 0x463AA5, 0x3F3F3F)
-                .note("§2 Clown = Scary Clown head + fixed dyed leather armour matching the Scary Clown skin's outfit: teal (#00AFAF) chest, purple (#463AA5) leggings, dark-grey (#3F3F3F) boots, no helmet [remake colours pending confirmation]").build());
+                // 2026-12-24 user: Clown holds the supplied "Coffee TNT" player
+                // head; its juggling throw uses the same head item.
+                .mainHandHead(SpecialHead.COFFEE_TNT)
+                .note("§2 Clown = Scary Clown head + fixed dyed leather armour matching the Scary Clown skin's outfit: teal (#00AFAF) chest, purple (#463AA5) leggings, dark-grey (#3F3F3F) boots, no helmet [remake colours pending confirmation]; holds the Coffee TNT player head (same head as the thrown item, 2026-12-24 user)").build());
         register(new Builder("guardian_zombie", "Guardian Zombie", EntityType.ZOMBIE)
                 .head(ZombieHead.GUARDIAN)
                 .note("§4 Guardian head (old SEA_LANTERN fallback not used); laser attack stays").build(),
@@ -570,7 +589,11 @@ public final class ZombieAppearance {
         } else if (helmet != null) {
             equipment.setHelmet(armorItem(helmet, enchantedGear, leatherColor), true);
         }
-        if (mainHand != null) {
+        if (mainHandHead != null) {
+            // 2026-12-24 user: the Clown's main-hand "weapon" is the Coffee TNT
+            // player head (profile + non-italic custom_name "dummy").
+            equipment.setItemInMainHand(mainHandHead.createItem(), true);
+        } else if (mainHand != null) {
             equipment.setItemInMainHand(item(mainHand, enchantedGear), true);
         }
         if (offHand != null) {
@@ -621,6 +644,7 @@ public final class ZombieAppearance {
         private Material leggings;
         private Material boots;
         private Material mainHand;
+        private SpecialHead mainHandHead;
         private Material offHand;
         private boolean charged;
         private boolean angry;
@@ -646,6 +670,7 @@ public final class ZombieAppearance {
         private Builder leggings(final Material v) { this.leggings = v; return this; }
         private Builder boots(final Material v) { this.boots = v; return this; }
         private Builder mainHand(final Material v) { this.mainHand = v; return this; }
+        private Builder mainHandHead(final SpecialHead v) { this.mainHandHead = v; return this; }
         private Builder offHand(final Material v) { this.offHand = v; return this; }
         private Builder charged(final boolean v) { this.charged = v; return this; }
         private Builder angry(final boolean v) { this.angry = v; return this; }

@@ -642,9 +642,9 @@ public final class ComponentPurchaseSelfTest {
         eq(ComponentDisplayRules.IconKind.LEVER,
                 ComponentDisplayRules.iconKind(ComponentType.POWER_SWITCH),
                 "Power Switch keeps its lever icon");
-        eq(ComponentDisplayRules.IconKind.ARROW,
+        eq(ComponentDisplayRules.IconKind.REFILL_AMMO_HEAD,
                 ComponentDisplayRules.iconKind(ComponentType.AMMO_REFILL),
-                "Ammo Refill keeps its arrow icon");
+                "Ammo Refill shows the Refill Ammo player head (2026-12-24, no longer an arrow)");
         eq(ComponentDisplayRules.IconKind.WEAPON,
                 ComponentDisplayRules.iconKind(ComponentType.WEAPON_SHOP),
                 "Weapon Shop keeps its dynamic sold-gun icon");

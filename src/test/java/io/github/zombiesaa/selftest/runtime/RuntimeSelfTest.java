@@ -2782,7 +2782,7 @@ public final class RuntimeSelfTest {
                         && MapRuntime.componentDisplayIcon(ComponentType.POWER_SWITCH, "")
                                 == Material.LEVER
                         && MapRuntime.componentDisplayIcon(ComponentType.AMMO_REFILL, "")
-                                == Material.ARROW
+                                == Material.PLAYER_HEAD
                         && MapRuntime.componentDisplayIcon(ComponentType.WEAPON_SHOP, "rifle")
                                 == WeaponItemFactory.materialFor(WeaponType.RIFLE)
                         && MapRuntime.componentDisplayIcon(ComponentType.WEAPON_SHOP, "no_such_weapon")
@@ -2790,7 +2790,7 @@ public final class RuntimeSelfTest {
                         && MapRuntime.componentDisplayIcon(null, "") == null;
         check(lines, counts, "m4.display_icon.ultimate_removed", displayIconsOk,
                 "ultimate=null armor=null lucky=null perk=ENCHANTED_BOOK vending=ENCHANTED_BOOK"
-                        + " team=COMPARATOR power=LEVER ammo=ARROW rifleShop="
+                        + " team=COMPARATOR power=LEVER ammo=PLAYER_HEAD rifleShop="
                         + MapRuntime.componentDisplayIcon(ComponentType.WEAPON_SHOP, "rifle")
                         + " unknownWeapon=CHEST");
 

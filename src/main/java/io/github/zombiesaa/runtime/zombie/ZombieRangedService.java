@@ -51,6 +51,7 @@ import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.logging.Level;
 import io.github.zombiesaa.zombie.ZombieManager;
+import io.github.zombiesaa.platform.SpecialHead;
 import io.github.zombiesaa.zombie.FireballRules;
 import io.github.zombiesaa.zombie.RainbowArmorPalette;
 import io.github.zombiesaa.zombie.RangedVolleyRules;
@@ -574,10 +575,12 @@ public final class ZombieRangedService implements ZombieOperations.RangedOperati
      * Task-21 Clown TNT throw (user 2026-12-21 20:1x "向玩家方向丢出TNT掉落物
      * 过约1s后爆炸"; corrected 2026-12-22 to a real TNT item entity, not a
      * primed TNT): spawns one unpickupable {@link org.bukkit.entity.Item}
-     * showing a vanilla TNT item and launches it toward {@code target} (the
-     * caller already validated the 14.0 block range / 2.0 block minimum
-     * distance and the 0.5 s wind-up). Only the plugin()'s deadline explodes it
-     * after {@link SpecialMobRules#CLOWN_TNT_FUSE_TICKS} ticks through
+     * showing the supplied "Coffee TNT" player head (2026-12-24 user; the same
+     * head the Clown holds in its main hand, replacing the vanilla TNT item)
+     * and launches it toward {@code target} (the caller already validated the
+     * 14.0 block range / 2.0 block minimum distance and the 0.5 s wind-up).
+     * Only the plugin()'s deadline explodes it after
+     * {@link SpecialMobRules#CLOWN_TNT_FUSE_TICKS} ticks through
      * {@link #explodeClownBallItem}, so no primed-TNT entity or vanilla
      * explosion is involved. A {@code TextDisplay} hologram follows the item.
      */
@@ -596,7 +599,9 @@ public final class ZombieRangedService implements ZombieOperations.RangedOperati
         final Location spawn = eye.clone().add(delta.clone().normalize().multiply(0.7));
         final Vector velocity = clownTntVelocity(spawn, aim);
         final UUID ownerId = clown.getUniqueId();
-        final ItemStack tntStack = new ItemStack(Material.TNT);
+        // 2026-12-24 user: the thrown item is the same "Coffee TNT" player
+        // head as the Clown's held item (profile + custom_name "dummy").
+        final ItemStack tntStack = SpecialHead.COFFEE_TNT.createItem();
         final ItemMeta tntMeta = tntStack.getItemMeta();
         tntMeta.getPersistentDataContainer().set(clownBallKey,
                 PersistentDataType.STRING, ownerId.toString());

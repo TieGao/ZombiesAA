@@ -82,7 +82,11 @@ public final class MapRuntime {
      * and right-click interaction are untouched. The type table lives in the
      * pure {@link ComponentDisplayRules} so the offline self-tests can assert
      * it; only a Weapon Shop resolves its icon dynamically from the sold base
-     * gun (a missing/unknown weaponId falls back to a CHEST).
+     * gun (a missing/unknown weaponId falls back to a CHEST). The Ammo Refill
+     * icon is PLAYER_HEAD: ComponentDisplayService replaces that plain
+     * material with the textured "Refill Ammo" head
+     * ({@code platform.SpecialHead.REFILL_AMMO}), since a Material cannot carry
+     * a skull profile.
      */
     public static Material componentDisplayIcon(final ComponentType type, final String weaponId) {
         return switch (ComponentDisplayRules.iconKind(type)) {
@@ -90,7 +94,7 @@ public final class MapRuntime {
             case ENCHANTED_BOOK -> Material.ENCHANTED_BOOK;
             case COMPARATOR -> Material.COMPARATOR;
             case LEVER -> Material.LEVER;
-            case ARROW -> Material.ARROW;
+            case REFILL_AMMO_HEAD -> Material.PLAYER_HEAD;
             case WEAPON -> {
                 final WeaponType shopWeapon = WeaponType.byId(weaponId);
                 yield shopWeapon == null ? Material.CHEST : WeaponItemFactory.materialFor(shopWeapon);
