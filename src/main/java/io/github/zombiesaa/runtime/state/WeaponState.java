@@ -24,7 +24,7 @@ import java.util.UUID;
  * <p>Source mapping:</p>
  * <ul>
  *   <li>{@code activeBursts}, {@code burstTasks} (count only) &lt;-
- *       {@code GameRuntimeBase.activeBursts}, {@code GameRuntimeBase.burstTasks}
+ *       {@code RuntimeSupport.activeBursts}, {@code RuntimeSupport.burstTasks}
  *       (the actual {@code BukkitTask} handles stay in the Bukkit layer)</li>
  *   <li>{@code outOfAmmoMessageAt}, {@code armorShopHintAt} &lt;-
  *       {@code WeaponCombat.outOfAmmoMessageAt}, {@code WeaponCombat.armorShopHintAt}</li>

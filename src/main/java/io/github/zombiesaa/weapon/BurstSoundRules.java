@@ -9,7 +9,7 @@ package io.github.zombiesaa.weapon;
  * {@code volumeScale = 0.62} with the same random pitch range as the first
  * shot, one server tick (50 ms) after it — two nearly identical transients that
  * the ear merges into a single bang. The burst now spaces its rounds
- * {@code 2} ticks apart (100 ms, see {@code GameRuntimeBase.MULTI_SHOT_BURST_TICKS})
+ * {@code 2} ticks apart (100 ms, see {@code RuntimeSupport.MULTI_SHOT_BURST_TICKS})
  * and plays each follow-up at full volume with a slightly lower, monotonically
  * decreasing pitch, so every round is heard as its own shot.
  *

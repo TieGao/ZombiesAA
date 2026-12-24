@@ -283,36 +283,38 @@ public final class MapRulesWiringSelfTest {
         final String hudService = readSource("src/main/java/io/github/zombiesaa/runtime/hud/HudService.java");
         final String ph = readSource("src/main/java/io/github/zombiesaa/hud/PlayerHud.java");
         final String git = readSource("src/main/java/io/github/zombiesaa/game/GameIntroText.java");
-        final String base = readSource("src/main/java/io/github/zombiesaa/game/GameRuntimeBase.java");
+        final String base = readSource("src/main/java/io/github/zombiesaa/game/RuntimeSupport.java");
+        final String lifecycle = readSource("src/main/java/io/github/zombiesaa/runtime/lifecycle/GameLifecycleService.java");
 
         check(base.contains("public MapRules currentMapRules() { return MapRuleResolver.forMap(activeMap); }"),
-                "GameRuntimeBase.currentMapRules(): active-map rules via resolver, no copied state (inherited by GameManager)");
-        check(base.contains("import io.github.zombiesaa.map.MapRuleResolver;"), "GameRuntimeBase imports the resolver adapter");
+                "RuntimeSupport.currentMapRules(): active-map rules via resolver, no copied state (used by the composed GameLifecycleService)");
+        check(base.contains("import io.github.zombiesaa.map.MapRuleResolver;"), "RuntimeSupport imports the resolver adapter");
 
-        // GameManager intro paths
-        check(gm.contains("final MapIntroProfile startIntro = currentMapRules().intro();"),
-                "GameManager.startGame: start broadcast intro profile comes from the active rules");
-        check(gm.contains("\"{0}: {1} player(s) starting at {2}.\", \"{0}：{1} 名玩家正在开始游戏（地图：{2}）。\", "
+        // GameLifecycleService intro paths (moved from GameManager by R4-06)
+        check(lifecycle.contains("final MapIntroProfile startIntro = host.currentMapRules().intro();"),
+                "GameLifecycleService.startGame: start broadcast intro profile comes from the active rules");
+        check(lifecycle.contains("\"{0}: {1} player(s) starting at {2}.\", \"{0}：{1} 名玩家正在开始游戏（地图：{2}）。\", "
                         + "startIntro.mapName(lang), corePlayers.size(), startIntro.mapName(lang))"),
-                "GameManager.startGame: both map-name slots use the profile (AA output unchanged, Standard30 shows its own name)");
-        check(!gm.contains("GameIntroText.mapNameFor("),
-                "GameManager: no direct GameIntroText.mapNameFor call remains (intro map names come from the rules profile)");
-        check(gm.contains("introQuoteIndex = ThreadLocalRandom.current().nextInt(currentMapRules().intro().quoteCount());"),
-                "GameManager.beginCountdown: quote index range comes from the active intro profile");
-        check(gm.contains("final MapIntroProfile intro = currentMapRules().intro(); final Title.Times times = Title.Times.times("),
-                "GameManager.showIntroTitle: resolves the active intro profile");
-        check(gm.contains("Component.text(intro.title(lang), NamedTextColor.RED), "
+                "GameLifecycleService.startGame: both map-name slots use the profile (AA output unchanged, Standard30 shows its own name)");
+        check(!lifecycle.contains("GameIntroText.mapNameFor("),
+                "GameLifecycleService: no direct GameIntroText.mapNameFor call remains (intro map names come from the rules profile)");
+        check(lifecycle.contains("introQuoteIndex = ThreadLocalRandom.current().nextInt(host.currentMapRules().intro().quoteCount());"),
+                "GameLifecycleService.beginCountdown: quote index range comes from the active intro profile");
+        check(lifecycle.contains("final MapIntroProfile intro = host.currentMapRules().intro(); final Title.Times times = Title.Times.times("),
+                "GameLifecycleService.showIntroTitle: resolves the active intro profile");
+        check(lifecycle.contains("Component.text(intro.title(lang), NamedTextColor.RED), "
                         + "Component.text(intro.quoteFor(lang, introQuoteIndex), NamedTextColor.GRAY), times);"),
-                "GameManager.showIntroTitle: title + quote come from the profile, colors/timing unchanged");
-        check(gm.contains("final MapIntroProfile intro = currentMapRules().intro(); for (final Player player : onlineParticipants()) { "
+                "GameLifecycleService.showIntroTitle: title + quote come from the profile, colors/timing unchanged");
+        check(lifecycle.contains("final MapIntroProfile intro = host.currentMapRules().intro(); for (final Player player : host.onlineParticipants()) { "
                         + "final String lang = GameIntroText.languageFor(player.locale()); "
-                        + "player.sendMessage(Component.text(intro.startBroadcast(lang, countdownLeft), NamedTextColor.YELLOW));"),
-                "GameManager.broadcastIntroStart: countdown sentence comes from the active profile (AA byte-identical)");
-        check(!gm.contains("GameIntroText.title(") && !gm.contains("GameIntroText.quoteFor(")
-                        && !gm.contains("GameIntroText.startBroadcast("),
-                "GameManager: no direct GameIntroText title/quote/startBroadcast call remains");
-        check(gm.contains("final MapIntroProfile startIntro = currentMapRules().intro();") && count(gm, "currentMapRules().intro()") >= 3,
-                "GameManager: intro title, broadcast and start message all use currentMapRules().intro()");
+                        + "player.sendMessage(Component.text(intro.startBroadcast(lang, state.countdownLeft()), NamedTextColor.YELLOW));"),
+                "GameLifecycleService.broadcastIntroStart: countdown sentence comes from the active profile (AA byte-identical)");
+        check(!lifecycle.contains("GameIntroText.title(") && !lifecycle.contains("GameIntroText.quoteFor(")
+                        && !lifecycle.contains("GameIntroText.startBroadcast("),
+                "GameLifecycleService: no direct GameIntroText title/quote/startBroadcast call remains");
+        check(lifecycle.contains("final MapIntroProfile startIntro = host.currentMapRules().intro();")
+                        && count(lifecycle, "currentMapRules().intro()") >= 3,
+                "GameLifecycleService: intro title, broadcast and start message all use currentMapRules().intro()");
 
         // HudManager keeps the pure static intro title helper; since R4-01 the
         // updateHud/updateIntroBar instance paths live in runtime.hud.HudService.

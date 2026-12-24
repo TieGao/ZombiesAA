@@ -56,7 +56,7 @@ public final class PlayerSnapshot {
         this.maxHealthBase = maxHealthBase;
     }
 
-    static PlayerSnapshot capture(final Player player) {
+    public static PlayerSnapshot capture(final Player player) {
         final ItemStack[] raw = player.getInventory().getContents();
         final ItemStack[] copy = new ItemStack[raw.length];
         for (int i = 0; i < raw.length; i++) {

@@ -1,7 +1,7 @@
 package io.github.zombiesaa.runtime.map;
 
 import io.github.zombiesaa.game.GamePlayer;
-import io.github.zombiesaa.game.GameRuntimeBase.WindowRuntime;
+import io.github.zombiesaa.game.RuntimeSupport.WindowRuntime;
 import io.github.zombiesaa.map.BlockPos;
 import io.github.zombiesaa.map.ComponentDefinition;
 import io.github.zombiesaa.map.DoorDefinition;
@@ -22,7 +22,7 @@ import java.util.UUID;
  *
  * <p>It creates the one shared {@link MapServiceState} owner and the four
  * services, then delegates every old public MapService method in one line.
- * No business logic or HUD/map state lives here. {@code GameRuntimeBase}'s
+ * No business logic or HUD/map state lives here. {@code RuntimeSupport}'s
  * 26 map forwarders and {@code GameManager.hudInteractionHint} keep calling
  * this facade, so existing signatures stay unchanged.</p>
  */

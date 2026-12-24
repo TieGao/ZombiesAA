@@ -1,8 +1,8 @@
 package io.github.zombiesaa.runtime.weapon;
 
-import io.github.zombiesaa.game.GameRuntimeBase.PelletTrace;
-import io.github.zombiesaa.game.GameRuntimeBase.ShotgunTarget;
-import io.github.zombiesaa.game.GameRuntimeBase.TrackedZombie;
+import io.github.zombiesaa.game.RuntimeSupport.PelletTrace;
+import io.github.zombiesaa.game.RuntimeSupport.ShotgunTarget;
+import io.github.zombiesaa.game.RuntimeSupport.TrackedZombie;
 import io.github.zombiesaa.map.BlockPos;
 import io.github.zombiesaa.map.DoorDefinition;
 import io.github.zombiesaa.weapon.DoubleBarrelShotgunFx;
@@ -38,12 +38,12 @@ import java.util.Map;
 import io.github.zombiesaa.map.MapRuntime;
 import io.github.zombiesaa.weapon.WeaponFx;
 import io.github.zombiesaa.weapon.WeaponFxHost;
-import static io.github.zombiesaa.game.GameRuntimeBase.WEAPON_RANGE;
-import static io.github.zombiesaa.game.GameRuntimeBase.WEAPON_HITBOX;
-import static io.github.zombiesaa.game.GameRuntimeBase.SHOTGUN_POINT_BLANK_RADIUS;
-import static io.github.zombiesaa.game.GameRuntimeBase.SHOTGUN_POINT_BLANK_MIN_DOT;
-import static io.github.zombiesaa.game.GameRuntimeBase.SHOTGUN_LINE_OF_SIGHT_MARGIN;
-import static io.github.zombiesaa.game.GameRuntimeBase.RAINBOW_DUST_COLORS;
+import static io.github.zombiesaa.game.RuntimeSupport.WEAPON_RANGE;
+import static io.github.zombiesaa.game.RuntimeSupport.WEAPON_HITBOX;
+import static io.github.zombiesaa.game.RuntimeSupport.SHOTGUN_POINT_BLANK_RADIUS;
+import static io.github.zombiesaa.game.RuntimeSupport.SHOTGUN_POINT_BLANK_MIN_DOT;
+import static io.github.zombiesaa.game.RuntimeSupport.SHOTGUN_LINE_OF_SIGHT_MARGIN;
+import static io.github.zombiesaa.game.RuntimeSupport.RAINBOW_DUST_COLORS;
 
 /**
  * Weapon FX service (R4-04): the former {@code WeaponEffects} instance layer --

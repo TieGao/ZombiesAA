@@ -33,10 +33,10 @@ import java.util.Set;
  * source explicitly names (plus the three Bosses named by the task) are
  * immune.</p>
  *
- * <p>Consumers: {@code GameRuntimeBase.isInstaKillActiveFor} (which feeds
+ * <p>Consumers: {@code RuntimeSupport.isInstaKillActiveFor} (which feeds
  * {@code withInstaKill}, the centralized Insta Kill +50 kill payout and every
  * weapon behavior's Insta-Kill hit-gold switch) and
- * {@code GameRuntimeBase.awardWeaponHitGoldFor}. An immune target is never
+ * {@code RuntimeSupport.awardWeaponHitGoldFor}. An immune target is never
  * boosted, never pays the Insta Kill per-kill reward, and keeps its normal
  * per-hit / critical hit gold while Insta Kill is active.</p>
  */

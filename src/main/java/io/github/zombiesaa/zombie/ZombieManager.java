@@ -7,7 +7,7 @@ import net.kyori.adventure.text.format.NamedTextColor;
  * Static-only compatibility shim for the former monster-layer superclass.
  *
  * <p>R4-03e final chain cut: {@code GameManager} now derives from
- * {@code GameRuntimeBase} directly; this class is no longer its parent and is
+ * {@code RuntimeSupport} directly; this class is no longer its parent and is
  * not part of any runtime chain. The remaining instance glue that used to live
  * here (the ten operations references, shared round/spawn state and tasks, the
  * nested operations interfaces, the one-time installers and the old-name

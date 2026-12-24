@@ -1,7 +1,7 @@
 package io.github.zombiesaa.runtime.admin;
 
 import io.github.zombiesaa.game.GamePlayer;
-import io.github.zombiesaa.game.GameRuntimeBase.WindowRuntime;
+import io.github.zombiesaa.game.RuntimeSupport.WindowRuntime;
 import io.github.zombiesaa.runtime.GameContext;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.entity.LivingEntity;
@@ -29,10 +29,10 @@ public interface AdminDebugHost extends GameContext {
     /** Applies perk effects through the existing {@code HudManager.syncPerkEffects} path. */
     void syncPerkEffects(Player player, GamePlayer gp);
 
-    /** Transient action-bar feedback ({@code GameRuntimeBase.feedback(Player, String, NamedTextColor)}). */
+    /** Transient action-bar feedback ({@code RuntimeSupport.feedback(Player, String, NamedTextColor)}). */
     void feedback(Player player, String message, NamedTextColor color);
 
-    /** Online participants of the current session ({@code GameRuntimeBase.onlineParticipants()}). */
+    /** Online participants of the current session ({@code RuntimeSupport.onlineParticipants()}). */
     List<Player> onlineParticipants();
 
     /** Jumps to a round through the normal wave-scheduler path ({@code ZombieManager.jumpToRound(int)}). */
@@ -50,6 +50,6 @@ public interface AdminDebugHost extends GameContext {
      */
     Map<String, WindowRuntime> windowRuntimes();
 
-    /** Session-credited damage delivery ({@code GameRuntimeBase.damageZombieFromSession}). */
+    /** Session-credited damage delivery ({@code RuntimeSupport.damageZombieFromSession}). */
     void damageZombieFromSession(LivingEntity target, Player attacker, double amount);
 }

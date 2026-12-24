@@ -26,7 +26,7 @@ import java.util.Optional;
  * <p>Deliberate dependency direction: this class imports neither
  * {@code ZombiesAAPlugin} nor {@code GameManager}; the plugin wires the
  * runtime. (The transitional package cycle {@code game <-> runtime} and
- * {@code root <-> runtime} comes from {@code GameRuntimeBase implements
+ * {@code root <-> runtime} comes from {@code RuntimeSupport implements
  * GameContext} and the plugin field, not from this class.)</p>
  */
 public final class GameRuntime {
@@ -37,7 +37,7 @@ public final class GameRuntime {
     /**
      * Creates the runtime around the existing live context.
      *
-     * @param context the single {@code GameManager}/{@code GameRuntimeBase}
+     * @param context the single {@code GameManager}/{@code RuntimeSupport}
      *                instance acting as the runtime port; must not be null
      */
     public GameRuntime(final GameContext context) {

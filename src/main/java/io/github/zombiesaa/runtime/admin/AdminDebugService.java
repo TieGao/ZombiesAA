@@ -6,8 +6,8 @@ import io.github.zombiesaa.game.GamePhase;
 import io.github.zombiesaa.game.GamePlayer;
 import io.github.zombiesaa.game.GameRules;
 import io.github.zombiesaa.game.GameSession;
-import io.github.zombiesaa.game.GameRuntimeBase.TrackedZombie;
-import io.github.zombiesaa.game.GameRuntimeBase.WindowRuntime;
+import io.github.zombiesaa.game.RuntimeSupport.TrackedZombie;
+import io.github.zombiesaa.game.RuntimeSupport.WindowRuntime;
 import io.github.zombiesaa.game.HotbarLayout;
 import io.github.zombiesaa.game.WeaponSlotRules;
 import io.github.zombiesaa.components.M4Runtime;
@@ -766,7 +766,7 @@ public final class AdminDebugService {
         }, 1L, 1L);
     }
 
-    /** Pure health-number formatting (was inherited from GameRuntimeBase). */
+    /** Pure health-number formatting (was inherited from RuntimeSupport). */
     static String formatDamage(final double damage) {
         if (Math.abs(damage - Math.rint(damage)) < 0.0001) {
             return Long.toString(Math.round(damage));

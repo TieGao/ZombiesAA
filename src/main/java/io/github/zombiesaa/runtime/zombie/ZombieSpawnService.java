@@ -43,7 +43,7 @@ import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.logging.Level;
-import io.github.zombiesaa.game.GameRuntimeBase;
+import io.github.zombiesaa.game.RuntimeSupport;
 import io.github.zombiesaa.zombie.ZombieManager;
 import io.github.zombiesaa.zombie.CubeGroundMovement;
 import io.github.zombiesaa.zombie.CubeGroundRules;
@@ -63,7 +63,7 @@ import io.github.zombiesaa.zombie.ZombieAppearance;
 import io.github.zombiesaa.zombie.ZombieCollisionTeams;
 import io.github.zombiesaa.zombie.ZombieRoundStats;
 import io.github.zombiesaa.zombie.ZombieTags;
-import io.github.zombiesaa.game.GameRuntimeBase.TrackedZombie;
+import io.github.zombiesaa.game.RuntimeSupport.TrackedZombie;
 
 
 /**
@@ -577,7 +577,7 @@ public final class ZombieSpawnService implements GameManager.SpawnOperations {
             // whole game. KNOCKBACK_RESISTANCE = 1.0 makes vanilla damage
             // knockback zero (this covers the primary melee Puncher hit, whose
             // velocity is applied by the server after our
-            // EntityDamageByEntityEvent); GameRuntimeBase.applyKnockback and
+            // EntityDamageByEntityEvent); RuntimeSupport.applyKnockback and
             // damageZombieFromSession carry the matching plugin()-side guards.
             // The Giant defence points (9/15/20/7) are NOT taken from the
             // ARMOR attribute — GameManager.applySessionArmorRules reads

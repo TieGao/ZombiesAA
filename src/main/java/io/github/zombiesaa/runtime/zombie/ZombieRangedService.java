@@ -57,8 +57,8 @@ import io.github.zombiesaa.zombie.RangedVolleyRules;
 import io.github.zombiesaa.zombie.SpaceBlasterRules;
 import io.github.zombiesaa.zombie.SpecialMobRules;
 import io.github.zombiesaa.zombie.StrengthRules;
-import io.github.zombiesaa.game.GameRuntimeBase.TrackedZombie;
-import io.github.zombiesaa.game.GameRuntimeBase.WindowRuntime;
+import io.github.zombiesaa.game.RuntimeSupport.TrackedZombie;
+import io.github.zombiesaa.game.RuntimeSupport.WindowRuntime;
 import static io.github.zombiesaa.zombie.ZombieManager.BLAZE_WINDOW_EXIT_SEARCH_RADIUS;
 
 /**

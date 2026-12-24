@@ -57,7 +57,7 @@ import io.github.zombiesaa.zombie.SpecialMobRules;
 import io.github.zombiesaa.zombie.VanillaMobVariants;
 import io.github.zombiesaa.zombie.ZombieCollisionTeams;
 import io.github.zombiesaa.zombie.ZombieTags;
-import io.github.zombiesaa.game.GameRuntimeBase.TrackedZombie;
+import io.github.zombiesaa.game.RuntimeSupport.TrackedZombie;
 
 
 /**

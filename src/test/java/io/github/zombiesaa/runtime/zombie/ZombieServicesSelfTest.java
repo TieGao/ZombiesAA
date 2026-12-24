@@ -21,7 +21,7 @@ import java.util.stream.Stream;
 
 /**
  * Pure-JDK tests for the R4-03e final chain cut: {@code GameManager} now
- * derives from {@code GameRuntimeBase} directly (depth 1, no inherited >
+ * derives from {@code RuntimeSupport} directly (depth 1, no inherited >
  * 1 violation), and {@code ZombieManager} left the inheritance chain as a
  * static-only shim. The remaining instance glue of the old monster-layer
  * superclass (ten operations references, shared round/spawn state and tasks,
@@ -36,7 +36,7 @@ public final class ZombieServicesSelfTest {
 
     private static final String GM = "io.github.zombiesaa.game.GameManager";
     private static final String ZM = "io.github.zombiesaa.zombie.ZombieManager";
-    private static final String GRB = "io.github.zombiesaa.game.GameRuntimeBase";
+    private static final String GRB = "io.github.zombiesaa.game.RuntimeSupport";
     private static final String ZP = "io.github.zombiesaa.runtime.zombie.";
 
     /** All ten focused services and the GameManager-nested operations interface each one implements. */
@@ -204,20 +204,20 @@ public final class ZombieServicesSelfTest {
         final Class<?> zm = load(ZM);
         final Class<?> base = load(GRB);
 
-        // R4-03e: GameManager -> GameRuntimeBase directly. Depth 1 (was 2).
+        // R4-07: GameManager -> Object; RuntimeSupport is composed, not inherited. Depth 0.
         check(Modifier.isFinal(gm.getModifiers()), "GameManager is final");
-        eq(base, gm.getSuperclass(), "GameManager extends GameRuntimeBase directly (R4-03e final chain cut)");
+        eq(Object.class, gm.getSuperclass(), "GameManager extends Object (R4-07: inheritance chain removed)");
         check(!zm.isAssignableFrom(gm), "GameManager is no longer a ZombieManager");
-        check(!base.isAssignableFrom(zm), "ZombieManager is no longer a GameRuntimeBase subclass");
-        check(Modifier.isAbstract(base.getModifiers()), "GameRuntimeBase stays abstract");
-        eq(Object.class, base.getSuperclass(), "GameRuntimeBase remains the chain root above Object");
+        check(!base.isAssignableFrom(zm), "ZombieManager is no longer a RuntimeSupport subclass");
+        check(Modifier.isFinal(base.getModifiers()), "RuntimeSupport is a final plain composition class");
+        eq(Object.class, base.getSuperclass(), "RuntimeSupport remains the chain root above Object");
         final List<String> chain = new ArrayList<>();
         for (Class<?> c = gm; c != null; c = c.getSuperclass()) {
             chain.add(c.getName());
         }
-        eq(Arrays.asList(GM, GRB, "java.lang.Object"), chain,
-                "GameManager -> GameRuntimeBase -> Object (ZombieManager is out of the chain)");
-        eq(1, chain.size() - 2, "GameManager inheritance depth is 1 (was 2; arch inheritance_depth -> 0)");
+        eq(Arrays.asList(GM, "java.lang.Object"), chain,
+                "GameManager -> Object (RuntimeSupport is composed; ZombieManager is out of the chain)");
+        eq(0, chain.size() - 2, "GameManager inheritance depth is 0 (was 2; arch inheritance_depth -> 0)");
         check(!chain.contains(ZM), "ZombieManager is not in the GameManager inheritance chain");
 
         // ZombieManager is a static-only utility shim: no base class, no state, no instance API.
@@ -313,7 +313,7 @@ public final class ZombieServicesSelfTest {
                         "CubeOperations", "SpawnOperations", "LifecycleOperations", "AiOperations",
                         "CarrierOperations", "CleanupOperations", "FxOperations")),
                 ifaceNames, "GameManager declares exactly the 10 former ZombieManager operations interfaces");
-        eq(12, interfaces, "GameManager declares 10 nested ops interfaces + RejoinState + WaveContext");
+        eq(11, interfaces, "GameManager declares 10 nested ops interfaces + WaveContext (RejoinState moved to GameLifecycleService)");
         final Class<?> waveContext = load(GM + "$WaveContext");
         check(waveContext.isRecord(), "GameManager.WaveContext is a nested record");
         eq(new LinkedHashSet<>(Arrays.asList("waveIndex", "waveAtSeconds")),
@@ -338,7 +338,7 @@ public final class ZombieServicesSelfTest {
 
             check(Modifier.isFinal(svc.getModifiers()), sname + " is final");
             eq(Object.class, svc.getSuperclass(), sname + " extends Object (focused service, not a base class)");
-            check(!base.isAssignableFrom(svc), sname + " is not a GameRuntimeBase subclass");
+            check(!base.isAssignableFrom(svc), sname + " is not a RuntimeSupport subclass");
             check(!zm.isAssignableFrom(svc), sname + " is not a ZombieManager subclass");
             check(!org.bukkit.event.Listener.class.isAssignableFrom(svc), sname + " is not a Bukkit listener");
             eq(1, svc.getDeclaredConstructors().length, sname + " has exactly one constructor");
@@ -486,6 +486,7 @@ public final class ZombieServicesSelfTest {
     private static void testStateOwnership() {
         final Class<?> gm = load(GM);
         final Class<?> zm = load(ZM);
+        final Class<?> lifecycle = load("io.github.zombiesaa.runtime.lifecycle.GameLifecycleService");
         final Class<?> ufo = load(ZP + "ZombieUfoService");
         final Class<?> boss = load(ZP + "ZombieBossService");
         final Class<?> ranged = load(ZP + "ZombieRangedService");
@@ -576,8 +577,8 @@ public final class ZombieServicesSelfTest {
         eq(java.util.Map.class, fieldType(gm, "giantNextAttackAt"), "GameManager.giantNextAttackAt type is Map");
         eq(java.util.Map.class, fieldType(gm, "blazeBurnAttributedUntil"), "GameManager.blazeBurnAttributedUntil type is Map");
         eq(org.bukkit.NamespacedKey.class, fieldType(gm, "blazeFireballKey"), "GameManager.blazeFireballKey type is NamespacedKey");
-        eq(org.bukkit.scheduler.BukkitTask.class, fieldType(gm, "ghastVolleyTask"), "GameManager.ghastVolleyTask type is BukkitTask");
-        eq(org.bukkit.scheduler.BukkitTask.class, fieldType(gm, "heavyChaserTask"), "GameManager.heavyChaserTask type is BukkitTask");
+        eq(org.bukkit.scheduler.BukkitTask.class, fieldType(lifecycle, "ghastVolleyTask"), "GameLifecycleService.ghastVolleyTask type is BukkitTask");
+        eq(org.bukkit.scheduler.BukkitTask.class, fieldType(lifecycle, "heavyChaserTask"), "GameLifecycleService.heavyChaserTask type is BukkitTask");
         check(Modifier.isFinal(declaredField(gm, "blazeFireballKey").getModifiers()),
                 "GameManager.blazeFireballKey is final (set once in the constructor)");
         check(Modifier.isFinal(declaredField(gm, "spawnWaveContext").getModifiers())
@@ -637,9 +638,9 @@ public final class ZombieServicesSelfTest {
                         "org.bukkit.Location"},
                 {"downPlayer", "void", "org.bukkit.entity.Player", "java.lang.String"},
                 {"nearestAlivePlayer", "org.bukkit.entity.Player", "org.bukkit.Location"},
-                {"nearestWindowTo", "io.github.zombiesaa.game.GameRuntimeBase$WindowRuntime",
+                {"nearestWindowTo", "io.github.zombiesaa.game.RuntimeSupport$WindowRuntime",
                         "org.bukkit.Location", "double"},
-                {"isInteriorSide", "boolean", "io.github.zombiesaa.game.GameRuntimeBase$WindowRuntime",
+                {"isInteriorSide", "boolean", "io.github.zombiesaa.game.RuntimeSupport$WindowRuntime",
                         "org.bukkit.Location"},
                 {"playWorldSound", "void", "org.bukkit.Location", "org.bukkit.Sound", "float", "float"},
                 {"chaglugluCarrierKey", "org.bukkit.NamespacedKey"},
@@ -720,7 +721,8 @@ public final class ZombieServicesSelfTest {
         final Path root = sourceRoot();
         final String zmSrc = readSource(root.resolve("zombie").resolve("ZombieManager.java"));
         final String gmSrc = readSource(root.resolve("game").resolve("GameManager.java"));
-        final String baseSrc = readSource(root.resolve("game").resolve("GameRuntimeBase.java"));
+        final String baseSrc = readSource(root.resolve("game").resolve("RuntimeSupport.java"));
+        final String lifecycleSrc = readSource(root.resolve("runtime").resolve("lifecycle").resolve("GameLifecycleService.java"));
 
         final int zmLines = zmSrc.split("\n").length;
         final int gmLines = gmSrc.split("\n").length;
@@ -728,7 +730,7 @@ public final class ZombieServicesSelfTest {
         check(zmLines < 250, "ZombieManager static shim is small (" + zmLines + " lines, was 1978)");
         check(gmLines > 2000, "GameManager remains the one known >2000 class (merged former superclass glue; " + gmLines + " lines)");
         check(gmLines < 5000, "GameManager merged glue stays within a sane bound (" + gmLines + " lines)");
-        check(baseLines < 2000, "GameRuntimeBase stays below 2000 lines (" + baseLines + ")");
+        check(baseLines < 2000, "RuntimeSupport stays below 2000 lines (" + baseLines + ")");
         for (final String[] pair : SERVICES) {
             final int lines = readSource(root.resolve("runtime").resolve("zombie").resolve(pair[0] + ".java")).split("\n").length;
             check(lines < 2000, pair[0] + " stays below 2000 lines (" + lines + ")");
@@ -755,21 +757,23 @@ public final class ZombieServicesSelfTest {
                         && gmSrc.contains("private final Map<UUID, WaveContext> spawnWaveContext = new HashMap<>();")
                         && gmSrc.contains("private final Map<UUID, Long> giantNextAttackAt = new HashMap<>();")
                         && gmSrc.contains("private final Map<UUID, Double> pigZombieBaseSpeed = new HashMap<>();")
-                        && gmSrc.contains("private BukkitTask ghastVolleyTask;")
-                        && gmSrc.contains("private BukkitTask heavyChaserTask;")
+                        && lifecycleSrc.contains("private BukkitTask ghastVolleyTask;")
+                        && lifecycleSrc.contains("private BukkitTask heavyChaserTask;")
                         && gmSrc.contains("private final NamespacedKey blazeFireballKey;"),
-                "GameManager declares the merged shared state/tasks/key (single owner)");
+                "GameManager declares the merged zombie glue state/key; the two 1-tick task handles live in GameLifecycleService");
+        eq(1, countOccurrences(lifecycleSrc, "private record RejoinState("),
+                "RejoinState moved with the /rejoin state into GameLifecycleService");
 
-        // Constructor order is unchanged: super -> blaze key -> HUD -> Map -> Weapon* -> zombie services
-        // -> adminDebugService -> settingsMenu -> loadoutProtection -> practiceDummies.
+        // Constructor order: composition object -> blaze key -> HUD -> Map -> Weapon* -> zombie services
+        // -> adminDebugService -> lifecycleService (which owns the settings menu/listeners/dummies).
         final String[] ordered = {
-                "        super(plugin, worldManager);",
+                "        this.support = new RuntimeSupport(plugin, worldManager, this);",
                 "        this.blazeFireballKey = new NamespacedKey(plugin, \"aa_blaze_fireball\");",
-                "        this.hudService = new HudService(this);",
-                "        this.mapService = new MapService(this);",
-                "        this.weaponFxService = new WeaponFxService(this);",
-                "        this.weaponSkillService = new WeaponSkillService(this, weaponFxService);",
-                "        this.weaponCombatService = new WeaponCombatService(this, weaponFxService, weaponSkillService);",
+                "        support.hudService = new HudService(this);",
+                "        support.mapService = new MapService(this);",
+                "        support.weaponFxService = new WeaponFxService(this);",
+                "        support.weaponSkillService = new WeaponSkillService(this, support.weaponFxService);",
+                "        support.weaponCombatService = new WeaponCombatService(this, support.weaponFxService, support.weaponSkillService);",
                 "        installZombieServices(new ZombieUfoService(this), new ZombieBossService(this));",
                 "        installRangedService(new ZombieRangedService(this));",
                 "        installCubeService(new ZombieCubeService(this));",
@@ -780,9 +784,7 @@ public final class ZombieServicesSelfTest {
                 "        installCleanupService(new ZombieCleanupService(this));",
                 "        installFxService(new ZombieFxService(this));",
                 "        this.adminDebugService = new AdminDebugService(this);",
-                "        this.settingsMenu = new GameSettingsMenu(this, plugin);",
-                "        this.loadoutProtection = new LoadoutProtectionListener(this, weaponItems, skillItems, settingsMenu);",
-                "        this.practiceDummies = new PracticeDummyManager(this, plugin);",
+                "        this.lifecycleService = new GameLifecycleService(this, support);",
         };
         int cursor = gmSrc.indexOf("    public GameManager(final ZombiesAAPlugin plugin, final WorldManager worldManager) {");
         check(cursor >= 0, "GameManager constructor found");
@@ -859,11 +861,11 @@ public final class ZombieServicesSelfTest {
                 "super.tickRainbowArmor(", "super.jumpToRound(", "super.downPlayer("}) {
             check(!gmSrc.contains(forbiddenSuper), "GameManager no longer calls removed ZombieManager super path: " + forbiddenSuper);
         }
-        // superDamageZombieFromSession must still reach the GameRuntimeBase core implementation.
-        check(gmSrc.contains("public void superDamageZombieFromSession(final LivingEntity target, final Player attacker, final double amount) {\n        super.damageZombieFromSession(target, attacker, amount);\n    }"),
-                "superDamageZombieFromSession(3) still reaches the GameRuntimeBase core method");
-        check(gmSrc.contains("super.damageZombieFromSession(target, attacker, amount, armorBypassAmount);"),
-                "superDamageZombieFromSession(4) still reaches the GameRuntimeBase core method");
+        // superDamageZombieFromSession must still reach the RuntimeSupport core implementation.
+        check(gmSrc.contains("public void superDamageZombieFromSession(final LivingEntity target, final Player attacker, final double amount) {\n        support.damageZombieFromSession(target, attacker, amount);\n    }"),
+                "superDamageZombieFromSession(3) still reaches the composed RuntimeSupport core method");
+        check(gmSrc.contains("support.damageZombieFromSession(target, attacker, amount, armorBypassAmount);"),
+                "superDamageZombieFromSession(4) still reaches the composed RuntimeSupport core method");
 
         // Each service source: GameManager host + GameManager.<Ops> interface, no manager/runtime construction.
         for (final String[] pair : SERVICES) {

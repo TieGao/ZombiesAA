@@ -27,7 +27,7 @@ import java.util.UUID;
  * (session, active map/world, weapon/skill items, zombies, M4Runtime, plugin,
  * cleaningUp, HUD refresh/feedback...). The methods below are the extra runtime
  * fields/helpers the former WeaponEffects/WeaponSkills/WeaponCombat inherited
- * from {@code GameRuntimeBase}/{@code ZombieManager}. The single implementation
+ * from {@code RuntimeSupport}/{@code ZombieManager}. The single implementation
  * is {@code GameManager}; each method is a one-line read of the existing live
  * field / collection or a {@code super} delegate. No state is copied.</p>
  *
@@ -79,15 +79,15 @@ public interface WeaponHost extends MapHost {
     /** Existing rainbow-armour palette tick (ZombieManager). */
     void tickRainbowArmor();
 
-    /** Live fire-burn deadline map ({@code GameRuntimeBase.burnUntil}). */
+    /** Live fire-burn deadline map ({@code RuntimeSupport.burnUntil}). */
     Map<UUID, Long> burnUntil();
 
-    /** Live internal-damage victim set ({@code GameRuntimeBase.internalDamageVictims}). */
+    /** Live internal-damage victim set ({@code RuntimeSupport.internalDamageVictims}). */
     Set<UUID> internalDamageVictims();
 
-    /** Live active multi-round burst set ({@code GameRuntimeBase.activeBursts}). */
+    /** Live active multi-round burst set ({@code RuntimeSupport.activeBursts}). */
     Set<UUID> activeBursts();
 
-    /** Live scheduled burst task set ({@code GameRuntimeBase.burstTasks}). */
+    /** Live scheduled burst task set ({@code RuntimeSupport.burstTasks}). */
     Set<BukkitTask> burstTasks();
 }

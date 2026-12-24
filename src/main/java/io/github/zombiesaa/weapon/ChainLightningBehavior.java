@@ -4,11 +4,11 @@ import io.github.zombiesaa.game.CombatRules;
 import io.github.zombiesaa.game.GamePhase;
 import io.github.zombiesaa.game.GamePlayer;
 import io.github.zombiesaa.game.GameplayOptions;
-import io.github.zombiesaa.game.GameRuntimeBase;
-import io.github.zombiesaa.game.GameRuntimeBase.HitAccumulator;
-import io.github.zombiesaa.game.GameRuntimeBase.PelletTrace;
-import io.github.zombiesaa.game.GameRuntimeBase.ShotgunTarget;
-import io.github.zombiesaa.game.GameRuntimeBase.TrackedZombie;
+import io.github.zombiesaa.game.RuntimeSupport;
+import io.github.zombiesaa.game.RuntimeSupport.HitAccumulator;
+import io.github.zombiesaa.game.RuntimeSupport.PelletTrace;
+import io.github.zombiesaa.game.RuntimeSupport.ShotgunTarget;
+import io.github.zombiesaa.game.RuntimeSupport.TrackedZombie;
 import org.bukkit.Location;
 import org.bukkit.Particle;
 import org.bukkit.entity.Entity;
@@ -86,7 +86,7 @@ public final class ChainLightningBehavior implements WeaponBehavior {
             ShotgunTarget nearest = null;
             final List<ShotgunTarget> candidates = ctx.findConeTargets(eye, aim,
                     ChainLightningRules.AUTO_AIM_HALF_ANGLE_DEGREES,
-                    GameRuntimeBase.WEAPON_RANGE, false);
+                    RuntimeSupport.WEAPON_RANGE, false);
             for (final ShotgunTarget candidate : candidates) {
                 if (candidate != null && (nearest == null || candidate.distance() < nearest.distance())) {
                     nearest = candidate;
@@ -196,7 +196,7 @@ public final class ChainLightningBehavior implements WeaponBehavior {
             // target). Clear the hurt cooldown right before every bounce so
             // each of the 4 / 5 segments deals its full damage (same reset the
             // Chagluglu ink and Guardian laser paths use before target.damage).
-            // The central GameRuntimeBase.damageZombieFromSession now also
+            // The central RuntimeSupport.damageZombieFromSession now also
             // sends the bundled `zombiesaa:weapon` damage type (listed in
             // #minecraft:bypasses_cooldown) so all weapon hits skip the hurt
             // cooldown; this local reset keeps the Zapper's own guarantee and

@@ -31,6 +31,7 @@ import io.github.zombiesaa.map.SpawnPointDefinition;
 import io.github.zombiesaa.map.SpawnPos;
 import io.github.zombiesaa.map.WindowDefinition;
 import io.github.zombiesaa.runtime.GameContext;
+import io.github.zombiesaa.runtime.lifecycle.GameLifecycleState;
 import io.github.zombiesaa.weapon.HeldFireCadence;
 import io.github.zombiesaa.weapon.WeaponItemFactory;
 import io.github.zombiesaa.weapon.WeaponFamily;
@@ -110,7 +111,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.logging.Level;
-import io.github.zombiesaa.game.GameRuntimeBase;
+import io.github.zombiesaa.game.RuntimeSupport;
 import io.github.zombiesaa.hud.PlayerHud;
 import io.github.zombiesaa.runtime.hud.HudService;
 import io.github.zombiesaa.runtime.map.MapService;
@@ -125,7 +126,7 @@ import io.github.zombiesaa.zombie.ZombieManager;
  * layers live in their own packages and extend each other in this order:
  *
  * <pre>
- *   GameRuntimeBase (game)  - state, constants, feedback, damage helpers, HUD/map/weapon forwarding
+ *   RuntimeSupport (game)  - state, constants, feedback, damage helpers, HUD/map/weapon forwarding
  *     ZombieManager (zombie) - spawning, navigation, rounds, death, cleanup
  *       GameManager (game) - lifecycle, status, public entry points
  * </pre>
@@ -176,18 +177,19 @@ import io.github.zombiesaa.zombie.ZombieManager;
  * {@code WeaponCombat} accessor left the chain.</p>
  */
 
-public abstract class GameRuntimeBase implements GameContext {
+public final class RuntimeSupport implements GameContext, GameLifecycleState {
 
-    protected GameRuntimeBase(final ZombiesAAPlugin plugin, final WorldManager worldManager) {
+    protected RuntimeSupport(final ZombiesAAPlugin plugin, final WorldManager worldManager,
+                             final GameManager owner) {
         this.plugin = plugin;
         this.worldManager = worldManager;
         this.weaponItems = new WeaponItemFactory(plugin);
         this.skillItems = new SkillItemFactory(plugin);
-        this.m4Runtime = new M4Runtime((GameManager) this, plugin, weaponItems, skillItems);
+        this.m4Runtime = new M4Runtime(owner, plugin, weaponItems, skillItems);
         this.zombieKey = new NamespacedKey(plugin, "zombie_session");
         this.sessionCarrierKey = new NamespacedKey(plugin, "aa_chagluglu_carrier");
     }
-    protected static final long HUD_PERIOD_TICKS = 10L;
+    public static final long HUD_PERIOD_TICKS = 10L;
 
     /** Hitscan limit (not an officially published per-weapon range). */
     public static final double WEAPON_RANGE = 32.0;
@@ -218,7 +220,7 @@ public abstract class GameRuntimeBase implements GameContext {
     /** A blast target may be at most this far behind a visible block and still be in the open. */
     public static final double SHOTGUN_LINE_OF_SIGHT_MARGIN = 0.75;
 
-    protected static final double WINDOW_BREAK_RADIUS_DEFAULT = 2.5;
+    public static final double WINDOW_BREAK_RADIUS_DEFAULT = 2.5;
 
     /** Heal skill: self 8 hearts = 16 HP, nearby players 4 hearts = 8 HP (grade-E source). */
     public static final double HEAL_SELF_HP = 16.0;
@@ -890,7 +892,7 @@ public abstract class GameRuntimeBase implements GameContext {
     }
 
     /** True while the current round still has waves waiting to be released. */
-    protected boolean hasPendingWaves() {
+    public boolean hasPendingWaves() {
         return wavesSpawned < wavesTotal;
     }
 
@@ -964,7 +966,7 @@ public abstract class GameRuntimeBase implements GameContext {
         return builder.toString();
     }
 
-    protected static int clampInt(final int value, final int min, final int max) {
+    public static int clampInt(final int value, final int min, final int max) {
         return Math.max(min, Math.min(max, value));
     }
 
@@ -1591,7 +1593,7 @@ public abstract class GameRuntimeBase implements GameContext {
         }
     }
 
-    protected static void cancelTask(final BukkitTask task) {
+    public static void cancelTask(final BukkitTask task) {
         if (task != null) {
             try {
                 task.cancel();
@@ -1611,7 +1613,7 @@ public abstract class GameRuntimeBase implements GameContext {
     }
 
     /** Cancels pending wave tasks and forgets the wave counters (round end / cleanup). */
-    protected void resetWaveState() {
+    public void resetWaveState() {
         cancelWaveTasks();
         wavesSpawned = 0;
         wavesTotal = 0;
@@ -1619,4 +1621,255 @@ public abstract class GameRuntimeBase implements GameContext {
         roundStartedAtMillis = 0L;
         roundsClockStartedAtMillis = 0L;
     }
+
+    // ------------------------------------------------ R4-06/07 lifecycle state port
+    //
+    // Narrow getters/setters over the same live fields above. GameLifecycleService
+    // receives this one object; nothing is copied or cached.
+
+    @Override
+    public void setSession(final GameSession session) {
+        this.session = session;
+    }
+
+    @Override
+    public void setActiveMap(final MapDefinition activeMap) {
+        this.activeMap = activeMap;
+    }
+
+    @Override
+    public void setActiveWorld(final World activeWorld) {
+        this.activeWorld = activeWorld;
+    }
+
+    @Override
+    public void setActiveSpawn(final Location activeSpawn) {
+        this.activeSpawn = activeSpawn;
+    }
+
+    @Override
+    public Map<UUID, PlayerSnapshot> snapshots() {
+        return snapshots;
+    }
+
+    @Override
+    public Map<UUID, PlayerHud> huds() {
+        return huds;
+    }
+
+    @Override
+    public Map<String, WindowRuntime> liveWindowRuntimes() {
+        return windowRuntimes;
+    }
+
+    @Override
+    public Map<UUID, Long> nextWindowBreak() {
+        return nextWindowBreak;
+    }
+
+    @Override
+    public Map<UUID, Long> burnUntil() {
+        return burnUntil;
+    }
+
+    @Override
+    public Set<UUID> internalDamageVictims() {
+        return internalDamageVictims;
+    }
+
+    @Override
+    public Map<UUID, Double> pendingArmorBypass() {
+        return pendingArmorBypass;
+    }
+
+    @Override
+    public Map<UUID, Long> actionBarUntil() {
+        return actionBarUntil;
+    }
+
+    @Override
+    public List<BlockChange> blockChanges() {
+        return blockChanges;
+    }
+
+    @Override
+    public int countdownLeft() {
+        return countdownLeft;
+    }
+
+    @Override
+    public void setCountdownLeft(final int countdownLeft) {
+        this.countdownLeft = countdownLeft;
+    }
+
+    @Override
+    public int countdownSeconds() {
+        return countdownSeconds;
+    }
+
+    @Override
+    public void setCountdownSeconds(final int countdownSeconds) {
+        this.countdownSeconds = countdownSeconds;
+    }
+
+    @Override
+    public int roundGapSeconds() {
+        return roundGapSeconds;
+    }
+
+    @Override
+    public void setRoundGapSeconds(final int roundGapSeconds) {
+        this.roundGapSeconds = roundGapSeconds;
+    }
+
+    @Override
+    public int gameOverDelaySeconds() {
+        return gameOverDelaySeconds;
+    }
+
+    @Override
+    public void setGameOverDelaySeconds(final int gameOverDelaySeconds) {
+        this.gameOverDelaySeconds = gameOverDelaySeconds;
+    }
+
+    @Override
+    public boolean roundTransitionPending() {
+        return roundTransitionPending;
+    }
+
+    @Override
+    public void setRoundTransitionPending(final boolean roundTransitionPending) {
+        this.roundTransitionPending = roundTransitionPending;
+    }
+
+    @Override
+    public long roundStartedAtMillis() {
+        return roundStartedAtMillis;
+    }
+
+    @Override
+    public void setRoundStartedAtMillis(final long roundStartedAtMillis) {
+        this.roundStartedAtMillis = roundStartedAtMillis;
+    }
+
+    @Override
+    public long roundsClockStartedAtMillis() {
+        return roundsClockStartedAtMillis;
+    }
+
+    @Override
+    public void setRoundsClockStartedAtMillis(final long roundsClockStartedAtMillis) {
+        this.roundsClockStartedAtMillis = roundsClockStartedAtMillis;
+    }
+
+    @Override
+    public long windowBreakIntervalMillis() {
+        return windowBreakIntervalMillis;
+    }
+
+    @Override
+    public void setWindowBreakIntervalMillis(final long windowBreakIntervalMillis) {
+        this.windowBreakIntervalMillis = windowBreakIntervalMillis;
+    }
+
+    @Override
+    public double windowBreakRadius() {
+        return windowBreakRadius;
+    }
+
+    @Override
+    public void setWindowBreakRadius(final double windowBreakRadius) {
+        this.windowBreakRadius = windowBreakRadius;
+    }
+
+    @Override
+    public double powerUpDropChance() {
+        return powerUpDropChance;
+    }
+
+    @Override
+    public void setPowerUpDropChance(final double powerUpDropChance) {
+        this.powerUpDropChance = powerUpDropChance;
+    }
+
+    @Override
+    public int powerUpDropLifetimeSeconds() {
+        return powerUpDropLifetimeSeconds;
+    }
+
+    @Override
+    public void setPowerUpDropLifetimeSeconds(final int powerUpDropLifetimeSeconds) {
+        this.powerUpDropLifetimeSeconds = powerUpDropLifetimeSeconds;
+    }
+
+    @Override
+    public BukkitTask countdownTask() {
+        return countdownTask;
+    }
+
+    @Override
+    public void setCountdownTask(final BukkitTask countdownTask) {
+        this.countdownTask = countdownTask;
+    }
+
+    @Override
+    public BukkitTask hudTask() {
+        return hudTask;
+    }
+
+    @Override
+    public void setHudTask(final BukkitTask hudTask) {
+        this.hudTask = hudTask;
+    }
+
+    @Override
+    public BukkitTask reloadBarTask() {
+        return reloadBarTask;
+    }
+
+    @Override
+    public void setReloadBarTask(final BukkitTask reloadBarTask) {
+        this.reloadBarTask = reloadBarTask;
+    }
+
+    @Override
+    public BukkitTask roundTask() {
+        return roundTask;
+    }
+
+    @Override
+    public void setRoundTask(final BukkitTask roundTask) {
+        this.roundTask = roundTask;
+    }
+
+    @Override
+    public BukkitTask gameOverTask() {
+        return gameOverTask;
+    }
+
+    @Override
+    public void setGameOverTask(final BukkitTask gameOverTask) {
+        this.gameOverTask = gameOverTask;
+    }
+
+    @Override
+    public BukkitTask windowRepairTask() {
+        return windowRepairTask;
+    }
+
+    @Override
+    public void setWindowRepairTask(final BukkitTask windowRepairTask) {
+        this.windowRepairTask = windowRepairTask;
+    }
+
+    @Override
+    public BukkitTask slimeWalkTask() {
+        return slimeWalkTask;
+    }
+
+    @Override
+    public void setSlimeWalkTask(final BukkitTask slimeWalkTask) {
+        this.slimeWalkTask = slimeWalkTask;
+    }
+
 }

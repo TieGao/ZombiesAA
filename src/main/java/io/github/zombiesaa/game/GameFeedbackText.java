@@ -15,7 +15,7 @@ import io.github.zombiesaa.zombie.ZombieKind;
  *
  * <p>No Bukkit or Adventure types live here, so the dependency-free
  * self-tests can load this class without the Paper API on the classpath. The
- * runtime layers ({@code GameRuntimeBase}, {@code WeaponCombat},
+ * runtime layers ({@code RuntimeSupport}, {@code WeaponCombat},
  * {@code WeaponSkills}, the component machines) use these strings/segments as
  * the single source of truth and only add the colour spans around them.</p>
  *

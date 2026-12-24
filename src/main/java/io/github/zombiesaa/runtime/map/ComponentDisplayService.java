@@ -30,8 +30,8 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.logging.Level;
-import io.github.zombiesaa.game.GameRuntimeBase.ArmorDisplay;
-import io.github.zombiesaa.game.GameRuntimeBase.ComponentLabel;
+import io.github.zombiesaa.game.RuntimeSupport.ArmorDisplay;
+import io.github.zombiesaa.game.RuntimeSupport.ComponentLabel;
 import io.github.zombiesaa.map.FloatingShopInteractionRules;
 import static io.github.zombiesaa.map.MapRuntime.componentDisplayIcon;
 

@@ -5,7 +5,7 @@ package io.github.zombiesaa.runtime.state;
  * (R3-02).
  *
  * <p><b>Not wired yet.</b> No production class reads or writes this holder in
- * P3; the same-named fields of {@code GameRuntimeBase} remain the only live
+ * P3; the same-named fields of {@code RuntimeSupport} remain the only live
  * state. Scheduler tasks ({@code countdownTask}, {@code gameOverTask},
  * {@code roundTask}, ...) stay in the Bukkit layer and are not part of this
  * holder.</p>
@@ -14,7 +14,7 @@ package io.github.zombiesaa.runtime.state;
  * {@code roundGapSeconds}, {@code gameOverDelaySeconds}, {@code cleaningUp},
  * {@code roundTransitionPending}, {@code roundStartedAtMillis},
  * {@code roundsClockStartedAtMillis} &lt;- the same-named fields of
- * {@code GameRuntimeBase} (defaults match: 0 / 30 / 3 / 3 / false / false /
+ * {@code RuntimeSupport} (defaults match: 0 / 30 / 3 / 3 / false / false /
  * 0 / 0).</p>
  *
  * <p>Invariants: counters, durations and wall-clock timestamps are

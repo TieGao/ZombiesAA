@@ -11,6 +11,7 @@ import io.github.zombiesaa.components.M4Runtime;
 import io.github.zombiesaa.dev.RuntimeSelfTestBridge;
 import io.github.zombiesaa.runtime.admin.AdminDebugHost;
 import io.github.zombiesaa.runtime.admin.AdminDebugService;
+import io.github.zombiesaa.runtime.lifecycle.GameLifecycleService;
 import io.github.zombiesaa.game.PlayerSnapshot;
 import io.github.zombiesaa.game.GameDifficulty;
 
@@ -125,11 +126,17 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.logging.Level;
-import io.github.zombiesaa.game.GameRuntimeBase;
+import io.github.zombiesaa.game.RuntimeSupport;
 import io.github.zombiesaa.hud.HotbarPlaceholders;
 import io.github.zombiesaa.hud.PlayerHud;
 import io.github.zombiesaa.runtime.hud.HudHost;
 import io.github.zombiesaa.runtime.hud.HudService;
+import io.github.zombiesaa.runtime.GameContext;
+import io.github.zombiesaa.game.RuntimeSupport.ArmorDisplay;
+import io.github.zombiesaa.game.RuntimeSupport.BlockChange;
+import io.github.zombiesaa.game.RuntimeSupport.ComponentLabel;
+import io.github.zombiesaa.game.RuntimeSupport.TrackedZombie;
+import io.github.zombiesaa.game.RuntimeSupport.WindowRuntime;
 import io.github.zombiesaa.runtime.map.MapHost;
 import io.github.zombiesaa.runtime.map.MapService;
 import io.github.zombiesaa.runtime.weapon.WeaponCombatService;
@@ -158,10 +165,20 @@ import static io.github.zombiesaa.hud.HudManager.lockHunger;
  * (start/countdown/rounds/stop/cleanup), the public command API and the
  * Bukkit event entry points.</p>
  */
-public final class GameManager extends GameRuntimeBase implements AdminDebugHost, HudHost, MapHost, WeaponHost {
+public final class GameManager implements GameContext, AdminDebugHost, HudHost, MapHost, WeaponHost {
+
+    /**
+     * R4-07: the former superclass is now a plain composition object. It owns
+     * the single runtime state container and low-level helpers; this facade
+     * holds no second copy and delegates every legacy entry point below.
+     */
+    private final RuntimeSupport support;
 
     /** R4-05: former DebugCommands behaviour, wired once to this live runtime. */
     private final AdminDebugService adminDebugService;
+
+    /** R4-06: session lifecycle, countdown/round transitions, rejoin and lobby helpers. */
+    private final GameLifecycleService lifecycleService;
 
     /**
      * Index (0..2) of the subtitle quote picked for the current game's intro
@@ -170,29 +187,20 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
      * One index per game, so every player gets the matching quote in their own
      * language; re-rolled each time {@link #beginCountdown()} runs.
      */
-    private int introQuoteIndex;
-    /** Preparation-phase rules menu; also owns the transient centre-slot entry item. */
-    private final GameSettingsMenu settingsMenu;
-    /** Inventory move/drop/offhand protection for the session loadout. */
-    private final LoadoutProtectionListener loadoutProtection;
-    /** Two waiting-hall target zombies + prompt holograms (COUNTDOWN only). */
-    private final PracticeDummyManager practiceDummies;
-    /** Pending 3-second "Return to Lobby" bed actions, keyed by participant. */
-    private final Map<UUID, BukkitTask> lobbyReturnTasks = new HashMap<>();
-    /** Players who used the Guide's captured "/hidetutorials" link (in-memory preference). */
-    private final Set<UUID> hiddenGuides = new HashSet<>();
-    /** Party leader/host allowed to change map difficulty (official rule). */
-    private UUID difficultyLeaderId;
-    /** Starting group size; Normal/RIP require at least three. */
-    private int initialPartySize = 1;
-    /**
+        /** Preparation-phase rules menu; also owns the transient centre-slot entry item. */
+        /** Inventory move/drop/offhand protection for the session loadout. */
+        /** Two waiting-hall target zombies + prompt holograms (COUNTDOWN only). */
+        /** Pending 3-second "Return to Lobby" bed actions, keyed by participant. */
+        /** Players who used the Guide's captured "/hidetutorials" link (in-memory preference). */
+        /** Party leader/host allowed to change map difficulty (official rule). */
+        /** Starting group size; Normal/RIP require at least three. */
+        /**
      * World difficulty before this session applied its game difficulty. The
      * EZ/Normal/RIP mapping sets the active game world to EASY/NORMAL/HARD
      * (vanilla then supplies the 1.5x HARD monster damage); cleanup restores
      * this original value.
      */
-    private Difficulty worldDifficultyBeforeSession;
-
+    
     /**
      * In-game state of a participant who quit during RUNNING, keyed by UUID,
      * so {@code /rejoin} (or {@code /forcejoin} for a quitter) can put the
@@ -201,8 +209,7 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
      * the session ends ({@link #cleanupSession} / {@link #abortSetup}) and at
      * the start of every new game.
      */
-    private final Map<UUID, RejoinState> rejoinInventories = new LinkedHashMap<>();
-
+    
     /**
      * What a RUNNING quitter takes out of the game: the deep-cloned inventory
      * (armor pieces and off-hand included, since they are part of
@@ -210,9 +217,6 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
      * perk state at the moment of quitting (task-41 keeps perks on the
      * downed/dead state, so the saved copy is simply restored exactly).
      */
-    private record RejoinState(ItemStack[] contents, int heldSlot, Set<PerkType> perks,
-                               int extraHealthTier, int ultimatePerkTier) {
-    }
 
     // ------------------------------------------- R4-03e: zombie service glue
     //
@@ -256,22 +260,20 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
     private final Map<UUID, Double> pigZombieBaseSpeed = new HashMap<>();
 
     /** 1-tick task driving tickGhastVolleys(); started with the session HUD tasks and cancelled on cleanup. */
-    private BukkitTask ghastVolleyTask;
-
+    
     /** 1-tick task driving tickHeavyChasers() (4 Giant kinds + Iron Golem targeting / Giant walk + melee). */
-    private BukkitTask heavyChaserTask;
-
+    
     public GameManager(final ZombiesAAPlugin plugin, final WorldManager worldManager) {
-        super(plugin, worldManager);
+        this.support = new RuntimeSupport(plugin, worldManager, this);
         // R4-03e: the former ZombieManager constructor created the Blaze fireball
         // PDC key before any zombie service was installed. GameManager now owns it
         // directly; the key is still created before every service construction.
         this.blazeFireballKey = new NamespacedKey(plugin, "aa_blaze_fireball");
-        this.hudService = new HudService(this);
-        this.mapService = new MapService(this);
-        this.weaponFxService = new WeaponFxService(this);
-        this.weaponSkillService = new WeaponSkillService(this, weaponFxService);
-        this.weaponCombatService = new WeaponCombatService(this, weaponFxService, weaponSkillService);
+        support.hudService = new HudService(this);
+        support.mapService = new MapService(this);
+        support.weaponFxService = new WeaponFxService(this);
+        support.weaponSkillService = new WeaponSkillService(this, support.weaponFxService);
+        support.weaponCombatService = new WeaponCombatService(this, support.weaponFxService, support.weaponSkillService);
         installZombieServices(new ZombieUfoService(this), new ZombieBossService(this));
         installRangedService(new ZombieRangedService(this));
         installCubeService(new ZombieCubeService(this));
@@ -282,9 +284,7 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
         installCleanupService(new ZombieCleanupService(this));
         installFxService(new ZombieFxService(this));
         this.adminDebugService = new AdminDebugService(this);
-        this.settingsMenu = new GameSettingsMenu(this, plugin);
-        this.loadoutProtection = new LoadoutProtectionListener(this, weaponItems, skillItems, settingsMenu);
-        this.practiceDummies = new PracticeDummyManager(this, plugin);
+        this.lifecycleService = new GameLifecycleService(this, support);
     }
 
     // ---------------------------------------------------------- R4-01 HUD host
@@ -297,42 +297,42 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
 
     @Override
     public int countdownLeft() {
-        return countdownLeft;
+        return support.countdownLeft;
     }
 
     @Override
     public boolean roundTransitionPending() {
-        return roundTransitionPending;
+        return support.roundTransitionPending;
     }
 
     @Override
     public int wavesSpawned() {
-        return wavesSpawned;
+        return support.wavesSpawned;
     }
 
     @Override
     public int wavesTotal() {
-        return wavesTotal;
+        return support.wavesTotal;
     }
 
     @Override
     public PlayerHud hud(final UUID playerId) {
-        return huds.get(playerId);
+        return support.huds.get(playerId);
     }
 
     @Override
     public void putHud(final UUID playerId, final PlayerHud hud) {
-        huds.put(playerId, hud);
+        support.huds.put(playerId, hud);
     }
 
     @Override
     public Long actionBarUntil(final UUID playerId) {
-        return actionBarUntil.get(playerId);
+        return support.actionBarUntil.get(playerId);
     }
 
     @Override
     public void clearActionBarUntil(final UUID playerId) {
-        actionBarUntil.remove(playerId);
+        support.actionBarUntil.remove(playerId);
     }
 
     @Override
@@ -340,7 +340,7 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
         // R4-02: the map-layer hint lives in MapService (formerly the MapRuntime
         // override). HudService -> HudHost.hudInteractionHint -> here ->
         // MapService.hasInteractionHint; no base hook, no recursion.
-        return mapService.hasInteractionHint(playerId);
+        return support.mapService.hasInteractionHint(playerId);
     }
 
     // ---------------------------------------------------------- R4-02 Map host
@@ -350,37 +350,37 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
     // (after hudService). GameManager implements its MapHost port; every method
     // below returns the existing live container / delegates to the existing
     // super helper. No state is copied. The live containers (blockChanges,
-    // windowRuntimes, ...) stay the single authority in GameRuntimeBase.
+    // windowRuntimes, ...) stay the single authority in RuntimeSupport.
 
     @Override
     public void feedback(final Player player, final LocalizedText.LocalizedLine line) {
-        super.feedback(player, line);
+        support.feedback(player, line);
     }
 
     @Override
     public void sendGoldChat(final Player player, final long gold, final boolean critical) {
-        super.sendGoldChat(player, gold, critical);
+        support.sendGoldChat(player, gold, critical);
     }
 
     @Override
     public void playWorldSound(final Location location, final Sound sound,
                                final float volume, final float pitch) {
-        super.playWorldSound(location, sound, volume, pitch);
+        support.playWorldSound(location, sound, volume, pitch);
     }
 
     @Override
     public double windowBreakRadius() {
-        return windowBreakRadius;
+        return support.windowBreakRadius;
     }
 
     @Override
     public List<BlockChange> blockChanges() {
-        return blockChanges;
+        return support.blockChanges;
     }
 
     @Override
     public Set<BlockPos> recordedChanges() {
-        return recordedChanges;
+        return support.recordedChanges;
     }
 
     /**
@@ -390,27 +390,27 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
      */
     @Override
     public Map<String, WindowRuntime> liveWindowRuntimes() {
-        return windowRuntimes;
+        return support.windowRuntimes;
     }
 
     @Override
     public Map<String, UUID> doorHolograms() {
-        return doorHolograms;
+        return support.doorHolograms;
     }
 
     @Override
     public List<UUID> componentDisplays() {
-        return componentDisplays;
+        return support.componentDisplays;
     }
 
     @Override
     public List<ComponentLabel> componentLabels() {
-        return componentLabels;
+        return support.componentLabels;
     }
 
     @Override
     public List<ArmorDisplay> armorDisplays() {
-        return armorDisplays;
+        return support.armorDisplays;
     }
 
     // --------------------------------------------------------- R4-04 Weapon host
@@ -423,32 +423,32 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
 
     @Override
     public void updateXpBar(final Player player, final GamePlayer gp, final long now) {
-        super.updateXpBar(player, gp, now);
+        support.updateXpBar(player, gp, now);
     }
 
     @Override
     public void handleDoorClick(final Player player, final GamePlayer gp, final DoorDefinition door) {
-        super.handleDoorClick(player, gp, door);
+        support.handleDoorClick(player, gp, door);
     }
 
     @Override
     public Optional<DoorDefinition> doorForInteraction(final BlockPos pos) {
-        return super.doorForInteraction(pos);
+        return support.doorForInteraction(pos);
     }
 
     @Override
     public ComponentDefinition floatingShopLookingAt(final Player player, final double reach) {
-        return super.floatingShopLookingAt(player, reach);
+        return support.floatingShopLookingAt(player, reach);
     }
 
     @Override
     public void applyKnockback(final Player attacker, final LivingEntity target, final double strength) {
-        super.applyKnockback(attacker, target, strength);
+        support.applyKnockback(attacker, target, strength);
     }
 
     @Override
     public boolean isZombieOrOwnedProjectile(final Entity damager) {
-        return super.isZombieOrOwnedProjectile(damager);
+        return support.isZombieOrOwnedProjectile(damager);
     }
 
     @Override
@@ -464,23 +464,23 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
 
     @Override
     public boolean isInstaKillActiveFor(final LivingEntity target, final long now) {
-        return super.isInstaKillActiveFor(target, now);
+        return support.isInstaKillActiveFor(target, now);
     }
 
     @Override
     public double withInstaKill(final LivingEntity target, final double baseDamage, final long now) {
-        return super.withInstaKill(target, baseDamage, now);
+        return support.withInstaKill(target, baseDamage, now);
     }
 
     @Override
     public long awardWeaponHitGoldFor(final Player player, final LivingEntity target,
                                       final long baseGold, final long now) {
-        return super.awardWeaponHitGoldFor(player, target, baseGold, now);
+        return support.awardWeaponHitGoldFor(player, target, baseGold, now);
     }
 
     @Override
     public void sendGoldChat(final Player player, final long gold, final boolean critical, final String sourceTag) {
-        super.sendGoldChat(player, gold, critical, sourceTag);
+        support.sendGoldChat(player, gold, critical, sourceTag);
     }
 
     @Override
@@ -490,22 +490,22 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
 
     @Override
     public Map<UUID, Long> burnUntil() {
-        return burnUntil;
+        return support.burnUntil;
     }
 
     @Override
     public Set<UUID> internalDamageVictims() {
-        return internalDamageVictims;
+        return support.internalDamageVictims;
     }
 
     @Override
     public Set<UUID> activeBursts() {
-        return activeBursts;
+        return support.activeBursts;
     }
 
     @Override
     public Set<BukkitTask> burstTasks() {
-        return burstTasks;
+        return support.burstTasks;
     }
 
     // ------------------------------------------ R4-05 admin debug service / host
@@ -520,12 +520,12 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
     @Override
     public void feedback(final Player player, final String message,
                          final NamedTextColor color) {
-        super.feedback(player, message, color);
+        support.feedback(player, message, color);
     }
 
     @Override
     public List<Player> onlineParticipants() {
-        return super.onlineParticipants();
+        return support.onlineParticipants();
     }
 
     @Override
@@ -540,13 +540,13 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
 
     @Override
     public boolean breakWindowBoardAt(final WindowRuntime runtime, final int index) {
-        return super.breakWindowBoardAt(runtime, index);
+        return support.breakWindowBoardAt(runtime, index);
     }
 
     /** Live unmodifiable view of the runtime's existing window map (never a copy). */
     @Override
     public Map<String, WindowRuntime> windowRuntimes() {
-        return Collections.unmodifiableMap(windowRuntimes);
+        return Collections.unmodifiableMap(support.windowRuntimes);
     }
 
     /** Admin-only M2 verification helper: adds gold directly. */
@@ -634,13 +634,13 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
     // ------------------------------------------------- task-49 i18n helpers
 
     /** Single-language reply for the sender's own locale (players: client locale, console: EN). */
-    private static void reply(final CommandSender sender, final NamedTextColor color,
+    public static void reply(final CommandSender sender, final NamedTextColor color,
                               final String en, final String zh) {
         LocalizedText.send(sender, lang -> Component.text(TextLang.pick(lang, en, zh), color));
     }
 
     /** Formatted bilingual reply; placeholders are {@code {0}}, {@code {1}}, ... */
-    private static void replyf(final CommandSender sender, final NamedTextColor color,
+    public static void replyf(final CommandSender sender, final NamedTextColor color,
                                final String en, final String zh, final Object... args) {
         LocalizedText.send(sender, lang -> Component.text(TextLang.fmt(lang, en, zh, args), color));
     }
@@ -652,39 +652,18 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
      */
     @Override
     public void syncPerkEffects(final Player player, final GamePlayer gp) {
-        super.syncPerkEffects(player, gp);
+        support.syncPerkEffects(player, gp);
     }
 
     /** Settings-item interaction runs before the normal COUNTDOWN right-click gate. */
-    @Override
     public void handleInteract(final PlayerInteractEvent event) {
-        if (tryUseLobbyBed(event)) {
+        if (lifecycleService.tryUseLobbyBed(event)) {
             return;
         }
-        if (settingsMenu.handleInteract(event)) {
+        if (lifecycleService.settingsMenu().handleInteract(event)) {
             return;
         }
-        super.handleInteract(event);
-    }
-
-    public GameSettingsMenu settingsMenu() {
-        return settingsMenu;
-    }
-
-    public LoadoutProtectionListener loadoutProtection() {
-        return loadoutProtection;
-    }
-
-    public PracticeDummyManager practiceDummies() {
-        return practiceDummies;
-    }
-
-    public UUID difficultyLeaderId() {
-        return difficultyLeaderId;
-    }
-
-    public int initialPartySize() {
-        return initialPartySize;
+        support.handleInteract(event);
     }
 
     /**
@@ -693,127 +672,28 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
      * damage for non-player mob attacks/projectiles; no additional global
      * player-damage multiplier is layered on top.
      */
-    public void applySessionWorldDifficulty() {
-        if (activeWorld == null || session == null) {
-            return;
-        }
-        activeWorld.setDifficulty(switch (session.getDifficulty()) {
-            case EZ -> Difficulty.EASY;
-            case NORMAL -> Difficulty.NORMAL;
-            case RIP -> Difficulty.HARD;
-        });
-    }
 
     /** Restores the difficulty captured before the session (if we changed it). */
-    private void restoreWorldDifficulty() {
-        if (activeWorld != null && worldDifficultyBeforeSession != null) {
-            activeWorld.setDifficulty(worldDifficultyBeforeSession);
-        }
-        worldDifficultyBeforeSession = null;
-    }
 
     /** Map-specific difficulty gate shared by the settings menu and click handler. */
-    public boolean canChooseDifficulty(final Player player, final GameDifficulty target) {
-        return player != null && session != null && MapDifficultyRules.canSelect(
-                session.getMapId(), target, player.getUniqueId(), difficultyLeaderId,
-                initialPartySize, session.getPlayers().size(), session.getDifficulty(),
-                session.isDifficultyLocked());
-    }
 
     /** Hitscan may hit tracked session zombies and the two COUNTDOWN practice dummies. */
-    @Override
     protected boolean isHitscanTarget(final org.bukkit.entity.Entity entity) {
-        return super.isHitscanTarget(entity)
-                || (practiceDummies != null && practiceDummies.isDummy(entity));
+        return support.isHitscanTarget(entity)
+                || (lifecycleService.practiceDummies() != null && lifecycleService.practiceDummies().isDummy(entity));
     }
 
     /**
      * Implements the captured Guide link {@code /hidetutorials}: toggles the
      * preparation Guide in slot 1 and remembers the choice for this server run.
      */
-    public boolean toggleGuideHidden(final Player player) {
-        if (player == null) {
-            return false;
-        }
-        final UUID id = player.getUniqueId();
-        if (hiddenGuides.remove(id)) {
-            if (session != null && session.getPhase() == GamePhase.COUNTDOWN
-                    && session.getPlayer(id) != null
-                    && (player.getInventory().getItem(HotbarLayout.MELEE_SLOT) == null
-                    || player.getInventory().getItem(HotbarLayout.MELEE_SLOT).getType().isAir())) {
-                player.getInventory().setItem(HotbarLayout.MELEE_SLOT,
-                        HotbarPlaceholders.guide(LocalizedText.lang(player)));
-            }
-            player.sendMessage(Component.text(TextLang.pick(LocalizedText.lang(player),
-                    "The Guide book will appear again during preparation.",
-                    "指南书将重新在准备阶段出现。"), NamedTextColor.GREEN));
-            return false;
-        }
-        hiddenGuides.add(id);
-        if (session != null && session.getPhase() == GamePhase.COUNTDOWN
-                && session.getPlayer(id) != null
-                && HotbarPlaceholders.tagOf(player.getInventory().getItem(HotbarLayout.MELEE_SLOT))
-                        == HotbarPlaceholders.Tag.GUIDE) {
-            player.getInventory().setItem(HotbarLayout.MELEE_SLOT, null);
-        }
-        player.sendMessage(Component.text(TextLang.pick(LocalizedText.lang(player),
-                "The Guide book is hidden.",
-                "已隐藏指南书。"), NamedTextColor.YELLOW));
-        return true;
-    }
 
     // ------------------------------------------------- pre-game return bed
 
     /** Intercepts right-click on the COUNTDOWN-only "Return to Lobby" bed. */
-    private boolean tryUseLobbyBed(final PlayerInteractEvent event) {
-        if (event == null || event.getHand() != EquipmentSlot.HAND) {
-            return false;
-        }
-        final Action action = event.getAction();
-        if (action != Action.RIGHT_CLICK_AIR && action != Action.RIGHT_CLICK_BLOCK) {
-            return false;
-        }
-        if (HotbarPlaceholders.tagOf(event.getItem()) != HotbarPlaceholders.Tag.BED) {
-            return false;
-        }
-        event.setCancelled(true);
-        event.setUseInteractedBlock(Event.Result.DENY);
-        event.setUseItemInHand(Event.Result.DENY);
-        final Player player = event.getPlayer();
-        if (session == null || session.getPhase() != GamePhase.COUNTDOWN
-                || session.getPlayer(player.getUniqueId()) == null) {
-            return true;
-        }
-        requestReturnToLobby(player);
-        return true;
-    }
 
     /** Starts the fixed 3-second countdown before the player is sent to the lobby. */
-    private void requestReturnToLobby(final Player player) {
-        final UUID id = player.getUniqueId();
-        if (lobbyReturnTasks.containsKey(id)) {
-            player.sendActionBar(Component.text(TextLang.pick(LocalizedText.lang(player),
-                    "Returning to the lobby in 3 seconds...",
-                    "将在 3 秒后返回大厅……"), NamedTextColor.YELLOW));
-            return;
-        }
-        player.sendMessage(Component.text(TextLang.pick(LocalizedText.lang(player),
-                "Returning to the lobby in 3 seconds.",
-                "将在 3 秒后返回大厅。"), NamedTextColor.YELLOW));
-        player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 0.65f, 1.2f);
-        lobbyReturnTasks.put(id, Bukkit.getScheduler().runTaskLater(plugin,
-                () -> finishReturnToLobby(player), PreGameRules.RETURN_TO_LOBBY_DELAY_TICKS));
-    }
 
-    private void finishReturnToLobby(final Player player) {
-        final UUID id = player.getUniqueId();
-        lobbyReturnTasks.remove(id);
-        if (session == null || session.getPhase() != GamePhase.COUNTDOWN
-                || session.getPlayer(id) == null) {
-            return;
-        }
-        leaveCountdownToLobby(player);
-    }
 
     /**
      * Removes one COUNTDOWN participant from the active session, restores their
@@ -821,51 +701,8 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
      * configured lobby spawn. Remaining participants keep their preparation
      * countdown; if nobody is left, the whole session is cleaned up.
      */
-    private void leaveCountdownToLobby(final Player player) {
-        final UUID id = player.getUniqueId();
-        if (session == null || session.getPhase() != GamePhase.COUNTDOWN) {
-            return;
-        }
-        settingsMenu.releaseFor(player);
-        if (session.removePlayer(id) == null) {
-            return;
-        }
-        settingsMenu.refreshOpenMenus();
-        final PlayerSnapshot snapshot = snapshots.remove(id);
-        huds.remove(id);
-        clearPowerUpBars(id);
-        restoreTabNames();
-        final Location lobby = worldManager.getSpawn("lobby");
-        if (snapshot != null) {
-            snapshot.restore(player, lobby);
-        } else if (lobby != null) {
-            player.teleport(lobby);
-        }
-        player.sendMessage(Component.text(TextLang.pick(LocalizedText.lang(player),
-                "Returned to the lobby.", "已返回大厅。"), NamedTextColor.GREEN));
-        if (session.getPlayers().isEmpty()) {
-            cleanupSession("all players returned to lobby during preparation");
-            return;
-        }
-        broadcast(lang -> Component.text(TextLang.fmt(lang,
-                "{0} returned to the lobby during preparation.",
-                "{0} 在准备阶段返回了大厅。", player.getName()), NamedTextColor.YELLOW));
-        updateHud();
-    }
 
-    private void cancelLobbyReturnTasks() {
-        for (final BukkitTask task : lobbyReturnTasks.values()) {
-            cancelTask(task);
-        }
-        lobbyReturnTasks.clear();
-    }
 
-    private void cancelLobbyReturnTask(final UUID id) {
-        final BukkitTask task = lobbyReturnTasks.remove(id);
-        if (task != null) {
-            cancelTask(task);
-        }
-    }
 
     /**
      * Loads the bundled maps listed by {@code maps:} in config.yml; called on
@@ -876,41 +713,41 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
      * among the loaded maps, AA gameplay is reported unavailable as before.
      */
     public void loadMaps() {
-        maps.clear();
-        List<String> configured = plugin.getConfig().getStringList("maps");
+        support.maps.clear();
+        List<String> configured = support.plugin.getConfig().getStringList("maps");
         if (configured == null || configured.isEmpty()) {
             configured = List.of("aa");
         }
-        final MapRegistry registry = MapRegistry.loadAll(configured, plugin::getResource,
-                warning -> plugin.getLogger().warning(warning));
-        maps.putAll(registry.loaded());
+        final MapRegistry registry = MapRegistry.loadAll(configured, support.plugin::getResource,
+                warning -> support.plugin.getLogger().warning(warning));
+        support.maps.putAll(registry.loaded());
         for (final MapDefinition definition : registry.loaded().values()) {
-            plugin.getLogger().info("Loaded map '" + definition.id() + "': spawn="
+            support.plugin.getLogger().info("Loaded map '" + definition.id() + "': spawn="
                     + definition.spawn() + " (confirmed=" + definition.spawnConfirmed() + ")"
                     + ", doors=" + definition.doors().size()
                     + ", windows=" + definition.windows().size()
                     + ", spawn-points=" + definition.spawnPoints().size()
                     + ", rounds=" + definition.rounds(GameDifficulty.NORMAL).size());
         }
-        if (!maps.containsKey("aa")) {
-            plugin.getLogger().warning("map 'aa' is not loaded; AA gameplay is unavailable");
+        if (!support.maps.containsKey("aa")) {
+            support.plugin.getLogger().warning("map 'aa' is not loaded; AA gameplay is unavailable");
         }
     }
 
     public boolean isGameMap(final String rawKey) {
-        return rawKey != null && maps.containsKey(rawKey.trim().toLowerCase(Locale.ROOT));
+        return rawKey != null && support.maps.containsKey(rawKey.trim().toLowerCase(Locale.ROOT));
     }
 
     public boolean hasActiveSession() {
-        return session != null;
+        return support.session != null;
     }
 
     public boolean isParticipant(final UUID uuid) {
-        return session != null && uuid != null && session.getPlayer(uuid) != null;
+        return support.session != null && uuid != null && support.session.getPlayer(uuid) != null;
     }
 
     public Location activeSpawn() {
-        return activeSpawn == null ? null : activeSpawn.clone();
+        return support.activeSpawn == null ? null : support.activeSpawn.clone();
     }
 
     /**
@@ -919,21 +756,21 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
      * AA fixed-round schedule in PowerUpService for its round-start drops.
      */
     public int powerUpDropLifetimeSeconds() {
-        return powerUpDropLifetimeSeconds;
+        return support.powerUpDropLifetimeSeconds;
     }
 
     // Package-private accessors used by M4Runtime (same package, no Bukkit
     // public API surface added to the plugin's command-facing class).
     public GameSession currentSession() {
-        return session;
+        return support.session;
     }
 
     public MapDefinition currentMap() {
-        return activeMap;
+        return support.activeMap;
     }
 
     public World activeWorld() {
-        return activeWorld;
+        return support.activeWorld;
     }
 
     /**
@@ -943,7 +780,7 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
      * registers it via this accessor.
      */
     public M4Runtime m4Runtime() {
-        return m4Runtime;
+        return support.m4Runtime;
     }
 
     public void refreshHud() {
@@ -973,343 +810,21 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
      * Starts an AA session for the given players. All validation is done before
      * any player is changed, so failure leaves the server untouched.
      */
-    public boolean startGame(final CommandSender sender, final String rawKey, final List<UUID> requested) {
-        if (session != null) {
-            replyf(sender, NamedTextColor.RED,
-                    "A game is already running ({0}, round {1}). Use /zombies stop first.",
-                    "已有对局正在进行（{0}，第 {1} 回合）。请先使用 /zombies stop。",
-                    session.getMapId(), session.getDisplayRound());
-            return false;
-        }
-        final String key = rawKey == null ? "" : rawKey.trim().toLowerCase(Locale.ROOT);
-        final MapDefinition definition = maps.get(key);
-        if (definition == null) {
-            replyf(sender, NamedTextColor.RED,
-                    "Unknown game map '{0}' (AA gameplay config is not loaded).",
-                    "未知游戏地图“{0}”（AA 玩法配置未加载）。", rawKey);
-            return false;
-        }
-        if (requested == null || requested.isEmpty()) {
-            reply(sender, NamedTextColor.RED,
-                    "No players to start the game with.", "没有可用于开局的玩家。");
-            return false;
-        }
-        final List<Player> players = new ArrayList<>();
-        final Set<UUID> seen = new LinkedHashSet<>();
-        for (final UUID id : requested) {
-            if (id == null || !seen.add(id)) {
-                continue;
-            }
-            final Player online = Bukkit.getPlayer(id);
-            if (online == null || !online.isOnline()) {
-                replyf(sender, NamedTextColor.RED,
-                        "Player is not online: {0}", "玩家不在线：{0}", id);
-                return false;
-            }
-            players.add(online);
-        }
-        if (players.isEmpty()) {
-            reply(sender, NamedTextColor.RED,
-                    "No players to start the game with.", "没有可用于开局的玩家。");
-            return false;
-        }
-        if (players.size() > definition.maxPlayers()) {
-            replyf(sender, NamedTextColor.RED,
-                    "Too many players: {0} > max {1}.",
-                    "玩家过多：{0} > 上限 {1}。", players.size(), definition.maxPlayers());
-            return false;
-        }
-        initialPartySize = players.size();
-        difficultyLeaderId = sender instanceof Player host
-                && players.stream().anyMatch(candidate ->
-                        candidate.getUniqueId().equals(host.getUniqueId()))
-                ? host.getUniqueId() : null;
-        if (definition.spawnPoints().isEmpty()) {
-            replyf(sender, NamedTextColor.RED,
-                    "Map '{0}' has no zombie spawn points configured; refusing to start.",
-                    "地图“{0}”没有配置僵尸出生点，拒绝开局。", key);
-            return false;
-        }
-        final World world = Bukkit.getWorld(definition.world());
-        if (world == null) {
-            replyf(sender, NamedTextColor.RED,
-                    "Map '{0}' world is not loaded: {1}",
-                    "地图“{0}”的世界未加载：{1}", key, definition.world());
-            return false;
-        }
-        final Difficulty previousWorldDifficulty = world.getDifficulty();
-        final SpawnPos spawnPos = definition.spawn();
-        final Location spawn = new Location(world, spawnPos.x(), spawnPos.y(), spawnPos.z(),
-                spawnPos.yaw(), spawnPos.pitch());
-
-        readTimingConfig();
-        // A brand-new game never inherits a previous game's /rejoin loadouts.
-        rejoinInventories.clear();
-        try {
-            // Load the chunks synchronously so the first spawn/teleport is deterministic.
-            world.getChunkAt(spawn);
-            for (final SpawnPointDefinition point : definition.spawnPoints()) {
-                world.getChunkAt(new Location(world, point.x(), point.y(), point.z()));
-            }
-            for (final Player player : players) {
-                snapshots.put(player.getUniqueId(), PlayerSnapshot.capture(player));
-            }
-            final List<GamePlayer> corePlayers = new ArrayList<>();
-            for (final Player player : players) {
-                preparePlayer(player, spawn);
-                corePlayers.add(new GamePlayer(player.getUniqueId(), player.getName()));
-            }
-            activeMap = definition;
-            activeWorld = world;
-            restoreDoorBlocks();
-            activeSpawn = spawn.clone();
-            session = new GameSession(key, corePlayers);
-            worldDifficultyBeforeSession = previousWorldDifficulty;
-            applySessionWorldDifficulty();
-            if (countdownSeconds > 0) {
-                // Preparation uses its own loadout, not the in-game preset:
-                // slot 1 Guide (blank), slot 2 Pistol (10/999, usable), centre
-                // slot Settings (added by beginCountdown below).
-                for (final Player player : players) {
-                    applyPreGameLoadout(player, session.getPlayer(player.getUniqueId()));
-                }
-            }
-            windowRuntimes.clear();
-            nextWindowBreak.clear();
-            burnUntil.clear();
-            internalDamageVictims.clear();
-            pendingArmorBypass.clear();
-            actionBarUntil.clear();
-            roundTransitionPending = false;
-            initWindowRuntimes();
-            cleanupArenaDecor();
-            startHudTask();
-            final MapIntroProfile startIntro = currentMapRules().intro();
-            broadcast(players, lang -> Component.text(TextLang.fmt(lang,
-                    "{0}: {1} player(s) starting at {2}.",
-                    "{0}：{1} 名玩家正在开始游戏（地图：{2}）。",
-                    startIntro.mapName(lang),
-                    corePlayers.size(),
-                    startIntro.mapName(lang)),
-                    NamedTextColor.GOLD));
-            if (countdownSeconds <= 0) {
-                beginRunningRoundOne();
-            } else {
-                beginCountdown();
-            }
-            return true;
-        } catch (final RuntimeException ex) {
-            plugin.getLogger().log(Level.SEVERE, "Failed to start AA session; rolling back", ex);
-            abortSetup();
-            reply(sender, NamedTextColor.RED,
-                    "Failed to start the game (see server log).",
-                    "游戏启动失败（请查看服务器日志）。");
-            return false;
-        }
-    }
 
     /** Admin stop: cleanup immediately. */
-    public void stopGame(final CommandSender sender) {
-        if (session == null) {
-            reply(sender, NamedTextColor.YELLOW,
-                    "No active game to stop.", "当前没有可停止的对局。");
-            return;
-        }
-        final List<Player> online = onlineParticipants();
-        broadcast(online, lang -> Component.text(TextLang.pick(lang,
-                "Game stopped by an admin. Returning everyone to the lobby.",
-                "管理员已停止游戏。正在将所有人送回大厅。"), NamedTextColor.YELLOW));
-        cleanupSession("admin stop");
-        reply(sender, NamedTextColor.GREEN,
-                "Stopped the active game and cleaned up.", "已停止当前对局并完成清理。");
-    }
 
     /** Called from onDisable: restore blocks/inventories, cancel tasks, remove zombies. */
-    public void shutdown() {
-        cancelLobbyReturnTasks();
-        practiceDummies.removeAll();
-        if (session != null) {
-            cleanupSession("plugin disable");
-        } else {
-            cancelTask(countdownTask);
-            countdownTask = null;
-            cancelTask(hudTask);
-            hudTask = null;
-            cancelTask(reloadBarTask);
-            reloadBarTask = null;
-            // 2026-12-20: cancels the 2-tick merged power-up bossbar refresh too.
-            clearPowerUpBars();
-            cancelBurstTasks();
-            cancelTask(roundTask);
-            roundTask = null;
-            cancelTask(gameOverTask);
-            gameOverTask = null;
-            cancelTask(windowRepairTask);
-            windowRepairTask = null;
-            cancelTask(ghastVolleyTask);
-            ghastVolleyTask = null;
-            cancelTask(heavyChaserTask);
-            heavyChaserTask = null;
-            resetWaveState();
-        }
-    }
 
     /**
      * Session end: drop every saved /rejoin loadout before the normal cleanup
      * runs (the snapshots of the players still in the game are restored by the
      * superclass as usual).
      */
-    public void cleanupSession(final String reason) {
-        restoreWorldDifficulty();
-        rejoinInventories.clear();
-        difficultyLeaderId = null;
-        initialPartySize = 1;
-        cancelLobbyReturnTasks();
-        practiceDummies.removeAll();
-        settingsMenu.closeAll();
-        // task-42: give every participant their plain Tab name back before the
-        // superclass restores snapshots and drops the session (covers game
-        // over end, /zombies stop, plugin disable, last-player quit and the
-        // countdown-cancel path).
-        restoreTabNames();
-        cleanupOperations.cleanupSession(reason);
-    }
 
     /** Failed start rollback: nothing saved for /rejoin may outlive the attempt. */
-    public void abortSetup() {
-        restoreWorldDifficulty();
-        rejoinInventories.clear();
-        difficultyLeaderId = null;
-        initialPartySize = 1;
-        cancelLobbyReturnTasks();
-        practiceDummies.removeAll();
-        settingsMenu.closeAll();
-        // task-42: also undo any Tab names written before the rollback.
-        restoreTabNames();
-        cleanupOperations.abortSetup();
-    }
 
     /** Prints a deterministic, RCON-friendly status snapshot. */
-    public void sendStatus(final CommandSender sender) {
-        for (final String line : statusLines()) {
-            send(sender, line, NamedTextColor.GRAY);
-        }
-    }
 
-    public List<String> statusLines() {
-        final List<String> lines = new ArrayList<>();
-        if (session == null) {
-            lines.add("GAME_STATUS=IDLE");
-            return lines;
-        }
-        lines.add("GAME_STATUS=" + session.getPhase() + " MAP=" + session.getMapId()
-                + " ROUND=" + session.getDisplayRound()
-                + " ROUND_TABLE=" + session.getRound()
-                + " ZOMBIES_LEFT=" + session.getRemainingZombies()
-                + " VICTORY=" + session.isVictory());
-        lines.add("GAME_TIMING countdown=" + countdownSeconds + " round_gap=" + roundGapSeconds
-                + " game_over_delay=" + gameOverDelaySeconds
-                + " round_transition_pending=" + roundTransitionPending);
-        final GameplayPreset preset = session.getRuleSet().preset();
-        final StringBuilder enabledOptions = new StringBuilder();
-        for (final GameplayOption option : GameplayOption.values()) {
-            if (!session.getGameplayOptions().isEnabled(option)) {
-                continue;
-            }
-            if (enabledOptions.length() > 0) {
-                enabledOptions.append(',');
-            }
-            enabledOptions.append(option.getId());
-        }
-        lines.add("GAME_RULES preset=" + (preset == null ? "custom" : preset.getId())
-                + " difficulty=" + session.getDifficulty().getId()
-                + " enabled=" + enabledOptions);
-        for (final GamePlayer gp : session.getPlayers()) {
-            final Player online = Bukkit.getPlayer(gp.getUuid());
-            final long now = System.currentTimeMillis();
-            final WeaponState pistol = gp.getPistol();
-            final WeaponState rifle = gp.getRifle();
-            final WeaponState shotgun = gp.getShotgun();
-            lines.add("GAME_PLAYER " + gp.getName() + " uuid=" + gp.getUuid()
-                    + " online=" + (online != null) + " downed=" + gp.isDowned()
-                    + " gold=" + gp.getGold() + " kills=" + gp.getKills()
-                    + " pistol=" + pistol.getAmmoInMagazine() + "/" + pistol.getReserveAmmo()
-                    + " pistol_reloading=" + pistol.isReloading(now)
-                    + " rifle=" + rifle.getAmmoInMagazine() + "/" + rifle.getReserveAmmo()
-                    + " rifle_reloading=" + rifle.isReloading(now)
-                    + " shotgun=" + shotgun.getAmmoInMagazine() + "/" + shotgun.getReserveAmmo()
-                    + " shotgun_reloading=" + shotgun.isReloading(now));
-            lines.add("GAME_PROGRESSION " + gp.getName()
-                    + " perks=" + perkSummary(gp)
-                    + " armor=" + (gp.getArmorTier() == null ? "none" : gp.getArmorTier().getId())
-                    + " extra_health_tier=" + gp.getExtraHealthTier()
-                    + " ultimate_perk_tier=" + gp.getUltimatePerkTier()
-                    + " max_health=" + formatDamage(gp.getMaxHealth())
-                    + " skill=" + (gp.getSkill() == null ? "none" : gp.getSkill().getId())
-                    + " skill_cooldown_ms=" + gp.getSkillCooldownRemainingMillis(now));
-            if (online != null) {
-                final StringBuilder loadout = new StringBuilder();
-                for (int slot = 0; slot < 9; slot++) {
-                    final ItemStack item = online.getInventory().getItem(slot);
-                    if (item == null || item.getType().isAir()) {
-                        continue;
-                    }
-                    final WeaponType weapon = weaponItems.weaponOf(item);
-                    final SkillType skill = weapon == null ? skillItems.skillOf(item) : null;
-                    if (weapon == null && skill == null) {
-                        continue;
-                    }
-                    if (loadout.length() > 0) {
-                        loadout.append(',');
-                    }
-                    loadout.append(slot + 1).append(':')
-                            .append(weapon != null ? weapon.getId() : skill.getId());
-                }
-                lines.add("GAME_LOADOUT " + gp.getName() + " hotbar=" + loadout
-                        + " held_slot=" + (online.getInventory().getHeldItemSlot() + 1));
-            }
-        }
-        final StringBuilder powerUps = new StringBuilder();
-        for (final PowerUpType type : PowerUpType.values()) {
-            if (!type.isTimed()) {
-                continue;
-            }
-            final long remaining = session.getPowerUpRemainingMillis(type, System.currentTimeMillis());
-            if (remaining > 0L) {
-                if (powerUps.length() > 0) {
-                    powerUps.append(',');
-                }
-                powerUps.append(type.getId()).append(':').append(remaining).append("ms");
-            }
-        }
-        lines.add("GAME_COMPONENTS power=" + session.isPowerOn()
-                + " active_powerups=" + (powerUps.length() == 0 ? "none" : powerUps)
-                + " dragons_wrath_uses=" + session.getDragonsWrathUses()
-                + " dragons_wrath_next_cost=" + session.getDragonsWrathCost()
-                + " bonus_gold_used=" + session.hasUsedBonusGold()
-                + " pending_powerup_drops=" + m4Runtime.pendingPowerUpDrops());
-        for (final ComponentDefinition component : activeMap.components()) {
-            lines.add("GAME_COMPONENT " + component.id() + " type=" + component.type().getId()
-                    + " trigger=" + component.trigger()
-                    + (component.type() == io.github.zombiesaa.components.ComponentType.LUCKY_CHEST
-                    ? " uses=" + session.getLuckyChestUses(component.id()) + "/" + component.uses()
-                    + " cost=" + session.getLuckyChestCost(component.cost(), System.currentTimeMillis())
-                    : ""));
-        }
-        for (final DoorDefinition door : activeMap.doors()) {
-            lines.add("GAME_DOOR " + door.id() + " open=" + session.isDoorOpen(door.id())
-                    + " cost=" + door.cost() + " trigger=" + door.trigger());
-        }
-        for (final WindowDefinition window : activeMap.windows()) {
-            final WindowRuntime rt = windowRuntimes.get(window.id());
-            lines.add("GAME_WINDOW " + window.id() + " broken=" + session.getBrokenBoards(window.id())
-                    + " intact_boards=" + (rt == null ? 0 : rt.remainingIntact())
-                    + "/" + (rt == null ? 0 : rt.totalBoards()));
-        }
-        lines.add("GAME_RUNTIME zombies=" + zombies.size() + " block_changes=" + blockChanges.size()
-                + " snapped_players=" + snapshots.size() + " burning=" + burnUntil.size());
-        return lines;
-    }
 
     /**
      * Player-free runtime self-test (admin command). Only allowed while no
@@ -1317,13 +832,13 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
      * with live gameplay.
      */
     public boolean runRuntimeSelfTest(final CommandSender sender) {
-        if (session != null) {
+        if (support.session != null) {
             reply(sender, NamedTextColor.RED,
                     "Stop the active game before running /zombies selftest.",
                     "请先停止当前对局，再运行 /zombies selftest。");
             return false;
         }
-        final MapDefinition definition = maps.get("aa");
+        final MapDefinition definition = support.maps.get("aa");
         if (definition == null) {
             reply(sender, NamedTextColor.RED,
                     "AA map config is not loaded.", "AA 地图配置未加载。");
@@ -1337,15 +852,15 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
         }
         final List<String> lines;
         try {
-            lines = RuntimeSelfTestBridge.run(definition, world, weaponItems, zombieKey);
+            lines = RuntimeSelfTestBridge.run(definition, world, support.weaponItems, support.zombieKey);
         } catch (final RuntimeException ex) {
-            plugin.getLogger().log(Level.WARNING, "Runtime self-test aborted unexpectedly", ex);
+            support.plugin.getLogger().log(Level.WARNING, "Runtime self-test aborted unexpectedly", ex);
             send(sender, "RUNTIME_SELFTEST_ABORTED " + ex, NamedTextColor.RED);
             return false;
         }
         boolean allPass = true;
         for (final String line : lines) {
-            plugin.getLogger().info(line);
+            support.plugin.getLogger().info(line);
             send(sender, line, line.contains("=FAIL") ? NamedTextColor.RED : NamedTextColor.GRAY);
             if (line.contains("=FAIL") || line.contains("FAIL=") && !line.endsWith("FAIL=0")) {
                 allPass = false;
@@ -1356,90 +871,7 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
 
     // -------------------------------------------------------------- countdown
 
-    private void readTimingConfig() {
-        // 2026-12-20 feedback ("游戏开始 intro 准备阶段(30s)"): the default
-        // countdown is now the 30 s opening intro/preparation phase; allowed
-        // range 0..120, where 0 skips the intro and starts round 1 at once.
-        countdownSeconds = clampInt(plugin.getConfig().getInt("game.countdown-seconds", 30), 0, 120);
-        roundGapSeconds = clampInt(plugin.getConfig().getInt("game.round-gap-seconds", 3), 0, 60);
-        gameOverDelaySeconds = clampInt(plugin.getConfig().getInt("game.game-over-delay-seconds", 3), 0, 60);
-        windowBreakIntervalMillis = (long) (Math.max(0.25,
-                plugin.getConfig().getDouble("game.window-break-interval-seconds", 1.5)) * 1000.0);
-        windowBreakRadius = Math.max(0.5,
-                plugin.getConfig().getDouble("game.window-break-radius", WINDOW_BREAK_RADIUS_DEFAULT));
-        // 2026-12-20 15:0x user ruling: the three core power-ups (Insta Kill /
-        // Max Ammo / Shopping Spree) follow the fixed-round schedule
-        // (PowerUpScheduleRules, three independently locked patterns); the
-        // per-kill random drop only produces Double Gold / Carpenter / Bonus
-        // Gold and is enabled by default at 0.10. See config.yml.
-        powerUpDropChance = Math.max(0.0, Math.min(1.0,
-                plugin.getConfig().getDouble("game.power-up-drop-chance", 0.10)));
-        powerUpDropLifetimeSeconds = clampInt(
-                plugin.getConfig().getInt("game.power-up-drop-lifetime-seconds", 30), 5, 300);
-    }
 
-    private void beginCountdown() {
-        countdownLeft = countdownSeconds;
-        settingsMenu.giveHotbarItems();
-        practiceDummies.spawnAll();
-        // 2026-12-20 feedback ("游戏开始 intro 准备阶段(30s)", English + Chinese
-        // client screenshots): the whole intro is shown once per game —
-        //   • ONE title: red Zombies / 僵尸末日 + one gray quote (per-game pick),
-        //   • a PINK bossbar + waiting-lobby sidebar (HudManager, COUNTDOWN),
-        //   • chat countdown lines at countdownLeft ∈ {20,10,5,4,3,2,1}:
-        //     20/10 once each, then 5..1 every second (2026-12-20 09:34 feedback;
-        //     the 15 s slot was removed on 2026-12-20 10:04),
-        //   • a BLOCK_NOTE_BLOCK_HAT tick ONLY in the final 5 seconds (5,4,3,2,1;
-        //     2026-12-20 09:23 feedback: no tick for 30..6).
-        // The title is NEVER re-sent every second (the old behaviour re-showed
-        // ALIEN ARCARIUM each tick); it exists for about 4 s only (2026-12-20
-        // 09:xx feedback: fade 500 ms / stay 3000 ms / fade 500 ms), while the
-        // sidebar + PINK bossbar carry the rest of the countdown.
-        // The intro text/profile belongs to the active map rules (R2-04): AA
-        // keeps its exact historical texts, Standard30 uses the same generic
-        // texts with the map's own display name in both languages.
-        introQuoteIndex = ThreadLocalRandom.current().nextInt(currentMapRules().intro().quoteCount());
-        showIntroTitle();
-        // 2026-12-20 09:34 feedback ("剩余5s时 左下角会进行倒计时 20s 15s 10s 会各自
-        // 发一次"; 10:04 correction "将15s的挡位删掉"): chat countdown only at
-        // countdownLeft = 20, 10, then 5..1 every second (15 is silent). The
-        // initial value announces only if it is itself one of those seconds
-        // (e.g. a 10 s countdown); 30/60 s starts stay silent until 20 s.
-        if (GameIntroText.isCountdownAnnouncementSecond(countdownLeft)) {
-            broadcastIntroStart();
-        }
-        // Initial tick only inside the final 5 seconds (a short countdown <= 5 s
-        // still starts ticking right away; a 30 s intro is silent until 5 s).
-        if (GameIntroText.isCountdownTickSoundSecond(countdownLeft)) {
-            playCountdownTick();
-        }
-        updateHud();
-        countdownTask = Bukkit.getScheduler().runTaskTimer(plugin, () -> {
-            if (session == null || cleaningUp) {
-                cancelTask(countdownTask);
-                countdownTask = null;
-                return;
-            }
-            countdownLeft--;
-            if (countdownLeft > 0) {
-                // 2026-12-20 09:23 feedback ("最后5s才会有打板的音效"):
-                // BLOCK_NOTE_BLOCK_HAT only for countdownLeft = 5,4,3,2,1.
-                if (GameIntroText.isCountdownTickSoundSecond(countdownLeft)) {
-                    playCountdownTick();
-                }
-                // 2026-12-20 09:34: chat countdown at 20/10 once (15 s slot removed
-                // 10:04), then 5/4/3/2/1 every second (same sentence for 5..1, [remake]).
-                if (GameIntroText.isCountdownAnnouncementSecond(countdownLeft)) {
-                    broadcastIntroStart();
-                }
-                updateHud();
-            } else {
-                cancelTask(countdownTask);
-                countdownTask = null;
-                beginRunningRoundOne();
-            }
-        }, 20L, 20L);
-    }
 
     /**
      * Sends the ONE countdown title: red {@code Zombies} (en) / {@code 僵尸末日}
@@ -1452,22 +884,6 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
      * It is never re-sent; the sidebar and PINK bossbar stay for the whole
      * countdown.
      */
-    private void showIntroTitle() {
-        final GameIntroText.TitleTiming timing = GameIntroText.introTitleTiming(countdownLeft);
-        final MapIntroProfile intro = currentMapRules().intro();
-        final Title.Times times = Title.Times.times(
-                Duration.ofMillis(timing.fadeInMillis()),
-                Duration.ofMillis(timing.stayMillis()),
-                Duration.ofMillis(timing.fadeOutMillis()));
-        for (final Player player : onlineParticipants()) {
-            final String lang = GameIntroText.languageFor(player.locale());
-            final Title shown = Title.title(
-                    Component.text(intro.title(lang), NamedTextColor.RED),
-                    Component.text(intro.quoteFor(lang, introQuoteIndex), NamedTextColor.GRAY),
-                    times);
-            player.showTitle(shown);
-        }
-    }
 
     /**
      * One chat countdown line per online participant in their own language:
@@ -1478,56 +894,13 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
      * 2026-12-20 10:04), both at the initial value and after each one-second
      * decrement.
      */
-    private void broadcastIntroStart() {
-        final MapIntroProfile intro = currentMapRules().intro();
-        for (final Player player : onlineParticipants()) {
-            final String lang = GameIntroText.languageFor(player.locale());
-            player.sendMessage(Component.text(intro.startBroadcast(lang, countdownLeft),
-                    NamedTextColor.YELLOW));
-        }
-    }
 
     /**
      * One BLOCK_NOTE_BLOCK_HAT countdown tick (volume 1.0, pitch 1.0, [remake])
      * for every online participant; called only for the final 5 seconds
      * ({@link GameIntroText#isCountdownTickSoundSecond(int)}).
      */
-    private void playCountdownTick() {
-        for (final Player player : onlineParticipants()) {
-            player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_HAT, 1.0f, 1.0f);
-        }
-    }
 
-    private void beginRunningRoundOne() {
-        if (session == null || session.getPhase() != GamePhase.COUNTDOWN) {
-            return;
-        }
-        if (!session.markRunning()) {
-            return;
-        }
-        cancelLobbyReturnTasks();
-        practiceDummies.removeAll();
-        settingsMenu.closeAll();
-        // The preparation phase uses a separate Guide + Pistol(10/999) hotbar.
-        // Round 1 swaps in the real AA loadout and resets any pre-game shot
-        // cooldown/reload so the temporary ammo cannot leak into the match.
-        for (final GamePlayer gp : session.getPlayers()) {
-            final Player online = Bukkit.getPlayer(gp.getUuid());
-            if (online != null && online.isOnline()) {
-                gp.resetPistolForGameStart();
-                applyInGameLoadout(online);
-            }
-        }
-        updateHud();
-        roundTransitionPending = false;
-        applySessionWorldDifficulty();
-        // 2026-12-20: the PINK waiting-lobby intro bossbar belongs to COUNTDOWN
-        // only; hide it immediately. The red "ROUND 1" title is now shown by
-        // ZombieManager.spawnRound for every round (including round 1), so the
-        // old duplicate "Alien + Eye Hunter are incoming" subtitle is gone.
-        clearIntroBars();
-        spawnRound(session.getRound());
-    }
 
     /**
      * 2026-12-20 feedback ("forcestart命令"): ends the COUNTDOWN intro phase
@@ -1536,34 +909,6 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
      * broadcast to. Returns {@code false} with a reason when there is no active
      * game or the game is not in COUNTDOWN.
      */
-    public boolean forceStart(final CommandSender sender) {
-        final String name = sender == null ? "Server" : sender.getName();
-        if (session == null) {
-            reply(sender, NamedTextColor.RED,
-                    "No active game to force start.", "当前没有可强制开始的对局。");
-            return false;
-        }
-        if (session.getPhase() != GamePhase.COUNTDOWN) {
-            reply(sender, NamedTextColor.RED,
-                    "The game is not in the intro/countdown phase.",
-                    "当前对局不在开场倒计时阶段。");
-            return false;
-        }
-        // Cancel the countdown task FIRST so none of its remaining ticks can
-        // call beginRunningRoundOne() again; beginRunningRoundOne() itself
-        // keeps its phase/markRunning guards for repeated calls.
-        cancelTask(countdownTask);
-        countdownTask = null;
-        countdownLeft = 0;
-        plugin.getLogger().info("[game] forcestart by " + name);
-        broadcast(lang -> Component.text(name, NamedTextColor.AQUA)
-                .append(Component.text(TextLang.pick(lang,
-                        " force-started the game!", " 强制开始了游戏！"), NamedTextColor.YELLOW)));
-        reply(sender, NamedTextColor.GREEN,
-                "Force-started the game.", "已强制开始游戏。");
-        beginRunningRoundOne();
-        return true;
-    }
 
     // -------------------------------------------------------- rejoin / forcejoin
 
@@ -1580,52 +925,6 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
      * the downed/dead flag left by the quit is cleared, and
      * {@code <name> rejoined the game!} is broadcast in gold.</p>
      */
-    public boolean rejoin(final CommandSender sender) {
-        if (!(sender instanceof final Player player)) {
-            reply(sender, NamedTextColor.RED,
-                    "Only players can use /rejoin.", "只有玩家可以使用 /rejoin。");
-            return false;
-        }
-        if (session == null) {
-            reply(sender, NamedTextColor.RED,
-                    "There is no active game to rejoin.", "当前没有可重新加入的对局。");
-            return false;
-        }
-        final GamePlayer gp = session.getPlayer(player.getUniqueId());
-        if (gp == null) {
-            reply(sender, NamedTextColor.RED,
-                    "You are not a player in the current game.",
-                    "你不是当前对局中的玩家。");
-            return false;
-        }
-        if (snapshots.containsKey(player.getUniqueId())) {
-            reply(sender, NamedTextColor.YELLOW,
-                    "You are already in the game.", "你已经在游戏中了。");
-            return false;
-        }
-        if (session.getPhase() != GamePhase.RUNNING) {
-            if (session.getPhase() == GamePhase.GAME_OVER) {
-                reply(sender, NamedTextColor.RED,
-                        "The game is already over; you can no longer rejoin.",
-                        "游戏已经结束，无法再重新加入。");
-            } else {
-                reply(sender, NamedTextColor.RED,
-                        "You can only rejoin while the game is running.",
-                        "只能在游戏进行中重新加入。");
-            }
-            return false;
-        }
-        if (activeSpawn == null) {
-            reply(sender, NamedTextColor.RED,
-                    "The game arena is not ready yet.", "游戏场地尚未就绪。");
-            return false;
-        }
-        restoreRejoiningPlayer(player, gp);
-        broadcast(lang -> Component.text(TextLang.fmt(lang,
-                "{0} rejoined the game!", "{0} 重新加入了游戏！", gp.getName()),
-                NamedTextColor.GOLD));
-        return true;
-    }
 
     /**
      * {@code /forcejoin [player]}: joins the active session mid-game.
@@ -1642,116 +941,6 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
      * {@code session.getPlayers().size() >= activeMap.maxPlayers()}. A join
      * broadcasts {@code <name> joined the game!} in gold.</p>
      */
-    public boolean forceJoin(final CommandSender sender, final String rawTarget) {
-        final Player target;
-        if (rawTarget == null || rawTarget.isBlank()) {
-            if (!(sender instanceof final Player self)) {
-                reply(sender, NamedTextColor.YELLOW,
-                        "Usage: /forcejoin <player>", "用法：/forcejoin <玩家>");
-                return false;
-            }
-            target = self;
-        } else {
-            final Player named = Bukkit.getPlayerExact(rawTarget.trim());
-            if (named == null || !named.isOnline()) {
-                replyf(sender, NamedTextColor.RED,
-                        "Player not online: {0}", "玩家不在线：{0}", rawTarget);
-                return false;
-            }
-            if (sender instanceof final Player self && !self.getUniqueId().equals(named.getUniqueId())
-                    && !sender.hasPermission("zombies.admin")) {
-                reply(sender, NamedTextColor.RED,
-                        "You can only use /forcejoin on yourself.",
-                        "你只能对自己使用 /forcejoin。");
-                return false;
-            }
-            target = named;
-        }
-        if (session == null) {
-            reply(sender, NamedTextColor.RED,
-                    "There is no active game to join.", "当前没有可加入的对局。");
-            return false;
-        }
-        final UUID id = target.getUniqueId();
-        final GamePlayer gp = session.getPlayer(id);
-        if (gp != null) {
-            if (snapshots.containsKey(id)) {
-                replyf(sender, NamedTextColor.YELLOW,
-                        "{0} is already in the game.", "{0} 已经在游戏中了。", target.getName());
-                return false;
-            }
-            // Quit earlier in this session: same restore path as /rejoin.
-            if (session.getPhase() != GamePhase.RUNNING) {
-                if (session.getPhase() == GamePhase.GAME_OVER) {
-                    replyf(sender, NamedTextColor.RED,
-                            "The game is over; {0} can no longer rejoin.",
-                            "游戏已经结束，{0} 无法再重新加入。", target.getName());
-                } else {
-                    reply(sender, NamedTextColor.RED,
-                            "Rejoining is only possible while the game is running.",
-                            "只能在游戏进行中重新加入。");
-                }
-                return false;
-            }
-            if (activeSpawn == null) {
-                reply(sender, NamedTextColor.RED,
-                        "The game arena is not ready yet.", "游戏场地尚未就绪。");
-                return false;
-            }
-            restoreRejoiningPlayer(target, gp);
-            broadcast(lang -> Component.text(TextLang.fmt(lang,
-                    "{0} rejoined the game!", "{0} 重新加入了游戏！", gp.getName()),
-                    NamedTextColor.GOLD));
-            if (sender != target) {
-                replyf(sender, NamedTextColor.GREEN,
-                        "{0} rejoined the game.", "{0} 重新加入了游戏。", gp.getName());
-            }
-            return true;
-        }
-        // A brand-new participant.
-        if (session.getPhase() == GamePhase.GAME_OVER) {
-            reply(sender, NamedTextColor.RED,
-                    "The game is over; you can no longer join.",
-                    "游戏已经结束，你无法再加入。");
-            return false;
-        }
-        if (activeMap == null || activeSpawn == null) {
-            reply(sender, NamedTextColor.RED,
-                    "The game arena is not ready yet.", "游戏场地尚未就绪。");
-            return false;
-        }
-        if (session.getPlayers().size() >= activeMap.maxPlayers()) {
-            reply(sender, NamedTextColor.RED, "The game is full.", "游戏人数已满。");
-            return false;
-        }
-        snapshots.put(id, PlayerSnapshot.capture(target));
-        preparePlayer(target, activeSpawn);
-        final GamePlayer joined = new GamePlayer(id, target.getName());
-        if (!session.addPlayer(joined)) {
-            // Practically unreachable (gp == null was checked above): undo.
-            final PlayerSnapshot rollback = snapshots.remove(id);
-            if (rollback != null) {
-                rollback.restore(target, null);
-            }
-            replyf(sender, NamedTextColor.RED,
-                    "{0} could not be added to the game.",
-                    "无法将 {0} 加入游戏。", target.getName());
-            return false;
-        }
-        syncPerkEffects(target, joined);
-        if (session.getPhase() == GamePhase.COUNTDOWN) {
-            applyPreGameLoadout(target, joined);
-            settingsMenu.giveHotbarItem(target);
-        }
-        updateHud();
-        broadcast(lang -> Component.text(TextLang.fmt(lang,
-                "{0} joined the game!", "{0} 加入了游戏！", joined.getName()), NamedTextColor.GOLD));
-        if (sender != target) {
-            replyf(sender, NamedTextColor.GREEN,
-                    "{0} joined the game.", "{0} 加入了游戏。", joined.getName());
-        }
-        return true;
-    }
 
     /**
      * Saves the RUNNING quitter's in-game loadout + perk state before the lobby
@@ -1760,19 +949,6 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
      * logged back into the lobby and quits again, keeps the earlier game
      * save. Quitting again after a rejoin saves the new state.
      */
-    private void saveRejoinState(final Player player, final GamePlayer gp) {
-        final UUID id = gp.getUuid();
-        if (!snapshots.containsKey(id)) {
-            return;
-        }
-        final ItemStack[] raw = player.getInventory().getContents();
-        final ItemStack[] copy = new ItemStack[raw.length];
-        for (int i = 0; i < raw.length; i++) {
-            copy[i] = raw[i] == null ? null : raw[i].clone();
-        }
-        rejoinInventories.put(id, new RejoinState(copy, player.getInventory().getHeldItemSlot(),
-                new LinkedHashSet<>(gp.getPerks()), gp.getExtraHealthTier(), gp.getUltimatePerkTier()));
-    }
 
     /**
      * Shared by {@link #rejoin} and {@link #forceJoin} for a participant who
@@ -1782,59 +958,6 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
      * Knife + Pistol loadout when nothing was saved), re-applies armor/perk
      * effects + max health and rebuilds the HUD.
      */
-    private void restoreRejoiningPlayer(final Player player, final GamePlayer gp) {
-        final UUID id = gp.getUuid();
-        snapshots.put(id, PlayerSnapshot.capture(player));
-        final RejoinState saved = rejoinInventories.remove(id);
-        // 2026-12-22 user rule: a quitter who comes back mid-round starts in
-        // the DEAD state; only the next round start revives them. Do not clear
-        // the quit flag via the normal round-start/resurrection path here.
-        final boolean wasQuit = gp.isQuit();
-        if (wasQuit) {
-            gp.markRejoinedDead();
-        } else {
-            gp.reviveAtRoundStart();
-        }
-        if (saved != null) {
-            // task-41: markDowned() no longer wipes perks, so a quitter may
-            // still own the same perks / Extra Health tiers that were saved.
-            // Restore the saved state EXACTLY: clear first, then re-grant, or
-            // grantPerk(EXTRA_HEALTH) would stack the saved tiers on top of
-            // the retained ones and double the quitter's max health.
-            gp.clearPerks();
-            for (final PerkType perk : saved.perks()) {
-                if (perk != PerkType.EXTRA_HEALTH && perk != PerkType.ULTIMATE) {
-                    gp.grantPerk(perk);
-                }
-            }
-            for (int i = 0; i < saved.extraHealthTier(); i++) {
-                gp.grantPerk(PerkType.EXTRA_HEALTH);
-            }
-            for (int i = 0; i < saved.ultimatePerkTier(); i++) {
-                gp.grantPerk(PerkType.ULTIMATE);
-            }
-        }
-        preparePlayer(player, activeSpawn);
-        if (saved != null) {
-            final ItemStack[] raw = saved.contents();
-            final ItemStack[] copy = new ItemStack[raw.length];
-            for (int i = 0; i < raw.length; i++) {
-                copy[i] = raw[i] == null ? null : raw[i].clone();
-            }
-            player.getInventory().setContents(copy);
-            player.getInventory().setHeldItemSlot(Math.max(0, Math.min(8, saved.heldSlot())));
-        }
-        syncPerkEffects(player, gp);
-        player.setHealth(gp.getMaxHealth());
-        m4Runtime.applyArmor(player, gp);
-        if (gp.isDead()) {
-            player.setGameMode(GameMode.SPECTATOR);
-        }
-        // task-43: /rejoin and /forcejoin (existing participant) re-pin hunger
-        // after preparePlayer + inventory restore, before the HUD refresh.
-        lockHunger(player);
-        updateHud();
-    }
 
     // -------------------------------------------------------------- skip round
 
@@ -1863,165 +986,10 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
      * overwritten. On success the team receives a gold chat line in their own
      * client language: {@code Skipped to round N!} / {@code 已跳过至第 N 回合！}.</p>
      */
-    public void skipRound(final CommandSender sender, final Integer targetRound) {
-        if (session == null || session.getPhase() != GamePhase.RUNNING) {
-            reply(sender, NamedTextColor.RED,
-                    "There is no running game to skip a round in.",
-                    "当前没有进行中的对局，无法跳过回合。");
-            return;
-        }
-        if (sender instanceof final Player player
-                && session.getPlayer(player.getUniqueId()) == null
-                && !sender.hasPermission("zombies.admin")) {
-            reply(sender, NamedTextColor.RED,
-                    "Only players in the current game can skip rounds.",
-                    "只有当前对局中的玩家可以跳过回合。");
-            return;
-        }
-        final int currentSource = session.getRound();
-        final int current = session.getDisplayRound();
-        final int max = activeMap == null ? 0 : activeMap.maxRound(session.getDifficulty());
-        final int maxDisplay = DifficultyRoundRules.maxDisplayRound(
-                session.getMapId(), session.getDifficulty(), max);
-        final int targetSource;
-        final int targetDisplay;
-        if (targetRound == null) {
-            // No argument: skip the current round -> the next displayed round.
-            // EZ/Alien Arcadium jumps from source 70 to source 101 (display 71).
-            targetSource = activeMap == null ? -1
-                    : DifficultyRoundRules.nextSourceRound(session.getMapId(),
-                            session.getDifficulty(), currentSource, max);
-            if (targetSource < 0 || activeMap == null
-                    || activeMap.round(targetSource, session.getDifficulty()).isEmpty()) {
-                if (activeMap != null && currentSource >= max) {
-                    replyf(sender, NamedTextColor.RED,
-                            "Round {0} is the last round; there is no round to skip to.",
-                            "第 {0} 回合已是最后一回合，没有可跳过的后续回合。", current);
-                } else {
-                    replyf(sender, NamedTextColor.RED,
-                            "No such round: {0} (configured 1..{1}).",
-                            "不存在该回合：{0}（已配置 1..{1}）。", current + 1, maxDisplay);
-                }
-                return;
-            }
-            targetDisplay = DifficultyRoundRules.displayRound(session.getMapId(),
-                    session.getDifficulty(), targetSource);
-        } else {
-            targetDisplay = targetRound;
-            targetSource = DifficultyRoundRules.sourceRoundForDisplay(session.getMapId(),
-                    session.getDifficulty(), targetRound, max);
-            if (targetSource < 0 || activeMap == null
-                    || activeMap.round(targetSource, session.getDifficulty()).isEmpty()) {
-                replyf(sender, NamedTextColor.RED,
-                        "No such round: {0} (configured 1..{1}).",
-                        "不存在该回合：{0}（已配置 1..{1}）。", targetRound, maxDisplay);
-                return;
-            }
-            if (targetSource == currentSource) {
-                replyf(sender, NamedTextColor.YELLOW,
-                        "Already on round {0}; nothing to skip.",
-                        "当前已经是第 {0} 回合，无需跳过。", current);
-                return;
-            }
-        }
-        if (!jumpToRound(targetSource)) {
-            replyf(sender, NamedTextColor.RED,
-                    "Could not skip to round {0}.", "无法跳过至第 {0} 回合。", targetDisplay);
-            return;
-        }
-        // spawnRound inside jumpToRound has already shown the normal red ROUND
-        // banner; only a gold chat line is added here, localised per client.
-        for (final Player player : onlineParticipants()) {
-            final String language = GameIntroText.languageFor(player.locale());
-            final String message = GameIntroText.isChinese(language)
-                    ? "已跳过至第 " + targetDisplay + " 回合！"
-                    : "Skipped to round " + targetDisplay + "!";
-            player.sendMessage(Component.text(message, NamedTextColor.GOLD));
-        }
-        // Participants already got the broadcast above; console / non-playing
-        // admins get a separate green confirmation.
-        final boolean senderIsParticipant = sender instanceof final Player player
-                && session.getPlayer(player.getUniqueId()) != null;
-        if (!senderIsParticipant) {
-            replyf(sender, NamedTextColor.GREEN,
-                    "Skipped from round {0} to round {1}.",
-                    "已从第 {0} 回合跳过至第 {1} 回合。", current, targetDisplay);
-        }
-    }
 
     // ------------------------------------------------------------------- HUD
 
-    private void startHudTask() {
-        cancelTask(hudTask);
-        hudTask = Bukkit.getScheduler().runTaskTimer(plugin, this::tickSession, HUD_PERIOD_TICKS, HUD_PERIOD_TICKS);
-        cancelTask(reloadBarTask);
-        reloadBarTask = Bukkit.getScheduler().runTaskTimer(plugin, this::tickWeaponItems, 1L, 1L);
-        // 2026-12-20 feedback (merged power-up bossbar "Double Gold, Insta Kill - 6.6s"):
-        // refresh the single merged bar every 2 ticks so its countdown shows 0.1 s
-        // precision; the 10-tick HUD task above alone would only update it every 0.5 s.
-        startPowerUpBarTask();
-        cancelTask(windowRepairTask);
-        windowRepairTask = Bukkit.getScheduler().runTaskTimer(plugin, this::tickSneakRepairs, 10L, 10L);
-        // 2026-12-22: Slime / MagmaCube walking is the ordinary ground
-        // MoveControl + PathNavigation lane (installed at spawn by
-        // CubeGroundMovement, driven from maintainZombies every 500 ms). This
-        // 1-tick task now only runs their manual melee.
-        cancelTask(slimeWalkTask);
-        slimeWalkTask = Bukkit.getScheduler().runTaskTimer(plugin, this::tickSlimeWalking, 1L, 1L);
-        // 2026-12-20 gap G-05: Ghast triple-fireball volleys. Vanilla AI is off on
-        // the stationary Ghasts, so a 1-tick plugin scheduler drives the attack
-        // (cadence/damage = FireballRules [remake]); cancelled on every cleanup.
-        cancelTask(ghastVolleyTask);
-        ghastVolleyTask = Bukkit.getScheduler().runTaskTimer(plugin, this::tickGhastVolleys, 1L, 1L);
-        // 2026-12-20 15:5x "检查巨人 铁傀儡是否做好了索敌": 1-tick driver for the
-        // street-only heavy chasers (4 Giant kinds + Iron Golem). Pins the target
-        // to the nearest living participant every tick, direct-drives a pathless
-        // Giant and lands the Giant's manual melee (vanilla Giant has no goals).
-        cancelTask(heavyChaserTask);
-        heavyChaserTask = Bukkit.getScheduler().runTaskTimer(plugin, this::tickHeavyChasers, 1L, 1L);
-        spawnDoorHolograms();
-        spawnComponentDisplays();
-    }
 
-    private void tickSession() {
-        if (session == null || cleaningUp) {
-            return;
-        }
-        final long now = System.currentTimeMillis();
-        if (session.getPhase() == GamePhase.RUNNING) {
-            updateComponentLabelVisibility();
-            updateArmorDisplays();
-            tickInteractionHints();
-            for (final GamePlayer gp : session.getPlayers()) {
-                if (gp.isDowned()) {
-                    continue;
-                }
-                final Player player = Bukkit.getPlayer(gp.getUuid());
-                if (player == null) {
-                    continue;
-                }
-                syncPerkEffects(player, gp);
-                for (final WeaponState state : gp.getOwnedWeaponStates()) {
-                    final WeaponType type = state.getType();
-                    if (type.isMelee() || !state.tick(now)) {
-                        continue;
-                    }
-                    // A reload keeps ticking while the player swaps guns, so
-                    // entering another weapon's cooldown never freezes it.
-                    // 2026-12-20 task-50: reload completion keeps only the
-                    // crossbow loading-end sound. The BLOCK_NOTE_BLOCK_PLING
-                    // pling and the "<Weapon> reloaded (...)" actionbar are
-                    // intentionally removed; updateHud() below clears the
-                    // persistent red bold RELOADING indicator on the same tick.
-                    player.playSound(player.getLocation(), Sound.ITEM_CROSSBOW_LOADING_END,
-                            0.55f, reloadPitch(type));
-                }
-            }
-            maintainZombies(now);
-        }
-        m4Runtime.tick(now);
-        updateHud();
-    }
 
     /**
      * 2026-12-20 gap G-05: a tagged Ghast fireball (see
@@ -2033,21 +1001,20 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
      * still be a tracked zombie. Player hits fall through to the normal
      * damage -> {@link #handleEntityDamage} / vanilla direct-hit handling.
      */
-    @Override
     public void handleEntityDamageByEntity(final EntityDamageByEntityEvent event) {
-        if (session != null && !cleaningUp && event.getDamager() instanceof final Fireball fireball
+        if (support.session != null && !support.cleaningUp && event.getDamager() instanceof final Fireball fireball
                 && isGhastFireball(fireball) && isSessionMonster(event.getEntity())) {
             event.setCancelled(true);
             return;
         }
-        super.handleEntityDamageByEntity(event);
+        support.handleEntityDamageByEntity(event);
         // Task-36: direct Knife / Puncher primary melee never enters
         // damageZombieFromSession. After WeaponCombat has resolved its hit
         // rewards, a player-caused hit on a live tracked Charged Creeper
         // cancels the ordinary damage and self-detonates immediately (the
         // chain is settled inside detonateChargedCreeper).
-        if (event != null && !event.isCancelled() && session != null && !cleaningUp
-                && session.getPhase() == GamePhase.RUNNING
+        if (event != null && !event.isCancelled() && support.session != null && !support.cleaningUp
+                && support.session.getPhase() == GamePhase.RUNNING
                 && event.getEntity() instanceof LivingEntity living
                 && isPlayerCausedDamage(event)
                 && isTrackedChargedCreeper(living)) {
@@ -2069,7 +1036,6 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
      * non-fire hit damage in damageZombieFromSession is unaffected. Does not
      * alter Mega Magma defence values owned by task-40.
      */
-    @Override
     public void applyBurn(final LivingEntity target, final long now) {
         if (target == null) {
             return;
@@ -2078,10 +1044,10 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
             if (target.getFireTicks() > 0) {
                 target.setFireTicks(0);
             }
-            burnUntil.remove(target.getUniqueId());
+            support.burnUntil.remove(target.getUniqueId());
             return;
         }
-        super.applyBurn(target, now);
+        support.applyBurn(target, now);
     }
 
     /**
@@ -2104,7 +1070,7 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
         if (event == null) {
             return;
         }
-        if (session != null && !cleaningUp && isSessionMonster(event.getEntity())) {
+        if (support.session != null && !support.cleaningUp && isSessionMonster(event.getEntity())) {
             final Entity target = event.getTarget();
             if (target != null && isSessionMonster(target)) {
                 event.setCancelled(true);
@@ -2116,13 +1082,13 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
 
     /** Called at HIGHEST priority for all damage: intercept lethal damage before death. */
     public void handleEntityDamage(final EntityDamageEvent event) {
-        if (event == null || event.isCancelled() || session == null || cleaningUp) {
+        if (event == null || event.isCancelled() || support.session == null || support.cleaningUp) {
             return;
         }
         // Task-36 fallback for any player-caused damage that does not settle
         // through damageZombieFromSession / the direct-melee hook above
         // (e.g. a player-owned arrow): immediate Charged Creeper detonation.
-        if (session.getPhase() == GamePhase.RUNNING
+        if (support.session.getPhase() == GamePhase.RUNNING
                 && event.getEntity() instanceof LivingEntity living
                 && isPlayerCausedDamage(event)
                 && isTrackedChargedCreeper(living)) {
@@ -2144,11 +1110,11 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
         if (!(event.getEntity() instanceof Player player)) {
             return;
         }
-        final GamePlayer gp = session.getPlayer(player.getUniqueId());
+        final GamePlayer gp = support.session.getPlayer(player.getUniqueId());
         if (gp == null) {
             return;
         }
-        if (session.getPhase() != GamePhase.RUNNING || gp.isDowned()) {
+        if (support.session.getPhase() != GamePhase.RUNNING || gp.isDowned()) {
             event.setCancelled(true);
             return;
         }
@@ -2202,7 +1168,7 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
      * clear in {@code maintainZombies} would otherwise extinguish it anyway).</p>
      */
     private boolean handleSessionMonsterDamage(final EntityDamageEvent event) {
-        if (event == null || event.isCancelled() || session == null || cleaningUp) {
+        if (event == null || event.isCancelled() || support.session == null || support.cleaningUp) {
             return false;
         }
         final Entity victim = event.getEntity();
@@ -2222,7 +1188,7 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
             if (victim instanceof LivingEntity livingInFire && livingInFire.getFireTicks() > 0) {
                 livingInFire.setFireTicks(0);
             }
-            burnUntil.remove(victim.getUniqueId());
+            support.burnUntil.remove(victim.getUniqueId());
             event.setCancelled(true);
             return true;
         }
@@ -2231,20 +1197,20 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
         // no fire-type damage even if a stale burnUntil window exists; clear
         // any ignited state immediately instead of letting it tick.
         if (victim instanceof LivingEntity livingVictim) {
-            final TrackedZombie trackedVictim = zombies.get(livingVictim.getUniqueId());
+            final TrackedZombie trackedVictim = support.zombies.get(livingVictim.getUniqueId());
             if (trackedVictim != null && ZombieRoundStats.isFireImmune(trackedVictim.kind())
                     && isFireDamageCause(event.getCause())) {
                 if (livingVictim.getFireTicks() > 0) {
                     livingVictim.setFireTicks(0);
                 }
-                burnUntil.remove(livingVictim.getUniqueId());
+                support.burnUntil.remove(livingVictim.getUniqueId());
                 event.setCancelled(true);
                 return true;
             }
         }
         if ((event.getCause() == EntityDamageEvent.DamageCause.FIRE_TICK
                 || event.getCause() == EntityDamageEvent.DamageCause.FIRE)
-                && !burnUntil.containsKey(victim.getUniqueId())) {
+                && !support.burnUntil.containsKey(victim.getUniqueId())) {
             event.setCancelled(true);
             return true;
         }
@@ -2256,7 +1222,7 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
         if (entity == null) {
             return false;
         }
-        final TrackedZombie tracked = zombies.get(entity.getUniqueId());
+        final TrackedZombie tracked = support.zombies.get(entity.getUniqueId());
         return tracked != null && tracked.kind() == ZombieKind.CHARGED_CREEPER;
     }
 
@@ -2265,7 +1231,7 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
         if (entity == null) {
             return false;
         }
-        final TrackedZombie tracked = zombies.get(entity.getUniqueId());
+        final TrackedZombie tracked = support.zombies.get(entity.getUniqueId());
         return tracked != null && ZombieRoundStats.isFireImmune(tracked.kind());
     }
 
@@ -2356,7 +1322,7 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
      * <h2>2. Critical hits = 1.5x damage that ignores armor (10:42 correction)</h2>
      * <p>A critical hit deals {@code base × 1.5} damage and that full 1.5x
      * amount ignores armor. {@link #pendingArmorBypass} carries the critical
-     * share recorded by {@code GameRuntimeBase.damageZombieFromSession}; here
+     * share recorded by {@code RuntimeSupport.damageZombieFromSession}; here
      * {@code bypass = min(base, max(0, pendingArmorBypass.get(uuid)))}. Only
      * {@code base - bypass} is reduced by the flat factor (or by the Mega
      * Magma layer via {@link DamageReductionRules#applyArmorWithBypass}): a
@@ -2380,7 +1346,7 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
      * (RESISTANCE etc.) are zero for session zombies and left alone.</p>
      */
     public void applySessionArmorRules(final EntityDamageEvent event) {
-        if (event == null || event.isCancelled() || session == null || cleaningUp) {
+        if (event == null || event.isCancelled() || support.session == null || support.cleaningUp) {
             return;
         }
         final double base = event.getDamage();
@@ -2392,7 +1358,7 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
         // already cancelled damage to non-RUNNING / downed players, so MONITOR
         // (ignoreCancelled) only sees damage that will actually apply.
         if (event.getEntity() instanceof Player player) {
-            if (session.getPlayer(player.getUniqueId()) == null) {
+            if (support.session.getPlayer(player.getUniqueId()) == null) {
                 return;
             }
             if (!event.isApplicable(EntityDamageEvent.DamageModifier.ARMOR)) {
@@ -2412,7 +1378,7 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
                     EntityDamageEvent.DamageModifier.BLOCKING)
                     ? event.getDamage(EntityDamageEvent.DamageModifier.BLOCKING) : 0.0;
             final double armorBase = CombatRules.playerArmorDamageBase(base, blockingModifier,
-                    session.getGameplayOptions().enhancedSwordBlock());
+                    support.session.getGameplayOptions().enhancedSwordBlock());
             // Flat rule: damage and toughness do not change the factor.
             final double factor = DamageReductionRules.armorReductionFactor(armorPoints, armorBase, toughness);
             event.setDamage(EntityDamageEvent.DamageModifier.ARMOR, -armorBase * factor);
@@ -2423,13 +1389,13 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
             return;
         }
         final UUID victimId = living.getUniqueId();
-        final TrackedZombie tracked = zombies.get(victimId);
+        final TrackedZombie tracked = support.zombies.get(victimId);
         if (tracked == null) {
             return;
         }
         // Critical share of this hit (the ×1.5 crit damage), never more than the
         // base damage the event is about to apply.
-        final double bypass = Math.min(base, Math.max(0.0, pendingArmorBypass.getOrDefault(victimId, 0.0)));
+        final double bypass = Math.min(base, Math.max(0.0, support.pendingArmorBypass.getOrDefault(victimId, 0.0)));
         final ZombieKind kind = tracked.kind();
         final boolean magmaChain = kind == ZombieKind.MEGA_MAGMA
                 || (kind == ZombieKind.MAGMA_BLOB && megaChainCubes().contains(victimId));
@@ -2487,7 +1453,7 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
     /** Fallback if something bypasses EntityDamageEvent and fires PlayerDeathEvent. */
     public void handlePlayerDeath(final PlayerDeathEvent event) {
         final Player player = event.getEntity();
-        if (session == null || cleaningUp || session.getPlayer(player.getUniqueId()) == null) {
+        if (support.session == null || support.cleaningUp || support.session.getPlayer(player.getUniqueId()) == null) {
             return;
         }
         event.setCancelled(true);
@@ -2495,7 +1461,7 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
         event.setKeepLevel(true);
         event.setDroppedExp(0);
         event.getDrops().clear();
-        if (session.getPhase() == GamePhase.RUNNING && !session.getPlayer(player.getUniqueId()).isDowned()) {
+        if (support.session.getPhase() == GamePhase.RUNNING && !support.session.getPlayer(player.getUniqueId()).isDowned()) {
             player.setHealth(1.0);
             downPlayer(player, deathKillerName(player));
         } else {
@@ -2530,21 +1496,21 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
     }
 
     public void handlePlayerRespawn(final PlayerRespawnEvent event) {
-        if (session == null || activeSpawn == null || session.getPlayer(event.getPlayer().getUniqueId()) == null) {
+        if (support.session == null || support.activeSpawn == null || support.session.getPlayer(event.getPlayer().getUniqueId()) == null) {
             return;
         }
-        event.setRespawnLocation(activeSpawn.clone());
+        event.setRespawnLocation(support.activeSpawn.clone());
         final UUID id = event.getPlayer().getUniqueId();
-        Bukkit.getScheduler().runTask(plugin, () -> {
-            if (session == null || !snapshots.containsKey(id)) {
+        Bukkit.getScheduler().runTask(support.plugin, () -> {
+            if (support.session == null || !support.snapshots.containsKey(id)) {
                 return;
             }
             final Player online = Bukkit.getPlayer(id);
-            final GamePlayer gp = session.getPlayer(id);
+            final GamePlayer gp = support.session.getPlayer(id);
             if (online == null || gp == null) {
                 return;
             }
-            if (session.getPhase() == GamePhase.RUNNING) {
+            if (support.session.getPhase() == GamePhase.RUNNING) {
                 if (!gp.isDowned()) {
                     online.setHealth(1.0);
                     downPlayer(online);
@@ -2558,43 +1524,43 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
     // ------------------------------------------------------------------ quit
 
     public void handlePlayerQuit(final Player player) {
-        if (session == null || cleaningUp) {
+        if (support.session == null || support.cleaningUp) {
             return;
         }
         final UUID id = player.getUniqueId();
-        cancelLobbyReturnTask(id);
-        final GamePlayer gp = session.getPlayer(id);
+        lifecycleService.cancelLobbyReturnTask(id);
+        final GamePlayer gp = support.session.getPlayer(id);
         if (gp == null) {
             return;
         }
         // RUNNING quitters keep their in-game loadout + perks so /rejoin (or
         // /forcejoin) can restore them. Must happen before the lobby snapshot
         // overwrites the inventory.
-        if (session.getPhase() == GamePhase.RUNNING) {
-            saveRejoinState(player, gp);
+        if (support.session.getPhase() == GamePhase.RUNNING) {
+            lifecycleService.saveRejoinState(player, gp);
         }
-        m4Runtime.onPlayerQuit(id);
-        final PlayerSnapshot snapshot = snapshots.remove(id);
+        support.m4Runtime.onPlayerQuit(id);
+        final PlayerSnapshot snapshot = support.snapshots.remove(id);
         if (snapshot != null) {
             try {
                 snapshot.restore(player, null);
             } catch (final RuntimeException ex) {
-                plugin.getLogger().warning("Could not restore quitting player " + player.getName() + ": " + ex);
+                support.plugin.getLogger().warning("Could not restore quitting player " + player.getName() + ": " + ex);
             }
         }
-        huds.remove(id);
+        support.huds.remove(id);
         clearPowerUpBars(id);
-        if (session.getPhase() == GamePhase.COUNTDOWN) {
+        if (support.session.getPhase() == GamePhase.COUNTDOWN) {
             broadcast(lang -> Component.text(TextLang.fmt(lang,
                     "{0} disconnected during countdown; session cancelled.",
                     "{0} 在倒计时期间断开连接，对局已取消。", gp.getName()),
                     NamedTextColor.YELLOW));
-            cleanupSession("player quit during countdown");
+            lifecycleService.cleanupSession("player quit during countdown");
             return;
         }
-        if (session.getPhase() == GamePhase.RUNNING) {
+        if (support.session.getPhase() == GamePhase.RUNNING) {
             if (!gp.isDowned()) {
-                final GameSession.DownResult result = session.markPlayerDowned(id);
+                final GameSession.DownResult result = support.session.markPlayerDowned(id);
                 if (result.justDowned()) {
                     broadcast(lang -> Component.text(TextLang.fmt(lang,
                             "{0} disconnected and is out of the game.",
@@ -2611,12 +1577,12 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
             gp.markQuit();
             return;
         }
-        if (session.getPhase() == GamePhase.GAME_OVER && snapshots.isEmpty()) {
-            cleanupSession("last player quit");
+        if (support.session.getPhase() == GamePhase.GAME_OVER && support.snapshots.isEmpty()) {
+            lifecycleService.cleanupSession("last player quit");
         }
     }
 
-    private void preparePlayer(final Player player, final Location spawn) {
+    public void preparePlayer(final Player player, final Location spawn) {
         player.getInventory().clear();
         for (final PotionEffect effect : new ArrayList<>(player.getActivePotionEffects())) {
             player.removePotionEffect(effect.getType());
@@ -2651,7 +1617,7 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
      * display placeholders. The HUD later replaces placeholders/icons as items
      * are bought.
      */
-    private void applyInGameLoadout(final Player player) {
+    public void applyInGameLoadout(final Player player) {
         final String language = LocalizedText.lang(player);
         // R2-04: the active map's HotbarPolicy owns the gun-slot count. AA = 3
         // (unchanged); Standard30 = 2 until the Extra Weapon perk exists, so
@@ -2660,9 +1626,9 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
         final int gunSlotCount = HotbarLayout.gunSlotCount(rules, false);
         player.getInventory().clear();
         player.getInventory().setItem(HotbarLayout.MELEE_SLOT,
-                weaponItems.create(WeaponType.KNIFE, language));
+                support.weaponItems.create(WeaponType.KNIFE, language));
         player.getInventory().setItem(HotbarLayout.FIRST_GUN_SLOT,
-                weaponItems.create(WeaponType.PISTOL, language));
+                support.weaponItems.create(WeaponType.PISTOL, language));
         for (int gunSlot = 2; gunSlot <= gunSlotCount; gunSlot++) {
             player.getInventory().setItem(HotbarLayout.FIRST_GUN_SLOT + gunSlot - 1,
                     HotbarPlaceholders.gunSlot(gunSlot, language));
@@ -2681,18 +1647,18 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
      * normal gun slot with 10 in the magazine and 999 reserve, and no in-game
      * placeholders. Settings is added at the centre slot by GameSettingsMenu.
      */
-    private void applyPreGameLoadout(final Player player, final GamePlayer gp) {
+    public void applyPreGameLoadout(final Player player, final GamePlayer gp) {
         if (player == null || gp == null) {
             return;
         }
         final String language = LocalizedText.lang(player);
         player.getInventory().clear();
         gp.prepareForCountdown();
-        if (!hiddenGuides.contains(player.getUniqueId())) {
+        if (!lifecycleService.isGuideHidden(player.getUniqueId())) {
             player.getInventory().setItem(HotbarLayout.MELEE_SLOT, HotbarPlaceholders.guide(language));
         }
         player.getInventory().setItem(HotbarLayout.FIRST_GUN_SLOT,
-                weaponItems.create(WeaponType.PISTOL, language));
+                support.weaponItems.create(WeaponType.PISTOL, language));
         player.getInventory().setItem(HotbarLayout.LAST_PERK_SLOT,
                 HotbarPlaceholders.lobbyBed(language));
         player.getInventory().setHeldItemSlot(HotbarLayout.FIRST_GUN_SLOT);
@@ -2705,7 +1671,7 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
         }
         final double radiusSquared = radius * radius;
         int count = 0;
-        for (final TrackedZombie tracked : zombies.values()) {
+        for (final TrackedZombie tracked : support.zombies.values()) {
             final LivingEntity entity = tracked.entity();
             if (entity.isValid() && !entity.isDead() && entity.getHealth() > 0.0
                     && entity.getWorld() == center.getWorld()
@@ -2727,7 +1693,7 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
         }
         final double radiusSquared = radius * radius;
         final List<LivingEntity> targets = new ArrayList<>();
-        for (final TrackedZombie tracked : zombies.values()) {
+        for (final TrackedZombie tracked : support.zombies.values()) {
             final LivingEntity entity = tracked.entity();
             if (entity.isValid() && !entity.isDead() && entity.getHealth() > 0.0
                     && entity.getWorld() == center.getWorld()
@@ -2751,17 +1717,17 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
      * after the Carpenter power-up clears the pure session damage map.
      */
     public void restoreAllBrokenWindows() {
-        if (activeWorld == null) {
+        if (support.activeWorld == null) {
             return;
         }
-        for (final WindowRuntime runtime : windowRuntimes.values()) {
+        for (final WindowRuntime runtime : support.windowRuntimes.values()) {
             for (int i = 0; i < runtime.positions.size(); i++) {
                 if (!runtime.broken[i]) {
                     continue;
                 }
                 runtime.broken[i] = false;
                 final BlockPos pos = runtime.positions.get(i);
-                final Block block = activeWorld.getBlockAt(pos.x(), pos.y(), pos.z());
+                final Block block = support.activeWorld.getBlockAt(pos.x(), pos.y(), pos.z());
                 setSessionBlock(block, runtime.originalData.get(i).clone());
             }
         }
@@ -2788,19 +1754,16 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
 
     // ---- live host accessors/callbacks used by ZombieUfoService / ZombieBossService
 
-    @Override
     public void setSessionBlock(final Block block, final BlockData data) {
-        super.setSessionBlock(block, data);
+        support.setSessionBlock(block, data);
     }
 
-    @Override
     public void restoreSessionBlocks(final Set<BlockPos> positions) {
-        super.restoreSessionBlocks(positions);
+        support.restoreSessionBlocks(positions);
     }
 
-    @Override
     public void updateHud() {
-        super.updateHud();
+        support.updateHud();
     }
 
 
@@ -2918,15 +1881,15 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
 
     // ---- live host wrappers used by ZombieRangedService (one-line super / live view)
     public WindowRuntime nearestWindowTo(final Location loc, final double radius) {
-        return super.nearestWindowTo(loc, radius);
+        return support.nearestWindowTo(loc, radius);
     }
 
     public boolean isInteriorSide(final WindowRuntime runtime, final Location loc) {
-        return super.isInteriorSide(runtime, loc);
+        return support.isInteriorSide(runtime, loc);
     }
 
     public Player nearestAlivePlayer(final Location from) {
-        return super.nearestAlivePlayer(from);
+        return support.nearestAlivePlayer(from);
     }
 
 
@@ -2939,7 +1902,7 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
     }
 
     public NamespacedKey zombieKey() {
-        return zombieKey;
+        return support.zombieKey;
     }
 
     public Set<UUID> megaChainCubes() {
@@ -3186,10 +2149,7 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
     }
 
     public void cancelGhastAndHeavyChaserTasks() {
-        cancelTask(ghastVolleyTask);
-        ghastVolleyTask = null;
-        cancelTask(heavyChaserTask);
-        heavyChaserTask = null;
+        lifecycleService.cancelGhastAndHeavyChaserTasks();
     }
 
     public void scheduleFirstVolley(final UUID id, final ZombieKind kind) {
@@ -3201,136 +2161,136 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
     }
 
     public Map<UUID, Long> nextWindowBreak() {
-        return nextWindowBreak;
+        return support.nextWindowBreak;
     }
 
 
     public Map<UUID, Long> zombieNavNext() {
-        return zombieNavNext;
+        return support.zombieNavNext;
     }
 
 
     public Map<UUID, Double> pendingArmorBypass() {
-        return pendingArmorBypass;
+        return support.pendingArmorBypass;
     }
 
     public BukkitTask roundTask() {
-        return roundTask;
+        return support.roundTask;
     }
 
     public void setRoundTask(final BukkitTask task) {
-        this.roundTask = task;
+        support.roundTask = task;
     }
 
     public void clearRoundTask() {
-        roundTask = null;
+        support.roundTask = null;
     }
 
     public void cancelRoundTask() {
-        cancelTask(roundTask);
-        roundTask = null;
+        cancelTask(support.roundTask);
+        support.roundTask = null;
     }
 
     public void cancelCountdownTask() {
-        cancelTask(countdownTask);
-        countdownTask = null;
+        cancelTask(support.countdownTask);
+        support.countdownTask = null;
     }
 
     public BukkitTask gameOverTask() {
-        return gameOverTask;
+        return support.gameOverTask;
     }
 
     public void setGameOverTask(final BukkitTask task) {
-        this.gameOverTask = task;
+        support.gameOverTask = task;
     }
 
 
     public void setRoundTransitionPending(final boolean pending) {
-        roundTransitionPending = pending;
+        support.roundTransitionPending = pending;
     }
 
     public int gameOverDelaySeconds() {
-        return gameOverDelaySeconds;
+        return support.gameOverDelaySeconds;
     }
 
     public void resetWaveState() {
-        super.resetWaveState();
+        support.resetWaveState();
     }
 
     public boolean hasPendingWaves() {
-        return super.hasPendingWaves();
+        return support.hasPendingWaves();
     }
 
     public boolean[] wavesReleased() {
-        return wavesReleased;
+        return support.wavesReleased;
     }
 
     public void resetWavesReleased(final int count) {
-        wavesReleased = new boolean[count];
+        support.wavesReleased = new boolean[count];
     }
 
     public void incrementWavesSpawned() {
-        wavesSpawned++;
+        support.wavesSpawned++;
     }
 
     public void resetWavesSpawned() {
-        wavesSpawned = 0;
+        support.wavesSpawned = 0;
     }
 
     public void setNextWaveAtMillis(final long value) {
-        nextWaveAtMillis = value;
+        support.nextWaveAtMillis = value;
     }
 
     public void setWavesTotal(final int total) {
-        wavesTotal = total;
+        support.wavesTotal = total;
     }
 
     public void setRoundStartedAtMillis(final long value) {
-        roundStartedAtMillis = value;
+        support.roundStartedAtMillis = value;
     }
 
     public long roundsClockStartedAtMillis() {
-        return roundsClockStartedAtMillis;
+        return support.roundsClockStartedAtMillis;
     }
 
     public double powerUpDropChance() {
-        return powerUpDropChance;
+        return support.powerUpDropChance;
     }
 
 
     public String spawnAreaOf(final SpawnPointDefinition point) {
-        return super.spawnAreaOf(point);
+        return support.spawnAreaOf(point);
     }
 
     public boolean isSpawnAreaActive(final String area) {
-        return super.isSpawnAreaActive(area);
+        return support.isSpawnAreaActive(area);
     }
 
     public void setRoundsClockStartedAtMillis(final long value) {
-        roundsClockStartedAtMillis = value;
+        support.roundsClockStartedAtMillis = value;
     }
 
     public long roundStartedAtMillis() {
-        return roundStartedAtMillis;
+        return support.roundStartedAtMillis;
     }
 
     public List<BukkitTask> waveTasks() {
-        return waveTasks;
+        return support.waveTasks;
     }
 
     public void cancelWaveTasks() {
-        super.cancelWaveTasks();
+        support.cancelWaveTasks();
     }
 
 
 
     public void superDamageZombieFromSession(final LivingEntity target, final Player attacker, final double amount) {
-        super.damageZombieFromSession(target, attacker, amount);
+        support.damageZombieFromSession(target, attacker, amount);
     }
 
     public void superDamageZombieFromSession(final LivingEntity target, final Player attacker, final double amount,
                                              final double armorBypassAmount) {
-        super.damageZombieFromSession(target, attacker, amount, armorBypassAmount);
+        support.damageZombieFromSession(target, attacker, amount, armorBypassAmount);
     }
 
     public Map<UUID, Long> cubeNextGrowAt() {
@@ -3564,93 +2524,93 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
     }
 
     public void setCleaningUp(final boolean value) {
-        cleaningUp = value;
+        support.cleaningUp = value;
     }
 
     public void clearSession() {
-        session = null;
+        support.session = null;
     }
 
     public void clearActiveWorld() {
-        activeWorld = null;
+        support.activeWorld = null;
     }
 
     public void clearActiveMap() {
-        activeMap = null;
+        support.activeMap = null;
     }
 
     public void clearActiveSpawn() {
-        activeSpawn = null;
+        support.activeSpawn = null;
     }
 
     public void resetCountdownLeft() {
-        countdownLeft = 0;
+        support.countdownLeft = 0;
     }
 
     public Map<UUID, PlayerHud> huds() {
-        return huds;
+        return support.huds;
     }
 
     public Map<UUID, PlayerSnapshot> snapshots() {
-        return snapshots;
+        return support.snapshots;
     }
 
     public Map<UUID, Long> sneakRepairNextAt() {
-        return sneakRepairNextAt;
+        return support.sneakRepairNextAt;
     }
 
     public Map<UUID, Long> actionBarUntil() {
-        return actionBarUntil;
+        return support.actionBarUntil;
     }
 
 
     public void cancelHudTask() {
-        cancelTask(hudTask);
-        hudTask = null;
+        cancelTask(support.hudTask);
+        support.hudTask = null;
     }
 
     public void cancelReloadBarTask() {
-        cancelTask(reloadBarTask);
-        reloadBarTask = null;
+        cancelTask(support.reloadBarTask);
+        support.reloadBarTask = null;
     }
 
     public void cancelGameOverTask() {
-        cancelTask(gameOverTask);
-        gameOverTask = null;
+        cancelTask(support.gameOverTask);
+        support.gameOverTask = null;
     }
 
     public void cancelWindowRepairTask() {
-        cancelTask(windowRepairTask);
-        windowRepairTask = null;
+        cancelTask(support.windowRepairTask);
+        support.windowRepairTask = null;
     }
 
     public void cancelSlimeWalkTask() {
-        cancelTask(slimeWalkTask);
-        slimeWalkTask = null;
+        cancelTask(support.slimeWalkTask);
+        support.slimeWalkTask = null;
     }
 
     public void cancelPowerUpBarTask() {
-        super.cancelPowerUpBarTask();
+        support.cancelPowerUpBarTask();
     }
 
     public void cancelBurstTasks() {
-        super.cancelBurstTasks();
+        support.cancelBurstTasks();
     }
 
     public void clearPowerUpBars() {
-        super.clearPowerUpBars();
+        support.clearPowerUpBars();
     }
 
     public void clearDoorHolograms() {
-        super.clearDoorHolograms();
+        support.clearDoorHolograms();
     }
 
     public void clearComponentDisplays() {
-        super.clearComponentDisplays();
+        support.clearComponentDisplays();
     }
 
     public void restoreBlocks() {
-        super.restoreBlocks();
+        support.restoreBlocks();
     }
 
     public int spawningWaveIndex() {
@@ -3664,11 +2624,11 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
 
 
     public long windowBreakIntervalMillis() {
-        return windowBreakIntervalMillis;
+        return support.windowBreakIntervalMillis;
     }
 
     public Location interiorWindowSpot(final WindowRuntime runtime) {
-        return super.interiorWindowSpot(runtime);
+        return support.interiorWindowSpot(runtime);
     }
 
 
@@ -3810,4 +2770,333 @@ public final class GameManager extends GameRuntimeBase implements AdminDebugHost
 
         int rainbowArmorFrame();
     }
+
+    // ------------------------------------------------- R4-07 composition compatibility
+    //
+    // RuntimeSupport is no longer a superclass. These one-line wrappers keep the
+    // historical GameManager/GameContext surface for existing callers and tests;
+    // they hold no state and forward to the single RuntimeSupport instance.
+    public MapRules currentMapRules() {
+        return support.currentMapRules();
+    }
+
+    public ZombiesAAPlugin plugin() {
+        return support.plugin();
+    }
+
+    public WorldManager worldManager() {
+        return support.worldManager();
+    }
+
+    public Map<String, MapDefinition> maps() {
+        return support.maps();
+    }
+
+    public GameSession session() {
+        return support.session();
+    }
+
+    public MapDefinition activeMap() {
+        return support.activeMap();
+    }
+
+    public Map<UUID, TrackedZombie> zombies() {
+        return support.zombies();
+    }
+
+    public MapRules mapRules() {
+        return support.mapRules();
+    }
+
+    public WeaponItemFactory weaponItems() {
+        return support.weaponItems();
+    }
+
+    public SkillItemFactory skillItems() {
+        return support.skillItems();
+    }
+
+    public boolean cleaningUp() {
+        return support.cleaningUp();
+    }
+
+    protected void updateTabNames() {
+        support.updateTabNames();
+    }
+
+    public void restoreTabNames() {
+        support.restoreTabNames();
+    }
+
+    protected void renderHotbarPlaceholders(final Player player, final GamePlayer gp) {
+        support.renderHotbarPlaceholders(player, gp);
+    }
+
+    protected void tickPowerUpBars() {
+        support.tickPowerUpBars();
+    }
+
+    public void clearPowerUpBars(final UUID playerId) {
+        support.clearPowerUpBars(playerId);
+    }
+
+    public void clearIntroBars() {
+        support.clearIntroBars();
+    }
+
+    public void startPowerUpBarTask() {
+        support.startPowerUpBarTask();
+    }
+
+    public void initWindowRuntimes() {
+        support.initWindowRuntimes();
+    }
+
+    public void tickSneakRepairs() {
+        support.tickSneakRepairs();
+    }
+
+    public void spawnDoorHolograms() {
+        support.spawnDoorHolograms();
+    }
+
+    public void spawnComponentDisplays() {
+        support.spawnComponentDisplays();
+    }
+
+    public boolean isComponentDisplayEntity(final UUID entityId) {
+        return support.isComponentDisplayEntity(entityId);
+    }
+
+    public ComponentDefinition armorShopForEntity(final UUID entityId) {
+        return support.armorShopForEntity(entityId);
+    }
+
+    public ComponentDefinition floatingShopForEntity(final UUID entityId) {
+        return support.floatingShopForEntity(entityId);
+    }
+
+    public void updateArmorDisplays() {
+        support.updateArmorDisplays();
+    }
+
+    public void updateComponentLabelVisibility() {
+        support.updateComponentLabelVisibility();
+    }
+
+    public void tickInteractionHints() {
+        support.tickInteractionHints();
+    }
+
+    public void restoreDoorBlocks() {
+        support.restoreDoorBlocks();
+    }
+
+    public void cleanupArenaDecor() {
+        support.cleanupArenaDecor();
+    }
+
+    public void handleItemHeld(final PlayerItemHeldEvent event) {
+        support.handleItemHeld(event);
+    }
+
+    public void handlePlayerItemConsume(final PlayerItemConsumeEvent event) {
+        support.handlePlayerItemConsume(event);
+    }
+
+    public void handlePlayerItemDamage(final PlayerItemDamageEvent event) {
+        support.handlePlayerItemDamage(event);
+    }
+
+    public void tickWeaponItems() {
+        support.tickWeaponItems();
+    }
+
+    protected void handleReload(final Player player, final GamePlayer gp, final WeaponType type) {
+        support.handleReload(player, gp, type);
+    }
+
+    public float reloadPitch(final WeaponType type) {
+        return support.reloadPitch(type);
+    }
+
+    public static String perkSummary(final GamePlayer gp) {
+        return RuntimeSupport.perkSummary(gp);
+    }
+
+    protected static int clampInt(final int value, final int min, final int max) {
+        return RuntimeSupport.clampInt(value, min, max);
+    }
+
+    protected static long ceilSeconds(final long millis) {
+        return RuntimeSupport.ceilSeconds(millis);
+    }
+
+    public static String formatDamage(final double damage) {
+        return RuntimeSupport.formatDamage(damage);
+    }
+
+    protected boolean isGunKnockbackImmune(final Entity entity) {
+        return support.isGunKnockbackImmune(entity);
+    }
+
+    protected boolean isSessionMonster(final Entity entity) {
+        return support.isSessionMonster(entity);
+    }
+
+    protected Entity sessionMonsterDamager(final EntityDamageEvent event) {
+        return support.sessionMonsterDamager(event);
+    }
+
+    protected double withInstaKill(final LivingEntity target, final double baseDamage) {
+        return support.withInstaKill(target, baseDamage);
+    }
+
+    public void send(final CommandSender sender, final String message, final NamedTextColor color) {
+        support.send(sender, message, color);
+    }
+
+    public void send(final CommandSender sender, final LocalizedText.LocalizedLine line) {
+        support.send(sender, line);
+    }
+
+    public void broadcast(final String message, final NamedTextColor color) {
+        support.broadcast(message, color);
+    }
+
+    public void broadcast(final LocalizedText.LocalizedLine line) {
+        support.broadcast(line);
+    }
+
+    public static void broadcast(final List<Player> players, final String message, final NamedTextColor color) {
+        RuntimeSupport.broadcast(players, message, color);
+    }
+
+    public static void broadcast(final List<Player> players, final LocalizedText.LocalizedLine line) {
+        RuntimeSupport.broadcast(players, line);
+    }
+
+    protected static void actionBar(final Player player, final String message, final NamedTextColor color) {
+        RuntimeSupport.actionBar(player, message, color);
+    }
+
+    protected static void actionBar(final Player player, final LocalizedText.LocalizedLine line) {
+        RuntimeSupport.actionBar(player, line);
+    }
+
+    protected void feedback(final Player player, final String message,
+                          final NamedTextColor color, final long holdMillis) {
+        support.feedback(player, message, color, holdMillis);
+    }
+
+    protected void showTitleAll(final String title, final String subtitle,
+                              final NamedTextColor titleColor, final NamedTextColor subtitleColor) {
+        support.showTitleAll(title, subtitle, titleColor, subtitleColor);
+    }
+
+    protected void showTitleAll(final LocalizedText.LocalizedLine title,
+                                final LocalizedText.LocalizedLine subtitle,
+                                final NamedTextColor titleColor, final NamedTextColor subtitleColor) {
+        support.showTitleAll(title, subtitle, titleColor, subtitleColor);
+    }
+
+    protected void showTitleAll(final LocalizedText.LocalizedLine title,
+                                final LocalizedText.LocalizedLine subtitle,
+                                final Title.Times times) {
+        support.showTitleAll(title, subtitle, times);
+    }
+
+    protected static void cancelTask(final BukkitTask task) {
+        RuntimeSupport.cancelTask(task);
+    }
+
+
+    // ------------------------------------------- R4-06 lifecycle facade delegates
+
+    public void applySessionWorldDifficulty() {
+        lifecycleService.applySessionWorldDifficulty();
+    }
+
+    public boolean canChooseDifficulty(final Player player, final GameDifficulty target) {
+        return lifecycleService.canChooseDifficulty(player, target);
+    }
+
+    public boolean toggleGuideHidden(final Player player) {
+        return lifecycleService.toggleGuideHidden(player);
+    }
+
+    public boolean startGame(final CommandSender sender, final String rawKey, final List<UUID> requested) {
+        return lifecycleService.startGame(sender, rawKey, requested);
+    }
+
+    public void stopGame(final CommandSender sender) {
+        lifecycleService.stopGame(sender);
+    }
+
+    public void shutdown() {
+        lifecycleService.shutdown();
+    }
+
+    public void cleanupSession(final String reason) {
+        lifecycleService.cleanupSession(reason);
+    }
+
+    public void abortSetup() {
+        lifecycleService.abortSetup();
+    }
+
+    public void sendStatus(final CommandSender sender) {
+        lifecycleService.sendStatus(sender);
+    }
+
+    public List<String> statusLines() {
+        return lifecycleService.statusLines();
+    }
+
+    public boolean forceStart(final CommandSender sender) {
+        return lifecycleService.forceStart(sender);
+    }
+
+    public boolean rejoin(final CommandSender sender) {
+        return lifecycleService.rejoin(sender);
+    }
+
+    public boolean forceJoin(final CommandSender sender, final String rawTarget) {
+        return lifecycleService.forceJoin(sender, rawTarget);
+    }
+
+    public void skipRound(final CommandSender sender, final Integer targetRound) {
+        lifecycleService.skipRound(sender, targetRound);
+    }
+
+    public GameSettingsMenu settingsMenu() {
+        return lifecycleService.settingsMenu();
+    }
+
+    public LoadoutProtectionListener loadoutProtection() {
+        return lifecycleService.loadoutProtection();
+    }
+
+    public PracticeDummyManager practiceDummies() {
+        return lifecycleService.practiceDummies();
+    }
+
+    public UUID difficultyLeaderId() {
+        return lifecycleService.difficultyLeaderId();
+    }
+
+    public int initialPartySize() {
+        return lifecycleService.initialPartySize();
+    }
+
+    /** Low-level cleanup callback invoked by GameLifecycleService after its pre-cleanup steps. */
+    public void performSessionCleanup(final String reason) {
+        cleanupOperations.cleanupSession(reason);
+    }
+
+    /** Low-level rollback callback invoked by GameLifecycleService after its pre-rollback steps. */
+    public void performAbortSetup() {
+        cleanupOperations.abortSetup();
+    }
+
 }

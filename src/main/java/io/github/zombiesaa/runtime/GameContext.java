@@ -5,7 +5,7 @@ import io.github.zombiesaa.ZombiesAAPlugin;
 import io.github.zombiesaa.components.M4Runtime;
 import io.github.zombiesaa.components.SkillItemFactory;
 import io.github.zombiesaa.core.map.MapRules;
-import io.github.zombiesaa.game.GameRuntimeBase;
+import io.github.zombiesaa.game.RuntimeSupport;
 import io.github.zombiesaa.game.GameSession;
 import io.github.zombiesaa.map.MapDefinition;
 import io.github.zombiesaa.weapon.WeaponItemFactory;
@@ -19,7 +19,7 @@ import java.util.UUID;
  * Read-only <b>port</b> over the one live runtime state (R3-01).
  *
  * <p><b>This is not a snapshot, DTO or second copy of any state.</b> The single
- * implementation is {@link GameRuntimeBase} (wired in phase 2), which returns
+ * implementation is {@link RuntimeSupport} (wired in phase 2), which returns
  * its existing fields / read-only views directly:</p>
  * <ul>
  *   <li>{@link #session()} and {@link #activeMap()} return the live references;
@@ -30,7 +30,7 @@ import java.util.UUID;
  *       from an existing accessor ({@code WeaponCombat.zombies()}, already
  *       required by {@code WeaponContext}); it returns the live backing map
  *       and is read-only by contract. It is deliberately not redeclared in
- *       {@code GameRuntimeBase}; see {@link #zombies()}.</li>
+ *       {@code RuntimeSupport}; see {@link #zombies()}.</li>
  *   <li>{@link #activeSpawn()} keeps the legacy defensive-clone contract of the
  *       existing accessors ({@code null}-safe, returns a copy).</li>
  *   <li>{@link #mapRules()} returns the {@link MapRules} resolved for the
@@ -44,7 +44,7 @@ import java.util.UUID;
  *
  * <p><b>Do not create a second implementation that stores copies of these
  * values.</b> The port exists so future services can depend on a narrow
- * interface while {@code GameRuntimeBase} remains the single owner of the
+ * interface while {@code RuntimeSupport} remains the single owner of the
  * fields during the transition.</p>
  */
 public interface GameContext {
@@ -100,18 +100,18 @@ public interface GameContext {
     /**
      * Live view of currently tracked zombies, keyed by the zombie entity UUID.
      * The key type is deliberately {@link UUID} — it matches
-     * {@code GameRuntimeBase.zombies} exactly; there is no String-keyed mirror.
+     * {@code RuntimeSupport.zombies} exactly; there is no String-keyed mirror.
      *
      * <p><b>Read-only by contract.</b> Callers must not mutate the returned
      * map. For this one port P3 deliberately reuses the existing public
      * {@code WeaponCombat.zombies()} accessor (already required by
      * {@code WeaponContext}) instead of redeclaring it in
-     * {@code GameRuntimeBase}; that legacy accessor returns the live backing
+     * {@code RuntimeSupport}; that legacy accessor returns the live backing
      * map, so it is not wrapped in {@code Collections.unmodifiableMap}.
      * Wrapping it (or replacing the accessor with a read-only view) is P4
      * cleanup and is recorded as a known limitation in the P3 report.</p>
      */
-    Map<UUID, GameRuntimeBase.TrackedZombie> zombies();
+    Map<UUID, RuntimeSupport.TrackedZombie> zombies();
 
     /**
      * Whether session cleanup is currently in progress. Reads the flag on the

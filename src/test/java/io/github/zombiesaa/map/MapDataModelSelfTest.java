@@ -607,18 +607,19 @@ public final class MapDataModelSelfTest {
                 "AdminDebugService has no no-difficulty host.activeMap() round lookup left");
 
         final String game = source(Path.of("game", "GameManager.java").toString());
-        check(game.contains("plugin.getConfig().getStringList(\"maps\")"),
+        check(game.contains("support.plugin.getConfig().getStringList(\"maps\")"),
                 "GameManager.loadMaps reads config.yml maps list");
-        check(game.contains("MapRegistry.loadAll(configured, plugin::getResource"),
+        check(game.contains("MapRegistry.loadAll(configured, support.plugin::getResource"),
                 "GameManager.loadMaps loads maps through MapRegistry");
         check(game.contains("map 'aa' is not loaded; AA gameplay is unavailable"),
                 "GameManager reports AA unavailable when the AA map failed to load");
-        eq(1, count(game, "activeMap.maxRound(session.getDifficulty())"),
-                "GameManager skip-round max uses session difficulty");
-        eq(2, count(game, "activeMap.round(targetSource, session.getDifficulty()).isEmpty()"),
-                "GameManager skip-round lookups use session difficulty");
-        check(!game.contains("activeMap.maxRound()") && !game.contains("activeMap.round(targetSource).isEmpty()"),
-                "GameManager has no no-difficulty round lookup left");
+        final String lifecycle = source(Path.of("runtime", "lifecycle", "GameLifecycleService.java").toString());
+        eq(1, count(lifecycle, "state.activeMap().maxRound(state.session().getDifficulty())"),
+                "GameLifecycleService skip-round max uses session difficulty");
+        eq(2, count(lifecycle, "state.activeMap().round(targetSource, state.session().getDifficulty()).isEmpty()"),
+                "GameLifecycleService skip-round lookups use session difficulty");
+        check(!lifecycle.contains("activeMap.maxRound()") && !lifecycle.contains("activeMap.round(targetSource).isEmpty()"),
+                "GameLifecycleService has no no-difficulty round lookup left");
 
         // R4-02/R4-02b: the spawn-area logic moved from map/MapRuntime to
         // runtime/map/MapService and then to the focused DoorService (door-gated

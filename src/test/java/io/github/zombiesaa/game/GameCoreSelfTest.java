@@ -1530,7 +1530,7 @@ public final class GameCoreSelfTest {
 
     /**
      * Pure assertions for the sequential armor ladder and the extended
-     * {@link GameRuntimeBase.ArmorDisplay} record that now carries the
+     * {@link RuntimeSupport.ArmorDisplay} record that now carries the
      * component id used to map a clicked mini stand back to its armor-shop
      * component. The M4 suite also covers the ladder; these duplicates keep
      * the mapping in the dependency-light GameCore suite for this change.
@@ -1542,8 +1542,8 @@ public final class GameCoreSelfTest {
         check(ArmorTier.next(ArmorTier.DIAMOND_CHESTPLATE) == null, "Diamond Chestplate is the last tier");
 
         final UUID standId = id(4242);
-        final GameRuntimeBase.ArmorDisplay display =
-                new GameRuntimeBase.ArmorDisplay(null, standId, "real_armor_shop_parkentrance");
+        final RuntimeSupport.ArmorDisplay display =
+                new RuntimeSupport.ArmorDisplay(null, standId, "real_armor_shop_parkentrance");
         eq(standId, display.standId(), "ArmorDisplay keeps the stand uuid");
         eq("real_armor_shop_parkentrance", display.componentId(), "ArmorDisplay keeps the component id");
         check(display.pos() == null, "ArmorDisplay accepts a null Location for pure checks");

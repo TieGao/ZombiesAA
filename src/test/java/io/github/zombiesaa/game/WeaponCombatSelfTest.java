@@ -89,7 +89,7 @@ public final class WeaponCombatSelfTest {
      * 2 ticks (100 ms) apart instead of 1 tick (50 ms).
      */
     private static void testBurstSounds() {
-        eq(2L, GameRuntimeBase.MULTI_SHOT_BURST_TICKS,
+        eq(2L, RuntimeSupport.MULTI_SHOT_BURST_TICKS,
                 "burst rounds are spaced 2 ticks (100 ms) so each shot is audible");
         close(1.0, BurstSoundRules.burstVolumeScale(1), "first follow-up plays at full volume");
         close(1.0, BurstSoundRules.burstVolumeScale(2), "second follow-up plays at full volume");

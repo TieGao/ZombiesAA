@@ -240,7 +240,7 @@ public final class WeaponBehaviorSelfTest {
     private static final class FakeWeaponContext implements WeaponContext {
         final World world;
         final GameSession session;
-        final Map<UUID, GameRuntimeBase.TrackedZombie> zombies = new LinkedHashMap<>();
+        final Map<UUID, RuntimeSupport.TrackedZombie> zombies = new LinkedHashMap<>();
         final Map<UUID, FakeZombie> fakeZombies = new LinkedHashMap<>();
         final List<LivingEntity> damageTargets = new ArrayList<>();
         final List<Double> damageAmounts = new ArrayList<>();
@@ -256,7 +256,7 @@ public final class WeaponBehaviorSelfTest {
         final List<Location> chainSounds = new ArrayList<>();
         final List<Location> tracerFrom = new ArrayList<>();
         final List<Location> tracerTo = new ArrayList<>();
-        List<GameRuntimeBase.ShotgunTarget> coneTargets = new ArrayList<>();
+        List<RuntimeSupport.ShotgunTarget> coneTargets = new ArrayList<>();
         LivingEntity pelletEntity;
         Location pelletEndpoint;
         int particleLines;
@@ -272,7 +272,7 @@ public final class WeaponBehaviorSelfTest {
                          final double width, final double height, final double health) {
             final FakeZombie zombie = new FakeZombie(world, name, x, y, z, width, height, health);
             fakeZombies.put(zombie.id, zombie);
-            zombies.put(zombie.id, new GameRuntimeBase.TrackedZombie(zombie.proxy, ZombieKind.ALIEN));
+            zombies.put(zombie.id, new RuntimeSupport.TrackedZombie(zombie.proxy, ZombieKind.ALIEN));
             return zombie;
         }
 
@@ -292,7 +292,7 @@ public final class WeaponBehaviorSelfTest {
         }
 
         @Override
-        public Map<UUID, GameRuntimeBase.TrackedZombie> zombies() {
+        public Map<UUID, RuntimeSupport.TrackedZombie> zombies() {
             return zombies;
         }
 
@@ -438,28 +438,28 @@ public final class WeaponBehaviorSelfTest {
         }
 
         @Override
-        public GameRuntimeBase.PelletTrace tracePellet(final Location eye, final Vector direction) {
+        public RuntimeSupport.PelletTrace tracePellet(final Location eye, final Vector direction) {
             final RayTraceResult entityHit = pelletEntity == null ? null
                     : new RayTraceResult(new Vector(0.0, 1.0, 0.0), pelletEntity);
             final Location endpoint = pelletEndpoint == null
                     ? eye.clone().add(direction.clone().multiply(10.0)) : pelletEndpoint.clone();
-            return new GameRuntimeBase.PelletTrace(entityHit, null, -1.0, endpoint);
+            return new RuntimeSupport.PelletTrace(entityHit, null, -1.0, endpoint);
         }
 
         @Override
-        public GameRuntimeBase.PelletTrace tracePellet(final Location eye, final Vector direction,
+        public RuntimeSupport.PelletTrace tracePellet(final Location eye, final Vector direction,
                                                        final double maxRange) {
             return tracePellet(eye, direction);
         }
 
         @Override
-        public GameRuntimeBase.PelletTrace tracePellet(final Location eye, final Vector direction,
+        public RuntimeSupport.PelletTrace tracePellet(final Location eye, final Vector direction,
                                                        final double maxRange, final double hitbox) {
             return tracePellet(eye, direction);
         }
 
         @Override
-        public List<GameRuntimeBase.ShotgunTarget> findConeTargets(final Location eye, final Vector aim,
+        public List<RuntimeSupport.ShotgunTarget> findConeTargets(final Location eye, final Vector aim,
                                                                    final double halfAngleDegrees, final double range,
                                                                    final boolean pointBlankRelaxed) {
             return coneTargets;
@@ -487,7 +487,7 @@ public final class WeaponBehaviorSelfTest {
         final FakeWeaponContext ctx = new FakeWeaponContext(world, runningSession());
         final FakeZombie giant = ctx.spawn("Giant", 0.0, 0.0, 0.0, 3.6, 12.0, 1000.0);
         final Location feetHit = new Location(world, 0.0, 0.6, -1.8);
-        ctx.coneTargets = List.of(new GameRuntimeBase.ShotgunTarget(giant.proxy, "Giant", 4.5, 0.0, feetHit));
+        ctx.coneTargets = List.of(new RuntimeSupport.ShotgunTarget(giant.proxy, "Giant", 4.5, 0.0, feetHit));
         final Location eye = new Location(world, 0.0, 1.62, -6.0);
         final Vector aim = new Vector(0.0, 0.0, 1.0);
         final Location muzzle = eye.clone().add(aim.clone().multiply(0.75));
@@ -527,7 +527,7 @@ public final class WeaponBehaviorSelfTest {
         final FakeWeaponContext ctx2 = new FakeWeaponContext(world, runningSession());
         final FakeZombie alien = ctx2.spawn("Alien", 0.0, 0.0, 0.0, 0.6, 1.95, 9.0);
         final Location torsoHit = new Location(world, 0.1, 1.05, -0.3);
-        ctx2.coneTargets = List.of(new GameRuntimeBase.ShotgunTarget(alien.proxy, "Alien", 3.7, 0.0, torsoHit));
+        ctx2.coneTargets = List.of(new RuntimeSupport.ShotgunTarget(alien.proxy, "Alien", 3.7, 0.0, torsoHit));
         new ShotgunBehavior().fire(ctx2, fakePlayer(), null, WeaponType.SHOTGUN, eye, aim, muzzle, 1_000L, 0);
         eq(2, ctx2.tracerTo.size(), "9 HP Alien: only 2 pellets land before the kill");
         eq(2, ctx2.feedbackGold.size(), "pellets voided after the kill pay no gold");
@@ -606,9 +606,9 @@ public final class WeaponBehaviorSelfTest {
         final FakeZombie near = autoCtx.spawn("Near", 0.0, 0.0, 0.0, 0.6, 1.95, 100.0);
         final FakeZombie farther = autoCtx.spawn("Farther", 2.0, 0.0, 0.0, 0.6, 1.95, 100.0);
         autoCtx.coneTargets = List.of(
-                new GameRuntimeBase.ShotgunTarget(farther.proxy, "Farther", 4.0, 2.0,
+                new RuntimeSupport.ShotgunTarget(farther.proxy, "Farther", 4.0, 2.0,
                         new Location(autoCtx.world, 0.0, 1.0, 0.0)),
-                new GameRuntimeBase.ShotgunTarget(near.proxy, "Near", 1.0, 8.0,
+                new RuntimeSupport.ShotgunTarget(near.proxy, "Near", 1.0, 8.0,
                         new Location(autoCtx.world, 0.0, 1.0, 0.0)));
         fireZapper(autoCtx, WeaponType.ZAPPER, null, levelAim);
         eq(2, autoCtx.damageTargets.size(),

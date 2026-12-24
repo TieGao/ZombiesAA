@@ -3,7 +3,7 @@ package io.github.zombiesaa.runtime.hud;
 import io.github.zombiesaa.core.map.MapIntroProfile;
 import io.github.zombiesaa.game.GameDifficulty;
 import io.github.zombiesaa.game.GamePlayer;
-import io.github.zombiesaa.game.GameRuntimeBase;
+import io.github.zombiesaa.game.RuntimeSupport;
 import io.github.zombiesaa.game.GameSession;
 import io.github.zombiesaa.hud.HudManager;
 import io.github.zombiesaa.hud.PlayerHud;
@@ -53,7 +53,7 @@ public final class HudServiceSelfTest {
     private static final String WE = "io.github.zombiesaa.weapon.WeaponEffects";
     private static final String ZM = "io.github.zombiesaa.zombie.ZombieManager";
     private static final String MR = "io.github.zombiesaa.map.MapRuntime";
-    private static final String GRB = "io.github.zombiesaa.game.GameRuntimeBase";
+    private static final String GRB = "io.github.zombiesaa.game.RuntimeSupport";
     private static final String HM = "io.github.zombiesaa.hud.HudManager";
 
     private HudServiceSelfTest() {
@@ -150,7 +150,7 @@ public final class HudServiceSelfTest {
         final Class<?> context = load("io.github.zombiesaa.runtime.GameContext");
 
         check(Modifier.isFinal(gameManager.getModifiers()), "GameManager is final");
-        eq(load(GRB), gameManager.getSuperclass(), "GameManager extends GameRuntimeBase directly (R4-03e final chain cut)");
+        eq(Object.class, gameManager.getSuperclass(), "GameManager extends Object (R4-07: inheritance chain removed)");
         check(!zombieManager.isAssignableFrom(gameManager), "ZombieManager left the chain (R4-03e static-only shim)");
         eq(Object.class, zombieManager.getSuperclass(), "ZombieManager extends Object (out of the runtime chain)");
         check(!weaponCombat.isAssignableFrom(gameManager), "GameManager is not a WeaponCombat");
@@ -166,10 +166,10 @@ public final class HudServiceSelfTest {
             chain.add(current.getName());
         }
         eq(Arrays.asList(
-                        GM, GRB, "java.lang.Object"),
+                        GM, "java.lang.Object"),
                 chain,
-                "GameManager -> GameRuntimeBase -> Object (ZombieManager left the chain, R4-03e)");
-        eq(1, chain.size() - 2, "GameManager inheritance depth is 1 (was 5 after R4-02, 8 at P3)");
+                "GameManager -> Object (RuntimeSupport is composed, not inherited; R4-07)");
+        eq(0, chain.size() - 2, "GameManager inheritance depth is 0 (was 5 after R4-02, 8 at P3)");
         check(!chain.contains(ZM), "ZombieManager is not in the GameManager inheritance chain (R4-03e)");
         check(!chain.contains("io.github.zombiesaa.hud.HudManager"), "HudManager is not in the GameManager chain");
         check(!chain.contains("io.github.zombiesaa.dev.DebugCommands"), "DebugCommands is not in the GameManager chain");
@@ -182,7 +182,7 @@ public final class HudServiceSelfTest {
         // HudManager is a static-only utility class: no base class, no state, no instance API.
         check(Modifier.isFinal(hudManager.getModifiers()), "HudManager is final");
         eq(Object.class, hudManager.getSuperclass(), "HudManager extends Object (extends no runtime class)");
-        check(!base.isAssignableFrom(hudManager), "HudManager is no longer a GameRuntimeBase subclass");
+        check(!base.isAssignableFrom(hudManager), "HudManager is no longer a RuntimeSupport subclass");
         eq(0, hudManager.getDeclaredFields().length, "HudManager declares no fields (all HUD state moved to HudService)");
         final Constructor<?>[] hudCtors = hudManager.getDeclaredConstructors();
         eq(1, hudCtors.length, "HudManager has exactly one constructor");
@@ -339,33 +339,34 @@ public final class HudServiceSelfTest {
         }
         check(npe, "HudService rejects a null host with NullPointerException");
 
-        // Forwarders on GameRuntimeBase: exact signatures + one-line delegation to the one service.
+        // Forwarders on RuntimeSupport: exact signatures + one-line delegation to the one service.
         final Path root = sourceRoot();
-        final String baseSource = readSource(root.resolve("game").resolve("GameRuntimeBase.java"));
+        final String baseSource = readSource(root.resolve("game").resolve("RuntimeSupport.java"));
         final String serviceSource = readSource(root.resolve("runtime").resolve("hud").resolve("HudService.java"));
         final String hostSource = readSource(root.resolve("runtime").resolve("hud").resolve("HudHost.java"));
         // R4-02b: the interaction-hint logic lives in the focused MapInteractionService.
         final String mapServiceSource = readSource(root.resolve("runtime").resolve("map").resolve("MapInteractionService.java"));
         final String gmSource = readSource(root.resolve("game").resolve("GameManager.java"));
+        final String lifecycleSource = readSource(root.resolve("runtime").resolve("lifecycle").resolve("GameLifecycleService.java"));
         final String mrSource = readSource(root.resolve("map").resolve("MapRuntime.java"));
         final String zmSource = readSource(root.resolve("zombie").resolve("ZombieManager.java"));
         final String cleanupSource = readSource(root.resolve("runtime").resolve("zombie").resolve("ZombieCleanupService.java"));
 
         check(baseSource.contains("protected HudService hudService;"),
-                "GameRuntimeBase declares the single protected HudService hudService field");
+                "RuntimeSupport declares the single protected HudService hudService field");
         final Field hudServiceField;
         try {
             hudServiceField = base.getDeclaredField("hudService");
         } catch (final NoSuchFieldException ex) {
-            throw new AssertionError("FAIL: GameRuntimeBase.hudService is missing");
+            throw new AssertionError("FAIL: RuntimeSupport.hudService is missing");
         }
-        eq(service, hudServiceField.getType(), "GameRuntimeBase.hudService has type HudService");
+        eq(service, hudServiceField.getType(), "RuntimeSupport.hudService has type HudService");
         check(Modifier.isProtected(hudServiceField.getModifiers()) && !Modifier.isStatic(hudServiceField.getModifiers()),
                 "hudService is a protected instance field (single live service)");
         check(!baseSource.contains("import io.github.zombiesaa.hud.HudManager;"),
-                "GameRuntimeBase no longer imports HudManager");
+                "RuntimeSupport no longer imports HudManager");
         check(baseSource.contains("import io.github.zombiesaa.runtime.hud.HudService;"),
-                "GameRuntimeBase imports HudService");
+                "RuntimeSupport imports HudService");
 
         final String[][] forwarders = {
                 {"updateHud"}, {"updateTabNames"}, {"restoreTabNames"},
@@ -381,10 +382,10 @@ public final class HudServiceSelfTest {
                 params[i - 1] = typeFor(entry[i]);
             }
             final Method method = declared(base, entry[0], params);
-            check(Modifier.isProtected(method.getModifiers()), "GameRuntimeBase." + entry[0] + " is protected");
-            eq(void.class, method.getReturnType(), "GameRuntimeBase." + entry[0] + " returns void");
+            check(Modifier.isProtected(method.getModifiers()), "RuntimeSupport." + entry[0] + " is protected");
+            eq(void.class, method.getReturnType(), "RuntimeSupport." + entry[0] + " returns void");
             check(baseSource.contains("hudService." + entry[0] + "("),
-                    "GameRuntimeBase." + entry[0] + " forwards to hudService." + entry[0]);
+                    "RuntimeSupport." + entry[0] + " forwards to hudService." + entry[0]);
         }
         // R4-02: MapRuntime left the chain; the base hasInteractionHint hook is
         // gone. The map-layer hint and the HudHost bridge both go through MapService.
@@ -395,13 +396,13 @@ public final class HudServiceSelfTest {
         } catch (final NoSuchMethodException ignored) {
             // expected: R4-02 moved the hint into MapService
         }
-        check(!baseHasHint, "GameRuntimeBase no longer declares hasInteractionHint (R4-02 moved it to MapService)");
+        check(!baseHasHint, "RuntimeSupport no longer declares hasInteractionHint (R4-02 moved it to MapService)");
         check(!baseSource.contains("hudService.hasInteractionHint("),
-                "GameRuntimeBase.hasInteractionHint does not forward into HudService (prevents recursion)");
+                "RuntimeSupport.hasInteractionHint does not forward into HudService (prevents recursion)");
         check(mapServiceSource.contains("public boolean hasInteractionHint(final UUID playerId) {")
                         && mapServiceSource.contains("interactionHintTargets.containsKey(playerId)"),
                 "MapInteractionService implements the interaction hint against its own prompt targets");
-        check(gmSource.contains("return mapService.hasInteractionHint(playerId);"),
+        check(gmSource.contains("return support.mapService.hasInteractionHint(playerId);"),
                 "GameManager.hudInteractionHint calls MapService.hasInteractionHint (no base hook, no recursion)");
         check(mrSource.contains("public final class MapRuntime {"),
                 "MapRuntime declaration: static utility class (R4-02)");
@@ -420,14 +421,18 @@ public final class HudServiceSelfTest {
         } catch (final NoSuchFieldException ignored) {
             // expected: the task field moved into HudService
         }
-        check(!baseHasTaskField, "GameRuntimeBase has no powerUpBarTask field");
+        check(!baseHasTaskField, "RuntimeSupport has no powerUpBarTask field");
         check(!gmSource.contains("powerUpBarTask =") && !gmSource.contains("(powerUpBarTask")
                         && !gmSource.contains("this::tickPowerUpBars"),
                 "GameManager no longer touches powerUpBarTask directly or references tickPowerUpBars as a method ref");
         check(!zmSource.contains("powerUpBarTask"),
                 "ZombieManager static shim no longer touches powerUpBarTask directly");
         eq(1, countOccurrences(gmSource, "startPowerUpBarTask();"),
-                "GameManager.startHudTask starts the power-up bar refresh through startPowerUpBarTask()");
+                "GameManager exposes exactly one R4-07 compatibility wrapper for startPowerUpBarTask()");
+        eq(1, countOccurrences(lifecycleSource, "host.startPowerUpBarTask();"),
+                "GameLifecycleService.startHudTask starts the power-up bar refresh through the host wrapper once");
+        check(lifecycleSource.contains("host.startPowerUpBarTask();\n        cancelTask(state.windowRepairTask());"),
+                "startHudTask still starts the power-up bar refresh through startPowerUpBarTask()");
         eq(2, countOccurrences(cleanupSource, "cancelPowerUpBarTask();"),
                 "ZombieCleanupService cleanup paths cancel the power-up bar refresh through cancelPowerUpBarTask() (2 sites)");
         check(serviceSource.contains("Bukkit.getScheduler().runTaskTimer(host.plugin(), this::tickPowerUpBars, 2L, 2L);"),
@@ -438,21 +443,23 @@ public final class HudServiceSelfTest {
         // Single construction / initialization order.
         eq(1, countOccurrences(gmSource, "new HudService(this)"), "GameManager constructs HudService exactly once");
         eq(1, countOccurrences(gmSource, "new HudService("), "exactly one `new HudService(` call site in GameManager");
-        final int superAt = gmSource.indexOf("        super(plugin, worldManager);");
-        final int hudAt = gmSource.indexOf("        this.hudService = new HudService(this);");
+        final int superAt = gmSource.indexOf("        this.support = new RuntimeSupport(plugin, worldManager, this);");
+        final int hudAt = gmSource.indexOf("        support.hudService = new HudService(this);");
         final int debugAt = gmSource.indexOf("        this.adminDebugService = new AdminDebugService(this);");
-        final int settingsAt = gmSource.indexOf("        this.settingsMenu = new GameSettingsMenu(this, plugin);");
-        check(superAt >= 0 && hudAt > superAt, "hudService is initialized after super(plugin, worldManager)");
-        check(debugAt > hudAt && settingsAt > debugAt,
-                "hudService is the first assignment after super(), before the debug service and the rest of the constructor");
-        check(gmSource.contains("public final class GameManager extends GameRuntimeBase implements AdminDebugHost, HudHost, MapHost, WeaponHost {"),
-                "GameManager declaration: extends GameRuntimeBase implements AdminDebugHost, HudHost, MapHost, WeaponHost");
+        final int lifecycleAt = gmSource.indexOf("        this.lifecycleService = new GameLifecycleService(this, support);");
+        check(superAt >= 0 && hudAt > superAt, "hudService is initialized after the RuntimeSupport composition object");
+        check(debugAt > hudAt && lifecycleAt > debugAt,
+                "hudService is the first service assignment after the composition object, before the debug and lifecycle services");
+        check(gmSource.contains("public final class GameManager implements GameContext, AdminDebugHost, HudHost, MapHost, WeaponHost {"),
+                "GameManager declaration: implements GameContext, AdminDebugHost, HudHost, MapHost, WeaponHost; extends Object");
+        check(gmSource.contains("private final RuntimeSupport support;"),
+                "GameManager composes the single RuntimeSupport instance");
         check(!gmSource.contains("import io.github.zombiesaa.hud.HudManager;"),
                 "GameManager no longer imports HudManager (lockHunger comes via a static import)");
         check(gmSource.contains("import static io.github.zombiesaa.hud.HudManager.lockHunger;"),
                 "GameManager's inherited static lockHunger call keeps compiling via a static import");
-        check(gmSource.contains("public void syncPerkEffects(final Player player, final GamePlayer gp) {\n        super.syncPerkEffects(player, gp);"),
-                "GameManager.syncPerkEffects override is preserved and forwards through the new base forwarder");
+        check(gmSource.contains("public void syncPerkEffects(final Player player, final GamePlayer gp) {\n        support.syncPerkEffects(player, gp);"),
+                "GameManager.syncPerkEffects forwards through the composed RuntimeSupport");
         check(gmSource.contains("public void refreshHud() {\n        updateHud();"),
                 "GameManager.refreshHud() is preserved and forwards through the new base forwarder");
 
@@ -467,10 +474,10 @@ public final class HudServiceSelfTest {
             eq(port.getReturnType(), impl.getReturnType(), "GameManager." + port.getName() + " return type matches HudHost");
         }
         for (final String call : new String[]{
-                "return countdownLeft;", "return roundTransitionPending;", "return wavesSpawned;", "return wavesTotal;",
-                "return huds.get(playerId);", "huds.put(playerId, hud);",
-                "return actionBarUntil.get(playerId);", "actionBarUntil.remove(playerId);",
-                "return mapService.hasInteractionHint(playerId);"}) {
+                "return support.countdownLeft;", "return support.roundTransitionPending;", "return support.wavesSpawned;", "return support.wavesTotal;",
+                "return support.huds.get(playerId);", "support.huds.put(playerId, hud);",
+                "return support.actionBarUntil.get(playerId);", "support.actionBarUntil.remove(playerId);",
+                "return support.mapService.hasInteractionHint(playerId);"}) {
             check(gmSource.contains(call), "GameManager HudHost delegate: " + call);
         }
 

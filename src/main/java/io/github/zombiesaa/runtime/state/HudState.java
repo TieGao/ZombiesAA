@@ -13,14 +13,14 @@ import java.util.UUID;
  * Future data shape for per-player HUD bookkeeping (R3-02).
  *
  * <p><b>Not wired yet.</b> No production class reads or writes this holder in
- * P3; {@code GameRuntimeBase.actionBarUntil} and the fields of
+ * P3; {@code RuntimeSupport.actionBarUntil} and the fields of
  * {@code HudManager} remain the only live state. The holder stores only pure
  * JDK values: Bukkit {@code BossBar} / {@code Scoreboard} / {@code BukkitTask}
  * handles stay in the HUD layer.</p>
  *
  * <p>Source mapping:</p>
  * <ul>
- *   <li>{@code actionBarUntil} &lt;- {@code GameRuntimeBase.actionBarUntil}</li>
+ *   <li>{@code actionBarUntil} &lt;- {@code RuntimeSupport.actionBarUntil}</li>
  *   <li>{@code tabNameUsers} &lt;- {@code HudManager.tabNameUsers}</li>
  *   <li>{@code reloadIndicatorPlayers} &lt;- {@code HudManager.reloadingIndicatorPlayers}</li>
  *   <li>{@code reloadIndicatorSessionId} &lt;- {@code HudManager.reloadIndicatorSession}

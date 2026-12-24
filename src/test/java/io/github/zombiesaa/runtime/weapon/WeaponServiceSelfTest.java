@@ -45,7 +45,7 @@ public final class WeaponServiceSelfTest {
 
     private static final String GM = "io.github.zombiesaa.game.GameManager";
     private static final String ZM = "io.github.zombiesaa.zombie.ZombieManager";
-    private static final String GRB = "io.github.zombiesaa.game.GameRuntimeBase";
+    private static final String GRB = "io.github.zombiesaa.game.RuntimeSupport";
     private static final String WC = "io.github.zombiesaa.weapon.WeaponCombat";
     private static final String WS = "io.github.zombiesaa.weapon.WeaponSkills";
     private static final String WE = "io.github.zombiesaa.weapon.WeaponEffects";
@@ -181,7 +181,7 @@ public final class WeaponServiceSelfTest {
         final Class<?> weaponHost = load(WH);
 
         check(Modifier.isFinal(gameManager.getModifiers()), "GameManager is final");
-        eq(base, gameManager.getSuperclass(), "GameManager extends GameRuntimeBase directly (R4-03e final chain cut)");
+        eq(Object.class, gameManager.getSuperclass(), "GameManager extends Object (R4-07: inheritance chain removed)");
         check(!zombieManager.isAssignableFrom(gameManager), "ZombieManager left the chain (R4-03e static-only shim)");
         eq(Object.class, zombieManager.getSuperclass(), "ZombieManager extends Object (out of the runtime chain)");
         check(!weaponCombat.isAssignableFrom(gameManager), "GameManager is not a WeaponCombat");
@@ -193,9 +193,9 @@ public final class WeaponServiceSelfTest {
         for (Class<?> current = gameManager; current != null; current = current.getSuperclass()) {
             chain.add(current.getName());
         }
-        eq(Arrays.asList(GM, GRB, "java.lang.Object"), chain,
-                "GameManager -> GameRuntimeBase -> Object (ZombieManager left the chain, R4-03e)");
-        eq(1, chain.size() - 2, "GameManager inheritance depth is 1 (was 5 after R4-02, 8 at P3)");
+        eq(Arrays.asList(GM, "java.lang.Object"), chain,
+                "GameManager -> Object (RuntimeSupport is composed, not inherited; R4-07)");
+        eq(0, chain.size() - 2, "GameManager inheritance depth is 0 (was 5 after R4-02, 8 at P3)");
         check(!chain.contains(ZM), "ZombieManager is not in the GameManager inheritance chain (R4-03e)");
         for (final String gone : new String[]{
                 "io.github.zombiesaa.weapon.WeaponCombat", "io.github.zombiesaa.weapon.WeaponSkills",
@@ -216,7 +216,7 @@ public final class WeaponServiceSelfTest {
             final int methodCount = (Integer) util[2];
             check(Modifier.isFinal(type.getModifiers()), name + " utility is final");
             eq(Object.class, type.getSuperclass(), name + " utility extends Object (not part of the runtime chain)");
-            check(!base.isAssignableFrom(type), name + " utility is not a GameRuntimeBase subclass");
+            check(!base.isAssignableFrom(type), name + " utility is not a RuntimeSupport subclass");
             check(!org.bukkit.event.Listener.class.isAssignableFrom(type), name + " utility is not a Bukkit listener");
             eq(0, type.getDeclaredFields().length, name + " utility declares no fields");
             final Constructor<?>[] ctors = type.getDeclaredConstructors();
@@ -263,7 +263,7 @@ public final class WeaponServiceSelfTest {
             check(Modifier.isFinal(type.getModifiers()), type.getSimpleName() + " is final");
             eq(Object.class, type.getSuperclass(), type.getSimpleName() + " extends Object (not a base class)");
             check(!org.bukkit.event.Listener.class.isAssignableFrom(type), type.getSimpleName() + " is not a Bukkit listener");
-            check(!base.isAssignableFrom(type), type.getSimpleName() + " is not a GameRuntimeBase subclass");
+            check(!base.isAssignableFrom(type), type.getSimpleName() + " is not a RuntimeSupport subclass");
             eq(1, type.getDeclaredConstructors().length, type.getSimpleName() + " has exactly one constructor");
         }
         check(WeaponFxHost.class.isAssignableFrom(fxService), "WeaponFxService implements WeaponFxHost");
@@ -413,7 +413,7 @@ public final class WeaponServiceSelfTest {
 
         // --- source-level wiring
         final Path root = sourceRoot();
-        final String baseSource = readSource(root.resolve("game").resolve("GameRuntimeBase.java"));
+        final String baseSource = readSource(root.resolve("game").resolve("RuntimeSupport.java"));
         final String gmSource = readSource(root.resolve("game").resolve("GameManager.java"));
         final String fxSource = readSource(root.resolve("runtime").resolve("weapon").resolve("WeaponFxService.java"));
         final String skillSource = readSource(root.resolve("runtime").resolve("weapon").resolve("WeaponSkillService.java"));
@@ -423,7 +423,7 @@ public final class WeaponServiceSelfTest {
         final String utilitySkills = readSource(root.resolve("weapon").resolve("WeaponSkills.java"));
         final String utilityCombat = readSource(root.resolve("weapon").resolve("WeaponCombat.java"));
 
-        // sizes: no new >2000 class; services well below the guard; GameRuntimeBase stays below 2000.
+        // sizes: no new >2000 class; services well below the guard; RuntimeSupport stays below 2000.
         final int fxLines = fxSource.split("\n").length;
         final int skillLines = skillSource.split("\n").length;
         final int combatLines = combatSource.split("\n").length;
@@ -431,7 +431,7 @@ public final class WeaponServiceSelfTest {
         check(fxLines < 1000, "WeaponFxService is well below 2000 lines (" + fxLines + ")");
         check(skillLines < 1000, "WeaponSkillService is well below 2000 lines (" + skillLines + ")");
         check(combatLines < 2000, "WeaponCombatService is below 2000 lines (" + combatLines + ")");
-        check(baseLines < 2000, "GameRuntimeBase stays below 2000 lines after the weapon forwarders (" + baseLines + ")");
+        check(baseLines < 2000, "RuntimeSupport stays below 2000 lines after the weapon forwarders (" + baseLines + ")");
         check(utilityCombat.split("\n").length < 300, "WeaponCombat utility is a small static shell");
 
         // state fields live only in the owning service source
@@ -492,16 +492,16 @@ public final class WeaponServiceSelfTest {
         check(skillSource.contains("import static io.github.zombiesaa.weapon.WeaponSkills.lightningRodStrikeMessage;"),
                 "WeaponSkillService reuses the static Lightning Rod message factory");
 
-        // --- GameRuntimeBase weapon forwarding layer
+        // --- RuntimeSupport weapon forwarding layer
         check(baseSource.contains("protected WeaponFxService weaponFxService;")
                         && baseSource.contains("protected WeaponSkillService weaponSkillService;")
                         && baseSource.contains("protected WeaponCombatService weaponCombatService;"),
-                "GameRuntimeBase declares the three single weapon service fields");
+                "RuntimeSupport declares the three single weapon service fields");
         eq(fxService, fieldType(base, "weaponFxService"), "base.weaponFxService type is WeaponFxService");
         eq(skillService, fieldType(base, "weaponSkillService"), "base.weaponSkillService type is WeaponSkillService");
         eq(combatService, fieldType(base, "weaponCombatService"), "base.weaponCombatService type is WeaponCombatService");
         eq(java.util.Map.class, fieldType(base, "zombies"),
-                "GameRuntimeBase still holds the live zombies map field");
+                "RuntimeSupport still holds the live zombies map field");
         // forwarders: {name, returnType, visibility (P/U), params...}
         final Object[][] forwarders = {
                 {"handleInteract", "void", "U", "org.bukkit.event.player.PlayerInteractEvent"},
@@ -526,34 +526,36 @@ public final class WeaponServiceSelfTest {
             }
             final Method method = declared(base, name, params);
             check(vis.equals("U") ? Modifier.isPublic(method.getModifiers()) : Modifier.isProtected(method.getModifiers()),
-                    "GameRuntimeBase." + name + " visibility " + vis);
+                    "RuntimeSupport." + name + " visibility " + vis);
             final Class<?> expectedReturn = switch (ret) {
                 case "void" -> void.class;
                 case "boolean" -> boolean.class;
                 case "float" -> float.class;
                 default -> load(ret);
             };
-            eq(expectedReturn, method.getReturnType(), "GameRuntimeBase." + name + " return type");
+            eq(expectedReturn, method.getReturnType(), "RuntimeSupport." + name + " return type");
             final String target = (name.equals("isHitscanTarget") || name.equals("reloadPitch"))
                     ? "weaponFxService." : "weaponCombatService.";
             check(baseSource.contains(target + name + "("),
-                    "GameRuntimeBase." + name + " forwards to " + target + name);
+                    "RuntimeSupport." + name + " forwards to " + target + name);
         }
         check(baseSource.contains("public Map<UUID, TrackedZombie> zombies() {")
                         && baseSource.contains("return zombies;"),
-                "GameRuntimeBase implements zombies() with the one live map after R4-04 (WeaponCombat left the chain)");
+                "RuntimeSupport implements zombies() with the one live map after R4-04 (WeaponCombat left the chain)");
 
-        // --- GameManager: extends GameRuntimeBase, creates the 3 services once in order, implements WeaponHost.
-        check(gmSource.contains("public final class GameManager extends GameRuntimeBase implements AdminDebugHost, HudHost, MapHost, WeaponHost {"),
-                "GameManager declaration: extends GameRuntimeBase implements AdminDebugHost, HudHost, MapHost, WeaponHost");
-        final int superAt = gmSource.indexOf("        super(plugin, worldManager);");
-        final int hudAt = gmSource.indexOf("        this.hudService = new HudService(this);");
-        final int mapAt = gmSource.indexOf("        this.mapService = new MapService(this);");
-        final int fxAt = gmSource.indexOf("        this.weaponFxService = new WeaponFxService(this);");
-        final int skillAt = gmSource.indexOf("        this.weaponSkillService = new WeaponSkillService(this, weaponFxService);");
-        final int combatAt = gmSource.indexOf("        this.weaponCombatService = new WeaponCombatService(this, weaponFxService, weaponSkillService);");
+        // --- GameManager: composes RuntimeSupport, creates the 3 services once in order, implements WeaponHost.
+        check(gmSource.contains("public final class GameManager implements GameContext, AdminDebugHost, HudHost, MapHost, WeaponHost {"),
+                "GameManager declaration: implements GameContext, AdminDebugHost, HudHost, MapHost, WeaponHost; extends Object");
+        check(gmSource.contains("private final RuntimeSupport support;"),
+                "GameManager composes the single RuntimeSupport instance");
+        final int superAt = gmSource.indexOf("        this.support = new RuntimeSupport(plugin, worldManager, this);");
+        final int hudAt = gmSource.indexOf("        support.hudService = new HudService(this);");
+        final int mapAt = gmSource.indexOf("        support.mapService = new MapService(this);");
+        final int fxAt = gmSource.indexOf("        support.weaponFxService = new WeaponFxService(this);");
+        final int skillAt = gmSource.indexOf("        support.weaponSkillService = new WeaponSkillService(this, support.weaponFxService);");
+        final int combatAt = gmSource.indexOf("        support.weaponCombatService = new WeaponCombatService(this, support.weaponFxService, support.weaponSkillService);");
         final int debugAt = gmSource.indexOf("        this.adminDebugService = new AdminDebugService(this);");
-        check(superAt >= 0 && hudAt > superAt && mapAt > hudAt, "GameManager initializes hudService then mapService after super()");
+        check(superAt >= 0 && hudAt > superAt && mapAt > hudAt, "GameManager initializes hudService then mapService after the RuntimeSupport composition object");
         check(fxAt > mapAt, "weaponFxService is initialized after mapService");
         check(skillAt > fxAt && combatAt > skillAt, "weaponSkillService then weaponCombatService are initialized in dependency order");
         check(debugAt > combatAt, "weapon services are live before adminDebugService");
@@ -568,10 +570,10 @@ public final class WeaponServiceSelfTest {
             eq(port.getReturnType(), impl.getReturnType(), "GameManager." + port.getName() + " return type matches WeaponHost");
         }
         for (final String call : new String[]{
-                "super.updateXpBar(player, gp, now);", "super.handleDoorClick(player, gp, door);",
-                "super.applyKnockback(attacker, target, strength);",
-                "fxOperations.tickRainbowArmor();", "return burnUntil;", "return internalDamageVictims;",
-                "return activeBursts;", "return burstTasks;",
+                "support.updateXpBar(player, gp, now);", "support.handleDoorClick(player, gp, door);",
+                "support.applyKnockback(attacker, target, strength);",
+                "fxOperations.tickRainbowArmor();", "return support.burnUntil;", "return support.internalDamageVictims;",
+                "return support.activeBursts;", "return support.burstTasks;",
                 "lifecycleOperations.damageZombieFromSession(target, attacker, amount);"}) {
             check(gmSource.contains(call), "GameManager WeaponHost delegate: " + call);
         }

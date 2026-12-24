@@ -155,7 +155,7 @@ public static double effectiveAttackDamage(final ZombieKind kind) {
      *   <li>the four Giant kinds — task-29; they also carry
      *       {@code KNOCKBACK_RESISTANCE=1.0} at spawn;</li>
      *   <li>{@link ZombieKind#THE_OLD_ONE} — task-38; <b>plugin-side only</b>:
-     *       {@code GameRuntimeBase.applyKnockback} early-returns and
+     *       {@code RuntimeSupport.applyKnockback} early-returns and
      *       {@code damageZombieFromSession} snapshots / restores its velocity
      *       around the hit. It is deliberately <b>not</b> given
      *       {@code KNOCKBACK_RESISTANCE=1.0}, so explosions and melee knockback

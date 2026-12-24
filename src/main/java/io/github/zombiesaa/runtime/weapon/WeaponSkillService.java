@@ -1,8 +1,8 @@
 package io.github.zombiesaa.runtime.weapon;
 
-import io.github.zombiesaa.game.GameRuntimeBase.PelletTrace;
-import io.github.zombiesaa.game.GameRuntimeBase.ShotgunTarget;
-import io.github.zombiesaa.game.GameRuntimeBase.TrackedZombie;
+import io.github.zombiesaa.game.RuntimeSupport.PelletTrace;
+import io.github.zombiesaa.game.RuntimeSupport.ShotgunTarget;
+import io.github.zombiesaa.game.RuntimeSupport.TrackedZombie;
 import java.util.Locale;
 import io.github.zombiesaa.game.GamePhase;
 import io.github.zombiesaa.game.GamePlayer;
@@ -29,14 +29,14 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import static io.github.zombiesaa.weapon.WeaponSkills.lightningRodStrikeMessage;
-import static io.github.zombiesaa.game.GameRuntimeBase.WEAPON_RANGE;
-import static io.github.zombiesaa.game.GameRuntimeBase.HEAL_SELF_HP;
-import static io.github.zombiesaa.game.GameRuntimeBase.HEAL_ALLY_HP;
-import static io.github.zombiesaa.game.GameRuntimeBase.HEAL_ALLY_RADIUS;
-import static io.github.zombiesaa.game.GameRuntimeBase.LIGHTNING_ROD_DAMAGE;
-import static io.github.zombiesaa.game.GameRuntimeBase.LIGHTNING_ROD_MAX_TARGETS;
-import static io.github.zombiesaa.game.GameRuntimeBase.LIGHTNING_ROD_CHAIN_RADIUS;
-import static io.github.zombiesaa.game.GameRuntimeBase.LIGHTNING_ROD_AIM_CONE_DEGREES;
+import static io.github.zombiesaa.game.RuntimeSupport.WEAPON_RANGE;
+import static io.github.zombiesaa.game.RuntimeSupport.HEAL_SELF_HP;
+import static io.github.zombiesaa.game.RuntimeSupport.HEAL_ALLY_HP;
+import static io.github.zombiesaa.game.RuntimeSupport.HEAL_ALLY_RADIUS;
+import static io.github.zombiesaa.game.RuntimeSupport.LIGHTNING_ROD_DAMAGE;
+import static io.github.zombiesaa.game.RuntimeSupport.LIGHTNING_ROD_MAX_TARGETS;
+import static io.github.zombiesaa.game.RuntimeSupport.LIGHTNING_ROD_CHAIN_RADIUS;
+import static io.github.zombiesaa.game.RuntimeSupport.LIGHTNING_ROD_AIM_CONE_DEGREES;
 
 /**
  * Weapon skill service (R4-04): the former {@code WeaponSkills} instance layer
@@ -62,12 +62,12 @@ public final class WeaponSkillService {
         this.fx = fx;
     }
 
-    /** Pure copy of the former inherited GameRuntimeBase helper. */
+    /** Pure copy of the former inherited RuntimeSupport helper. */
     private static long ceilSeconds(final long millis) {
         return Math.max(1L, (Math.max(0L, millis) + 999L) / 1000L);
     }
 
-    /** Pure copy of the former inherited GameRuntimeBase helper. */
+    /** Pure copy of the former inherited RuntimeSupport helper. */
     private static String formatDamage(final double damage) {
         if (Math.abs(damage - Math.rint(damage)) < 0.0001) {
             return Long.toString(Math.round(damage));

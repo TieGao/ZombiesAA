@@ -1,9 +1,9 @@
 package io.github.zombiesaa.runtime.map;
 
-import io.github.zombiesaa.game.GameRuntimeBase.ArmorDisplay;
-import io.github.zombiesaa.game.GameRuntimeBase.BlockChange;
-import io.github.zombiesaa.game.GameRuntimeBase.ComponentLabel;
-import io.github.zombiesaa.game.GameRuntimeBase.WindowRuntime;
+import io.github.zombiesaa.game.RuntimeSupport.ArmorDisplay;
+import io.github.zombiesaa.game.RuntimeSupport.BlockChange;
+import io.github.zombiesaa.game.RuntimeSupport.ComponentLabel;
+import io.github.zombiesaa.game.RuntimeSupport.WindowRuntime;
 import io.github.zombiesaa.i18n.LocalizedText;
 import io.github.zombiesaa.map.BlockPos;
 import io.github.zombiesaa.runtime.hud.HudHost;
@@ -22,7 +22,7 @@ import java.util.UUID;
  * <p>Everything plain-state is read through the P3 {@code GameContext} port
  * (extended by {@link HudHost}): session, active map/world, rules, plugin,
  * weapon items, zombies. The methods below are the map-layer fields/helpers
- * that used to be inherited from {@code GameRuntimeBase} / {@code HudManager}
+ * that used to be inherited from {@code RuntimeSupport} / {@code HudManager}
  * (window runtimes, block-change journal, displays, label/hologram registries,
  * countdown-independent map state and feedback/sound helpers). The single
  * implementation is {@code GameManager}; each method is a one-line read of
@@ -44,16 +44,16 @@ public interface MapHost extends HudHost {
     /** Localised transient action-bar feedback with the existing 900 ms hold. */
     void feedback(Player player, LocalizedText.LocalizedLine line);
 
-    /** Gold chat line (existing {@code GameRuntimeBase.sendGoldChat} overload). */
+    /** Gold chat line (existing {@code RuntimeSupport.sendGoldChat} overload). */
     void sendGoldChat(Player player, long gold, boolean critical);
 
-    /** World sound helper (existing {@code GameRuntimeBase.playWorldSound}). */
+    /** World sound helper (existing {@code RuntimeSupport.playWorldSound}). */
     void playWorldSound(Location location, Sound sound, float volume, float pitch);
 
     /** Online participants of the current session (existing public override on GameManager). */
     List<Player> onlineParticipants();
 
-    /** Live map-layer break radius ({@code GameRuntimeBase.windowBreakRadius}). */
+    /** Live map-layer break radius ({@code RuntimeSupport.windowBreakRadius}). */
     double windowBreakRadius();
 
     /** Live block-change journal (mutated by the map layer: add/remove/iterate). */
@@ -63,7 +63,7 @@ public interface MapHost extends HudHost {
     Set<BlockPos> recordedChanges();
 
     /**
-     * Live mutable window map ({@code GameRuntimeBase.windowRuntimes}; the map
+     * Live mutable window map ({@code RuntimeSupport.windowRuntimes}; the map
      * layer clears/puts it). {@link HudHost#windowRuntimes()} remains the
      * separate unmodifiable view used by the admin debug service.
      */

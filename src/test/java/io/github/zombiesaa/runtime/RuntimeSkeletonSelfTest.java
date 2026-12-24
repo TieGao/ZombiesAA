@@ -5,7 +5,7 @@ import io.github.zombiesaa.ZombiesAAPlugin;
 import io.github.zombiesaa.components.M4Runtime;
 import io.github.zombiesaa.components.SkillItemFactory;
 import io.github.zombiesaa.core.map.MapRules;
-import io.github.zombiesaa.game.GameRuntimeBase.TrackedZombie;
+import io.github.zombiesaa.game.RuntimeSupport.TrackedZombie;
 import io.github.zombiesaa.game.GameSession;
 import io.github.zombiesaa.map.MapDefinition;
 import io.github.zombiesaa.runtime.state.HudState;
@@ -44,7 +44,7 @@ import java.util.stream.Stream;
  * consumes any of these holders yet (P3), so the source-wiring assertions only
  * check the wiring that P3 does introduce: one {@code GameManager}, one
  * {@code GameRuntime}, one {@code M4Runtime}, unchanged listener registration,
- * and the read-only {@link GameContext} port on {@code GameRuntimeBase}.</p>
+ * and the read-only {@link GameContext} port on {@code RuntimeSupport}.</p>
  */
 public final class RuntimeSkeletonSelfTest {
 
@@ -886,7 +886,7 @@ public final class RuntimeSkeletonSelfTest {
         final Path root = Path.of("plugin", "src", "main", "java", "io", "github", "zombiesaa");
         check(Files.isDirectory(root), "production source root resolves from the project root: " + root.toAbsolutePath());
         final String pluginSource = readSource(root.resolve("ZombiesAAPlugin.java"));
-        final String baseSource = readSource(root.resolve("game").resolve("GameRuntimeBase.java"));
+        final String baseSource = readSource(root.resolve("game").resolve("RuntimeSupport.java"));
         final String runtimeSource = readSource(root.resolve("runtime").resolve("GameRuntime.java"));
 
         // --- ZombiesAAPlugin: exactly one GameManager, then one GameRuntime
@@ -928,9 +928,9 @@ public final class RuntimeSkeletonSelfTest {
         eq(1, managerConstructors, "production sources contain exactly one `new GameManager(` call site");
         eq(1, m4Constructors, "production sources contain exactly one `new M4Runtime(` call site");
         eq(1, countOccurrences(baseSource, "new M4Runtime("),
-                "the single M4Runtime is created by GameRuntimeBase");
-        check(baseSource.contains("this.m4Runtime = new M4Runtime((GameManager) this, plugin, weaponItems, skillItems);"),
-                "M4Runtime still receives the same (GameManager)this cast and dependencies");
+                "the single M4Runtime is created by RuntimeSupport");
+        check(baseSource.contains("this.m4Runtime = new M4Runtime(owner, plugin, weaponItems, skillItems);"),
+                "M4Runtime still receives the one owning GameManager (owner) and the same dependencies");
 
         // --- GameRuntime stays a plain composition root without plugin/manager knowledge
         check(!runtimeSource.contains("import io.github.zombiesaa.ZombiesAAPlugin;"),
@@ -945,11 +945,11 @@ public final class RuntimeSkeletonSelfTest {
         check(runtimeSource.contains("services.register(GameRuntime.class, this);"),
                 "GameRuntime registers itself under GameRuntime");
 
-        // --- GameRuntimeBase implements the read-only port over its live fields
+        // --- RuntimeSupport implements the read-only port over its live fields
         check(baseSource.contains("import io.github.zombiesaa.runtime.GameContext;"),
-                "GameRuntimeBase imports the GameContext port");
-        check(baseSource.contains("public abstract class GameRuntimeBase implements GameContext"),
-                "GameRuntimeBase implements GameContext");
+                "RuntimeSupport imports the GameContext port");
+        check(baseSource.contains("public final class RuntimeSupport implements GameContext"),
+                "RuntimeSupport implements GameContext");
         check(baseSource.contains("return Collections.unmodifiableMap(maps);"),
                 "maps() returns a live unmodifiable view");
         check(baseSource.contains("public MapRules currentMapRules()"),
@@ -963,7 +963,7 @@ public final class RuntimeSkeletonSelfTest {
                 "activeSpawn() keeps the defensive-clone contract");
         check(baseSource.contains("public boolean cleaningUp()"), "cleaningUp() port method is implemented");
         check(baseSource.contains("public Map<UUID, TrackedZombie> zombies() {"),
-                "zombies() is implemented directly in GameRuntimeBase after R4-04 moved the old WeaponCombat accessor");
+                "zombies() is implemented directly in RuntimeSupport after R4-04 moved the old WeaponCombat accessor");
         check(!baseSource.contains("Collections.unmodifiableMap(zombies)"),
                 "zombies() returns the one live backing map (not copied or wrapped)");
     }

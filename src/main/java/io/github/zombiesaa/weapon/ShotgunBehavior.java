@@ -3,9 +3,9 @@ package io.github.zombiesaa.weapon;
 import io.github.zombiesaa.game.CombatRules;
 import io.github.zombiesaa.game.GamePlayer;
 import io.github.zombiesaa.game.GameplayOptions;
-import io.github.zombiesaa.game.GameRuntimeBase.PelletTrace;
-import io.github.zombiesaa.game.GameRuntimeBase.ShotgunTarget;
-import io.github.zombiesaa.game.GameRuntimeBase.TrackedZombie;
+import io.github.zombiesaa.game.RuntimeSupport.PelletTrace;
+import io.github.zombiesaa.game.RuntimeSupport.ShotgunTarget;
+import io.github.zombiesaa.game.RuntimeSupport.TrackedZombie;
 import io.github.zombiesaa.game.ShotgunPelletLedger;
 import io.github.zombiesaa.game.ShotgunPelletLedger.TargetHit;
 import org.bukkit.FluidCollisionMode;
@@ -23,8 +23,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import static io.github.zombiesaa.game.GameRuntimeBase.SHOTGUN_RANGE;
-import static io.github.zombiesaa.game.GameRuntimeBase.SHOTGUN_PELLET_HITBOX;
+import static io.github.zombiesaa.game.RuntimeSupport.SHOTGUN_RANGE;
+import static io.github.zombiesaa.game.RuntimeSupport.SHOTGUN_PELLET_HITBOX;
 
 /**
  * SHOTGUN_PELLETS: Shotgun / Ultimate Shotgun / Double Barrel Shotgun.

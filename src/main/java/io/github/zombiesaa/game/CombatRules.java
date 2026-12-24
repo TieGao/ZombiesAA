@@ -165,7 +165,7 @@ public final class CombatRules {
      * the hit is not critical, nothing bypasses armor. {@code dealtDamage} is
      * already the selected critical damage amount. This is the
      * {@code bypassDamage} fed into
-     * {@code GameRuntimeBase.damageZombieFromSession(..., armorBypassAmount)}.
+     * {@code RuntimeSupport.damageZombieFromSession(..., armorBypassAmount)}.
      */
     public static double armorBypassDamage(final double dealtDamage, final boolean critical,
                                            final GameplayOptions options) {

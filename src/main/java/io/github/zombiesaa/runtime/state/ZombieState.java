@@ -11,7 +11,7 @@ import java.util.UUID;
  * deadlines (R3-02).
  *
  * <p><b>Not wired yet.</b> No production class reads or writes this holder in
- * P3; the fields of {@code GameRuntimeBase} and {@code ZombieManager} remain
+ * P3; the fields of {@code RuntimeSupport} and {@code ZombieManager} remain
  * the only live state. This holder covers only the representative wave/round
  * spawn subgroup — the tracked-zombie map, AI timers, special-mob timers,
  * entity handles and wave scheduler tasks stay in the live layers (see the P3
@@ -25,8 +25,8 @@ import java.util.UUID;
  *       {@code ZombieManager.spawningWaveIndex}, {@code ZombieManager.spawningWaveAtSeconds}</li>
  *   <li>{@code wavesSpawned}, {@code wavesTotal}, {@code wavesReleased},
  *       {@code nextWaveAtMillis} &lt;- the same named fields of
- *       {@code GameRuntimeBase}</li>
- *   <li>{@code burnUntil} &lt;- {@code GameRuntimeBase.burnUntil}
+ *       {@code RuntimeSupport}</li>
+ *   <li>{@code burnUntil} &lt;- {@code RuntimeSupport.burnUntil}
  *       (zombie UUID -> Flamethrower burn deadline)</li>
  * </ul>
  *

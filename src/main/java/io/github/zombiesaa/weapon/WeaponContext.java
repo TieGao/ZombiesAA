@@ -2,10 +2,10 @@ package io.github.zombiesaa.weapon;
 
 import io.github.zombiesaa.game.GamePlayer;
 import io.github.zombiesaa.game.GameplayOptions;
-import io.github.zombiesaa.game.GameRuntimeBase.HitAccumulator;
-import io.github.zombiesaa.game.GameRuntimeBase.PelletTrace;
-import io.github.zombiesaa.game.GameRuntimeBase.ShotgunTarget;
-import io.github.zombiesaa.game.GameRuntimeBase.TrackedZombie;
+import io.github.zombiesaa.game.RuntimeSupport.HitAccumulator;
+import io.github.zombiesaa.game.RuntimeSupport.PelletTrace;
+import io.github.zombiesaa.game.RuntimeSupport.ShotgunTarget;
+import io.github.zombiesaa.game.RuntimeSupport.TrackedZombie;
 import io.github.zombiesaa.game.GameSession;
 import org.bukkit.Location;
 import org.bukkit.Particle;
@@ -68,7 +68,7 @@ public interface WeaponContext {
      * (0 for a non-critical hit); it is clamped to {@code [0, amount]} and
      * lands in full, while only the remaining share is reduced by flat armor /
      * the Mega Magma 90-armor custom layer. Implemented by the inherited public
-     * {@code GameRuntimeBase.damageZombieFromSession(target, attacker, amount,
+     * {@code RuntimeSupport.damageZombieFromSession(target, attacker, amount,
      * armorBypassAmount)} — WeaponCombat must NOT override this method (it
      * would recurse).
      */

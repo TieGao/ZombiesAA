@@ -10,7 +10,7 @@ import java.util.UUID;
  * Future data shape for map-interaction presentation state (R3-02).
  *
  * <p><b>Not wired yet.</b> No production class reads or writes this holder in
- * P3; the fields of {@code MapRuntime} and {@code GameRuntimeBase} remain the
+ * P3; the fields of {@code MapRuntime} and {@code RuntimeSupport} remain the
  * only live state. Only pure-JDK values are stored: entity/stand UUID handles
  * that are really Bukkit resources (door hologram stands, price-stand pairing,
  * floating display entities, and Adventure {@code Component} caches) stay in

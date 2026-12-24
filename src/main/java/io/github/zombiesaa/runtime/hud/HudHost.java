@@ -20,7 +20,7 @@ import java.util.UUID;
  */
 public interface HudHost extends GameContext {
 
-    /** Remaining COUNTDOWN seconds ({@code GameRuntimeBase.countdownLeft}), live read. */
+    /** Remaining COUNTDOWN seconds ({@code RuntimeSupport.countdownLeft}), live read. */
     int countdownLeft();
 
     /** Whether the round just cleared and the next one is pending. */

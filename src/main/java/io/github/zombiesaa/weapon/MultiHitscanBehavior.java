@@ -4,9 +4,9 @@ import io.github.zombiesaa.game.CombatRules;
 import io.github.zombiesaa.game.GamePhase;
 import io.github.zombiesaa.game.GamePlayer;
 import io.github.zombiesaa.game.GameplayOptions;
-import io.github.zombiesaa.game.GameRuntimeBase.HitAccumulator;
-import io.github.zombiesaa.game.GameRuntimeBase.PelletTrace;
-import io.github.zombiesaa.game.GameRuntimeBase.TrackedZombie;
+import io.github.zombiesaa.game.RuntimeSupport.HitAccumulator;
+import io.github.zombiesaa.game.RuntimeSupport.PelletTrace;
+import io.github.zombiesaa.game.RuntimeSupport.TrackedZombie;
 import org.bukkit.Location;
 import org.bukkit.Sound;
 import org.bukkit.entity.Entity;
@@ -149,7 +149,7 @@ public final class MultiHitscanBehavior implements WeaponBehavior {
             // sound at FULL volume with a slightly lower pitch (BurstSoundRules),
             // so the two shots of one trigger pull are heard separately. The
             // rounds are also spaced 2 ticks (100 ms) apart — see
-            // GameRuntimeBase.MULTI_SHOT_BURST_TICKS.
+            // RuntimeSupport.MULTI_SHOT_BURST_TICKS.
             ctx.playGunSound(player, eye, type,
                     BurstSoundRules.burstVolumeScale(shotIndex),
                     BurstSoundRules.burstPitchScale(shotIndex));

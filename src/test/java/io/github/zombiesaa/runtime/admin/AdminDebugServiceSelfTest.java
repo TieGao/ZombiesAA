@@ -156,8 +156,8 @@ public final class AdminDebugServiceSelfTest {
         final Class<?> context = load("io.github.zombiesaa.runtime.GameContext");
 
         check(Modifier.isFinal(gameManager.getModifiers()), "GameManager is final");
-        eq(load("io.github.zombiesaa.game.GameRuntimeBase"), gameManager.getSuperclass(),
-                "GameManager extends GameRuntimeBase directly (R4-03e final chain cut)");
+        eq(Object.class, gameManager.getSuperclass(),
+                "GameManager extends Object (R4-07: inheritance chain removed)");
         check(!zombieManager.isAssignableFrom(gameManager), "ZombieManager left the chain (R4-03e static-only shim)");
         eq(Object.class, zombieManager.getSuperclass(), "ZombieManager extends Object (out of the runtime chain)");
         check(!weaponCombat.isAssignableFrom(gameManager), "GameManager is not a WeaponCombat");
@@ -170,19 +170,17 @@ public final class AdminDebugServiceSelfTest {
 
         // The full chain (R4-05 + R4-01 + R4-02 + R4-04 + R4-03e): DebugCommands,
         // HudManager, MapRuntime, Weapon* and ZombieManager no longer remain on it;
-        // GameManager depth 8 (P3) -> 1 now (GameRuntimeBase directly).
+        // GameManager depth 8 (P3) -> 1 now (RuntimeSupport directly).
         final List<String> chain = new ArrayList<>();
         for (Class<?> current = gameManager; current != null; current = current.getSuperclass()) {
             chain.add(current.getName());
         }
         eq(Arrays.asList(
                         "io.github.zombiesaa.game.GameManager",
-                        "io.github.zombiesaa.game.GameRuntimeBase",
                         "java.lang.Object"),
                 chain,
-                "GameManager -> GameRuntimeBase -> Object "
-                        + "(DebugCommands, HudManager, MapRuntime, Weapon* and ZombieManager nodes gone)");
-        eq(1, chain.size() - 2, "GameManager inheritance depth is 1 (was 8 at P3, 2 before R4-03e)");
+                "GameManager -> Object (no runtime superclass; RuntimeSupport is composed)");
+        eq(0, chain.size() - 2, "GameManager inheritance depth is 0 (was 8 at P3)");
         check(!chain.contains("io.github.zombiesaa.zombie.ZombieManager"),
                 "ZombieManager is not in the GameManager inheritance chain (R4-03e static-only shim)");
         check(!chain.contains("io.github.zombiesaa.dev.DebugCommands"),
@@ -320,7 +318,7 @@ public final class AdminDebugServiceSelfTest {
                         && !hostSource.contains("setMaps"),
                 "AdminDebugHost adds no state mutators");
 
-        // GameManager keeps the single M4Runtime construction in GameRuntimeBase.
+        // GameManager keeps the single M4Runtime construction in RuntimeSupport.
         eq(1, countOccurrences(managerSource, "new AdminDebugService(this)"),
                 "GameManager constructs the AdminDebugService exactly once");
         eq(1, countOccurrences(managerSource, "new AdminDebugService("),
@@ -328,16 +326,18 @@ public final class AdminDebugServiceSelfTest {
         check(!managerSource.contains("new M4Runtime("), "GameManager still never constructs M4Runtime itself");
         check(!managerSource.contains("import io.github.zombiesaa.dev.DebugCommands;"),
                 "GameManager no longer imports DebugCommands");
-        check(managerSource.contains("public final class GameManager extends GameRuntimeBase implements AdminDebugHost, HudHost, MapHost, WeaponHost {"),
-                "GameManager declaration: extends GameRuntimeBase implements AdminDebugHost, HudHost, MapHost, WeaponHost");
+        check(managerSource.contains("public final class GameManager implements GameContext, AdminDebugHost, HudHost, MapHost, WeaponHost {"),
+                "GameManager declaration: implements GameContext, AdminDebugHost, HudHost, MapHost, WeaponHost; extends Object");
+        check(managerSource.contains("private final RuntimeSupport support;"),
+                "GameManager composes the single RuntimeSupport instance instead of extending it");
         check(managerSource.contains("private final AdminDebugService adminDebugService;"),
                 "GameManager has one private final AdminDebugService field");
-        final int superAt = managerSource.indexOf("        super(plugin, worldManager);");
+        final int superAt = managerSource.indexOf("        this.support = new RuntimeSupport(plugin, worldManager, this);");
         final int serviceAt = managerSource.indexOf("        this.adminDebugService = new AdminDebugService(this);");
-        final int settingsAt = managerSource.indexOf("        this.settingsMenu = new GameSettingsMenu(this, plugin);");
-        check(superAt >= 0 && serviceAt > superAt, "adminDebugService is initialised after super(plugin, worldManager)");
-        check(settingsAt > serviceAt, "adminDebugService is live before the rest of the constructor work");
-        check(managerSource.contains("return Collections.unmodifiableMap(windowRuntimes);"),
+        final int lifecycleAt = managerSource.indexOf("        this.lifecycleService = new GameLifecycleService(this, support);");
+        check(superAt >= 0 && serviceAt > superAt, "adminDebugService is initialised after the RuntimeSupport composition object");
+        check(lifecycleAt > serviceAt, "adminDebugService is live before the lifecycle service (which owns the settings menu) is constructed");
+        check(managerSource.contains("return Collections.unmodifiableMap(support.windowRuntimes);"),
                 "windowRuntimes() exposes a live unmodifiable view, not a copy");
 
         // Source-wide: no class anywhere extends DebugCommands any more.
@@ -431,7 +431,7 @@ public final class AdminDebugServiceSelfTest {
     // ------------------------------------------------- 4. pure helpers / i18n
 
     private static void testPureHelpersAndI18n() {
-        // formatDamage was inherited from GameRuntimeBase; same pure rule.
+        // formatDamage was inherited from RuntimeSupport; same pure rule.
         eq("10", AdminDebugService.formatDamage(10.0), "formatDamage whole number -> integer text");
         eq("12.5", AdminDebugService.formatDamage(12.5), "formatDamage fractional -> one decimal");
         eq("10", AdminDebugService.formatDamage(10.00001), "formatDamage near-integer tolerance kept");

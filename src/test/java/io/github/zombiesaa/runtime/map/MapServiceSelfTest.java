@@ -28,7 +28,7 @@ import java.util.stream.Stream;
 /**
  * Pure-JDK tests for R4-02: the map-layer instance state/behaviour moved from
  * {@code map.MapRuntime} into {@link MapService} ({@code runtime.map}) and
- * {@code ZombieManager} now extends {@code GameRuntimeBase} directly.
+ * {@code ZombieManager} now extends {@code RuntimeSupport} directly.
  *
  * <p>No server is started. Reflection only loads classes; behavioural checks
  * are on the pure static helpers kept in {@code MapRuntime}. Source assertions
@@ -44,7 +44,7 @@ public final class MapServiceSelfTest {
     private static final String WS = "io.github.zombiesaa.weapon.WeaponSkills";
     private static final String WE = "io.github.zombiesaa.weapon.WeaponEffects";
     private static final String ZM = "io.github.zombiesaa.zombie.ZombieManager";
-    private static final String GRB = "io.github.zombiesaa.game.GameRuntimeBase";
+    private static final String GRB = "io.github.zombiesaa.game.RuntimeSupport";
     private static final String MR = "io.github.zombiesaa.map.MapRuntime";
     private static final String MS = "io.github.zombiesaa.runtime.map.MapService";
     private static final String MH = "io.github.zombiesaa.runtime.map.MapHost";
@@ -188,7 +188,7 @@ public final class MapServiceSelfTest {
         final Class<?> hudManager = load("io.github.zombiesaa.hud.HudManager");
 
         check(Modifier.isFinal(gameManager.getModifiers()), "GameManager is final");
-        eq(base, gameManager.getSuperclass(), "GameManager extends GameRuntimeBase directly (R4-03e final chain cut)");
+        eq(Object.class, gameManager.getSuperclass(), "GameManager extends Object (R4-07: inheritance chain removed)");
         check(!weaponCombat.isAssignableFrom(gameManager), "GameManager is not a WeaponCombat");
         check(!zombieManager.isAssignableFrom(gameManager), "ZombieManager left the chain (R4-03e static-only shim)");
         eq(Object.class, zombieManager.getSuperclass(), "ZombieManager extends Object (out of the runtime chain)");
@@ -202,10 +202,10 @@ public final class MapServiceSelfTest {
         for (Class<?> current = gameManager; current != null; current = current.getSuperclass()) {
             chain.add(current.getName());
         }
-        eq(Arrays.asList(GM, GRB, "java.lang.Object"),
+        eq(Arrays.asList(GM, "java.lang.Object"),
                 chain,
-                "GameManager -> GameRuntimeBase -> Object (ZombieManager left the chain, R4-03e)");
-        eq(1, chain.size() - 2, "GameManager inheritance depth is 1 (was 5 after R4-02, 8 at P3)");
+                "GameManager -> Object (RuntimeSupport is composed, not inherited; R4-07)");
+        eq(0, chain.size() - 2, "GameManager inheritance depth is 0 (was 5 after R4-02, 8 at P3)");
         check(!chain.contains(ZM), "ZombieManager is not in the GameManager inheritance chain (R4-03e)");
         check(!chain.contains("io.github.zombiesaa.map.MapRuntime"), "MapRuntime is not in the GameManager chain");
         check(!chain.contains("io.github.zombiesaa.hud.HudManager"), "HudManager is not in the GameManager chain");
@@ -214,12 +214,12 @@ public final class MapServiceSelfTest {
                         && !chain.contains("io.github.zombiesaa.weapon.WeaponSkills")
                         && !chain.contains("io.github.zombiesaa.weapon.WeaponEffects"),
                 "WeaponCombat/WeaponSkills/WeaponEffects are not in the GameManager chain (R4-04)");
-        eq(1, base.getSuperclass() == Object.class ? 1 : 0, "GameRuntimeBase remains the chain root above Object");
+        eq(1, base.getSuperclass() == Object.class ? 1 : 0, "RuntimeSupport remains a plain Object-rooted composition class");
 
         // MapRuntime is now a static-only utility class: no base class, no state, no instance API.
         check(Modifier.isFinal(mapRuntime.getModifiers()), "MapRuntime is final");
         eq(Object.class, mapRuntime.getSuperclass(), "MapRuntime extends Object (out of the runtime chain)");
-        check(!base.isAssignableFrom(mapRuntime), "MapRuntime is no longer a GameRuntimeBase subclass");
+        check(!base.isAssignableFrom(mapRuntime), "MapRuntime is no longer a RuntimeSupport subclass");
         eq(0, mapRuntime.getDeclaredFields().length, "MapRuntime declares no fields (all instance state moved to MapService)");
         final Constructor<?>[] mapCtors = mapRuntime.getDeclaredConstructors();
         eq(1, mapCtors.length, "MapRuntime has exactly one constructor");
@@ -312,7 +312,7 @@ public final class MapServiceSelfTest {
             check(Modifier.isFinal(services[i].getModifiers()), serviceNames[i] + " is final");
             eq(Object.class, services[i].getSuperclass(), serviceNames[i] + " extends Object (a focused service, not a base class)");
             check(!org.bukkit.event.Listener.class.isAssignableFrom(services[i]), serviceNames[i] + " is not a Bukkit listener");
-            check(!base.isAssignableFrom(services[i]), serviceNames[i] + " is not a GameRuntimeBase subclass");
+            check(!base.isAssignableFrom(services[i]), serviceNames[i] + " is not a RuntimeSupport subclass");
             check(!facade.isAssignableFrom(services[i]), serviceNames[i] + " is not a subclass of the facade");
             eq(1, services[i].getDeclaredConstructors().length, serviceNames[i] + " has exactly one constructor");
         }
@@ -463,7 +463,7 @@ public final class MapServiceSelfTest {
 
         // --- source files, line counts and thin-facade assertions
         final Path root = sourceRoot();
-        final String baseSource = readSource(root.resolve("game").resolve("GameRuntimeBase.java"));
+        final String baseSource = readSource(root.resolve("game").resolve("RuntimeSupport.java"));
         final String hostSource = readSource(root.resolve("runtime").resolve("map").resolve("MapHost.java"));
         final String gmSource = readSource(root.resolve("game").resolve("GameManager.java"));
         final String zmSource = readSource(root.resolve("zombie").resolve("ZombieManager.java"));
@@ -568,22 +568,22 @@ public final class MapServiceSelfTest {
         check(componentSource.contains("import static io.github.zombiesaa.map.MapRuntime.componentDisplayIcon;"),
                 "ComponentDisplayService reuses MapRuntime.componentDisplayIcon via a static import");
 
-        // Forwarders on GameRuntimeBase: exact signatures + one-line delegation to the facade.
+        // Forwarders on RuntimeSupport: exact signatures + one-line delegation to the facade.
         check(baseSource.contains("protected MapService mapService;"),
-                "GameRuntimeBase declares the single protected MapService mapService field");
+                "RuntimeSupport declares the single protected MapService mapService field");
         final Field mapServiceField;
         try {
             mapServiceField = base.getDeclaredField("mapService");
         } catch (final NoSuchFieldException ex) {
-            throw new AssertionError("FAIL: GameRuntimeBase.mapService is missing");
+            throw new AssertionError("FAIL: RuntimeSupport.mapService is missing");
         }
-        eq(facade, mapServiceField.getType(), "GameRuntimeBase.mapService has type MapService (the facade)");
+        eq(facade, mapServiceField.getType(), "RuntimeSupport.mapService has type MapService (the facade)");
         check(Modifier.isProtected(mapServiceField.getModifiers()) && !Modifier.isStatic(mapServiceField.getModifiers()),
                 "mapService is a protected instance field (single live facade)");
         check(baseSource.contains("import io.github.zombiesaa.runtime.map.MapService;"),
-                "GameRuntimeBase imports MapService");
+                "RuntimeSupport imports MapService");
         check(!baseSource.contains("import io.github.zombiesaa.runtime.map.MapHost;"),
-                "GameRuntimeBase does not depend on MapHost (only GameManager implements it)");
+                "RuntimeSupport does not depend on MapHost (only GameManager implements it)");
 
         final String[][] forwarders = {
                 {"nearestWindowTo", "WindowRuntime", "P", "org.bukkit.Location", "double"},
@@ -613,7 +613,7 @@ public final class MapServiceSelfTest {
                 {"restoreDoorBlocks", "void", "P"},
                 {"cleanupArenaDecor", "void", "P"}
         };
-        final Class<?> windowRuntime = load("io.github.zombiesaa.game.GameRuntimeBase$WindowRuntime");
+        final Class<?> windowRuntime = load("io.github.zombiesaa.game.RuntimeSupport$WindowRuntime");
         final Class<?> location = load("org.bukkit.Location");
         for (final String[] entry : forwarders) {
             final Class<?>[] params = new Class<?>[entry.length - 3];
@@ -626,7 +626,7 @@ public final class MapServiceSelfTest {
             }
             final Method method = declared(base, entry[0], params);
             check(entry[2].equals("P") ? Modifier.isProtected(method.getModifiers()) : Modifier.isPublic(method.getModifiers()),
-                    "GameRuntimeBase." + entry[0] + " visibility " + entry[2]);
+                    "RuntimeSupport." + entry[0] + " visibility " + entry[2]);
             final Class<?> expectedReturn = switch (entry[1]) {
                 case "void" -> void.class;
                 case "boolean" -> boolean.class;
@@ -636,9 +636,9 @@ public final class MapServiceSelfTest {
                 case "WindowRuntime" -> windowRuntime;
                 default -> load(entry[1]);
             };
-            eq(expectedReturn, method.getReturnType(), "GameRuntimeBase." + entry[0] + " return type");
+            eq(expectedReturn, method.getReturnType(), "RuntimeSupport." + entry[0] + " return type");
             check(baseSource.contains("mapService." + entry[0] + "("),
-                    "GameRuntimeBase." + entry[0] + " forwards to mapService." + entry[0]);
+                    "RuntimeSupport." + entry[0] + " forwards to mapService." + entry[0]);
         }
         check(!baseSource.contains("mapService.hasInteractionHint("),
                 "hasInteractionHint is not a base forwarder");
@@ -649,11 +649,11 @@ public final class MapServiceSelfTest {
         } catch (final NoSuchMethodException ignored) {
             // expected: R4-02 removed the base hook; MapInteractionService owns the hint
         }
-        check(!baseHasHint, "GameRuntimeBase no longer declares hasInteractionHint");
+        check(!baseHasHint, "RuntimeSupport no longer declares hasInteractionHint");
         check(interactionSource.contains("public boolean hasInteractionHint(final UUID playerId) {")
                         && interactionSource.contains("state.interactionHintTargets.containsKey(playerId)"),
                 "MapInteractionService.hasInteractionHint uses its own interactionHintTargets");
-        check(gmSource.contains("return mapService.hasInteractionHint(playerId);"),
+        check(gmSource.contains("return support.mapService.hasInteractionHint(playerId);"),
                 "GameManager.hudInteractionHint calls MapService.hasInteractionHint (facade -> MapInteractionService)");
         check(!gmSource.contains("return hasInteractionHint(playerId);"),
                 "GameManager.hudInteractionHint no longer calls a base hasInteractionHint hook");
@@ -661,16 +661,18 @@ public final class MapServiceSelfTest {
         // Single construction / initialization order.
         eq(1, countOccurrences(gmSource, "new MapService(this)"), "GameManager constructs MapService exactly once");
         eq(1, countOccurrences(gmSource, "new MapService("), "exactly one `new MapService(` call site in GameManager");
-        final int superAt = gmSource.indexOf("        super(plugin, worldManager);");
-        final int hudAt = gmSource.indexOf("        this.hudService = new HudService(this);");
-        final int mapAt = gmSource.indexOf("        this.mapService = new MapService(this);");
+        final int superAt = gmSource.indexOf("        this.support = new RuntimeSupport(plugin, worldManager, this);");
+        final int hudAt = gmSource.indexOf("        support.hudService = new HudService(this);");
+        final int mapAt = gmSource.indexOf("        support.mapService = new MapService(this);");
         final int debugAt = gmSource.indexOf("        this.adminDebugService = new AdminDebugService(this);");
-        final int settingsAt = gmSource.indexOf("        this.settingsMenu = new GameSettingsMenu(this, plugin);");
-        check(superAt >= 0 && hudAt > superAt, "hudService is initialized after super(plugin, worldManager)");
+        final int lifecycleAt = gmSource.indexOf("        this.lifecycleService = new GameLifecycleService(this, support);");
+        check(superAt >= 0 && hudAt > superAt, "hudService is initialized after the RuntimeSupport composition object");
         check(mapAt > hudAt, "mapService is initialized after hudService");
-        check(debugAt > mapAt && settingsAt > debugAt, "mapService is live before the debug service and the rest of the constructor");
-        check(gmSource.contains("public final class GameManager extends GameRuntimeBase implements AdminDebugHost, HudHost, MapHost, WeaponHost {"),
-                "GameManager declaration: extends GameRuntimeBase implements AdminDebugHost, HudHost, MapHost, WeaponHost");
+        check(debugAt > mapAt && lifecycleAt > debugAt, "mapService is live before the debug and lifecycle services");
+        check(gmSource.contains("public final class GameManager implements GameContext, AdminDebugHost, HudHost, MapHost, WeaponHost {"),
+                "GameManager declaration: implements GameContext, AdminDebugHost, HudHost, MapHost, WeaponHost; extends Object");
+        check(gmSource.contains("private final RuntimeSupport support;"),
+                "GameManager composes the single RuntimeSupport instance");
         check(zmSource.contains("public final class ZombieManager {"),
                 "ZombieManager declaration: standalone static-only shim (no base class)");
         check(!zmSource.contains("extends ") && !zmSource.contains("implements "),
@@ -690,16 +692,16 @@ public final class MapServiceSelfTest {
             eq(port.getReturnType(), impl.getReturnType(), "GameManager." + port.getName() + " return type matches MapHost");
         }
         for (final String call : new String[]{
-                "return windowBreakRadius;", "return blockChanges;", "return recordedChanges;",
-                "return windowRuntimes;", "return doorHolograms;", "return componentDisplays;",
-                "return componentLabels;", "return armorDisplays;",
-                "super.feedback(player, line);", "super.sendGoldChat(player, gold, critical);",
-                "super.playWorldSound(location, sound, volume, pitch);"}) {
+                "return support.windowBreakRadius;", "return support.blockChanges;", "return support.recordedChanges;",
+                "return Collections.unmodifiableMap(support.windowRuntimes);", "return support.doorHolograms;", "return support.componentDisplays;",
+                "return support.componentLabels;", "return support.armorDisplays;",
+                "support.feedback(player, line);", "support.sendGoldChat(player, gold, critical);",
+                "support.playWorldSound(location, sound, volume, pitch);"}) {
             check(gmSource.contains(call), "GameManager MapHost delegate: " + call);
         }
-        check(gmSource.contains("return Collections.unmodifiableMap(windowRuntimes);"),
+        check(gmSource.contains("return Collections.unmodifiableMap(support.windowRuntimes);"),
                 "GameManager.windowRuntimes() stays the unmodifiable view for AdminDebugHost");
-        check(gmSource.contains("public Map<String, WindowRuntime> liveWindowRuntimes() {\n        return windowRuntimes;"),
+        check(gmSource.contains("public Map<String, WindowRuntime> liveWindowRuntimes() {\n        return support.windowRuntimes;"),
                 "GameManager.liveWindowRuntimes() exposes the live mutable map only for MapService");
 
         // No map service stores duplicate runtime state or ever constructs the runtime.
