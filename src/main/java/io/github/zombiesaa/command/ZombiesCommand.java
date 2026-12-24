@@ -64,7 +64,6 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
             case "status" -> gameManager.sendStatus(sender);
             case "gui" -> gui(sender, args);
             case "debug" -> debug(sender, args);
-            case "selftest" -> gameManager.runRuntimeSelfTest(sender);
             case "reload" -> reload(sender);
             default -> replyf(sender, NamedTextColor.RED,
                     "Unknown subcommand: {0}", "未知子命令：{0}", args[0]);
@@ -194,8 +193,8 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
 
     private static void sendUsage(final CommandSender sender) {
         reply(sender, NamedTextColor.YELLOW,
-                "Usage: /zombies <worlds|tp <player> <key>|spawn <key>|start <map> [player...]  (empty = your party)|stop|forcestart|rejoin|forcejoin [player]|skip [round]|status|gui [player]|reload|selftest|debug ...>",
-                "用法：/zombies <worlds|tp <玩家> <世界key>|spawn <世界key>|start <地图> [玩家…]（留空 = 你的队伍）|stop|forcestart|rejoin|forcejoin [玩家]|skip [回合]|status|gui [玩家]|reload|selftest|debug ...>");
+                "Usage: /zombies <worlds|tp <player> <key>|spawn <key>|start <map> [player...]  (empty = your party)|stop|forcestart|rejoin|forcejoin [player]|skip [round]|status|gui [player]|reload|debug ...>",
+                "用法：/zombies <worlds|tp <玩家> <世界key>|spawn <世界key>|start <地图> [玩家…]（留空 = 你的队伍）|stop|forcestart|rejoin|forcejoin [玩家]|skip [回合]|status|gui [玩家]|reload|debug ...>");
     }
 
     /** {@code /zombies skip [round]}: same semantics as {@code /skipround [round]}. */
@@ -404,7 +403,7 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
                                       final String alias, final String[] args) {
         if (args.length == 1) {
             return filter(List.of("worlds", "spawn", "tp", "start", "stop", "forcestart", "status", "gui",
-                    "rejoin", "forcejoin", "skip", "reload", "debug", "selftest"), args[0]);
+                    "rejoin", "forcejoin", "skip", "reload", "debug"), args[0]);
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("forcejoin")) {
             return filter(Bukkit.getOnlinePlayers().stream().map(Player::getName).toList(), args[1]);

@@ -1,8 +1,8 @@
 package io.github.zombiesaa.hud;
 
 /**
- * Pure Tab-list display-name rules (task-42). Kept free of Bukkit so the
- * {@code GameCoreSelfTest} suite can pin them without loading the Paper API.
+ * Pure Tab-list display-name rules (task-42). Kept free of Bukkit so pure
+ * callers can evaluate them without loading the Paper API.
  *
  * <p>Every online participant of the current session is listed as
  * {@code <player name> <kills>} (e.g. {@code Ice_Axe 12}) while the session is

@@ -187,7 +187,7 @@ public final class HealthRegenManager implements Listener {
      * {@link DifficultyRules#OUT_OF_COMBAT_MILLIS} since the last real hit and
      * no fire / poison / wither. The pure rule lives in
      * {@link DifficultyRules#regenerationOutOfCombat} so the 3 000 ms boundary
-     * is covered by the pure regeneration scenario self-test.
+     * is covered by live server verification.
      */
     static boolean isOutOfCombat(final long now, final long lastDamageAt,
                                  final boolean burning, final boolean poisoned, final boolean withered) {

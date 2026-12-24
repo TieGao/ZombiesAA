@@ -10,8 +10,7 @@ package io.github.zombiesaa.command;
  * sequence across both within-category pages and category boundaries.</p>
  *
  * <p>This class intentionally has no Bukkit / Adventure types so the page
- * boundaries and navigation can be covered by the dependency-free
- * {@code QuickMenuSelfTest}.</p>
+ * boundaries and navigation can be evaluated by pure callers.</p>
  */
 public final class QuickMenuPages {
     /** Content slots on one page: 9 columns × 3 content rows. */

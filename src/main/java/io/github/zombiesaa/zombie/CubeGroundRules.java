@@ -22,8 +22,8 @@ import io.github.zombiesaa.core.content.ZombieKind;
  * few ticks. Cubes now do exactly that: no snap, no hop-walking on flat ground;
  * the only vertical motion is the same step-up hop a zombie performs.</p>
  *
- * <p>Kept free of Bukkit types so the policy can be asserted by the plain
- * JUnit-style self-tests. {@link ZombieRoundStats#isStationaryKind} kinds
+ * <p>Kept free of Bukkit types so the policy can be evaluated directly.
+ * {@link ZombieRoundStats#isStationaryKind} kinds
  * (Mega Blob) are still cubes but are intentionally not path-driven — they
  * keep their stationary arena-centre role.</p>
  */

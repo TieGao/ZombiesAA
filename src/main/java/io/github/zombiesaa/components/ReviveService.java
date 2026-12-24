@@ -640,8 +640,7 @@ public final class ReviveService {
 
     /**
      * Formats a remaining revive time as {@code "0.8s"} — one decimal place,
-     * never negative. Pure helper so {@code RuntimeSelfTest} can pin the exact
-     * countdown text.
+     * never negative. Pure formatting helper for the countdown text.
      */
     public static String formatRemainingSeconds(final long remainingMillis) {
         return ReviveHologramRules.formatRemainingSeconds(remainingMillis);
@@ -654,8 +653,8 @@ public final class ReviveService {
     /**
      * Builds the four centered Adventure lines for the corpse hologram:
      * yellow emphasis row, yellow prompt, yellow emphasis row, red countdown.
-     * Public and Bukkit-free so the deployed runtime self-test can pin the
-     * exact wording/colours without needing a connected player.
+     * Public and Bukkit-free so the exact wording/colours can be inspected
+     * without needing a connected player.
      */
     public static Component reviveHologramText(final String lang, final long remainingMillis) {
         final List<ReviveHologramRules.Line> lines =
@@ -936,7 +935,7 @@ public final class ReviveService {
      * never below 1.0 HP. All three revive paths (hold-Shift rescue, Team
      * Machine Full Revive and next-round auto revive) go through
      * {@link #reviveRuntime}; rejoin is deliberately NOT changed by this rule.
-     * Pure helper so the table can be pinned by self-tests.
+     * Pure helper for the revival health table.
      */
     public static double reviveHealth(final double maxHealth) {
         return io.github.zombiesaa.core.session.ReviveRules.reviveHealth(maxHealth);

@@ -343,7 +343,7 @@ public final class PowerUpService {
      * Per-type pickup sound (2026-12-21 20:3x user sound list), played only to
      * the picker at their own position with the table's SoundCategory. The
      * numbers live in {@link PowerUpPickupFeedback} so the dependency-free
-     * self-test can assert them; this method only resolves the pure
+     * callers can inspect them; this method only resolves the pure
      * {@code soundKey}/{@code category} strings to Bukkit constants.
      *
      * <p>Insta Kill's user pitch is {@code 0.0}, but Bukkit clamps a

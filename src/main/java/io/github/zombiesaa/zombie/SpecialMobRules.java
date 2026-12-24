@@ -47,7 +47,7 @@ import io.github.zombiesaa.core.content.ZombieKind;
  * the attacks without radii/cadence/damage. Task-35 adds one real-source
  * value (Chagluglu blindness 0.4-0.7 s from tofix3) and a clearly isolated
  * {@code PENDING_AUTHORITY} block of default-OFF placeholders for attacks with
- * no authoritative numbers. The class is pure JDK so self-tests can pin the
+ * no authoritative numbers. The class is pure JDK so callers can pin the
  * rules without Paper.</p>
  */
 public final class SpecialMobRules {

@@ -13,7 +13,7 @@ import java.util.Locale;
  * wave data ({@code tools/moddata/wavedata_aa.json}). HP / Attack Power /
  * speed now come from the user's <b>2026-12-20 xAlign authoritative
  * late-game (R40+) table</b>: the {@code maxHealth} field here is only the
- * no-round-context / self-test default (usually a kind's first anchor or a
+ * no-round-context default (usually a kind's first anchor or a
  * low round-1 baseline), while {@link ZombieRoundStats#maxHealth(ZombieKind, int)}
  * is the per-round table actually used at spawn. {@link #attackDamage()} is
  * the constant Attack Power from that table; Giants additionally carry the
@@ -262,8 +262,7 @@ public enum ZombieKind {
      * baby Zombie, so the vanilla +50% baby modifier applies and the final
      * attribute is 0.42 / 0.435 / 0.45 / 0.465 (CSV Final_Movement_Speed). The
      * {@code 0.465} field value
-     * below is now only the no-round-context fallback default (kept because
-     * {@code RuntimeSelfTest}'s xAlign stats check pins it); real spawns go
+     * below is now only the no-round-context fallback default; real spawns go
      * through {@link ZombieRoundStats#movementSpeed(ZombieKind, int, int, int)}.</p>
      */
     EARTHWORM("earthworm", "Earthworm", 8.0, 3.0, 0.465, false);

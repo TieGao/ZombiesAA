@@ -14,8 +14,7 @@ import org.bukkit.Material;
 import java.time.Duration;
 
 /**
- * Static map-layer helpers kept for {@code RuntimeSelfTest} and for
- * {@code runtime.map.MapService}.
+ * Static map-layer helpers for {@code runtime.map.MapService}.
  *
  * <p>Since R4-02 this class holds <b>no instance state and takes no part in
  * the runtime inheritance chain</b>: the map windows/doors/holograms/component
@@ -33,7 +32,7 @@ public final class MapRuntime {
      * Builds the door-opened centre-screen banner: an empty big title, the
      * original door line as the subtitle, and the unchanged ≈4 s timing
      * (500 ms fade-in / 3000 ms stay / 500 ms fade-out). Exposed as a pure
-     * factory so {@code RuntimeSelfTest} can assert title/subtitle/timing.
+     * factory so callers can inspect title/subtitle/timing.
      */
     public static Title doorOpenedTitle(final String playerName, final String doorName) {
         return doorOpenedTitle(playerName, doorName, TextLang.EN);
@@ -80,7 +79,7 @@ public final class MapRuntime {
      * “删终极机器悬浮铁砧”: the Ultimate Machine joins the Armor Shop and the
      * Lucky Chest in spawning no floating drop Item; its name/price hologram
      * and right-click interaction are untouched. The type table lives in the
-     * pure {@link ComponentDisplayRules} so the offline self-tests can assert
+     * pure {@link ComponentDisplayRules} so callers can assert
      * it; only a Weapon Shop resolves its icon dynamically from the sold base
      * gun (a missing/unknown weaponId falls back to a CHEST). The Ammo Refill
      * icon is PLAYER_HEAD: ComponentDisplayService replaces that plain

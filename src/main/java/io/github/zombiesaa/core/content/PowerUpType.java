@@ -14,7 +14,7 @@ import java.util.Locale;
  * red {@code &c}, Max Ammo / Carpenter blue {@code &9}, Double Gold / Bonus
  * Gold gold {@code &6}, Shopping Spree dark purple {@code &5}. Kept as legacy
  * colour codes here (not Adventure colours) so the enum stays pure JDK and the
- * M4 logic self-tests can load it without the Paper API on the classpath.
+ * M4 logic can load it without the Paper API on the classpath.
  *
  * <p>Hover-display item models (2026-12-20 "power-up 掉落物造型还原"): Double Gold =
  * sunflower, Max Ammo = arrow, Bonus Gold = gold block, Shopping Spree = ender

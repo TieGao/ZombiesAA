@@ -11,7 +11,7 @@ import io.github.zombiesaa.core.session.GameDifficulty;
  * local AA data archive publishes no explosion radius / damage for Charged
  * Creeper and no volley cadence / damage for the Ghast; the values below were
  * picked to be playable and clearly bounded, not to claim original parity.
- * They live in one pure-JDK class so the self-test can pin them and so a later
+ * They live in one pure-JDK class so the rules can be checked directly and so a later
  * data drop only has to change this file.</p>
  *
  * <ul>

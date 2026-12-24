@@ -15,9 +15,8 @@ import io.github.zombiesaa.core.session.TextNames;
  * ({@code PowerUpService.applyPowerUp}): the per-type pickup <b>sound</b> (for
  * the picker) and the bilingual pickup <b>title</b> (for every online session
  * player). It deliberately references no Bukkit
- * or Adventure types, so it is asserted by the dependency-free
- * {@code M4ComponentSelfTest} (run via {@code scripts/test-m4.ps1}) without the
- * Paper API on the classpath; {@code PowerUpService} maps the pure
+ * or Adventure types, so it can be evaluated without the Paper API on the
+ * classpath; {@code PowerUpService} maps the pure
  * {@code soundKey}/{@code category} strings to the real Bukkit
  * {@code Sound}/{@code SoundCategory} constants.</p>
  *

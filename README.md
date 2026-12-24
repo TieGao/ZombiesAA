@@ -80,7 +80,11 @@ Requires **JDK 25**, Maven 3.9.x and Paper API `26.2.build.135-stable`:
 mvn -DskipTests package     # -> target/ZombiesAA-0.1.0.jar
 ```
 
-Source-level checks live under `src/test/java` and are not packaged into the release jar.
+## No selftests (permanent policy)
+
+All selftests have been removed (`src/test/`, `/zombies selftest`, and the offline test scripts).
+**Do not add any selftest, self-test suite, or test-only code to this repository in the future.**
+Verification is performed by running the plugin on a real Paper server and checking behaviour manually.
 
 ---
 

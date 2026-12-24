@@ -101,7 +101,7 @@ public final class ReviveHologramRules {
                 new Line(formatRemainingSeconds(remainingMillis), LineColor.RED));
     }
 
-    /** Plain-text representation of the four lines (for logs and runtime self-test). */
+    /** Plain-text representation of the four lines (for logs). */
     public static String plainText(final String lang, final long remainingMillis) {
         final StringBuilder out = new StringBuilder();
         final List<Line> lines = lines(lang, remainingMillis);

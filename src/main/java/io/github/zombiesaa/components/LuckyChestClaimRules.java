@@ -12,8 +12,7 @@ import java.util.List;
 
 /**
  * Pure claim rules for the Lucky Chest's 10-second pickup window. No Bukkit /
- * Paper types, so the whole decision table is exercised by
- * {@code M4ComponentSelfTest} without a server.
+ * Paper types, so the whole decision table can be evaluated without a server.
  *
  * <h2>Original mechanics (see {@code 03_地图与玩法/玩法机制详解.md} §五)</h2>
  * <ul>

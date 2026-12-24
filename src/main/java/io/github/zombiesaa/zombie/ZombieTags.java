@@ -25,7 +25,7 @@ import java.util.List;
  *       keeps its parent's name: {@code zombiesaa_name_worm_zombie}.</li>
  * </ul>
  * <p>This class is pure JDK logic (no Bukkit types) so it is covered by the
- * dependency-free self tests; {@code ZombieManager} writes/reads the tags on
+ * dependency-free rules; {@code ZombieManager} writes/reads the tags on
  * real entities.</p>
  */
 public final class ZombieTags {

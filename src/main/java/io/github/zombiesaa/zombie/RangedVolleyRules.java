@@ -22,7 +22,7 @@ package io.github.zombiesaa.zombie;
  * </ul>
  *
  * <p>Kept free of Bukkit types on purpose so it can be exercised by pure-JDK
- * unit tests / self-tests, matching the other {@code zombie/} rule classes
+ * pure callers, matching the other {@code zombie/} rule classes
  * ({@link CubeSplitRules}, {@link RainbowArmorPalette}).</p>
  *
  * <p><b>Task-35 (2026-12-20):</b> the same pure rules class also pins the

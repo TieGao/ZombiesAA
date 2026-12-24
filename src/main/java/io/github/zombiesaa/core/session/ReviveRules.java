@@ -1,7 +1,7 @@
 package io.github.zombiesaa.core.session;
 
 /**
- * Pure revive rules (task-34). Kept free of Bukkit so the {@code GameCoreSelfTest}
+ * Pure revive rules (task-34). Kept free of Bukkit so pure callers
  * suite can pin them without loading the Paper API.
  *
  * <p>Every revive path in {@code ReviveService.reviveRuntime} (hold-Shift

@@ -11,7 +11,7 @@ import io.github.zombiesaa.core.content.ZombieKind;
  * anchor, linear between anchors, linear from the kind's round-1
  * {@link ZombieKind#maxHealth()} to the first anchor, and held after the last
  * anchor. {@link ZombieKind#maxHealth()} therefore only remains the
- * no-round-context / self-test default (for most late kinds it is their first
+ * no-round-context default (for most late kinds it is their first
  * anchor; early kinds keep a low round-1 default so R1 is not inflated).</p>
  *
  * <p><b>Iron Golem exception (user-authoritative table, 2026-12-21 18:30).</b>

@@ -2,8 +2,7 @@ package io.github.zombiesaa.core.session;
 import io.github.zombiesaa.core.content.UltimatePerkRules;
 
 /**
- * Pure combat-number rules shared by the runtime and the dependency-free
- * self-tests.
+ * Pure combat-number rules shared by the runtime.
  *
  * <h2>Critical hits</h2>
  * The local Wiki/NamuWiki notes describe the original critical as "the bullet

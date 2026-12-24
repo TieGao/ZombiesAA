@@ -11,7 +11,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.Damageable;
 
 /**
- * Static weapon-bar/ammo-message helpers kept for {@code RuntimeSelfTest} (R4-04):
+ * Static weapon-bar/ammo-message helpers (R4-04):
  * {@code reloadBarDamage}, {@code weaponBarDamage}, {@code emptyMagazineBarDamage}
  * and the out-of-ammo message factory, outputs unchanged. No instance state and
  * not part of the runtime chain: combat logic lives in

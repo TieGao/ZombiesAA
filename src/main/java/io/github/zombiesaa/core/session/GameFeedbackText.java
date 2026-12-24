@@ -14,7 +14,7 @@ import io.github.zombiesaa.core.content.ZombieKind;
  * the generic insufficient-gold text).
  *
  * <p>No Bukkit or Adventure types live here, so the dependency-free
- * self-tests can load this class without the Paper API on the classpath. The
+ * pure callers can load this class without the Paper API on the classpath. The
  * runtime layers ({@code RuntimeSupport}, {@code WeaponCombat},
  * {@code WeaponSkills}, the component machines) use these strings/segments as
  * the single source of truth and only add the colour spans around them.</p>

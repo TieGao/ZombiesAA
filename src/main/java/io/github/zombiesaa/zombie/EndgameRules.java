@@ -8,7 +8,7 @@ import java.util.Locale;
 
 /**
  * Pure rules for the Alien Arcadium R101-R105 endgame (gap review G-01,
- * 2026-12-20). No Bukkit types: the self-tests load this class without the
+ * 2026-12-20). No Bukkit types: pure callers load this class without the
  * Paper API jar.
  *
  * <p><b>Data anchors</b> ({@code 02_数值表/AA全回合刷怪表.json} rounds

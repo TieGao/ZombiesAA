@@ -681,7 +681,7 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
                         host.plugin().getLogger().warning("[cube] zombie-style ground movement install failed for "
                                 + kind.id() + ": " + groundMovement.detail());
                         // Never leave a half-configured cube hopping around:
-                        // freeze it until the selftest/deployment issue is fixed.
+                        // freeze it until the deployment issue is fixed.
                         living.setAI(false);
                     }
                 }

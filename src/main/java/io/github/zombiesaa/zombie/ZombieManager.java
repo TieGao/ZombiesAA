@@ -15,7 +15,7 @@ import net.kyori.adventure.text.format.NamedTextColor;
  * delegators) was merged into {@code GameManager}, which is the one live host
  * of the ten focused {@code runtime.zombie} services. No state was copied.</p>
  *
- * <p>Only the static helper API (used by {@code RuntimeSelfTest}) and the
+ * <p>Only the static helper API and the
  * shared constants used by the services remain. Nothing here is mutable, no
  * instance API exists, and the constructor is private.</p>
  */

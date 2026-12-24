@@ -6,7 +6,7 @@ import java.util.UUID;
 /**
  * Pure (JDK-only) rules for Shift-to-repair windows and for the zombie
  * "can break this window" state that blocks repairs. No Bukkit/Adventure
- * types, so the pure self-tests can load it without the Paper API.
+ * types, so pure callers can load it without the Paper API.
  *
  * <h2>NamuWiki original rules (2026-12-20 user-provided source)</h2>
  * <blockquote>“웅크리기를 1초동안 유지하면 창문 한 칸을 수리하고 10 골드를 얻게

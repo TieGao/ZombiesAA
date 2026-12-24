@@ -71,7 +71,7 @@ public final class DifficultyRules {
      * Out-of-combat predicate shared by every difficulty: at least
      * {@link #OUT_OF_COMBAT_MILLIS} since the last real damage and not
      * burning, poisoned or withered. Pure JDK logic so the 3 000 ms boundary
-     * is covered by the regeneration scenario self-test.
+     * is covered by live server verification.
      */
     public static boolean regenerationOutOfCombat(final long now, final long lastDamageAt,
                                                   final boolean burning, final boolean poisoned,

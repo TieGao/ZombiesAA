@@ -36,7 +36,7 @@ import java.util.UUID;
  * </ul>
  *
  * <p>Pure Java (no Bukkit types) so the rotation and kill ledger are covered
- * by the dependency-free weapon self-test.</p>
+ * by dependency-free weapon rules.</p>
  */
 public final class ChainLightningRules {
     /** Legacy optional auto-lock fallback: frontal cone half-angle in degrees. */

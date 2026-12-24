@@ -6,7 +6,7 @@ import io.github.zombiesaa.core.content.ComponentType;
  * Pure (JDK-only) rule for the floating drop-item icon that
  * {@code MapRuntime.spawnComponentDisplays()} spawns above each purchasable
  * machine/shop. Kept free of Bukkit types so the complete type → icon table can
- * be asserted by the offline component self-tests.
+ * be evaluated by pure component rules.
  *
  * <p>2026-12-20 17:2x feedback (“删终极机器悬浮铁砧”): the Ultimate Machine's
  * floating ANVIL drop is gone. Its name/price hologram (Ultimate — 1,500 G at

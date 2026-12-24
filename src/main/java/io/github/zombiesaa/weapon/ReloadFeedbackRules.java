@@ -27,7 +27,7 @@ import io.github.zombiesaa.core.content.WeaponType;
  *
  * <p>Pure Java (only {@link WeaponType} / {@link WeaponState}, no Bukkit
  * types) so the display state machine is covered by the dependency-free
- * weapon self-test. {@code HudManager} builds the Adventure component
+ * pure rules. {@code HudManager} builds the Adventure component
  * (red + bold) from {@link #RELOADING_TEXT} and drives the per-player state;
  * {@code WeaponCombat} uses {@link #magazineIsFull} for the silent full-mag
  * click gate.</p>

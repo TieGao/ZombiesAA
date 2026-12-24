@@ -2,7 +2,7 @@ package io.github.zombiesaa.hud;
 
 /**
  * Pure sidebar status text rules for participants who are not alive
- * (task-41). Kept free of Bukkit so the {@code GameCoreSelfTest} suite can
+ * (task-41). Kept free of Bukkit so pure callers can
  * pin both client languages without loading the Paper API.
  *
  * <ul>

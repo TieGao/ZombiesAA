@@ -10,7 +10,7 @@ import java.util.List;
 /**
  * Decoded <b>R10 UFO opening animation</b> (task-18 / task-53) — pure JDK
  * (no Bukkit, no NBT library), so the whole table and timing rule can be
- * asserted by an offline self-test.
+ * evaluated by pure callers.
  *
  * <h2>Source</h2>
  * WorldEdit schematic {@code r10dymaticopen.schem} (783 B gzip, Sponge

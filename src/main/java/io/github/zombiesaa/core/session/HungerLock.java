@@ -2,7 +2,7 @@ package io.github.zombiesaa.core.session;
 
 /**
  * Pure hunger-lock rules (task-43). Kept free of Bukkit so the
- * {@code GameCoreSelfTest} suite can pin the locked values without loading the
+ * pure callers can inspect the locked values without loading the
  * Paper API.
  *
  * <p>While an AA session exists every participant's hunger is pinned to full:

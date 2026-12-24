@@ -71,7 +71,7 @@ import io.github.zombiesaa.core.content.ZombieKind;
  *       Rainbow bolt.</li>
  * </ul>
  *
- * <p>Kept free of Bukkit types so it can be exercised by pure-JDK self-tests,
+ * <p>Kept free of Bukkit types so it can be exercised by pure-JDK callers,
  * matching {@link RangedVolleyRules}, {@link FireballRules} and
  * {@link SpecialMobRules}.</p>
  */

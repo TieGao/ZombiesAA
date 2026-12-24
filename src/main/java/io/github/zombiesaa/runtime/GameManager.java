@@ -174,9 +174,6 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
     /** P5: player combat/damage/death rules, loadout preparation and area queries. */
     private final PlayerCombatService combatService;
 
-    /** P5: player-free runtime self-test diagnostic entry. */
-    private final RuntimeDiagnosticsService diagnosticsService;
-
     // ------------------------------------------- R4-03e: zombie service glue
     //
     // R4-03e final chain cut: ZombieManager left the inheritance chain and is now
@@ -237,7 +234,6 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
         this.adminDebugService = new AdminDebugService(this);
         this.lifecycleService = new GameLifecycleService(this, support);
         this.combatService = new PlayerCombatService(this);
-        this.diagnosticsService = new RuntimeDiagnosticsService(this);
     }
 
 
@@ -831,11 +827,6 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
             return;
         }
         handleReload(player, gp, type);
-    }
-
-    /** P5: delegates to the diagnostics service; same admin command contract. */
-    public boolean runRuntimeSelfTest(final CommandSender sender) {
-        return diagnosticsService.runRuntimeSelfTest(sender);
     }
 
     /** P7 R7-02 live DE profile probe (16-entry legacy debug API intentionally untouched). */

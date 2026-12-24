@@ -7,9 +7,9 @@ import java.util.List;
 /**
  * Pure geometry / presentation constants for the Lucky Chest's floating display.
  *
- * <p>No Bukkit types: the whole layout is exercised by
- * {@code RuntimeSelfTest#lucky.display.layout} without a server. The runtime
- * ({@link LuckyChestClaimService}) turns these numbers into actual entities.</p>
+ * <p>No Bukkit types: the whole layout is defined without a server. The
+ * runtime ({@link LuckyChestClaimService}) turns these numbers into actual
+ * entities.</p>
  *
  * <p>2026-12-20 user feedback (merged layout): the Lucky Chest now reuses the
  * same two marker ArmorStands that MapRuntime already draws above the chest —
@@ -26,21 +26,9 @@ import java.util.List;
  * the whole hologram text stack is lifted by {@link #HOLOGRAM_TEXT_LIFT} (1.0)
  * while the floating reward item stays put. For y=71 the merged layout is:
  * floating item 71.90, rolling item-name line 72.72, static price line 73.00,
- * static name line 73.25, claim line 73.53. The old three-line roll helpers
- * ({@link #rollLineY(double, int)}, {@link #floatingItemY(double)}) are
- * retained only for the pure {@code RuntimeSelfTest} legacy assertions and are
- * no longer used by the runtime; they deliberately do NOT include the lift.</p>
+ * static name line 73.25, claim line 73.53.</p>
  */
 public final class LuckyChestDisplayRules {
-    /** Legacy pre-merge layout anchor, kept only for the pure layout self-test. */
-    public static final double FLOATING_CHEST_ABOVE_CHEST = 1.15;
-
-    /** Legacy pre-merge item offset, kept only for the pure layout self-test. */
-    public static final double ITEM_ABOVE_FLOATING_CHEST = 0.75;
-
-    /** Legacy pre-merge line offset, kept only for the pure layout self-test. */
-    public static final double ROLL_LINES_ABOVE_ITEM = 0.9;
-
     /** Vertical gap between two consecutive roll text lines (separate ArmorStands). */
     public static final double ROLL_LINE_SPACING = 0.28;
 
@@ -68,15 +56,6 @@ public final class LuckyChestDisplayRules {
     /** Gap from the static name line up to the revealed "right-click to claim" line. */
     public static final double CLAIM_TEXT_ABOVE_NAME = ROLL_LINE_SPACING;
 
-    /**
-     * Legacy spin step, now always {@code 0}: the rotating chest animation was
-     * removed on 2026-12-20 together with the {@code BlockDisplay} chest body.
-     * No runtime code reads this value; it is retained (at 0, i.e. no spin) so
-     * older pure self-test code still compiles.
-     */
-    @Deprecated
-    public static final double CHEST_SPIN_DEGREES_PER_TICK = 0.0;
-
     /** Offset from the floating reward item to the "right-click to claim" text line. */
     public static final double CLAIM_TEXT_ABOVE_ITEM = 0.5;
 
@@ -87,16 +66,6 @@ public final class LuckyChestDisplayRules {
     public static final float EXPIRY_CLOSE_PITCH = 1.1f;
 
     private LuckyChestDisplayRules() {
-    }
-
-    /** Y of the removed floating chest body's legacy anchor (self-test only). */
-    public static double floatingChestY(final double chestBlockY) {
-        return chestBlockY + FLOATING_CHEST_ABOVE_CHEST;
-    }
-
-    /** Legacy pre-merge item Y, kept only for the pure layout self-test. */
-    public static double floatingItemY(final double chestBlockY) {
-        return floatingChestY(chestBlockY) + ITEM_ABOVE_FLOATING_CHEST;
     }
 
     /** Y of the floating reward item in the merged layout (one block lower than legacy). */
@@ -122,26 +91,6 @@ public final class LuckyChestDisplayRules {
     /** Y of the revealed "… right-click to claim" line, just above the static name line. */
     public static double claimTextY(final double chestBlockY) {
         return staticNameY(chestBlockY) + CLAIM_TEXT_ABOVE_NAME;
-    }
-
-    /**
-     * Legacy three-line roll layout (0 = bottom-most line, 2 = top line),
-     * retained only for the pure {@code RuntimeSelfTest} assertion. The merged
-     * runtime layout does not use this method; use {@link #rollItemLineY(double)}
-     * plus {@link #staticPriceY(double)} / {@link #staticNameY(double)}.
-     *
-     * <p>Legacy top-to-bottom order: {@code Lucky Chest} (index 2) /
-     * {@code <opener> is rolling...} (index 1) / {@code <item>} (index 0).</p>
-     *
-     * @throws IllegalArgumentException if {@code lineIndex} is outside 0..2
-     */
-    public static double rollLineY(final double chestBlockY, final int lineIndex) {
-        if (lineIndex < 0 || lineIndex > 2) {
-            throw new IllegalArgumentException("roll line index must be 0..2: " + lineIndex);
-        }
-        return floatingItemY(chestBlockY)
-                + ROLL_LINES_ABOVE_ITEM
-                + lineIndex * ROLL_LINE_SPACING;
     }
 
     /**

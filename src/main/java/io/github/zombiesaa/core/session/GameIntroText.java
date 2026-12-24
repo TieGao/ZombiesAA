@@ -9,7 +9,7 @@ import java.util.Locale;
 /**
  * Pure (JDK-only) bilingual text data for the opening intro / waiting-lobby
  * phase (COUNTDOWN) before round 1. No Bukkit or Adventure types, so the pure
- * self-tests can load it without the Paper API on the classpath; the HUD layer
+ * pure callers can load it without the Paper API on the classpath; the HUD layer
  * turns these strings into coloured Adventure components, per player language.
  *
  * <h2>2026-12-20 user screenshots (A-level, English + Simplified-Chinese clients)</h2>

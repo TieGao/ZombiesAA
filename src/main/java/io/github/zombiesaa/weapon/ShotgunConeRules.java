@@ -41,8 +41,7 @@ import java.util.function.Predicate;
  * The chosen candidate's coordinates are the actual hit point used for impact
  * particles and tracers.</p>
  *
- * <p>Pure Java (no Bukkit types) so it runs in the dependency-free weapon
- * self-test.</p>
+ * <p>Pure Java (no Bukkit types) so it can be evaluated by dependency-free callers.</p>
  */
 public final class ShotgunConeRules {
     /** Minimum eye-to-hit distance; closer samples are ignored (old single-point rule). */

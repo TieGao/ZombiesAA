@@ -4,7 +4,7 @@ import org.bukkit.Location;
 import org.bukkit.util.Vector;
 
 /**
- * Static weapon geometry helpers kept for the RuntimeSelfTest / tests (R4-04).
+ * Static weapon geometry helpers (R4-04).
  * No instance state and not part of the runtime chain: the FX instance logic
  * lives in {@code runtime.weapon.WeaponFxService}.
  */

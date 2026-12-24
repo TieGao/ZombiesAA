@@ -82,7 +82,11 @@
 mvn -DskipTests package     # 生成 target/ZombiesAA-0.1.0.jar
 ```
 
-源码级检查位于 `src/test/java`，不会被打进 release jar。
+## 不再添加 selftest（长期约定）
+
+所有 selftest 已彻底移除（`src/test/`、`/zombies selftest` 以及离线自测脚本）。
+**以后不再新增任何 selftest、离线自测套件或仅供自测的代码。**
+验证一律通过真实 Paper 服务器实测与人工复核完成。
 
 ---
 

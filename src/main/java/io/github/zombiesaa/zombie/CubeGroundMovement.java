@@ -45,7 +45,7 @@ import java.util.function.Predicate;
  *
  * <p>If a server update ever moves or renames the NMS fields, {@link #install}
  * returns a failed {@link Result} with the concrete exception; the caller logs
- * it and the runtime selftest fails before deployment.</p>
+ * it and deployment verification fails before rollout.</p>
  */
 public final class CubeGroundMovement {
     private static final String NMS_MOB = "net.minecraft.world.entity.Mob";
@@ -55,7 +55,7 @@ public final class CubeGroundMovement {
     private CubeGroundMovement() {
     }
 
-    /** Outcome of one installation attempt (a failure carries the exception detail for the log/selftest). */
+    /** Outcome of one installation attempt (a failure carries the exception detail for the log). */
     public record Result(boolean success, String detail) {
         static Result ok() {
             return new Result(true, "moveControl=" + NMS_MOVE_CONTROL

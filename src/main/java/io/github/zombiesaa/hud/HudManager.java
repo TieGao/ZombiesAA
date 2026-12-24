@@ -24,7 +24,7 @@ import java.util.List;
  * <p>Since R4-01 this class holds <b>no instance state and takes no part in
  * the runtime inheritance chain</b>: the HUD behaviour lives in
  * {@code runtime.hud.HudService}. These pure helpers keep their historical
- * public signatures (used by {@code RuntimeSelfTest} and by
+ * public signatures (used by the runtime HUD and by
  * {@code HudService}) and their output is unchanged.</p>
  */
 public final class HudManager {
@@ -116,7 +116,7 @@ public final class HudManager {
      * Pure snapshot of the merged power-up bossbar for {@code session} at
      * {@code now} — the active timed types, the merged title and the progress
      * — or {@code null} when no timed power-up is active. No Bukkit calls, so
-     * {@code RuntimeSelfTest} can assert exactly what the HUD renders.
+     * callers can inspect exactly what the HUD renders.
      */
     public static PowerUpBarView powerUpBarView(final GameSession session, final long now) {
         return powerUpBarView(TextLang.EN, session, now);
@@ -124,7 +124,7 @@ public final class HudManager {
 
     /**
      * task-49: localised snapshot of the merged power-up bossbar. The legacy
-     * two-argument overload stays the exact English self-test contract.
+     * two-argument overload stays the exact English display contract.
      */
     public static PowerUpBarView powerUpBarView(final String lang, final GameSession session,
                                                 final long now) {
