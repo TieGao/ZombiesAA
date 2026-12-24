@@ -7,6 +7,7 @@ import io.github.zombiesaa.components.M4Runtime;
 import io.github.zombiesaa.runtime.admin.AdminDebugHost;
 import io.github.zombiesaa.runtime.admin.AdminDebugService;
 import io.github.zombiesaa.runtime.lifecycle.GameLifecycleService;
+import io.github.zombiesaa.runtime.lifecycle.PlayerSummaryChat;
 import io.github.zombiesaa.runtime.combat.PlayerCombatService;
 import io.github.zombiesaa.platform.PlayerSnapshot;
 import io.github.zombiesaa.core.session.GameDifficulty;
@@ -1667,6 +1668,11 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
 
     public GameSession session() {
         return support.session();
+    }
+
+    /** Original Hypixel death summary: broadcast one participant's stats block. */
+    public void broadcastPlayerSummary(final GamePlayer gp) {
+        PlayerSummaryChat.broadcast(session(), gp);
     }
 
     public MapDefinition activeMap() {

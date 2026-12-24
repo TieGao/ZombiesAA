@@ -136,6 +136,9 @@ public final class MultiHitscanBehavior implements WeaponBehavior {
                 ? ctx.coneDirection(aim, Math.toRadians(type.getSpreadDegrees())) : aim;
         final PelletTrace trace = ctx.tracePellet(eye, direction);
         final Entity hitEntity = trace.entityHit() == null ? null : trace.entityHit().getHitEntity();
+        final boolean shotHit = hitEntity instanceof LivingEntity shotTarget && shotTarget.isValid()
+                && !shotTarget.isDead() && shotTarget.getHealth() > 0.0;
+        boolean shotCritical = false;
         if (!firstShot) {
             // 2026-12-20 10:53 user feedback ("手枪超进化后 二连发应当有两次音效
             // 实机听感只有一次"): every follow-up round now plays the family
@@ -155,6 +158,7 @@ public final class MultiHitscanBehavior implements WeaponBehavior {
             // head-region rule when this round lands in a short mob's head.
             final boolean critical = CriticalHitResolver.isCriticalShot(target, eye, direction,
                     trace.endpoint(), io.github.zombiesaa.runtime.RuntimeSupport.WEAPON_RANGE);
+            shotCritical = critical;
             // 2026-12-20 10:42 task-40: critical = 1.5x base damage, and that full
             // 1.5x damage ignores armor; non-critical = base damage with flat 1.8
             // armor. Gold is 1.5x too.
@@ -206,5 +210,6 @@ public final class MultiHitscanBehavior implements WeaponBehavior {
             player.playSound(trace.endpoint(), Sound.BLOCK_STONE_HIT, 0.4f, 1.8f);
         }
         ctx.drawWeaponTracer(type, muzzle, trace.endpoint(), 0.65);
+        ShotStats.record(ctx, player, shotHit, shotCritical);
     }
 }

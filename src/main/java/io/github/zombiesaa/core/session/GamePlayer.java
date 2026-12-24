@@ -51,6 +51,15 @@ public final class GamePlayer {
 
     private long gold;
     private int kills;
+    // Per-game "Zombies - mm:ss (Round N)" chat summary counters. They live for
+    // the whole GameSession (round transitions never reset them).
+    private int knockedDownCount;
+    private int deathCount;
+    private int revivedPlayersCount;
+    private int doorsOpenedCount;
+    private int shotsFiredCount;
+    private int shotsHitCount;
+    private int headshotCount;
     private boolean downed;
     /**
      * True while a downed player's revive window has run out (DEAD): they can
@@ -172,6 +181,96 @@ public final class GamePlayer {
 
     public int getKills() {
         return kills;
+    }
+
+    // ------------------------------------------------------------------
+    // End-of-game / death summary counters
+    // ------------------------------------------------------------------
+
+    /** One more knockdown (alive -> downed) for the game summary. */
+    public void recordKnockedDown() {
+        knockedDownCount++;
+    }
+
+    public int getKnockedDownCount() {
+        return knockedDownCount;
+    }
+
+    /** One more bleed-out death (downed -> DEAD) for the game summary. */
+    public void recordDeath() {
+        deathCount++;
+    }
+
+    public int getDeathCount() {
+        return deathCount;
+    }
+
+    /** One more teammate revived by this player. */
+    public void recordRevivedPlayer() {
+        revivedPlayersCount++;
+    }
+
+    /** {@code count} teammates revived at once (Team Machine Full Revive). */
+    public void recordRevivedPlayers(final int count) {
+        if (count > 0) {
+            revivedPlayersCount += count;
+        }
+    }
+
+    public int getRevivedPlayersCount() {
+        return revivedPlayersCount;
+    }
+
+    /** One more door paid for and opened by this player. */
+    public void recordDoorOpened() {
+        doorsOpenedCount++;
+    }
+
+    public int getDoorsOpenedCount() {
+        return doorsOpenedCount;
+    }
+
+    /**
+     * Records one fired shot for the summary accuracy / headshot rows.
+     * {@code hit} is true when that shot connected with at least one zombie;
+     * {@code headshot} is the critical/headshot flag of that landed shot.
+     */
+    public void recordShot(final boolean hit, final boolean headshot) {
+        shotsFiredCount++;
+        if (hit) {
+            shotsHitCount++;
+            if (headshot) {
+                headshotCount++;
+            }
+        }
+    }
+
+    public int getShotsFiredCount() {
+        return shotsFiredCount;
+    }
+
+    public int getShotsHitCount() {
+        return shotsHitCount;
+    }
+
+    public int getHeadshotCount() {
+        return headshotCount;
+    }
+
+    /** {@code Shot Accuracy - N%}: hits / shots, 0 when nothing was fired. */
+    public int getShotAccuracyPercent() {
+        if (shotsFiredCount <= 0) {
+            return 0;
+        }
+        return Math.min(100, (int) Math.round(shotsHitCount * 100.0 / shotsFiredCount));
+    }
+
+    /** {@code Headshot Rate - N%}: headshots / hits, 0 when nothing hit. */
+    public int getHeadshotRatePercent() {
+        if (shotsHitCount <= 0) {
+            return 0;
+        }
+        return Math.min(100, (int) Math.round(headshotCount * 100.0 / shotsHitCount));
     }
 
     /**

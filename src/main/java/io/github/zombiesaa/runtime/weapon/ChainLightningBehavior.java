@@ -105,6 +105,7 @@ public final class ChainLightningBehavior implements WeaponBehavior {
             // No zombie under the crosshair and auto-aim is off (or found
             // nothing): no damage/gold/chain, only the aim ray's tracer.
             ctx.drawWeaponTracer(type, muzzle, primaryTrace.endpoint(), 0.65);
+            ShotStats.record(ctx, player, false, false);
             return;
         }
 
@@ -240,5 +241,6 @@ public final class ChainLightningBehavior implements WeaponBehavior {
                 ctx.goldFeedback(player, totalGold, critical);
             }
         }
+        ShotStats.record(ctx, player, true, critical);
     }
 }

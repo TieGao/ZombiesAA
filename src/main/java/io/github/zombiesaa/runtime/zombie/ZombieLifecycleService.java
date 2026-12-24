@@ -1,6 +1,7 @@
 package io.github.zombiesaa.runtime.zombie;
 
 import io.github.zombiesaa.runtime.GameManager;
+import io.github.zombiesaa.runtime.lifecycle.PlayerSummaryChat;
 import io.github.zombiesaa.core.session.DifficultyRoundRules;
 import io.github.zombiesaa.core.session.GameDifficulty;
 import io.github.zombiesaa.core.session.GamePhase;
@@ -164,6 +165,17 @@ public final class ZombieLifecycleService implements ZombieOperations.LifecycleO
             showGameOverBanner(reachedRounds);
             host.broadcastLocalized(lang -> Component.text(EndgameRules.gameOverBroadcast(reachedRounds, lang),
                     NamedTextColor.RED));
+        }
+        // Original Hypixel end-of-game flow: each participant also receives
+        // their own "Zombies - mm:ss (Round N)" stat block in chat.
+        for (final Player player : host.onlineParticipants()) {
+            if (player == null || !player.isOnline()) {
+                continue;
+            }
+            final GamePlayer summaryPlayer = host.session().getPlayer(player.getUniqueId());
+            if (summaryPlayer != null) {
+                PlayerSummaryChat.send(player, host.session(), summaryPlayer);
+            }
         }
         host.updateHud();
         // 2026-12-21 20:1x user: the game-over / victory phase must last until

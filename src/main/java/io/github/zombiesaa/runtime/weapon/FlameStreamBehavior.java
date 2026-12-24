@@ -74,6 +74,7 @@ public final class FlameStreamBehavior implements WeaponBehavior {
         ctx.drawWeaponTracer(type, muzzle, endpoint, 0.4);
         ctx.activeWorld().spawnParticle(Particle.FLAME, endpoint, 6, 0.18, 0.22, 0.18, 0.02);
         if (target == null || !target.isValid() || target.isDead() || target.getHealth() <= 0.0) {
+            ShotStats.record(ctx, player, false, false);
             return;
         }
         // 2026-12-20 user feedback: critical follows the projectile's own launch
@@ -131,5 +132,6 @@ public final class FlameStreamBehavior implements WeaponBehavior {
         if (!instaKill) {
             ctx.goldFeedback(player, gold, critical);
         }
+        ShotStats.record(ctx, player, true, critical);
     }
 }

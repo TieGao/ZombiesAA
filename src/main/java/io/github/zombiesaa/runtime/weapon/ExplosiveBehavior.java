@@ -90,6 +90,7 @@ public final class ExplosiveBehavior implements WeaponBehavior {
                 ctx.goldFeedback(player, totalGold, false);
             }
         }
+        ShotStats.record(ctx, player, anyHit, false);
     }
 
     private static boolean isLive(final LivingEntity entity) {

@@ -167,5 +167,6 @@ public final class HitscanBehavior implements WeaponBehavior {
                 ctx.goldFeedback(player, shotGold, anyCritical);
             }
         }
+        ShotStats.record(ctx, player, anyEntityHit, anyCritical);
     }
 }

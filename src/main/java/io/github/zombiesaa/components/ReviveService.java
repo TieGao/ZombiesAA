@@ -465,6 +465,9 @@ public final class ReviveService {
                 "{0} 的救援时间已耗尽——已死亡，直到下一回合。", gp.getName()), NamedTextColor.DARK_RED));
         host.plugin.getLogger().info("[revive] revive window expired for " + gp.getName()
                 + " -> DEAD (round " + session.getRound() + ")");
+        // Original Hypixel death flow: right after the player is killed / bleeds
+        // out, the chat receives that player's "Zombies - mm:ss (Round N)" stats block.
+        host.game.broadcastPlayerSummary(gp);
         host.game.refreshHud();
     }
 
@@ -859,6 +862,7 @@ public final class ReviveService {
         }
         final Player target = Bukkit.getPlayer(targetId);
         reviveRuntime(target, targetGp, location);
+        reviverGp.recordRevivedPlayer();
         M4Runtime.broadcast(session, lang -> Component.text(TextLang.fmt(lang,
                 "{0} was revived by {1}.", "{0} 已被 {1} 复活。",
                 targetGp.getName(), reviver.getName()), NamedTextColor.GREEN));

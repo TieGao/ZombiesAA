@@ -982,6 +982,7 @@ public final class GameSession {
             return doorResult(DoorOutcome.INSUFFICIENT_GOLD, cost, player);
         }
         openedDoors.add(doorId);
+        player.recordDoorOpened();
         return doorResult(DoorOutcome.OPENED, cost, player);
     }
 
@@ -1128,6 +1129,7 @@ public final class GameSession {
         if (!player.markDowned()) {
             return new DownResult(false, false);
         }
+        player.recordKnockedDown();
         final boolean allDown = isAllDown();
         if (allDown) {
             phase = GamePhase.GAME_OVER;
@@ -1189,7 +1191,11 @@ public final class GameSession {
             return false;
         }
         final GamePlayer player = getPlayer(playerUuid);
-        return player != null && player.markDead();
+        if (player == null || !player.markDead()) {
+            return false;
+        }
+        player.recordDeath();
+        return true;
     }
 
     /** Whether {@code playerUuid} is currently DEAD (revive window expired). */
@@ -1637,6 +1643,9 @@ public final class GameSession {
                 }
             }
             case DRAGONS_WRATH -> dragonsWrathUses++;
+        }
+        if (service == TeamService.FULL_REVIVE && !revived.isEmpty()) {
+            player.recordRevivedPlayers(revived.size());
         }
         return new TeamServiceResult(TeamServiceOutcome.SUCCESS, service, cost, player.getGold(), revived);
     }

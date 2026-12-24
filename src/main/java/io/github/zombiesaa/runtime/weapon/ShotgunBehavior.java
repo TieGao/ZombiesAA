@@ -109,6 +109,7 @@ public final class ShotgunBehavior implements WeaponBehavior {
                 }
                 ctx.drawWeaponTracer(type, muzzle, endpoint, 1.5);
             }
+            ShotStats.record(ctx, player, false, false);
             return;
         }
 
@@ -252,6 +253,7 @@ public final class ShotgunBehavior implements WeaponBehavior {
             // critical (and at least one target survived, as before).
             ctx.playHitSound(player, type, anyCrit);
         }
+        ShotStats.record(ctx, player, !ledger.isEmpty(), anyCrit);
     }
 
     /**
@@ -328,6 +330,7 @@ public final class ShotgunBehavior implements WeaponBehavior {
             ctx.drawWeaponTracer(type, muzzle, trace.endpoint(), 1.5);
         }
         if (ledger.isEmpty()) {
+            ShotStats.record(ctx, player, false, false);
             return;
         }
         boolean anySurvivor = false;
@@ -356,6 +359,7 @@ public final class ShotgunBehavior implements WeaponBehavior {
         if (anySurvivor) {
             ctx.playHitSound(player, type, anyCrit);
         }
+        ShotStats.record(ctx, player, true, anyCrit);
     }
 
     /**
