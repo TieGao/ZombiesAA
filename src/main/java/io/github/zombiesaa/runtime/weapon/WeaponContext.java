@@ -136,6 +136,13 @@ public interface WeaponContext {
 
     void spawnMuzzleEffect(Location muzzle, Vector direction, WeaponType type);
 
+    /**
+     * Presentation-only detonation effect at {@code center} (Rocket Launcher).
+     * Default is a no-op so lightweight behaviour-test contexts stay valid.
+     */
+    default void spawnExplosionEffect(final WeaponType type, final Location center) {
+    }
+
     void drawParticleLine(Location from, Location to, double spacing, Particle particle);
 
     /**
@@ -175,6 +182,16 @@ public interface WeaponContext {
      */
     List<ShotgunTarget> findConeTargets(Location eye, Vector aim, double halfAngleDegrees,
                                         double range, boolean pointBlankRelaxed);
+
+    /**
+     * Live tracked zombies (and practice dummies) inside the spherical blast
+     * around {@code center}, with line of sight from the impact point. Used by
+     * {@link ExplosiveBehavior} (Rocket Launcher); the default is empty so
+     * lightweight behaviour-test contexts remain valid.
+     */
+    default List<LivingEntity> findBlastTargets(final Location center, final double radius) {
+        return List.of();
+    }
 
     Location jitter(Location center, double radius);
 

@@ -20,6 +20,9 @@ package io.github.zombiesaa.core.content;
  *       matching its status as the weakest AA weapon.</li>
  *   <li>{@link #PUNCHER} - melee-area hit with a knockback cooldown
  *       (The Puncher).</li>
+ *   <li>{@link #EXPLOSIVE} - a single rocket that detonates at its impact
+ *       point, damaging every visible zombie in a small blast radius
+ *       (Rocket Launcher). Never scores a critical hit.</li>
  * </ul>
  *
  * <p>Source for the behaviors: {@code 02_数值表/武器资料与机制全解.md}
@@ -40,5 +43,7 @@ public enum ShotBehavior {
     /** Short-range cone that ignites targets (Flamethrower). */
     FLAME_STREAM,
     /** Melee-area hit with a knockback cooldown (The Puncher). */
-    PUNCHER
+    PUNCHER,
+    /** One rocket that detonates at the impact point (Rocket Launcher). */
+    EXPLOSIVE
 }

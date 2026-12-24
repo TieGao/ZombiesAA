@@ -43,7 +43,13 @@ public enum WeaponFamily {
      * ten AA families so every AA ordinal is unchanged; the AA catalog
      * characterisation snapshot filters it out via {@link #isAlienArcadium()}.
      */
-    SNIPER("sniper", "Sniper");
+    SNIPER("sniper", "Sniper"),
+    /**
+     * Rocket Launcher family (base + Ultimate) — a <b>map-only</b> Standard30
+     * family sold by Dead End and Prison. Appended after the AA families so
+     * every AA ordinal is unchanged; {@link #isAlienArcadium()} filters it.
+     */
+    ROCKET_LAUNCHER("rocket_launcher", "Rocket Launcher");
 
     private final String id;
     private final String displayName;
@@ -95,11 +101,12 @@ public enum WeaponFamily {
 
     /**
      * Whether this family belongs to the original Alien Arcadium 27-form
-     * catalog. Map-only families (currently only {@link #SNIPER}) return
-     * false; every AA ordinal and behaviour is unchanged.
+     * catalog. Families appended after the ten AA families (currently
+     * {@link #SNIPER} and {@link #ROCKET_LAUNCHER}) return false; every AA
+     * ordinal and behaviour is unchanged.
      */
     public boolean isAlienArcadium() {
-        return this != SNIPER;
+        return ordinal() < SNIPER.ordinal();
     }
 
     /** The ten AA families in enum order (map-only families filtered out). */

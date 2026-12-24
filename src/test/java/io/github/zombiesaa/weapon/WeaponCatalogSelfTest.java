@@ -105,18 +105,18 @@ public final class WeaponCatalogSelfTest {
     // ------------------------------------------------------------------
 
     private static void testCatalogShape() {
-        // P7 R7-02: the AA 27-form catalog is unchanged and still exposed as
-        // aaEntries()/aaBaseTypes(); the map-only Sniper family (base +
-        // Ultimate) is appended after it for Dead End / Bad Blood / Prison.
+        // The AA 27-form catalog is unchanged and still exposed as
+        // aaEntries()/aaBaseTypes(); map-only Sniper and Rocket Launcher
+        // families (base + Ultimate each) are appended after it.
         eq(27, WeaponType.aaEntries().size(), "27 AA weapon forms");
         eq(10, WeaponFamily.aaFamilies().size(), "10 AA weapon families");
         eq(10, WeaponType.aaBaseTypes().size(), "one AA base form per AA family");
-        eq(29, WeaponType.values().length, "27 AA forms + 2 map-only Sniper forms");
-        eq(29, WeaponType.entries().size(), "entries() has all 29 forms");
-        eq(29, WeaponType.entriesById().size(), "entriesById() has all 29 forms");
-        eq(11, WeaponFamily.values().length, "10 AA weapon families + Sniper");
-        eq(11, WeaponType.baseTypes().size(), "one base form per family (AA + map-only)");
-        eq(7, ShotBehavior.values().length, "7 shot behaviors");
+        eq(31, WeaponType.values().length, "27 AA forms + Sniper 2 + Rocket Launcher 2");
+        eq(31, WeaponType.entries().size(), "entries() has all 31 forms");
+        eq(31, WeaponType.entriesById().size(), "entriesById() has all 31 forms");
+        eq(12, WeaponFamily.values().length, "10 AA families + Sniper + Rocket Launcher");
+        eq(12, WeaponType.baseTypes().size(), "one base form per family (AA + map-only)");
+        eq(8, ShotBehavior.values().length, "8 shot behaviors");
         eq(1, WeaponFamily.KNIFE.getForms().size(), "Knife family has 1 form");
         eq(2, WeaponFamily.PISTOL.getForms().size(), "Pistol family has 2 forms");
         eq(2, WeaponFamily.RIFLE.getForms().size(), "Rifle family has 2 forms");
@@ -128,6 +128,8 @@ public final class WeaponCatalogSelfTest {
         eq(4, WeaponFamily.RAINBOW_RIFLE.getForms().size(), "Rainbow Rifle family has 4 forms");
         eq(4, WeaponFamily.DOUBLE_BARREL_SHOTGUN.getForms().size(), "Double Barrel Shotgun family has 4 forms");
         eq(2, WeaponFamily.SNIPER.getForms().size(), "Sniper family has 2 forms (base + Ultimate)");
+        eq(2, WeaponFamily.ROCKET_LAUNCHER.getForms().size(),
+                "Rocket Launcher family has 2 forms (base + Ultimate)");
 
         eq(List.of(WeaponType.values()), WeaponType.entries(), "entries() is in enum order");
         final Set<String> ids = new HashSet<>();
@@ -140,7 +142,7 @@ public final class WeaponCatalogSelfTest {
             check(type.getFamily() != null, type.name() + " has a family");
             check(type.getShotBehavior() != null, type.name() + " has a shot behavior");
         }
-        eq(29, ids.size(), "all 29 ids are unique");
+        eq(31, ids.size(), "all 31 ids are unique");
         eq(idOrder, List.copyOf(WeaponType.entriesById().keySet()), "entriesById keeps enum order");
     }
 
@@ -216,7 +218,8 @@ public final class WeaponCatalogSelfTest {
         check(WeaponType.byId("") == null, "byId(empty) is null");
         check(WeaponType.byId("sniper") == WeaponType.SNIPER,
                 "byId(sniper) resolves the map-only Standard30 weapon");
-        check(WeaponType.byId("rocket_launcher") == null, "byId(unknown map-only weapon) is null");
+        check(WeaponType.byId("rocket_launcher") == WeaponType.ROCKET_LAUNCHER,
+                "byId(rocket_launcher) resolves the map-only weapon");
         check(WeaponType.byId(null) == null, "byId(null) is null");
     }
 
@@ -373,6 +376,22 @@ public final class WeaponCatalogSelfTest {
         check(WeaponType.RIFLE.isAlienArcadium() && WeaponType.KNIFE.isAlienArcadium(),
                 "AA forms stay in the AA catalog");
 
+        // Map-only Rocket Launcher rows: published Wiki main-table stats.
+        checkForm(WeaponType.ROCKET_LAUNCHER, "rocket_launcher", "Rocket Launcher",
+                WeaponFamily.ROCKET_LAUNCHER, 0, "Base",
+                15.0, 1, 20L, 4, 20, 2000L, 3000L, false, false, 0.0,
+                ShotBehavior.EXPLOSIVE, 0, 0L, 0.0, false, 0.0);
+        checkForm(WeaponType.ROCKET_LAUNCHER_ULTIMATE, "rocket_launcher_ultimate",
+                "Ultimate Rocket Launcher", WeaponFamily.ROCKET_LAUNCHER, 1, "Ultimate",
+                20.0, 1, 20L, 4, 32, 1500L, 2000L, false, false, 0.0,
+                ShotBehavior.EXPLOSIVE, 0, 0L, 0.0, false, 0.0);
+        check(!WeaponType.ROCKET_LAUNCHER.isAlienArcadium()
+                        && !WeaponType.ROCKET_LAUNCHER_ULTIMATE.isAlienArcadium(),
+                "Rocket Launcher forms are map-only, not AA catalog entries");
+        check(io.github.zombiesaa.core.content.RocketLauncherRules.isRocket(WeaponType.ROCKET_LAUNCHER)
+                        && !io.github.zombiesaa.core.content.RocketLauncherRules.isRocket(WeaponType.SNIPER),
+                "only Rocket Launcher forms use rocket rules");
+
         // Behavior coverage: every ShotBehavior constant is used by at least one form.
         final Set<ShotBehavior> usedBehaviors = new HashSet<>();
         for (final WeaponType type : WeaponType.values()) {
@@ -428,7 +447,7 @@ public final class WeaponCatalogSelfTest {
         eq(List.of(WeaponFamily.KNIFE, WeaponFamily.PISTOL, WeaponFamily.RIFLE, WeaponFamily.SHOTGUN,
                         WeaponFamily.FLAMETHROWER, WeaponFamily.GOLD_DIGGER, WeaponFamily.PUNCHER,
                         WeaponFamily.ZAPPER, WeaponFamily.RAINBOW_RIFLE, WeaponFamily.DOUBLE_BARREL_SHOTGUN,
-                        WeaponFamily.SNIPER),
+                        WeaponFamily.SNIPER, WeaponFamily.ROCKET_LAUNCHER),
                 List.of(WeaponFamily.values()), "family enum order");
         eq(10, WeaponFamily.aaFamilies().size(), "ten AA families in the AA catalog view");
 
@@ -449,6 +468,8 @@ public final class WeaponCatalogSelfTest {
                 WeaponType.DOUBLE_BARREL_SHOTGUN_I, WeaponType.DOUBLE_BARREL_SHOTGUN_II,
                 WeaponType.DOUBLE_BARREL_SHOTGUN_III));
         expected.put(WeaponFamily.SNIPER, List.of(WeaponType.SNIPER, WeaponType.SNIPER_ULTIMATE));
+        expected.put(WeaponFamily.ROCKET_LAUNCHER,
+                List.of(WeaponType.ROCKET_LAUNCHER, WeaponType.ROCKET_LAUNCHER_ULTIMATE));
 
         final List<WeaponType> expectedBases = new ArrayList<>();
         for (final WeaponFamily family : WeaponFamily.values()) {
@@ -474,7 +495,8 @@ public final class WeaponCatalogSelfTest {
         check(WeaponFamily.byId("") == null, "WeaponFamily.byId(empty) is null");
         check(WeaponFamily.byId("sniper") == WeaponFamily.SNIPER,
                 "WeaponFamily.byId(sniper) resolves the map-only family");
-        check(WeaponFamily.byId("rocket_launcher") == null, "WeaponFamily.byId(unknown) is null");
+        check(WeaponFamily.byId("rocket_launcher") == WeaponFamily.ROCKET_LAUNCHER,
+                "WeaponFamily.byId(rocket_launcher) resolves the map-only family");
         check(WeaponFamily.byId(null) == null, "WeaponFamily.byId(null) is null");
 
         check(WeaponType.byId("pistol_ultimate") == WeaponType.PISTOL_ULTIMATE, "byId(pistol_ultimate)");
@@ -529,6 +551,7 @@ public final class WeaponCatalogSelfTest {
         checkChain(WeaponType.DOUBLE_BARREL_SHOTGUN, WeaponType.DOUBLE_BARREL_SHOTGUN_I,
                 WeaponType.DOUBLE_BARREL_SHOTGUN_II, WeaponType.DOUBLE_BARREL_SHOTGUN_III);
         checkChain(WeaponType.SNIPER, WeaponType.SNIPER_ULTIMATE);
+        checkChain(WeaponType.ROCKET_LAUNCHER, WeaponType.ROCKET_LAUNCHER_ULTIMATE);
 
         eq(0L, totalUpgradeCost(WeaponFamily.KNIFE), "Knife total upgrade cost");
         eq(1500L, totalUpgradeCost(WeaponFamily.PISTOL), "Pistol total upgrade cost");
@@ -555,9 +578,9 @@ public final class WeaponCatalogSelfTest {
                 maxed++;
             }
         }
-        eq(18L, upgradable, "18 forms have a next upgrade (17 AA + Sniper)");
-        eq(10L, maxed, "10 upgraded forms are maxed (9 AA + Ultimate Sniper)");
-        eq(18L * 1500L, totalCatalogUpgradeCost(), "catalog-wide upgrade cost 18 x 1500");
+        eq(19L, upgradable, "19 forms have a next upgrade (17 AA + Sniper + Rocket Launcher)");
+        eq(11L, maxed, "11 upgraded forms are maxed (9 AA + Ultimate Sniper + Ultimate Rocket Launcher)");
+        eq(19L * 1500L, totalCatalogUpgradeCost(), "catalog-wide upgrade cost 19 x 1500");
     }
 
     private static void checkChain(final WeaponType... chain) {

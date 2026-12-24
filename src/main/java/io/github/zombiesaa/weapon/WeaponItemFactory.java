@@ -126,6 +126,9 @@ public final class WeaponItemFactory {
             // screenshot evidence exists for the Sniper's vanilla stand-in, so
             // the crossbow is a documented [remake] visual choice.
             case SNIPER -> Material.CROSSBOW;
+            // Weapon-first phase: A-level recorded material for the map-only
+            // Rocket Launcher is a stone shovel.
+            case ROCKET_LAUNCHER -> Material.STONE_SHOVEL;
         };
     }
 

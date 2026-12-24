@@ -74,6 +74,13 @@ public interface WeaponFx {
     /** Impact particles at {@code hit} (entity or block). */
     void impact(WeaponFxHost host, World world, Location hit, boolean entity);
 
+    /**
+     * Detonation presentation at an explosion center (Rocket Launcher).
+     * Presentation only: no Explosion entity, block damage, or player damage.
+     */
+    default void explosion(final WeaponFxHost host, final World world, final Location center) {
+    }
+
     /** Bullet trail from {@code from} to {@code to} (spacing already clamped >= 0.25). */
     void tracer(WeaponFxHost host, Location from, Location to, double spacing);
 

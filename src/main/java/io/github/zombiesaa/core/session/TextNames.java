@@ -71,6 +71,8 @@ public final class TextNames {
             // P7 R7-02 map-only Standard30 weapons (Dead End / Bad Blood / Prison).
             case "sniper" -> "狙击枪";
             case "sniper_ultimate" -> "终极狙击枪";
+            case "rocket_launcher" -> "火箭筒";
+            case "rocket_launcher_ultimate" -> "终极火箭筒";
             default -> type.getDisplayName();
         };
     }
@@ -95,6 +97,7 @@ public final class TextNames {
             case "rainbow_rifle" -> "彩虹步枪";
             case "double_barrel_shotgun" -> "双管霰弹枪";
             case "sniper" -> "狙击枪";
+            case "rocket_launcher" -> "火箭筒";
             default -> family.getDisplayName();
         };
     }

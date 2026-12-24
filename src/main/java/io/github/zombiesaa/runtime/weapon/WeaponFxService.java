@@ -11,6 +11,7 @@ import io.github.zombiesaa.weapon.PistolFx;
 import io.github.zombiesaa.weapon.PuncherFx;
 import io.github.zombiesaa.weapon.RainbowRifleFx;
 import io.github.zombiesaa.weapon.RifleFx;
+import io.github.zombiesaa.weapon.RocketLauncherFx;
 import io.github.zombiesaa.weapon.ShotgunConeRules;
 import io.github.zombiesaa.weapon.ShotgunFx;
 import io.github.zombiesaa.weapon.ZapperFx;
@@ -75,6 +76,8 @@ public final class WeaponFxService implements WeaponFxHost {
         familyFx.put(WeaponFamily.DOUBLE_BARREL_SHOTGUN, new DoubleBarrelShotgunFx());
         // P7 R7-02: map-only Standard30 Sniper presentation.
         familyFx.put(WeaponFamily.SNIPER, new io.github.zombiesaa.weapon.SniperFx());
+        // Weapon-first phase: map-only Standard30 Rocket Launcher presentation.
+        familyFx.put(WeaponFamily.ROCKET_LAUNCHER, new RocketLauncherFx());
     }
 
 /** The presentation strategy for a weapon form's family, or null for unknown families. */
@@ -145,6 +148,17 @@ public final class WeaponFxService implements WeaponFxHost {
         if (entity && fx.damageIndicator()) {
             world.spawnParticle(Particle.DAMAGE_INDICATOR, hit.clone().add(0.0, 0.35, 0.0),
                     2, 0.18, 0.18, 0.18, 0.03);
+        }
+    }
+
+    /** Presentation-only Rocket Launcher explosion (no vanilla Explosion entity). */
+    public void spawnExplosionEffect(final Location center, final WeaponType type) {
+        if (host.activeWorld() == null || center == null) {
+            return;
+        }
+        final WeaponFx fx = fx(type);
+        if (fx != null) {
+            fx.explosion(this, host.activeWorld(), center);
         }
     }
 
@@ -299,6 +313,84 @@ public final class WeaponFxService implements WeaponFxHost {
             return byAngle != 0 ? byAngle : Double.compare(a.distance(), b.distance());
         });
         return result;
+    }
+
+    /**
+     * Live tracked zombies / practice dummies inside a spherical blast around
+     * {@code center}, nearest-first. Uses the closest point of each entity's
+     * bounding box for range and its box centre for the line-of-sight check;
+     * the same occluding-block trace as bullets applies, so walls stop the
+     * explosion while barriers/incomplete blocks do not.
+     */
+    public List<LivingEntity> findBlastTargets(final Location center, final double radius) {
+        final List<LivingEntity> result = new ArrayList<>();
+        if (center == null || center.getWorld() == null || !(radius > 0.0)) {
+            return result;
+        }
+        for (final TrackedZombie tracked : host.zombies().values()) {
+            addBlastTarget(result, tracked.entity(), center, radius);
+        }
+        for (final LivingEntity extra : host.extraWeaponTargets()) {
+            addBlastTarget(result, extra, center, radius);
+        }
+        result.sort((a, b) -> Double.compare(blastDistance(center, a), blastDistance(center, b)));
+        return result;
+    }
+
+    private void addBlastTarget(final List<LivingEntity> result, final LivingEntity entity,
+                                final Location center, final double radius) {
+        if (entity == null || !isHitscanTarget(entity)) {
+            return;
+        }
+        if (blastDistance(center, entity) > radius) {
+            return;
+        }
+        final BoundingBox box = entity.getBoundingBox();
+        final Location targetCenter = box != null
+                ? new Location(center.getWorld(),
+                        (box.getMinX() + box.getMaxX()) * 0.5,
+                        (box.getMinY() + box.getMaxY()) * 0.5,
+                        (box.getMinZ() + box.getMaxZ()) * 0.5)
+                : entity.getLocation().clone().add(0.0, entity.getHeight() * 0.5, 0.0);
+        if (pointVisible(center, targetCenter)) {
+            result.add(entity);
+        }
+    }
+
+    private static double blastDistance(final Location center, final LivingEntity entity) {
+        final BoundingBox box = entity.getBoundingBox();
+        if (box == null || box.getMaxY() - box.getMinY() <= 1.0e-4) {
+            final Location at = entity.getLocation();
+            final double dx = at.getX() - center.getX();
+            final double dy = at.getY() + entity.getHeight() * 0.5 - center.getY();
+            final double dz = at.getZ() - center.getZ();
+            return Math.max(0.0, Math.sqrt(dx * dx + dy * dy + dz * dz) - entity.getWidth() * 0.5);
+        }
+        final double dx = Math.max(Math.max(box.getMinX() - center.getX(), 0.0),
+                center.getX() - box.getMaxX());
+        final double dy = Math.max(Math.max(box.getMinY() - center.getY(), 0.0),
+                center.getY() - box.getMaxY());
+        final double dz = Math.max(Math.max(box.getMinZ() - center.getZ(), 0.0),
+                center.getZ() - box.getMaxZ());
+        return Math.sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
+    private boolean pointVisible(final Location from, final Location target) {
+        final Vector to = new Vector(target.getX() - from.getX(),
+                target.getY() - from.getY(), target.getZ() - from.getZ());
+        final double distance = to.length();
+        if (distance < 1.0e-6) {
+            return true;
+        }
+        final Vector unit = to.clone().multiply(1.0 / distance);
+        final RayTraceResult blockHit = traceOccludingBlock(from, unit, distance);
+        if (blockHit != null && blockHit.getHitPosition() != null) {
+            final double blockDistance = blockHit.getHitPosition().distance(from.toVector());
+            if (blockDistance < distance - SHOTGUN_LINE_OF_SIGHT_MARGIN) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private void addConeTarget(final List<ShotgunTarget> result, final LivingEntity entity,

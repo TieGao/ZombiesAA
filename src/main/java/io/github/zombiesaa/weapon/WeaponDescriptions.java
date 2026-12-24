@@ -56,6 +56,7 @@ public final class WeaponDescriptions {
                 case SNIPER -> type == WeaponType.SNIPER_ULTIMATE
                         ? List.of("高单发伤害的狙击枪，可击穿一名敌人。")
                         : List.of("高单发伤害的狙击枪。");
+                case ROCKET_LAUNCHER -> List.of("发射火箭，命中时爆炸。");
             };
         }
         return switch (type.getFamily()) {
@@ -77,6 +78,7 @@ public final class WeaponDescriptions {
             case SNIPER -> type == WeaponType.SNIPER_ULTIMATE
                     ? List.of("A high-damage sniper rifle that can pierce through one enemy.")
                     : List.of("A high-damage sniper rifle.");
+            case ROCKET_LAUNCHER -> List.of("Launches fire rockets that explode in impact.");
         };
     }
 

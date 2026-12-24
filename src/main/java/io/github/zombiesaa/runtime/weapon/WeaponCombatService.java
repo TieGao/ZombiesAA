@@ -114,6 +114,7 @@ public final class WeaponCombatService implements WeaponContext {
         behaviors.put(ShotBehavior.MULTI_HITSCAN, new MultiHitscanBehavior());
         behaviors.put(ShotBehavior.CHAIN_LIGHTNING, new ChainLightningBehavior());
         behaviors.put(ShotBehavior.FLAME_STREAM, new FlameStreamBehavior());
+        behaviors.put(ShotBehavior.EXPLOSIVE, new ExplosiveBehavior());
     }
 
     private final Map<ShotBehavior, WeaponBehavior> behaviors = new EnumMap<>(ShotBehavior.class);
@@ -227,6 +228,11 @@ public final class WeaponCombatService implements WeaponContext {
     }
 
     @Override
+    public void spawnExplosionEffect(final WeaponType type, final Location center) {
+        fx.spawnExplosionEffect(center, type);
+    }
+
+    @Override
     public void drawWeaponTracer(final WeaponType type, final Location from, final Location to,
                                   final double spacing) {
         fx.drawWeaponTracer(type, from, to, spacing);
@@ -268,6 +274,12 @@ public final class WeaponCombatService implements WeaponContext {
                                                 final double halfAngleDegrees, final double range,
                                                 final boolean pointBlankRelaxed) {
         return fx.findConeTargets(eye, aim, halfAngleDegrees, range, pointBlankRelaxed);
+    }
+
+    /** Rocket Launcher blast query: live zombies with line of sight to the impact point. */
+    @Override
+    public List<LivingEntity> findBlastTargets(final Location center, final double radius) {
+        return fx.findBlastTargets(center, radius);
     }
 
 public void tickWeaponItems() {

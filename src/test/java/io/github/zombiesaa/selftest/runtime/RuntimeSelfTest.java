@@ -690,6 +690,8 @@ public final class RuntimeSelfTest {
                 case SHOTGUN -> Material.IRON_HOE;
                 // P7 R7-02 map-only Standard30 Sniper stand-in ([remake] crossbow).
                 case SNIPER -> Material.CROSSBOW;
+                // Map-only Rocket Launcher uses its A-level stone shovel.
+                case ROCKET_LAUNCHER -> Material.STONE_SHOVEL;
             };
             if (WeaponItemFactory.materialFor(type) != want) {
                 explicitMaterials = false;

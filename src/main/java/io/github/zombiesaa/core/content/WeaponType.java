@@ -257,7 +257,27 @@ public enum WeaponType {
      */
     SNIPER_ULTIMATE("sniper_ultimate", "Ultimate Sniper", WeaponFamily.SNIPER, 1, "Ultimate",
             30.0, 1, 30L, 5, 60, 1500L, 1000L, false, false, 0.0,
-            ShotBehavior.HITSCAN, 0, 0L, 0.0, false, 0.0);
+            ShotBehavior.HITSCAN, 0, 0L, 0.0, false, 0.0),
+    /**
+     * Rocket Launcher (map-only Standard30 family, sold by Dead End / Prison).
+     * Published Wiki main table: 15 damage, 20 reserve / 4 magazine, 2.0 s
+     * fire interval, 3.0 s reload, 20 hit gold. Its rocket explodes at the
+     * impact point; the direct target takes double damage and a critical is
+     * impossible. Blast radius and splash falloff are documented [remake]
+     * values in {@code RocketLauncherRules}.
+     */
+    ROCKET_LAUNCHER("rocket_launcher", "Rocket Launcher", WeaponFamily.ROCKET_LAUNCHER, 0, "Base",
+            15.0, 1, 20L, 4, 20, 2000L, 3000L, false, false, 0.0,
+            ShotBehavior.EXPLOSIVE, 0, 0L, 0.0, false, 0.0),
+    /**
+     * Ultimate Rocket Launcher: published 20 damage, 32 reserve / 4 magazine,
+     * 1.5 s fire interval, 2.0 s reload, 20 hit gold; same [remake] blast
+     * radius/falloff as the base form.
+     */
+    ROCKET_LAUNCHER_ULTIMATE("rocket_launcher_ultimate", "Ultimate Rocket Launcher",
+            WeaponFamily.ROCKET_LAUNCHER, 1, "Ultimate",
+            20.0, 1, 20L, 4, 32, 1500L, 2000L, false, false, 0.0,
+            ShotBehavior.EXPLOSIVE, 0, 0L, 0.0, false, 0.0);
 
     /** Gold cost of one Ultimate Machine upgrade step (1500 G per the AA data). */
     public static final long UPGRADE_COST = 1500L;
@@ -557,9 +577,9 @@ public enum WeaponType {
 
     /**
      * Whether this form belongs to the original Alien Arcadium 27-form
-     * catalog (R0-04 characterisation snapshot). The map-only Standard30
-     * forms ({@link #SNIPER}, {@link #SNIPER_ULTIMATE}) return false; every
-     * AA form returns true.
+     * catalog (R0-04 characterisation snapshot). All map-only Standard30
+     * forms (Sniper and Rocket Launcher today) return false; every AA form
+     * returns true.
      */
     public boolean isAlienArcadium() {
         return family.isAlienArcadium();
