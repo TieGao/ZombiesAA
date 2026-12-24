@@ -141,6 +141,9 @@ public final class WeaponItemFactory {
             // Weapon-first phase: no source material for Rail Gun; diamond
             // shovel is a documented [remake] damageable stand-in.
             case RAIL_GUN -> Material.DIAMOND_SHOVEL;
+            // Weapon-first phase: no source material for Black Hole Gun;
+            // netherite shovel is a documented [remake] damageable stand-in.
+            case BLACK_HOLE_GUN -> Material.NETHERITE_SHOVEL;
         };
     }
 

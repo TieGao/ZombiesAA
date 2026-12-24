@@ -87,6 +87,7 @@ public final class TextNames {
             case "rail_gun_i" -> "轨道炮 I";
             case "rail_gun_ii" -> "轨道炮 II";
             case "rail_gun_iii" -> "轨道炮 III";
+            case "black_hole_gun" -> "黑洞枪";
             default -> type.getDisplayName();
         };
     }
@@ -117,6 +118,7 @@ public final class TextNames {
             case "blow_dart" -> "吹箭";
             case "nail_gun" -> "钉枪";
             case "rail_gun" -> "轨道炮";
+            case "black_hole_gun" -> "黑洞枪";
             default -> family.getDisplayName();
         };
     }

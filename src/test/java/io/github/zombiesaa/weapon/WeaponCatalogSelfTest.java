@@ -111,12 +111,12 @@ public final class WeaponCatalogSelfTest {
         eq(27, WeaponType.aaEntries().size(), "27 AA weapon forms");
         eq(10, WeaponFamily.aaFamilies().size(), "10 AA weapon families");
         eq(10, WeaponType.aaBaseTypes().size(), "one AA base form per AA family");
-        eq(45, WeaponType.values().length, "27 AA + 5 x 2 map-only + Nail Gun 4 + Rail Gun 4");
-        eq(45, WeaponType.entries().size(), "entries() has all 45 forms");
-        eq(45, WeaponType.entriesById().size(), "entriesById() has all 45 forms");
-        eq(17, WeaponFamily.values().length, "10 AA families + 7 map-only families");
-        eq(17, WeaponType.baseTypes().size(), "one base form per family (AA + map-only)");
-        eq(8, ShotBehavior.values().length, "8 shot behaviors");
+        eq(46, WeaponType.values().length, "45 + Black Hole Gun (single form)");
+        eq(46, WeaponType.entries().size(), "entries() has all 46 forms");
+        eq(46, WeaponType.entriesById().size(), "entriesById() has all 46 forms");
+        eq(18, WeaponFamily.values().length, "10 AA families + 8 map-only families");
+        eq(18, WeaponType.baseTypes().size(), "one base form per family (AA + map-only)");
+        eq(9, ShotBehavior.values().length, "9 shot behaviors");
         eq(1, WeaponFamily.KNIFE.getForms().size(), "Knife family has 1 form");
         eq(2, WeaponFamily.PISTOL.getForms().size(), "Pistol family has 2 forms");
         eq(2, WeaponFamily.RIFLE.getForms().size(), "Rifle family has 2 forms");
@@ -145,7 +145,7 @@ public final class WeaponCatalogSelfTest {
             check(type.getFamily() != null, type.name() + " has a family");
             check(type.getShotBehavior() != null, type.name() + " has a shot behavior");
         }
-        eq(45, ids.size(), "all 45 ids are unique");
+        eq(46, ids.size(), "all 46 ids are unique");
         eq(idOrder, List.copyOf(WeaponType.entriesById().keySet()), "entriesById keeps enum order");
     }
 
@@ -502,7 +502,7 @@ public final class WeaponCatalogSelfTest {
                         WeaponFamily.ZAPPER, WeaponFamily.RAINBOW_RIFLE, WeaponFamily.DOUBLE_BARREL_SHOTGUN,
                         WeaponFamily.SNIPER, WeaponFamily.ROCKET_LAUNCHER, WeaponFamily.ELDER_GUN,
                         WeaponFamily.ZOMBIE_SOAKER, WeaponFamily.BLOW_DART, WeaponFamily.NAIL_GUN,
-                        WeaponFamily.RAIL_GUN),
+                        WeaponFamily.RAIL_GUN, WeaponFamily.BLACK_HOLE_GUN),
                 List.of(WeaponFamily.values()), "family enum order");
         eq(10, WeaponFamily.aaFamilies().size(), "ten AA families in the AA catalog view");
 
@@ -533,6 +533,7 @@ public final class WeaponCatalogSelfTest {
                 WeaponType.NAIL_GUN_II, WeaponType.NAIL_GUN_III));
         expected.put(WeaponFamily.RAIL_GUN, List.of(WeaponType.RAIL_GUN, WeaponType.RAIL_GUN_I,
                 WeaponType.RAIL_GUN_II, WeaponType.RAIL_GUN_III));
+        expected.put(WeaponFamily.BLACK_HOLE_GUN, List.of(WeaponType.BLACK_HOLE_GUN));
 
         final List<WeaponType> expectedBases = new ArrayList<>();
         for (final WeaponFamily family : WeaponFamily.values()) {

@@ -16,6 +16,7 @@ import io.github.zombiesaa.weapon.RifleFx;
 import io.github.zombiesaa.weapon.RocketLauncherFx;
 import io.github.zombiesaa.weapon.NailGunFx;
 import io.github.zombiesaa.weapon.RailGunFx;
+import io.github.zombiesaa.weapon.BlackHoleGunFx;
 import io.github.zombiesaa.weapon.ShotgunConeRules;
 import io.github.zombiesaa.weapon.ShotgunFx;
 import io.github.zombiesaa.weapon.ZapperFx;
@@ -93,6 +94,8 @@ public final class WeaponFxService implements WeaponFxHost {
         familyFx.put(WeaponFamily.NAIL_GUN, new NailGunFx());
         // Weapon-first phase: Prison Rail Gun presentation.
         familyFx.put(WeaponFamily.RAIL_GUN, new RailGunFx());
+        // Weapon-first phase: Prison Black Hole Gun presentation.
+        familyFx.put(WeaponFamily.BLACK_HOLE_GUN, new BlackHoleGunFx());
     }
 
 /** The presentation strategy for a weapon form's family, or null for unknown families. */

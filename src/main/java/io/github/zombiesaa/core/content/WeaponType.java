@@ -376,7 +376,18 @@ public enum WeaponType {
     /** Rail Gun III: published 9 damage x 10 bullets, magazine 2, DPS 150 @ 600 ms [remake gold/reload]. */
     RAIL_GUN_III("rail_gun_iii", "Rail Gun III", WeaponFamily.RAIL_GUN, 3, "III",
             9.0, 10, 10L, 2, 24, 600L, 2000L, false, false, 0.0,
-            ShotBehavior.HITSCAN, 0, 0L, 0.0, false, 0.0);
+            ShotBehavior.HITSCAN, 0, 0L, 0.0, false, 0.0),
+    /**
+     * Black Hole Gun (Prison secret weapon, 2150 G, non-upgradable).
+     * Published: 20 damage, 8 ammo, pulls/roots enemies ~7 s including
+     * bosses. Magazine 8 / reserve 0 (total 8 shots), 1.5 s fire interval,
+     * 2.0 s reload and 20 hit gold are documented {@code [remake]} values
+     * where the source publishes no separate fields. Pull radius/strength
+     * live in {@link BlackHoleRules}.
+     */
+    BLACK_HOLE_GUN("black_hole_gun", "Black Hole Gun", WeaponFamily.BLACK_HOLE_GUN, 0, "Base",
+            20.0, 1, 20L, 8, 0, 1500L, 2000L, false, false, 0.0,
+            ShotBehavior.BLACK_HOLE, 0, 0L, 0.0, false, 0.0);
 
     /** Gold cost of one Ultimate Machine upgrade step (1500 G per the AA data). */
     public static final long UPGRADE_COST = 1500L;

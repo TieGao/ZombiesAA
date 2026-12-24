@@ -62,6 +62,7 @@ public final class WeaponDescriptions {
                 case BLOW_DART -> List.of("射出毒镖，使命中的敌人中毒并减速！");
                 case NAIL_GUN -> List.of("一把射程极短、伤害很低的钉枪。");
                 case RAIL_GUN -> List.of("它发射多枚极具破坏力的子弹，几乎像 QuakeCraft！");
+                case BLACK_HOLE_GUN -> List.of("僵尸们似乎还没意识到事情的严重性。");
             };
         }
         return switch (type.getFamily()) {
@@ -89,6 +90,7 @@ public final class WeaponDescriptions {
             case BLOW_DART -> List.of("Shoots poisonous darts, briefly poisoning enemies and slowing any hit enemies!");
             case NAIL_GUN -> List.of("A short range nail that deals very low damage.");
             case RAIL_GUN -> List.of("It fires several very destructive bullets. It's almost like QuakeCraft!");
+            case BLACK_HOLE_GUN -> List.of("It seems like the zombies don't realize the severity of the situation.");
         };
     }
 

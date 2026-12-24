@@ -119,6 +119,7 @@ public final class WeaponCombatService implements WeaponContext {
         behaviors.put(ShotBehavior.CHAIN_LIGHTNING, new ChainLightningBehavior());
         behaviors.put(ShotBehavior.FLAME_STREAM, new FlameStreamBehavior());
         behaviors.put(ShotBehavior.EXPLOSIVE, new ExplosiveBehavior());
+        behaviors.put(ShotBehavior.BLACK_HOLE, new BlackHoleBehavior());
     }
 
     private final Map<ShotBehavior, WeaponBehavior> behaviors = new EnumMap<>(ShotBehavior.class);
