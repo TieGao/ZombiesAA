@@ -1,7 +1,7 @@
 package io.github.zombiesaa.core.session;
 
 /**
- * Immutable snapshot of the eleven per-session gameplay switches.
+ * Immutable snapshot of the twelve per-session gameplay switches.
  *
  * <p>Defaults intentionally match {@link GameplayPreset#OFFICIAL}. The two
  * preset constants are the only places that define quick-switch defaults; all
@@ -18,7 +18,8 @@ public record GameplayOptions(
         boolean critArmorBypass,
         boolean luckyChestUsesHint,
         boolean blackHoleHitGold,
-        boolean blackHoleStraightTrajectory) {
+        boolean blackHoleStraightTrajectory,
+        boolean spaceBlasterTimerJitter) {
 
     /** Official/default: all local conveniences off; critical armor bypass stays on. */
     public static final GameplayOptions OFFICIAL = fromPreset(GameplayPreset.OFFICIAL);
@@ -38,7 +39,8 @@ public record GameplayOptions(
                 GameplayOption.CRIT_ARMOR_BYPASS.valueIn(resolved),
                 GameplayOption.LUCKY_CHEST_USES_HINT.valueIn(resolved),
                 GameplayOption.BLACK_HOLE_HIT_GOLD.valueIn(resolved),
-                GameplayOption.BLACK_HOLE_STRAIGHT_TRAJECTORY.valueIn(resolved));
+                GameplayOption.BLACK_HOLE_STRAIGHT_TRAJECTORY.valueIn(resolved),
+                GameplayOption.SPACE_BLASTER_TIMER_JITTER.valueIn(resolved));
     }
 
     public boolean isEnabled(final GameplayOption option) {
@@ -57,6 +59,7 @@ public record GameplayOptions(
             case LUCKY_CHEST_USES_HINT -> luckyChestUsesHint;
             case BLACK_HOLE_HIT_GOLD -> blackHoleHitGold;
             case BLACK_HOLE_STRAIGHT_TRAJECTORY -> blackHoleStraightTrajectory;
+            case SPACE_BLASTER_TIMER_JITTER -> spaceBlasterTimerJitter;
         };
     }
 
@@ -69,47 +72,51 @@ public record GameplayOptions(
             case ENHANCED_SWORD_BLOCK -> new GameplayOptions(enabled, zapperRepeatHits,
                     shotgunAutoAim, repeatRoundPowerUps, zapperAutoAim, ultimatePerk,
                     enhancedCritDamage, critArmorBypass, luckyChestUsesHint, blackHoleHitGold,
-                    blackHoleStraightTrajectory);
+                    blackHoleStraightTrajectory, spaceBlasterTimerJitter);
             case ZAPPER_REPEAT_HITS -> new GameplayOptions(enhancedSwordBlock, enabled,
                     shotgunAutoAim, repeatRoundPowerUps, zapperAutoAim, ultimatePerk,
                     enhancedCritDamage, critArmorBypass, luckyChestUsesHint, blackHoleHitGold,
-                    blackHoleStraightTrajectory);
+                    blackHoleStraightTrajectory, spaceBlasterTimerJitter);
             case SHOTGUN_AUTO_AIM -> new GameplayOptions(enhancedSwordBlock, zapperRepeatHits,
                     enabled, repeatRoundPowerUps, zapperAutoAim, ultimatePerk,
                     enhancedCritDamage, critArmorBypass, luckyChestUsesHint, blackHoleHitGold,
-                    blackHoleStraightTrajectory);
+                    blackHoleStraightTrajectory, spaceBlasterTimerJitter);
             case REPEAT_ROUND_POWER_UPS -> new GameplayOptions(enhancedSwordBlock, zapperRepeatHits,
                     shotgunAutoAim, enabled, zapperAutoAim, ultimatePerk,
                     enhancedCritDamage, critArmorBypass, luckyChestUsesHint, blackHoleHitGold,
-                    blackHoleStraightTrajectory);
+                    blackHoleStraightTrajectory, spaceBlasterTimerJitter);
             case ZAPPER_AUTO_AIM -> new GameplayOptions(enhancedSwordBlock, zapperRepeatHits,
                     shotgunAutoAim, repeatRoundPowerUps, enabled, ultimatePerk,
                     enhancedCritDamage, critArmorBypass, luckyChestUsesHint, blackHoleHitGold,
-                    blackHoleStraightTrajectory);
+                    blackHoleStraightTrajectory, spaceBlasterTimerJitter);
             case ULTIMATE_PERK -> new GameplayOptions(enhancedSwordBlock, zapperRepeatHits,
                     shotgunAutoAim, repeatRoundPowerUps, zapperAutoAim, enabled,
                     enhancedCritDamage, critArmorBypass, luckyChestUsesHint, blackHoleHitGold,
-                    blackHoleStraightTrajectory);
+                    blackHoleStraightTrajectory, spaceBlasterTimerJitter);
             case ENHANCED_CRIT_DAMAGE -> new GameplayOptions(enhancedSwordBlock, zapperRepeatHits,
                     shotgunAutoAim, repeatRoundPowerUps, zapperAutoAim, ultimatePerk,
                     enabled, critArmorBypass, luckyChestUsesHint, blackHoleHitGold,
-                    blackHoleStraightTrajectory);
+                    blackHoleStraightTrajectory, spaceBlasterTimerJitter);
             case CRIT_ARMOR_BYPASS -> new GameplayOptions(enhancedSwordBlock, zapperRepeatHits,
                     shotgunAutoAim, repeatRoundPowerUps, zapperAutoAim, ultimatePerk,
                     enhancedCritDamage, enabled, luckyChestUsesHint, blackHoleHitGold,
-                    blackHoleStraightTrajectory);
+                    blackHoleStraightTrajectory, spaceBlasterTimerJitter);
             case LUCKY_CHEST_USES_HINT -> new GameplayOptions(enhancedSwordBlock, zapperRepeatHits,
                     shotgunAutoAim, repeatRoundPowerUps, zapperAutoAim, ultimatePerk,
                     enhancedCritDamage, critArmorBypass, enabled, blackHoleHitGold,
-                    blackHoleStraightTrajectory);
+                    blackHoleStraightTrajectory, spaceBlasterTimerJitter);
             case BLACK_HOLE_HIT_GOLD -> new GameplayOptions(enhancedSwordBlock, zapperRepeatHits,
                     shotgunAutoAim, repeatRoundPowerUps, zapperAutoAim, ultimatePerk,
                     enhancedCritDamage, critArmorBypass, luckyChestUsesHint, enabled,
-                    blackHoleStraightTrajectory);
+                    blackHoleStraightTrajectory, spaceBlasterTimerJitter);
             case BLACK_HOLE_STRAIGHT_TRAJECTORY -> new GameplayOptions(enhancedSwordBlock,
                     zapperRepeatHits, shotgunAutoAim, repeatRoundPowerUps, zapperAutoAim,
                     ultimatePerk, enhancedCritDamage, critArmorBypass, luckyChestUsesHint,
-                    blackHoleHitGold, enabled);
+                    blackHoleHitGold, enabled, spaceBlasterTimerJitter);
+            case SPACE_BLASTER_TIMER_JITTER -> new GameplayOptions(enhancedSwordBlock,
+                    zapperRepeatHits, shotgunAutoAim, repeatRoundPowerUps, zapperAutoAim,
+                    ultimatePerk, enhancedCritDamage, critArmorBypass, luckyChestUsesHint,
+                    blackHoleHitGold, blackHoleStraightTrajectory, enabled);
         };
     }
 

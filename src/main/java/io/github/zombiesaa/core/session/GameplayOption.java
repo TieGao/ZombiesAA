@@ -51,7 +51,15 @@ public enum GameplayOption {
      * {@link #BLACK_HOLE_HIT_GOLD}.
      */
     BLACK_HOLE_STRAIGHT_TRAJECTORY("black_hole_straight_trajectory", false, true,
-            MapDifficultyRules.MapKind.PRISON);
+            MapDifficultyRules.MapKind.PRISON),
+    /**
+     * <b>REMAKE-ONLY</b> Alien Arcadium option: Enhanced applies a uniform
+     * ±0.3 s jitter to every Space Blaster / Mini Space Blaster shot timer
+     * (the first shot after spawn and each subsequent shot). Official keeps
+     * the original fixed 4.5 s / 1.5 s timers with no jitter.
+     */
+    SPACE_BLASTER_TIMER_JITTER("space_blaster_timer_jitter", false, true,
+            MapDifficultyRules.MapKind.ALIEN_ARCARDIUM);
 
     private final String id;
     private final boolean officialValue;

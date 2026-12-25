@@ -49,12 +49,15 @@ import java.util.random.RandomGenerator;
  *       UUID, so firing/spawning one kind never resets or delays another.
  *       The existing 500 ms {@code maintainZombies} pass adds at most 0.5 s of
  *       scheduling jitter, exactly like the Rainbow volley.</li>
- *   <li><b>±0.3 s timer jitter (2026-12-25 user):</b> every Space Blaster
- *       family timer — the first shot after spawn and each subsequent shot,
- *       regular and Mini alike — is rolled uniformly within ±0.3 s
- *       ({@link #VOLLEY_JITTER_MILLIS} = ±300 ms) of that kind's base
- *       interval. Regular: 4.2–4.8 s around 4.5 s; Mini: 1.2–1.8 s around
- *       1.5 s. The Rainbow Zombie's 5 s timer is not jittered.</li>
+ *   <li><b>±0.3 s timer jitter (Enhanced; 2026-12-25 user):</b> the
+ *       {@code space_blaster_timer_jitter} gameplay option (Enhanced default,
+ *       AA only) makes every Space Blaster family timer — the first shot
+ *       after spawn and each subsequent shot, regular and Mini alike — roll
+ *       uniformly within ±0.3 s ({@link #VOLLEY_JITTER_MILLIS} = ±300 ms) of
+ *       that kind's base interval. Regular: 4.2–4.8 s around 4.5 s; Mini:
+ *       1.2–1.8 s around 1.5 s. Official (option off) keeps the fixed
+ *       4.5 s / 1.5 s timers with no jitter. The Rainbow Zombie's 5 s timer
+ *       is never jittered.</li>
  *   <li><b>1 bullet per volley</b>, 0 ticks between bullets (a single shot,
  *       no burst).</li>
  *   <li><b>8.0 damage</b> for a regular Space Blaster: top of the lead's
@@ -93,7 +96,8 @@ public final class SpaceBlasterRules {
 
     /**
      * [remake] uniform ±0.3 s (±300 ms) jitter applied to each Space Blaster
-     * family timer (regular and Mini alike), inclusive at both ends.
+     * family timer (regular and Mini alike) when the Enhanced timer-jitter
+     * option is on; inclusive at both ends. Official keeps the base interval.
      */
     public static final long VOLLEY_JITTER_MILLIS = 300L;
 
@@ -160,10 +164,10 @@ public final class SpaceBlasterRules {
     }
 
     /**
-     * Base per-kind shot interval in milliseconds before jitter: regular Space
-     * Blaster 4500 ms, Mini Space Blaster 1500 ms, and 0 for kinds outside the
-     * family. The actual timer adds ±{@link #VOLLEY_JITTER_MILLIS}; see
-     * {@link #volleyIntervalMillis(ZombieKind, RandomGenerator)}.
+     * Base per-kind shot interval in milliseconds: regular Space Blaster
+     * 4500 ms, Mini Space Blaster 1500 ms, and 0 for kinds outside the family.
+     * {@link #volleyIntervalMillis(ZombieKind, boolean, RandomGenerator)}
+     * adds the optional ±{@link #VOLLEY_JITTER_MILLIS} jitter.
      */
     public static long volleyIntervalMillis(final ZombieKind kind) {
         if (kind == ZombieKind.SPACE_BLASTER) {
@@ -176,16 +180,18 @@ public final class SpaceBlasterRules {
     }
 
     /**
-     * Actual timer interval for one Space Blaster family shot: the kind's
-     * base interval plus a uniform random offset in
+     * Actual timer interval for one Space Blaster family shot. With
+     * {@code jitter} true (Enhanced option) the kind's base interval gets a
+     * uniform random offset in
      * {@code [-VOLLEY_JITTER_MILLIS, +VOLLEY_JITTER_MILLIS]} (both ends
-     * inclusive). Kinds outside the family, whose base interval is 0, return 0
-     * unchanged. A fresh offset is rolled for every timer, including the first
-     * shot after spawn.
+     * inclusive); with {@code jitter} false (Official) the base interval is
+     * returned unchanged. Kinds outside the family always return 0. A fresh
+     * offset is rolled for every timer, including the first shot after spawn.
      */
-    public static long volleyIntervalMillis(final ZombieKind kind, final RandomGenerator random) {
+    public static long volleyIntervalMillis(final ZombieKind kind, final boolean jitter,
+                                            final RandomGenerator random) {
         final long base = volleyIntervalMillis(kind);
-        if (base <= 0L || VOLLEY_JITTER_MILLIS <= 0L) {
+        if (!jitter || base <= 0L || VOLLEY_JITTER_MILLIS <= 0L) {
             return base;
         }
         return base + random.nextLong(-VOLLEY_JITTER_MILLIS, VOLLEY_JITTER_MILLIS + 1L);
@@ -213,8 +219,7 @@ public final class SpaceBlasterRules {
 
     /**
      * Legacy fixed-base deadline for the regular Space Blaster (no jitter).
-     * Prefer {@link #nextVolleyAt(ZombieKind, long)}, which applies the ±0.3 s
-     * timer jitter for both Space Blaster kinds.
+     * Prefer {@link #nextVolleyAt(ZombieKind, long, boolean)}.
      */
     public static long nextVolleyAt(final long nowMillis) {
         return nowMillis + SPACE_BLASTER_VOLLEY_INTERVAL_MILLIS;
@@ -222,17 +227,18 @@ public final class SpaceBlasterRules {
 
     /**
      * Per-kind deadline of the next shot when one fires (or first spawns) at
-     * {@code nowMillis}, with a fresh uniform ±0.3 s jitter applied to the
-     * kind's base interval.
+     * {@code nowMillis}. {@code jitter} selects the Enhanced ±0.3 s roll
+     * (true) or the fixed Official base interval (false).
      */
-    public static long nextVolleyAt(final ZombieKind kind, final long nowMillis) {
-        return nextVolleyAt(kind, nowMillis, ThreadLocalRandom.current());
+    public static long nextVolleyAt(final ZombieKind kind, final long nowMillis,
+                                    final boolean jitter) {
+        return nextVolleyAt(kind, nowMillis, jitter, ThreadLocalRandom.current());
     }
 
-    /** Jittered per-kind deadline with an explicit random source. */
+    /** Per-kind deadline with an explicit random source and jitter switch. */
     public static long nextVolleyAt(final ZombieKind kind, final long nowMillis,
-                                    final RandomGenerator random) {
-        return nowMillis + volleyIntervalMillis(kind, random);
+                                    final boolean jitter, final RandomGenerator random) {
+        return nowMillis + volleyIntervalMillis(kind, jitter, random);
     }
 
     /**

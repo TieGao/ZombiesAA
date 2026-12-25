@@ -277,6 +277,15 @@ public final class GameSettingsMenu implements Listener {
                             ? "黑洞枪弹道：直线（仅 remake）。"
                             : "黑洞枪弹道：抛射物弧线。"), NamedTextColor.GRAY));
         }
+        if (GameplayOption.SPACE_BLASTER_TIMER_JITTER.appliesTo(mapId)) {
+            lore.add(Component.text(TextLang.pick(lang,
+                    preset == GameplayPreset.ENHANCED
+                            ? "Space Blaster timer: ±0.3 s jitter (Enhanced)."
+                            : "Space Blaster timer: fixed intervals (official).",
+                    preset == GameplayPreset.ENHANCED
+                            ? "太空射手 Timer：±0.3 s 浮动（Enhanced）。"
+                            : "太空射手 Timer：固定间隔（官方）。"), NamedTextColor.GRAY));
+        }
         return menuItem(selected ? Material.ENCHANTED_BOOK : Material.BOOK,
                 (selected ? "▶ " : "") + name, lore);
     }
@@ -420,6 +429,9 @@ public final class GameSettingsMenu implements Listener {
             case BLACK_HOLE_STRAIGHT_TRAJECTORY -> TextLang.pick(lang,
                     "Black Hole Gun Straight Trajectory (Remake-only)",
                     "黑洞枪直线弹道（仅 remake）");
+            case SPACE_BLASTER_TIMER_JITTER -> TextLang.pick(lang,
+                    "Space Blaster Timer Jitter (AA)",
+                    "太空射手 Timer 浮动（仅 AA）");
         };
     }
 
@@ -505,6 +517,13 @@ public final class GameSettingsMenu implements Listener {
                     : TextLang.pick(lang,
                             "Official-style approximation: gravity and drag bend\nthe projectile [remake values].",
                             "官方风格近似：抛射物受重力和阻力影响\n（数值为 remake）。");
+            case SPACE_BLASTER_TIMER_JITTER -> enabled
+                    ? TextLang.pick(lang,
+                            "Enhanced, AA only: every Space Blaster / Mini timer\nrolls a uniform ±0.3 s jitter around its base interval.",
+                            "Enhanced / 仅 AA：普通与迷你太空射手的每个 Timer\n在基础间隔上均匀随机浮动 ±0.3 s。")
+                    : TextLang.pick(lang,
+                            "Official, AA only: fixed 4.5 s (Space Blaster) /\n1.5 s (Mini Space Blaster) timers, no jitter.",
+                            "官方 / 仅 AA：固定间隔（普通 4.5 s /\n迷你 1.5 s），不浮动。");
         };
     }
 

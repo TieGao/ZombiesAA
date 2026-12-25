@@ -4,6 +4,8 @@ import io.github.zombiesaa.runtime.GameManager;
 import io.github.zombiesaa.core.session.DifficultyRules;
 import io.github.zombiesaa.core.session.GamePhase;
 import io.github.zombiesaa.core.session.GamePlayer;
+import io.github.zombiesaa.core.session.GameSession;
+import io.github.zombiesaa.core.session.GameplayOption;
 import io.github.zombiesaa.map.BlockPos;
 import io.github.zombiesaa.core.content.ZombieKind;
 import io.github.zombiesaa.zombie.AaDamageRules;
@@ -170,11 +172,26 @@ public final class ZombieRangedService implements ZombieOperations.RangedOperati
     }
 
     public void scheduleFirstVolley(final UUID id, final ZombieKind kind) {
+        final long now = System.currentTimeMillis();
         if (kind == ZombieKind.RAINBOW_ZOMBIE) {
-            rainbowVolleyNextAt.put(id, System.currentTimeMillis() + RangedVolleyRules.VOLLEY_INTERVAL_MILLIS);
+            rainbowVolleyNextAt.put(id, now + RangedVolleyRules.VOLLEY_INTERVAL_MILLIS);
         } else if (SpaceBlasterRules.isSpaceBlaster(kind)) {
-            rainbowVolleyNextAt.put(id, SpaceBlasterRules.nextVolleyAt(kind, System.currentTimeMillis()));
+            rainbowVolleyNextAt.put(id, SpaceBlasterRules.nextVolleyAt(kind, now,
+                    spaceBlasterTimerJitterEnabled()));
         }
+    }
+
+    /**
+     * Whether the current session runs the Enhanced-only Space Blaster timer
+     * jitter: the {@code space_blaster_timer_jitter} option is on in the
+     * session's frozen snapshot and applies to this map (AA only). Official
+     * leaves it off, which keeps the original fixed 4.5 s / 1.5 s timers.
+     */
+    private boolean spaceBlasterTimerJitterEnabled() {
+        final GameSession session = host.session();
+        return session != null
+                && GameplayOption.SPACE_BLASTER_TIMER_JITTER.appliesTo(session.getMapId())
+                && session.getGameplayOptions().isEnabled(GameplayOption.SPACE_BLASTER_TIMER_JITTER);
     }
 
     public void clearSpecialMobNextAt() {
@@ -457,9 +474,12 @@ public final class ZombieRangedService implements ZombieOperations.RangedOperati
         // zombie without line of sight waits a full interval instead of
         // re-checking (and potentially firing late) every 10 ticks. Every
         // Space Blaster family interval (normal and Mini) rolls a fresh
-        // ±0.3 s jitter; the Rainbow Zombie keeps its fixed 5 s timer.
+        // ±0.3 s jitter only when the Enhanced timer-jitter option is on;
+        // Official keeps the fixed base interval. The Rainbow Zombie keeps
+        // its fixed 5 s timer.
         final long nextDeadline = SpaceBlasterRules.isSpaceBlaster(tracked.kind())
-                ? SpaceBlasterRules.nextVolleyAt(tracked.kind(), now)
+                ? SpaceBlasterRules.nextVolleyAt(tracked.kind(), now,
+                        spaceBlasterTimerJitterEnabled())
                 : now + spec.intervalMillis();
         rainbowVolleyNextAt.put(id, nextDeadline);
         final Player target = nearestVolleyTarget(entity, spec.maxDistance());

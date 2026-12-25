@@ -812,8 +812,8 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
             // Rainbow Zombie / Space Blaster family: first volley only after one
             // full interval, so a freshly spawned zombie does not instantly open
             // fire ("隔一段时间"). Deadlines are stored per entity UUID, and the
-            // two Space Blaster kinds use separate per-kind intervals with a
-            // fresh ±0.3 s timer jitter (2026-12-25).
+            // two Space Blaster kinds use separate per-kind intervals; the
+            // ±0.3 s timer jitter is Enhanced-only (Official = fixed base).
             host.scheduleFirstVolley(trackedId, kind);
             // Task-37 ordinary growing blobs only: spawn at Size 0 and schedule
             // the first step toward that kind's cap (Slime 8 / Magma 9). Mega
