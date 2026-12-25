@@ -12,24 +12,37 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 
 /**
- * Scoreboard collision groups for the 2026-12-23 user ruling.
+ * Scoreboard collision groups (2026-12-25 {@code tofix (1)} ruling supersedes
+ * Giant-vs-player / Giant-vs-other-mob collision from 2026-12-23).
  *
  * <p>Slimes and Magma Cubes (all four cube kinds, including split children
  * and the Mega kings) share the {@code aa_slime} team. Its collision rule is
- * {@link Team.OptionStatus#FOR_OTHER_TEAMS} ({@code pushOtherTeams}). With the
- * known MC-87984 inversion this actually means "collide only with own team
- * members": the cubes push each other but do not collide with players or
- * Giants.</p>
+ * {@link Team.OptionStatus#FOR_OTHER_TEAMS} ({@code pushOtherTeams}), which maps
+ * to NMS {@code CollisionRule.PUSH_OTHER_TEAMS}. Verified in Paper 26.3 bytecode
+ * ({@code EntitySelector.pushableBy} / MC-87984 semantics): {@code PUSH_OTHER_TEAMS}
+ * returns true <b>only when the two teams are allied/same</b> and false against
+ * non-allied teams. So cubes <b>do natively collide with each other</b> (the
+ * user's explicit requirement "史莱姆怪物类型之间必须有碰撞"), while refusing
+ * native collision with players, Giants and ordinary mobs.</p>
  *
- * <p>Every Giant kind is alone in {@code aa_giant}, whose collision rule stays
- * at the vanilla default {@code ALWAYS}. Collision needs both sides to accept
- * it, so the slime team's refusal makes Giants pass through the cubes while
- * Giant-versus-player and Giant-versus-block physics stay normal.</p>
+ * <p>Every Giant kind is alone in {@code aa_giant}, whose collision rule is
+ * {@link Team.OptionStatus#NEVER} (changed from {@code ALWAYS}). In Paper's
+ * {@code LivingEntity.pushEntities} an entity whose team rule is {@code NEVER}
+ * never initiates pushing, and {@code EntitySelector.pushableBy} also rejects
+ * any other entity whose rule is {@code NEVER} — so no entity's push pass ever
+ * pushes a Giant either. Giants therefore never collide with <b>any other
+ * monster</b> (slimes, zombies, golems, other giants, ...) and never collide
+ * with <b>players</b>, and Giants do not collide with each other. Only block,
+ * wall, floor and step-height physics remain ({@code noPhysics} and gravity
+ * are untouched). A belt-and-braces {@code EntityCollideWithEntityEvent}
+ * cancellation in {@code ZombieAiService} also blocks ad-hoc pushes outside
+ * {@code pushEntities}.</p>
  *
  * <p>Players are deliberately not put in either team. The slime-to-player
  * collision lost to the rule is restored by the separate per-tick player-push
- * compensation in {@link ZombieManager#tickSlimeWalking()}; native collision
- * for every other mob and between players is untouched.</p>
+ * compensation in {@code ZombieCubeService.pushPlayersAwayFromCubes()} (invoked
+ * from slime walking / cube tick); native collision for every non-Giant,
+ * non-slime mob pair and between players is untouched.</p>
  *
  * <p>Each player has a private HUD scoreboard, so both teams and their entries
  * are mirrored to the main board and every player's board (the same reason
@@ -38,7 +51,7 @@ import java.util.Set;
 public final class ZombieCollisionTeams {
     /** Slime/Magma Cube family team; kept inside the 16-character scoreboard limit. */
     public static final String SLIME_TEAM_NAME = "aa_slime";
-    /** Giant-only team; collision rule intentionally stays the default ALWAYS. */
+    /** Giant-only team; collision rule is NEVER so Giants never collide with mobs or players. */
     public static final String GIANT_TEAM_NAME = "aa_giant";
     /** Former shared soft-collision team retained only for cleanup after a hot reload. */
     public static final String LEGACY_TEAM_NAME = "aa_soft_mobs";
@@ -128,11 +141,11 @@ public final class ZombieCollisionTeams {
         if (slime.getOption(Team.Option.COLLISION_RULE) != Team.OptionStatus.FOR_OTHER_TEAMS) {
             slime.setOption(Team.Option.COLLISION_RULE, Team.OptionStatus.FOR_OTHER_TEAMS);
         }
-        // Giant team is separate and keeps the default ALWAYS collision rule. Only
-        // repair a value tampered with by something else; never set NEVER here.
+        // Giant team refuses all entity-entity collision (NEVER); slime team keeps
+        // FOR_OTHER_TEAMS so slimes still collide with each other only.
         final Team giant = getOrCreate(board, GIANT_TEAM_NAME);
-        if (giant.getOption(Team.Option.COLLISION_RULE) != Team.OptionStatus.ALWAYS) {
-            giant.setOption(Team.Option.COLLISION_RULE, Team.OptionStatus.ALWAYS);
+        if (giant.getOption(Team.Option.COLLISION_RULE) != Team.OptionStatus.NEVER) {
+            giant.setOption(Team.Option.COLLISION_RULE, Team.OptionStatus.NEVER);
         }
         for (final String entry : SLIME_ENTRIES) {
             slime.addEntry(entry);

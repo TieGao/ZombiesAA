@@ -1,35 +1,41 @@
 package io.github.zombiesaa.core.session;
 
 /**
- * Pure difficulty tuning from the 2026-12-23 combined feedback, with the
- * 2026-12-24 regeneration correction.
+ * Pure difficulty tuning for EZ / NORMAL / RIP, with the 2026-12-25
+ * {@code tofix (1)} regeneration and Resistance rules.
  *
- * <p><b>Regeneration is identical in EZ, Normal and RIP</b> (2026-12-24 user
- * report: "EZ 模式生命恢复全程为 2，不符合被打后从 3 降级的全模式统一规则"):
- * out of combat (3 s without real damage and not burning/poisoned/withered)
- * every mode carries Regeneration III (amplifier 2); real damage drops the
- * effect to Regeneration I (amplifier 0) immediately and restarts the 3 s
- * timer. EZ <b>no longer</b> has a Regeneration II in-combat floor: the
- * 2026-12-23 <code>EZ_COMBAT_REGEN_AMPLIFIER = 1</code> special case made EZ
- * players sit on II for the whole time they were being hit (and prevented the
- * user-visible "drop from III to I" change on damage).</p>
+ * <p><b>Regeneration (identical in EZ, Normal and RIP):</b>
+ * out of combat (3 s without actual HP damage and not burning/poisoned/withered)
+ * every mode carries Regeneration III (amplifier 2). Any real damaging hit —
+ * any {@code EntityDamageEvent} cause whose final damage after block / armor /
+ * resistance is {@code > 0} and not cancelled — drops regeneration <b>by one
+ * tier</b> (III → II → I, floor I at amplifier 0) immediately and restarts the
+ * 3 s out-of-combat timer. Hits whose damage reduction reaches 100% deal no
+ * actual HP damage ({@code getFinalDamage() <= 0} or a vanilla-cancelled block)
+ * and therefore never downgrade regeneration.</p>
  *
- * <p>EZ still keeps its own difficulty bonus: permanent Resistance I (20%
- * damage reduction, amplifier 0), granted once per player per session instead
- * of being reset on the regeneration sweep. Normal and RIP share the same
- * permanent buffs; RIP adds the encounter mechanics implemented by the monster
- * runtime (pig-zombie half-health anger, Eye Hunter mobile 1.9+ bow movement,
- * the charged-creeper high-damage centre and The Old One's diamond axe roll).</p>
+ * <p><b>Official vs Enhanced sword/shield blocking:</b> the Knife's
+ * {@code blocks_attacks} component blocks 50%. In Official mode
+ * ({@code enhancedSwordBlock=false}) armor applies to the post-block remainder,
+ * so block + armor never reaches 100% reduction and even a blocked hit still
+ * downgrades regeneration. In Enhanced mode ({@code enhancedSwordBlock=true})
+ * armor is computed on the pre-block base and can stack with block to 100%
+ * immunity ({@code getFinalDamage() == 0}), which takes no HP and does not
+ * downgrade. This replaces both the 2026-12-23 fixed EZ II floor (stayed on II
+ * forever while being hit) and the 2026-12-24 immediate III→I + baseDamage&gt;0
+ * rule.</p>
  *
- * <p>2026-12-24 combat-hit rewrite: any damage event on a participant with a
- * positive base damage downgrades regeneration even when armor / Resistance
- * reduce {@code getFinalDamage()} to zero (Space Blaster / The Old One hits
- * under Resistance V), see {@link #isCombatHit}.</p>
+ * <p>EZ also keeps its own difficulty bonus: permanent Resistance I (20%
+ * damage reduction, amplifier 0) with its HUD potion icon visible. Normal and
+ * RIP receive no permanent Resistance. RIP adds the encounter mechanics
+ * implemented by the monster runtime (pig-zombie half-health anger, Eye Hunter
+ * mobile 1.9+ bow movement, the charged-creeper high-damage centre and The Old
+ * One's diamond axe roll).</p>
  */
 public final class DifficultyRules {
     /** Regeneration III (amplifier 2) after the out-of-combat delay (all modes). */
     public static final int OUT_OF_COMBAT_REGEN_AMPLIFIER = 2;
-    /** In-combat floor for every mode: Regeneration I (amplifier 0). */
+    /** Minimum regeneration tier: Regeneration I (amplifier 0) in every mode. */
     public static final int COMBAT_REGEN_AMPLIFIER = 0;
     /** No real damage for this long upgrades regeneration to III (all modes). */
     public static final long OUT_OF_COMBAT_MILLIS = 3_000L;
@@ -42,12 +48,18 @@ public final class DifficultyRules {
     }
 
     /**
-     * Regeneration amplifier after taking real damage. All three difficulties
-     * use Regeneration I (amp 0): EZ's former Regeneration II floor was the
-     * 2026-12-24 "EZ 全程为 2" defect and is intentionally gone.
+     * Regeneration amplifier immediately after a real damaging hit: one tier
+     * below {@code currentAmplifier}, never below
+     * {@link #COMBAT_REGEN_AMPLIFIER} (Regeneration I). Thus Regeneration III
+     * (amp 2) becomes Regeneration II (amp 1) on the first hit and Regeneration
+     * I (amp 0) on a further hit within combat. Difficulty is accepted to make
+     * the shared EZ/Normal/RIP contract explicit and is intentionally unused.
      */
-    public static int regenerationAmplifierAfterDamage(final GameDifficulty difficulty) {
-        return COMBAT_REGEN_AMPLIFIER;
+    public static int regenerationAmplifierAfterDamage(final GameDifficulty difficulty,
+                                                       final int currentAmplifier) {
+        final int bounded = Math.min(OUT_OF_COMBAT_REGEN_AMPLIFIER,
+                Math.max(COMBAT_REGEN_AMPLIFIER, currentAmplifier));
+        return Math.max(COMBAT_REGEN_AMPLIFIER, bounded - 1);
     }
 
     /** Regeneration amplifier once enough time passed without damage (all modes). */
@@ -56,10 +68,11 @@ public final class DifficultyRules {
     }
 
     /**
-     * The single regeneration tier rule shared by EZ, Normal and RIP:
-     * Regeneration III out of combat, Regeneration I otherwise (within 3 s of
-     * real damage, or while burning/poisoned/withered). Amplifier II (1) is
-     * never a desired state in any difficulty.
+     * Starting amplifier for the 1 s sweep / initial spawn / revive: Regeneration
+     * III (amp 2) out of combat, or the Regeneration I floor (amp 0) for a fresh
+     * 3 s combat window after revive / rejoin / first sighting. Subsequent hits
+     * during combat are handled by
+     * {@link #regenerationAmplifierAfterDamage(GameDifficulty, int)}.
      */
     public static int regenerationAmplifier(final GameDifficulty difficulty, final boolean outOfCombat) {
         return outOfCombat
@@ -68,8 +81,24 @@ public final class DifficultyRules {
     }
 
     /**
+     * In-combat tier maintained by the periodic sweep without clobbering a
+     * stepped-down tier. Pass the player's current Regeneration amplifier (or
+     * a negative value when they have none): amplifier 1 (II) and amplifier 0
+     * (I) are preserved as-is, so III → II is not overwritten back to I between
+     * sweeps. Missing or stale III while already marked in combat resolves to
+     * the Regeneration I floor (0).
+     */
+    public static int inCombatRegenAmplifier(final int currentAmplifier) {
+        if (currentAmplifier < COMBAT_REGEN_AMPLIFIER
+                || currentAmplifier >= OUT_OF_COMBAT_REGEN_AMPLIFIER) {
+            return COMBAT_REGEN_AMPLIFIER;
+        }
+        return currentAmplifier;
+    }
+
+    /**
      * Out-of-combat predicate shared by every difficulty: at least
-     * {@link #OUT_OF_COMBAT_MILLIS} since the last real damage and not
+     * {@link #OUT_OF_COMBAT_MILLIS} since the last real HP damage and not
      * burning, poisoned or withered. Pure JDK logic so the 3 000 ms boundary
      * is covered by live server verification.
      */
@@ -89,39 +118,32 @@ public final class DifficultyRules {
     }
 
     /**
-     * Whether a {@code EntityDamageEvent} is a real hit that should drop a
-     * participant's regeneration to I and restart the 3 s out-of-combat timer.
+     * Whether an {@code EntityDamageEvent} represents actual HP damage taken
+     * by a participant and must therefore drop regeneration by one tier and
+     * restart the 3 s out-of-combat timer.
      *
-     * <p>Paper 26.2 resolves {@code DamageModifier.ARMOR} and
-     * {@code DamageModifier.RESISTANCE} before MONITOR listeners. A player
-     * carrying strong Resistance (for example Resistance V, 100% reduction in
-     * Minecraft 26.2) can take <b>zero</b> final damage from a Space Blaster
-     * bolt or a The Old One melee hit. The hit still happened, so the combat
-     * downgrade must not be gated on {@code getFinalDamage() > 0}; the raw
-     * {@code BASE} damage decides whether an uncancelled event counts.
-     * Cancelled events count only when they still carry positive final damage
-     * (the plugin's lethal interception cancels the event and downs the player),
-     * so pure invulnerability / non-participant cancellations are ignored.</p>
+     * <p>On Paper 26.x, {@code getFinalDamage()} is the exact float amount
+     * subtracted from the player's health in {@code actuallyHurt}, after
+     * BLOCKING, ARMOR (resolved by the plugin at HIGHEST), RESISTANCE and
+     * magic modifiers. So this rule works for <b>all damage types</b> (melee,
+     * projectiles, explosions, fire, lava, fall, poison, etc. — the listener
+     * subscribes to {@code EntityDamageEvent}, not only entity-caused hits) and
+     * automatically skips:</p>
+     *
+     * <ul>
+     *   <li>100% damage-reduced hits (e.g. Enhanced sword block + high armor
+     *       stacking to full immunity, or Resistance V): {@code finalDamage <= 0};</li>
+     *   <li>hits fully blocked and cancelled by vanilla before damage
+     *       application, invulnerability-frame / non-participant cancellations
+     *       and the plugin's own cancelled lethal-downing interception.</li>
+     * </ul>
+     *
+     * <p>In Official mode block only removes 50% before armor is applied to the
+     * remainder, so reduction never reaches 100% here and sword/shield-blocked
+     * attacks still carry positive final damage and downgrade regeneration.</p>
      */
-    public static boolean isCombatHit(final double baseDamage, final double finalDamage,
-                                      final boolean cancelled) {
-        if (baseDamage <= 0.0 || Double.isNaN(baseDamage) || Double.isInfinite(baseDamage)) {
-            return false;
-        }
-        return !cancelled || finalDamage > 0.0;
-    }
-
-    /**
-     * Whether EZ's permanent Resistance I should be granted on a participant's
-     * first sighting in a session. It is granted at most once per player per
-     * session, never re-applied or cleared on every tick, and never downgrades
-     * a Resistance the player already has (e.g. a stronger manual Resistance V).
-     * Normal and RIP never touch Resistance at all.
-     */
-    public static boolean shouldGrantPermanentResistance(final GameDifficulty difficulty,
-                                                         final boolean alreadyGranted,
-                                                         final boolean hasResistance) {
-        return difficulty == GameDifficulty.EZ && !alreadyGranted && !hasResistance;
+    public static boolean isCombatHit(final double finalDamage, final boolean cancelled) {
+        return !cancelled && Double.isFinite(finalDamage) && finalDamage > 0.0;
     }
 
     /** Probability that a RIP The Old One spawn rolls a diamond axe. */

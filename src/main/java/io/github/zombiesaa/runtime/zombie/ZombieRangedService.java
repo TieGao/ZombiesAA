@@ -77,7 +77,10 @@ public final class ZombieRangedService implements ZombieOperations.RangedOperati
     private final Map<UUID, Integer> eyeHunterSeeTicks = new HashMap<>();
     private final Map<UUID, Long> eyeHunterNextShotAt = new HashMap<>();
     private final Map<UUID, UUID> clownBallHolograms = new HashMap<>();
+    /** Clown TNT item UUID -> detonate-at epoch ms (0 while still in flight / not landed). */
     private final Map<UUID, Long> clownBallExplodeAt = new HashMap<>();
+    /** Clown TNT item UUID -> airborne safety deadline epoch ms for starting the ground fuse. */
+    private final Map<UUID, Long> clownBallAirUntil = new HashMap<>();
     private final Map<UUID, Long> clownWindupEnds = new HashMap<>();
     private final Map<UUID, Long> clownNextThrowAt = new HashMap<>();
     private final List<BlazeGroundFire> blazeGroundFires = new ArrayList<>();
@@ -85,6 +88,8 @@ public final class ZombieRangedService implements ZombieOperations.RangedOperati
     private final NamespacedKey mobArrowKey;
     private final NamespacedKey eyeHunterSpeedLockKey;
     private final NamespacedKey clownBallKey;
+    /** Per-throw ItemStack PDC id so two ground TNT items never merge into one stack. */
+    private final NamespacedKey clownBallStackKey;
     private final Map<UUID, Long> rainbowVolleyNextAt = new HashMap<>();
     private final Set<UUID> rainbowVolleyInFlight = new HashSet<>();
     private final Map<UUID, Integer> rainbowVolleyTokens = new HashMap<>();
@@ -150,6 +155,7 @@ public final class ZombieRangedService implements ZombieOperations.RangedOperati
         this.host = host;
         this.mobArrowKey = new NamespacedKey(host.plugin(), "aa_eye_hunter_arrow");
         this.clownBallKey = new NamespacedKey(host.plugin(), "aa_clown_ball");
+        this.clownBallStackKey = new NamespacedKey(host.plugin(), "aa_clown_tnt_stack");
         this.eyeHunterSpeedLockKey = new NamespacedKey(host.plugin(), "aa_eye_hunter_speed_lock");
     }
 
@@ -303,6 +309,7 @@ public final class ZombieRangedService implements ZombieOperations.RangedOperati
         final Iterator<UUID> iterator = clownBallExplodeAt.keySet().iterator();
         while (iterator.hasNext()) {
             final UUID itemId = iterator.next();
+            clownBallAirUntil.remove(itemId);
             final Entity entity = Bukkit.getEntity(itemId);
             if (entity == null) {
                 removeClownBallHologram(itemId);
@@ -579,17 +586,17 @@ public final class ZombieRangedService implements ZombieOperations.RangedOperati
     }
 
     /**
-     * Task-21 Clown TNT throw (user 2026-12-21 20:1x "向玩家方向丢出TNT掉落物
-     * 过约1s后爆炸"; corrected 2026-12-22 to a real TNT item entity, not a
-     * primed TNT): spawns one unpickupable {@link org.bukkit.entity.Item}
-     * showing the supplied "Coffee TNT" player head (2026-12-24 user; the same
-     * head the Clown holds in its main hand, replacing the vanilla TNT item)
-     * and launches it toward {@code target} (the caller already validated the
-     * 14.0 block range / 2.0 block minimum distance and the 0.5 s wind-up).
-     * Only the plugin()'s deadline explodes it after
-     * {@link SpecialMobRules#CLOWN_TNT_FUSE_TICKS} ticks through
-     * {@link #explodeClownBallItem}, so no primed-TNT entity or vanilla
-     * explosion is involved. A {@code TextDisplay} hologram follows the item.
+     * Clown TNT throw (2026-12-25 {@code tofix (1)}): spawns one unpickupable
+     * {@link org.bukkit.entity.Item} showing the supplied "Coffee TNT" player
+     * head and lobs it toward ground level at {@code target}'s feet over
+     * {@link SpecialMobRules#CLOWN_TNT_FLIGHT_TICKS} ticks. It does NOT explode
+     * on impact and does not explode in mid-air at release+1 s: once the item
+     * touches ground ({@code isOnGround()}), {@link #tickClownBalls} starts a
+     * random 1.0–2.0 s fuse (accompanied by lava particles) and detonates it
+     * through {@link #explodeClownBallItem}. No primed-TNT entity or vanilla
+     * explosion is involved, and a per-throw ItemStack PDC key prevents two
+     * landed TNT items from merging into one stack. A {@code TextDisplay}
+     * hologram follows the item.
      */
     private boolean throwClownBall(final LivingEntity clown, final Player target, final long now) {
         final World world = clown.getWorld();
@@ -597,8 +604,9 @@ public final class ZombieRangedService implements ZombieOperations.RangedOperati
             return false;
         }
         final Location eye = clown.getEyeLocation();
-        final Location aim = target.getLocation().clone().add(0.0,
-                Math.max(0.2, target.getHeight() * 0.5), 0.0);
+        // Aim at ground level (the player's feet / floor) so the item lands on
+        // the floor rather than air-bursting at chest height.
+        final Location aim = target.getLocation().clone();
         final Vector delta = aim.toVector().subtract(eye.toVector());
         if (delta.length() < 0.25) {
             return false;
@@ -612,6 +620,8 @@ public final class ZombieRangedService implements ZombieOperations.RangedOperati
         final ItemMeta tntMeta = tntStack.getItemMeta();
         tntMeta.getPersistentDataContainer().set(clownBallKey,
                 PersistentDataType.STRING, ownerId.toString());
+        tntMeta.getPersistentDataContainer().set(clownBallStackKey,
+                PersistentDataType.STRING, UUID.randomUUID().toString());
         tntStack.setItemMeta(tntMeta);
         try {
             final org.bukkit.entity.Item tnt = world.spawn(spawn,
@@ -624,10 +634,12 @@ public final class ZombieRangedService implements ZombieOperations.RangedOperati
                         item.setUnlimitedLifetime(true);
                         item.getPersistentDataContainer().set(clownBallKey,
                                 PersistentDataType.STRING, ownerId.toString());
-                    });
+            });
             tnt.setVelocity(velocity);
-            clownBallExplodeAt.put(tnt.getUniqueId(),
-                    now + SpecialMobRules.CLOWN_TNT_FUSE_TICKS * 50L);
+            // 0 = still in flight; the random 1-2 s fuse is rolled on landing.
+            clownBallExplodeAt.put(tnt.getUniqueId(), 0L);
+            clownBallAirUntil.put(tnt.getUniqueId(),
+                    now + SpecialMobRules.CLOWN_TNT_MAX_AIR_TICKS * 50L);
             spawnClownBallHologram(tnt);
             return true;
         } catch (final RuntimeException ex) {
@@ -704,6 +716,7 @@ public final class ZombieRangedService implements ZombieOperations.RangedOperati
             }
         }
         clownBallExplodeAt.clear();
+        clownBallAirUntil.clear();
         clownBallHolograms.clear();
         clownWindupEnds.clear();
         clownNextThrowAt.clear();
@@ -986,10 +999,11 @@ public final class ZombieRangedService implements ZombieOperations.RangedOperati
      * Detonates one tagged Clown thrown TNT item: authoritative radius 3.5
      * with {@code max × max(0.3, 1 − d/3.5)} player-only damage (max =
      * {@code 3.0×(1+Strength/20)} for the current round), explosion
-     * particles/sound, no block damage and no damage to other session() zombies().
-     * Called by {@link #tickClownBalls} when the item's 20-tick countdown
-     * expires. The item entity is removed and the blast is fully custom — no
-     * primed TNT or vanilla explosion event is involved.
+     * particles/sound (including lava particles), no block damage and no
+     * damage to other session() zombies(). Called by {@link #tickClownBalls}
+     * only after the item has landed and its random 1.0–2.0 s post-landing
+     * fuse has expired. The item entity is removed and the blast is fully
+     * custom — no primed TNT or vanilla explosion event is involved.
      */
     private void explodeClownBallItem(final org.bukkit.entity.Item tntItem) {
         if (tntItem == null) {
@@ -997,6 +1011,7 @@ public final class ZombieRangedService implements ZombieOperations.RangedOperati
         }
         final UUID itemId = tntItem.getUniqueId();
         clownBallExplodeAt.remove(itemId);
+        clownBallAirUntil.remove(itemId);
         removeClownBallHologram(itemId);
         final World world = tntItem.getWorld();
         final Location center = tntItem.getLocation().clone();
@@ -1032,6 +1047,7 @@ public final class ZombieRangedService implements ZombieOperations.RangedOperati
         world.spawnParticle(Particle.EXPLOSION, center.clone().add(0.0, 0.3, 0.0), 1, 0.0, 0.0, 0.0, 0.0);
         world.spawnParticle(Particle.FLAME, center, 12, 1.0, 0.35, 1.0, 0.03);
         world.spawnParticle(Particle.LARGE_SMOKE, center, 8, 0.8, 0.35, 0.8, 0.025);
+        world.spawnParticle(Particle.LAVA, center.clone().add(0.0, 0.2, 0.0), 10, 0.35, 0.15, 0.35, 0.0);
         world.playSound(center, Sound.ENTITY_GENERIC_EXPLODE, 1.0f, 1.05f);
         host.plugin().getLogger().fine("[clown] thrown TNT item exploded at " + center.getBlockX() + ","
                 + center.getBlockY() + "," + center.getBlockZ()
@@ -1255,27 +1271,55 @@ public final class ZombieRangedService implements ZombieOperations.RangedOperati
     }
 
     /**
-     * Per-tick Clown TNT item driver: once a thrown item's countdown expires,
-     * detonate it through the custom player-only blast and remove it. Between
-     * launch and detonation (and for cleanup of missing/invalid items) the
-     * hologram follows the item entity.
+     * Per-tick Clown TNT item driver (2026-12-25 {@code tofix (1)}): while the
+     * item is still in flight ({@code detonateAt == 0}), wait for it to touch
+     * ground (or the {@link SpecialMobRules#CLOWN_TNT_MAX_AIR_TICKS} airborne
+     * safety cap); landing only <b>starts</b> a random 1.0–2.0 s fuse — it does
+     * not explode on landing. During that fuse lava particles appear around
+     * the item, and once the fuse expires the custom player-only blast runs.
+     * The hologram follows the item entity throughout, and missing/invalid
+     * items are cleaned out of both tracking maps.
      */
     private void tickClownBalls(final long now) {
         if (clownBallExplodeAt.isEmpty() || host.session() == null
                 || host.session().getPhase() != GamePhase.RUNNING) {
             return;
         }
+        final long currentTick = Bukkit.getCurrentTick();
         for (final UUID itemId : new ArrayList<>(clownBallExplodeAt.keySet())) {
             final Entity entity = Bukkit.getEntity(itemId);
             if (!(entity instanceof org.bukkit.entity.Item tntItem)
                     || !tntItem.isValid() || tntItem.isDead()) {
                 clownBallExplodeAt.remove(itemId);
+                clownBallAirUntil.remove(itemId);
                 removeClownBallHologram(itemId);
                 continue;
             }
-            if (now >= clownBallExplodeAt.getOrDefault(itemId, Long.MAX_VALUE)) {
+            final Long stored = clownBallExplodeAt.get(itemId);
+            long detonateAt = stored == null ? 0L : stored;
+            if (detonateAt <= 0L) {
+                final long airUntil = clownBallAirUntil.getOrDefault(itemId, Long.MAX_VALUE);
+                if (SpecialMobRules.clownTntStartsGroundFuse(tntItem.isOnGround(), now, airUntil)) {
+                    final int fuseTicks = SpecialMobRules.clownTntGroundFuseTicks(
+                            ThreadLocalRandom.current());
+                    detonateAt = now + fuseTicks * 50L;
+                    clownBallExplodeAt.put(itemId, detonateAt);
+                    clownBallAirUntil.remove(itemId);
+                    // Small lava puff on touchdown to mark where the bomb landed.
+                    tntItem.getWorld().spawnParticle(Particle.LAVA,
+                            tntItem.getLocation().clone().add(0.0, 0.15, 0.0),
+                            4, 0.2, 0.05, 0.2, 0.0);
+                }
+            } else if (now >= detonateAt) {
                 explodeClownBallItem(tntItem);
                 continue;
+            }
+            // Lava fuse embers while counting down after landing.
+            if (detonateAt > 0L
+                    && currentTick % SpecialMobRules.CLOWN_TNT_FUSE_PARTICLE_INTERVAL_TICKS == 0L) {
+                tntItem.getWorld().spawnParticle(Particle.LAVA,
+                        tntItem.getLocation().clone().add(0.0, 0.15, 0.0),
+                        2, 0.2, 0.05, 0.2, 0.0);
             }
             followClownBallHologram(itemId, tntItem);
         }
@@ -1837,15 +1881,17 @@ public final class ZombieRangedService implements ZombieOperations.RangedOperati
     }
 
     /**
-     * Ballistic launch velocity that lands a thrown item (per-tick drag 0.98
-     * and gravity 0.04) from {@code spawn} at {@code aim} in exactly
-     * {@link SpecialMobRules#CLOWN_TNT_FUSE_TICKS} ticks, so the fuse detonates
-     * right at the player. Horizontal speed comes from the closed-form per-tick
-     * drag sum; the vertical component is found by a short bisection against the
-     * exact per-tick integration. [remake] — the user gave no numeric throw data.
+     * Ballistic launch velocity that carries a thrown item (per-tick drag 0.98
+     * and gravity 0.04) from {@code spawn} down to the ground-level point
+     * {@code aim} in about {@link SpecialMobRules#CLOWN_TNT_FLIGHT_TICKS} ticks
+     * so it lands on the floor. Horizontal speed comes from the closed-form
+     * per-tick drag sum; the vertical component is found by a short bisection
+     * against the exact per-tick integration. [remake] — the user gave no
+     * numeric throw data; post-landing explosion timing is random 1–2 s, not
+     * tied to this flight time.
      */
     private Vector clownTntVelocity(final Location spawn, final Location aim) {
-        final int ticks = SpecialMobRules.CLOWN_TNT_FUSE_TICKS;
+        final int ticks = SpecialMobRules.CLOWN_TNT_FLIGHT_TICKS;
         final double drag = 0.98;
         final double gravity = 0.04;
         final double dx = aim.getX() - spawn.getX();

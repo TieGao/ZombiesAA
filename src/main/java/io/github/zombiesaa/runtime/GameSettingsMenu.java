@@ -352,16 +352,16 @@ public final class GameSettingsMenu implements Listener {
         addLoreLines(lore, switch (target) {
             case EZ -> TextLang.pick(lang,
                     "Easy world difficulty; permanent Resistance I (20%);\n"
-                            + "Regeneration III out of combat, I after damage;\n"
+                            + "Regen III out of combat, -1 tier per hit taken (III->II->I);\n"
                             + "AA keeps only 75 rounds (105 becomes 71-75).",
                     "世界难度为简单；常驻抗性提升 I（20% 减伤）；\n"
-                            + "脱战恢复 III，受伤后降为 I；\n"
+                            + "脱战恢复 III，实际受伤逐级降档（III→II→I）；\n"
                             + "AA 仅保留 75 回合（原 101-105 变为 71-75）。");
             case NORMAL -> TextLang.pick(lang,
                     "Normal world difficulty; the standard full 105-round flow.\n"
-                            + "Regeneration III out of combat, I after damage.",
+                            + "Regen III out of combat, -1 tier per hit taken (III->II->I).",
                     "世界难度为普通；标准完整 105 回合流程。\n"
-                            + "脱战恢复 III，受伤后降为 I。");
+                            + "脱战恢复 III，实际受伤逐级降档（III→II→I）。");
             case RIP -> TextLang.pick(lang,
                     "Hard world difficulty; mobs deal 1.5x damage.\n"
                             + "Pig zombie enrages at half health; Eye Hunter moves and shoots;\n"

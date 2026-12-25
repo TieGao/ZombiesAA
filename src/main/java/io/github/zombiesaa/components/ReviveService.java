@@ -465,9 +465,11 @@ public final class ReviveService {
                 "{0} 的救援时间已耗尽——已死亡，直到下一回合。", gp.getName()), NamedTextColor.DARK_RED));
         host.plugin.getLogger().info("[revive] revive window expired for " + gp.getName()
                 + " -> DEAD (round " + session.getRound() + ")");
-        // Original Hypixel death flow: right after the player is killed / bleeds
-        // out, the chat receives that player's "Zombies - mm:ss (Round N)" stats block.
-        host.game.broadcastPlayerSummary(gp);
+        // 2026-12-25 tofix (1): bleeding out (25 s revive window expired without
+        // rescue) during a round must NOT broadcast this player's stats block to
+        // everyone. Each participant sees only their own summary in chat once
+        // the game reaches GAME OVER (ZombieLifecycleService.handleGameOverAfterState
+        // -> PlayerSummaryChat.send). The player still revives next round above.
         host.game.refreshHud();
     }
 

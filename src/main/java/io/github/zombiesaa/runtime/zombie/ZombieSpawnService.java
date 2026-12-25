@@ -759,8 +759,9 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
                     // keeping AI + awareness on only ticks the PathNavigation
                     // and its MoveControl; the plugin() still owns target choice
                     // (target stays null) and melee in tickHeavyChasers. Walls,
-                    // floors, gravity and players collide normally; only the
-                    // separate slime team refuses cross-team collisions.
+                    // floors, gravity and step height work normally; 2026-12-25
+                    // tofix (1) removes collision with all mobs and players via
+                    // the NEVER collision rule on aa_giant (plus event guard).
                     mob.setAI(true);
                     mob.setAware(true);
                     mob.setTarget(null);
@@ -793,9 +794,10 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
             }
             final UUID trackedId = living.getUniqueId();
             host.zombies().put(trackedId, new TrackedZombie(living, kind));
-            // Same-scoreboard-team soft collision: Giants ignore the hitboxes
-            // of Magma/Slime Blobs (and vice versa), but walls, floors and
-            // players still collide. No noPhysics/no-gravity is used.
+            // Family scoreboard collision teams: Giants never collide with any
+            // mob or player (aa_giant NEVER), while Slime/Magma Blobs still
+            // collide with each other on aa_slime. Walls, floors, block physics
+            // and gravity are untouched (no noPhysics / no-gravity).
             ZombieCollisionTeams.join(living, kind);
             // Rainbow Zombie / Space Blaster family: first volley only after one
             // full interval, so a freshly spawned zombie does not instantly open

@@ -580,8 +580,9 @@ public final class ZombieAiService implements ZombieOperations.AiOperations {
      * (2026-12-23 user: restore pathfinding; no wall-ignoring direct drive);
      * this 1-tick pass still owns looking at the player's eyes/head (not legs),
      * stopping an in-progress path at the melee stop distance, and manual
-     * melee. Slimes/Magma Cubes are in their own team and do not collide with
-     * Giants; walls, floors, blocks and players still collide normally. Iron
+     * melee. 2026-12-25 tofix (1): Giants never collide with players or with
+     * any other monster (slimes included — aa_giant NEVER plus the collision
+     * event guard below); walls, floors, blocks and gravity still apply. Iron
      * Golem keeps its vanilla pathfinding lane from maintainZombies().</p>
      *
      * <ul>
@@ -602,12 +603,15 @@ public final class ZombieAiService implements ZombieOperations.AiOperations {
      *       active again (Paper's Giant registers no goals). The navigator
      *       follows walkable nodes around walls and other blocks; there is no
      *       straight-line velocity override and no teleport fallback when no
-     *       path exists. Only collision with the separate slime/Magma Cube
-     *       team is removed via {@link ZombieCollisionTeams}; normal gravity
-     *       and block collision always apply. The Giant's own vanilla
-     *       MOVEMENT_SPEED attribute (0.5) is not inherited from the zombie
-     *       staircase. Its look yaw/pitch is set toward the player's
-     *       eye/head location every tick — never the feet/legs. Inside
+     *       path exists. Collision with every other entity (slimes, all other
+     *       mobs and players) is removed via {@link ZombieCollisionTeams}
+     *       ({@code aa_giant} NEVER) and {@link #handleEntityCollideWithEntity};
+     *       normal gravity and block collision always apply. The Giant's own
+     *       vanilla MOVEMENT_SPEED attribute (0.5) is not inherited from the
+     *       zombie staircase. Its body/head look yaw/pitch faces the player's
+     *       eye/head (never the feet/legs) when not pathing; while pathing,
+     *       MoveControl owns yRot so the Giant does not crab-walk sideways.
+     *       Inside
      *       {@link #GIANT_ATTACK_RANGE}
      *       (horizontal centre distance, 4.5 blocks) it lands a manual hit for
      *       the AA spawn budget (legacy fallback 18.0 = 50.0 base
@@ -729,16 +733,25 @@ public final class ZombieAiService implements ZombieOperations.AiOperations {
             if (mob.getTarget() != null) {
                 mob.setTarget(null);
             }
-            // Look at the player's eyes/head, never the feet/legs. Applied
-            // every tick (even while standing still) so the Giant keeps facing
-            // the participant it hunts.
-            final Location eye = entity.getEyeLocation();
-            final Location lookTarget = target.getEyeLocation();
-            final HeavyMobRules.GiantLookAngles lookAngles = HeavyMobRules.giantLookAngles(
-                    lookTarget.getX() - eye.getX(),
-                    lookTarget.getY() - eye.getY(),
-                    lookTarget.getZ() - eye.getZ());
-            entity.setRotation(lookAngles.yaw(), lookAngles.pitch());
+            // Look at the player's eyes/head, never the feet/legs — but ONLY
+            // when the Giant is not following a path. 2026-12-25 tofix (1)
+            // ("巨人存在左右漂移的漏洞"): CraftEntity.setRotation calls NMS
+            // forceSetRotation -> setYRot + setYHeadRot + setOldRot, stomping
+            // the path-node yaw every tick. MoveControl then lerps from that
+            // yanked yaw (rotlerp max 90 deg) and Mob.setSpeed feeds zza into
+            // travel/moveRelative, which rotates zza by getYRot() — making the
+            // Giant crab-walk / drift left and right around its path nodes.
+            // Let MoveControl own yRot while a path is active; face the player's
+            // eyes whenever stopped (inside GIANT_STOP_DISTANCE or pathless).
+            if (!mob.getPathfinder().hasPath()) {
+                final Location eye = entity.getEyeLocation();
+                final Location lookTarget = target.getEyeLocation();
+                final HeavyMobRules.GiantLookAngles lookAngles = HeavyMobRules.giantLookAngles(
+                        lookTarget.getX() - eye.getX(),
+                        lookTarget.getY() - eye.getY(),
+                        lookTarget.getZ() - eye.getZ());
+                entity.setRotation(lookAngles.yaw(), lookAngles.pitch());
+            }
             // Once inside the melee stop distance do not let an old path keep
             // pushing the Giant into the player; the next maintainZombies pass
             // also sees the distance and issues no replacement path. Outside
@@ -899,6 +912,34 @@ public final class ZombieAiService implements ZombieOperations.AiOperations {
         final Entity target = event.getTarget();
         if (target != null && !(target instanceof Player)) {
             event.setCancelled(true);
+        }
+    }
+
+    /**
+     * 2026-12-25 tofix (1) belt-and-braces collision guard: Paper fires
+     * {@code EntityCollideWithEntityEvent} inside {@code Entity.push(Entity)}
+     * right before the two entities exchange push velocity. Cancelling it for
+     * any pair that contains a tracked Giant ensures Giants never push or get
+     * pushed by players, slimes or any other mob even if a push happens outside
+     * the normal {@code pushEntities} team-filtered loop (or before a private
+     * HUD scoreboard mirror arrives). Slime-vs-slime and every non-Giant pair
+     * are deliberately left untouched so slimes keep colliding with each other.
+     */
+    @Override
+    public void handleEntityCollideWithEntity(
+            final io.papermc.paper.event.entity.EntityCollideWithEntityEvent event) {
+        if (event == null || event.isCancelled() || host.zombies().isEmpty()) {
+            return;
+        }
+        for (final Entity entity : event.getEntities()) {
+            if (entity == null) {
+                continue;
+            }
+            final TrackedZombie tracked = host.zombies().get(entity.getUniqueId());
+            if (tracked != null && ZombieManager.isGiantKind(tracked.kind())) {
+                event.setCancelled(true);
+                return;
+            }
         }
     }
 

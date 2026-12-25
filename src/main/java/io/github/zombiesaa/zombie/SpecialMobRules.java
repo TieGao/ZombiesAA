@@ -146,12 +146,26 @@ public final class SpecialMobRules {
     /** Clown minimum throw distance (user): 2.0 blocks (closer targets are not thrown at). */
     public static final double CLOWN_THROW_MIN_DISTANCE = 2.0;
     /**
-     * Thrown-TNT countdown: the Clown throws an unlit TNT item that the plugin
-     * detonates ~1 s (20 ticks) after release, per user 2026-12-21 20:1x
-     * ("过约1s后爆炸") and the 2026-12-22 correction that it must be a TNT
-     * item entity rather than a primed TNT entity.
+     * Thrown-TNT flight and post-landing fuse (2026-12-25 {@code tofix (1)}
+     * supersedes the 2026-12-21 "过约1s后爆炸" mid-air 20-tick deadline): the
+     * Clown throws an unlit Coffee TNT item entity that flies toward ground
+     * level over ~1 s ({@link #CLOWN_TNT_FLIGHT_TICKS} ticks), lands on the
+     * floor, and only <b>after landing</b> waits a random 1.0–2.0 s
+     * ({@link #CLOWN_TNT_FUSE_MIN_TICKS}..{@link #CLOWN_TNT_FUSE_MAX_TICKS}
+     * ticks) before exploding — it never explodes on impact. Lava particles
+     * accompany the landed fuse and the blast. {@link #CLOWN_TNT_MAX_AIR_TICKS}
+     * is an airborne safety cap that starts the fuse even if vanilla
+     * {@code isOnGround()} never became true so a bomb can never hover forever.
      */
-    public static final int CLOWN_TNT_FUSE_TICKS = 20;
+    public static final int CLOWN_TNT_FLIGHT_TICKS = 20;
+    /** Minimum post-landing fuse: 20 ticks = 1.0 s. */
+    public static final int CLOWN_TNT_FUSE_MIN_TICKS = 20;
+    /** Maximum post-landing fuse (inclusive): 40 ticks = 2.0 s. */
+    public static final int CLOWN_TNT_FUSE_MAX_TICKS = 40;
+    /** Airborne safety cap before starting the fuse anyway: 60 ticks = 3.0 s. */
+    public static final int CLOWN_TNT_MAX_AIR_TICKS = 60;
+    /** Tick interval of lava fuse ember bursts while a landed TNT counts down. */
+    public static final int CLOWN_TNT_FUSE_PARTICLE_INTERVAL_TICKS = 4;
     /** Hologram text shown above the juggling ball (user: the hologram interferes with sword blocking). */
     public static final String CLOWN_BALL_HOLOGRAM_TEXT = "\u2699";
 
@@ -245,6 +259,31 @@ public final class SpecialMobRules {
         }
         return random.nextInt(CHAGLUGLU_INK_BLINDNESS_MIN_TICKS,
                 CHAGLUGLU_INK_BLINDNESS_MAX_TICKS + 1);
+    }
+
+    /**
+     * Rolls the random post-landing Clown TNT fuse uniformly in
+     * [{@link #CLOWN_TNT_FUSE_MIN_TICKS}, {@link #CLOWN_TNT_FUSE_MAX_TICKS}]
+     * (20..40 ticks = 1.0–2.0 s inclusive), or the minimum when {@code random}
+     * is null. Pure JDK so the range contract is directly reviewable.
+     */
+    public static int clownTntGroundFuseTicks(final java.util.Random random) {
+        if (random == null) {
+            return CLOWN_TNT_FUSE_MIN_TICKS;
+        }
+        return random.nextInt(CLOWN_TNT_FUSE_MIN_TICKS, CLOWN_TNT_FUSE_MAX_TICKS + 1);
+    }
+
+    /**
+     * Whether a thrown Clown TNT item's random ground fuse should begin now:
+     * either it has touched ground ({@code onGround}) or the airborne safety
+     * deadline has elapsed. A landed bomb is never detonated by this predicate
+     * itself — it only starts the separate 1–2 s countdown.
+     */
+    public static boolean clownTntStartsGroundFuse(final boolean onGround,
+                                                   final long now,
+                                                   final long airDeadlineMillis) {
+        return onGround || now >= airDeadlineMillis;
     }
 
     /** True when a player at {@code distance} is inside Chagluglu's real 8.0-block ink range. */

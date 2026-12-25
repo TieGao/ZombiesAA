@@ -45,7 +45,4 @@ public interface M4Host {
     int killZombiesNear(Location center, double radius, Player killer);
 
     void syncPerkEffects(Player player, GamePlayer gp);
-
-    /** Original Hypixel death summary: broadcast one participant's stats block. */
-    void broadcastPlayerSummary(GamePlayer gp);
 }

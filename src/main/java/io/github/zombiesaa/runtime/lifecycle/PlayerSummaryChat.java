@@ -6,7 +6,6 @@ import io.github.zombiesaa.i18n.LocalizedText;
 import io.github.zombiesaa.i18n.TextLang;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
-import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 
 import java.util.ArrayList;
@@ -34,6 +33,12 @@ import java.util.Locale;
  * used. Chinese rows keep the screenshot's exact leading-space padding; the
  * English rows are centred with a simple space-count approximation because
  * Minecraft itself owns the real glyph widths.</p>
+ *
+ * <p>Delivery rule (2026-12-25 {@code tofix (1)}): summaries are sent ONLY via
+ * {@link #send(Player, GameSession, GamePlayer)} to each participant's own
+ * client when the game reaches GAME OVER (victory or defeat). Bleeding out
+ * mid-round never broadcasts a player's stats to the lobby. The old
+ * cross-player {@code broadcast(...)} helper was removed.</p>
  */
 public final class PlayerSummaryChat {
     /** U+25AC BLACK RECTANGLE: the solid bar glyph of the original summary. */
@@ -135,16 +140,4 @@ public final class PlayerSummaryChat {
         }
     }
 
-    /** Broadcasts one participant's summary to every online participant. */
-    public static void broadcast(final GameSession session, final GamePlayer subject) {
-        if (session == null || subject == null) {
-            return;
-        }
-        for (final GamePlayer member : session.getPlayers()) {
-            final Player online = Bukkit.getPlayer(member.getUuid());
-            if (online != null && online.isOnline()) {
-                send(online, session, subject);
-            }
-        }
-    }
 }

@@ -95,6 +95,18 @@ public final class GameListener implements Listener {
     }
 
     /**
+     * 2026-12-25 tofix (1): belt-and-braces guard so a Giant never collides
+     * with players or any other monster even outside pushEntities (the
+     * {@code aa_giant} NEVER scoreboard rule already handles regular pushing
+     * and client prediction). Slime-vs-slime and non-Giant pairs pass through.
+     */
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onEntityCollideWithEntity(
+            final io.papermc.paper.event.entity.EntityCollideWithEntityEvent event) {
+        gameManager.handleEntityCollideWithEntity(event);
+    }
+
+    /**
      * 2026-12-22: vanilla special-variant guards. Block the vanilla JOCKEY /
      * MOUNT chicken spawns and REINFORCEMENTS zombie spawns while our game
      * world is active. Our own tracked/carrier spawns use SpawnReason.CUSTOM.

@@ -238,6 +238,10 @@ public final class ZombieOperations {
 
         void handleEntityTarget(final EntityTargetEvent event);
 
+        /** Cancels entity-entity push collisions that involve a tracked Giant. */
+        void handleEntityCollideWithEntity(
+                final io.papermc.paper.event.entity.EntityCollideWithEntityEvent event);
+
         void handleEntityTransform(final EntityTransformEvent event);
 
         void maintainZombies(final long now);
