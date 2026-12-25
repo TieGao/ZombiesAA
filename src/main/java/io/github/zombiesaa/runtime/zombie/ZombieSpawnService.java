@@ -1161,9 +1161,10 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
         // Task-39: R10+ central UFO visuals are transient per round. Clear any
         // stale UFO visual state first (selective restore only).
         // 2026-12-25 rework: the opening animation plays ONLY on R10 and runs
-        // with the UFO warning sequence (glass grows one segment per warning
-        // sound on ticks 0..170; the y=105 smooth_stone cross + stone hatch opens
-        // inside-out in 9 rings by tick 160, exposing the y=107 black_wool exit).
+        // with the UFO warning sequence (every warning sound on ticks 0..170
+        // grows one glass segment AND opens one 3-cell step of the y=105
+        // smooth_stone cross + stone hatch, inside-out; sound #15 at tick 170
+        // completes the 45-cell opening and exposes the y=107 black_wool exit).
         // At tick 171 the grown dome and open hatch are adopted without restore
         // flicker. R11+ never replays the animation and places the already-open
         // static UFO (155-pane glass dome + open y=105 hatch) directly.

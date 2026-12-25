@@ -61,7 +61,6 @@ public final class ZombieUfoService implements ZombieOperations.UfoOperations {
     private BukkitTask ufoOpeningTask;
     private int ufoOpeningTicks;
     private int ufoOpeningSoundsPlayed;
-    private int ufoOpeningRingsOpened;
     private int ufoOpeningRound = -1;
     private int ufoOpeningSequence;
     private final NamespacedKey ufoDropKey;
@@ -447,13 +446,16 @@ public final class ZombieUfoService implements ZombieOperations.UfoOperations {
      *       {@code ZombieSpawnService.playUfoWarningSound()}. 15 sounds at ticks
      *       0..170 -> 15 additive segments (no mid-growth pane removal), growing
      *       from the top y=103 rim down to the y=97 tip into the full 155-pane dome.</li>
-     *   <li><b>Hatch opens inside-out from the centre</b> — the 45 blocks at
-     *       {@code y=105} (13 {@code smooth_stone} cross + 32 {@code stone}
-     *       petals, above y=103) open in 9 concentric 90°-symmetric rings:
-     *       ring 1 at tick 0, then one ring every 20 ticks, all open by tick 160.
-     *       Opened cells become air via {@code setSessionBlock} (original
-     *       stone/smooth_stone recorded for restore), uncovering the map's real
-     *       {@code black_wool} exit at y=107 without touching black_wool.</li>
+     *   <li><b>Hatch opens inside-out, synced with the warnings</b> — the same
+     *       15 warning sounds drive the 45 blocks at {@code y=105} (13
+     *       {@code smooth_stone} cross + 32 {@code stone} petals, above y=103):
+     *       3 cells per sound, 15 steps × 3 = 45 (inside -> outside by squared
+     *       radius, opposite pairs first within each radius ring). Sound #1
+     *       opens the centre + two opposite cross arms; sound #15 opens the
+     *       last 3 outer cells. Opened cells become air via {@code setSessionBlock}
+     *       (original stone/smooth_stone recorded for restore), uncovering the
+     *       map's real {@code black_wool} exit at y=107 without touching black_wool.
+     *       No independent tick timer drives the hatch.</li>
      *   <li><b>Warning/airdrop timing unchanged</b> — UFO warning stays on ticks
      *       0..170 (Giant warnings separate); animation adopts the finished
      *       state at tick {@link UfoOpeningAnimation#OPENING_FINISH_TICK} (171),
@@ -474,15 +476,15 @@ public final class ZombieUfoService implements ZombieOperations.UfoOperations {
         ufoOpeningRound = roundNumber;
         ufoOpeningTicks = 0;
         ufoOpeningSoundsPlayed = 0;
-        ufoOpeningRingsOpened = 0;
-        // Innermost ring (centre of the smooth_stone cross) opens with tick 0's first warning.
-        applyUfoOpeningHatchRings(UfoOpeningAnimation.hatchOpenRingCountAtTick(0L));
-        final int lastHatchTick = (UfoOpeningAnimation.hatchRingCount() - 1)
-                * UfoOpeningAnimation.HATCH_RING_INTERVAL_TICKS;
+        // Nothing is opened here: the first warning sound (played synchronously at
+        // tick 0 by scheduleGiantWarnings) grows glass segment #1 and opens hatch
+        // step #1 together; sound #15 (tick 170) completes both.
         host.plugin().getLogger().fine("[ufo] opening animation started for round " + roundNumber
                 + ": glass segments=" + UfoOpeningAnimation.glassSegmentCount()
-                + " (1 per warning sound, 0..170t); hatch y=105 opens inside-out in "
-                + UfoOpeningAnimation.hatchRingCount() + " rings by tick " + lastHatchTick
+                + " (1 per warning sound, 0..170t); hatch y=105 steps="
+                + UfoOpeningAnimation.hatchStepCount() + " ("
+                + UfoOpeningAnimation.HATCH_BLOCKS_PER_STEP
+                + " cells per warning sound, inside-out, completes on sound #15)"
                 + " (adopt at " + UfoOpeningAnimation.OPENING_FINISH_TICK + "t, wave0 200t, R10 only)");
         ufoOpeningTask = Bukkit.getScheduler().runTaskTimer(host.plugin(), () -> {
             if (token != ufoOpeningSequence) {
@@ -494,8 +496,6 @@ public final class ZombieUfoService implements ZombieOperations.UfoOperations {
                 return;
             }
             ufoOpeningTicks++;
-            applyUfoOpeningHatchRings(
-                    UfoOpeningAnimation.hatchOpenRingCountAtTick(ufoOpeningTicks));
             if (ufoOpeningTicks >= UfoOpeningAnimation.OPENING_FINISH_TICK) {
                 finishUfoOpeningAnimation();
             }
@@ -503,9 +503,11 @@ public final class ZombieUfoService implements ZombieOperations.UfoOperations {
     }
 
     /**
-     * Grows exactly one glass segment per UFO warning sound that actually
-     * played. No-op outside the active R10 opening (e.g. R11+, after finish, or
-     * after round cleanup), so stray warnings can never spawn unowned glass.
+     * Advances the opening on one UFO warning sound that actually played:
+     * grows glass segment {@code n} and opens hatch step {@code n} together
+     * (both 1..15, 1:1 with the sound). No-op outside the active R10 opening
+     * (e.g. R11+, after finish, or after round cleanup), so stray warnings can
+     * never spawn unowned glass or open the hatch.
      */
     @Override
     public void onUfoWarningSoundPlayed(final int roundNumber) {
@@ -521,6 +523,7 @@ public final class ZombieUfoService implements ZombieOperations.UfoOperations {
         }
         ufoOpeningSoundsPlayed++;
         applyUfoOpeningGlassSegment(ufoOpeningSoundsPlayed);
+        applyUfoOpeningHatchStep(ufoOpeningSoundsPlayed);
     }
 
     /**
@@ -553,33 +556,28 @@ public final class ZombieUfoService implements ZombieOperations.UfoOperations {
     }
 
     /**
-     * Opens hatch rings up to {@code targetRingCount} (inside-out, 90°-symmetric
-     * rings from centre (0,105,12)): sets newly opened {@code smooth_stone} and
-     * {@code stone} hatch blocks to air, uncovering the y=107 black_wool exit.
-     * Never restores opened rings during opening (hatch only opens further).
+     * Opens hatch step {@code soundNumber} (1-based, 1..15; 3 cells): sets those
+     * {@code smooth_stone} / {@code stone} hatch blocks at y=105 to air,
+     * uncovering the y=107 black_wool exit inside-out. Never restores opened
+     * cells during opening (hatch only opens further).
      */
-    private void applyUfoOpeningHatchRings(final int targetRingCount) {
+    private void applyUfoOpeningHatchStep(final int soundNumber) {
         if (host.activeWorld() == null) {
             return;
         }
-        final int target = Math.max(ufoOpeningRingsOpened,
-                Math.min(UfoOpeningAnimation.hatchRingCount(), targetRingCount));
         final BlockData airData = Material.AIR.createBlockData();
-        for (int r = ufoOpeningRingsOpened; r < target; r++) {
-            for (final UfoOpeningAnimation.HatchCell cell : UfoOpeningAnimation.hatchRing(r)) {
-                final BlockPos pos = new BlockPos(cell.x(), cell.y(), cell.z());
-                final boolean owned = ufoOpeningBlocks.contains(pos);
-                if (!owned && host.recordedChanges().contains(pos)) {
-                    continue; // another system's session block: never steal
-                }
-                final Block block = host.activeWorld().getBlockAt(pos.x(), pos.y(), pos.z());
-                if (!block.getBlockData().equals(airData)) {
-                    host.setSessionBlock(block, airData); // records original smooth_stone/stone
-                }
-                ufoOpeningBlocks.add(pos);
+        for (final UfoOpeningAnimation.HatchCell cell : UfoOpeningAnimation.hatchStep(soundNumber)) {
+            final BlockPos pos = new BlockPos(cell.x(), cell.y(), cell.z());
+            final boolean owned = ufoOpeningBlocks.contains(pos);
+            if (!owned && host.recordedChanges().contains(pos)) {
+                continue; // another system's session block: never steal
             }
+            final Block block = host.activeWorld().getBlockAt(pos.x(), pos.y(), pos.z());
+            if (!block.getBlockData().equals(airData)) {
+                host.setSessionBlock(block, airData); // records original smooth_stone/stone
+            }
+            ufoOpeningBlocks.add(pos);
         }
-        ufoOpeningRingsOpened = target;
     }
 
     /** Keeps green dust particles only on glass panes actually placed so far (grows with the glass). */
@@ -596,7 +594,7 @@ public final class ZombieUfoService implements ZombieOperations.UfoOperations {
 
     /**
      * Opening end (tick 171, after the 15th warning sound at tick 170): ensures
-     * all 15 glass segments and all 9 hatch rings are applied (safety net if a
+     * all 15 glass segments and all 15 hatch steps are applied (safety net if a
      * warning callback was skipped), then adopts the owned blocks as the static
      * UFO visual without restoring or re-placing (zero flicker). Session/round
      * mismatch rolls back the animation's own blocks instead.
@@ -613,10 +611,10 @@ public final class ZombieUfoService implements ZombieOperations.UfoOperations {
         }
         for (int s = ufoOpeningSoundsPlayed + 1; s <= UfoOpeningAnimation.glassSegmentCount(); s++) {
             applyUfoOpeningGlassSegment(s);
+            applyUfoOpeningHatchStep(s);
         }
         ufoOpeningSoundsPlayed = UfoOpeningAnimation.glassSegmentCount();
         refreshOpeningGlassParticles();
-        applyUfoOpeningHatchRings(UfoOpeningAnimation.hatchRingCount());
         final int grownPanes = ufoActivePanes.size();
         final int adoptedPositions = ufoOpeningBlocks.size();
         adoptUfoOpeningAsStatic();
@@ -640,7 +638,6 @@ public final class ZombieUfoService implements ZombieOperations.UfoOperations {
         ufoOpeningBlocks.clear();
         ufoOpeningTicks = 0;
         ufoOpeningSoundsPlayed = 0;
-        ufoOpeningRingsOpened = 0;
         ufoOpeningRound = -1;
     }
 
@@ -669,7 +666,6 @@ public final class ZombieUfoService implements ZombieOperations.UfoOperations {
         ufoActivePanes.clear();
         ufoOpeningTicks = 0;
         ufoOpeningSoundsPlayed = 0;
-        ufoOpeningRingsOpened = 0;
         ufoOpeningRound = -1;
     }
 }

@@ -61,18 +61,23 @@ import java.util.TreeMap;
  * Segment sizes are 10 or 11 (cumulative {@code floor(155*k/15)}), reaching
  * all 155 frame-0 panes on sound #15 at tick 170.
  *
- * <h2>Hatch: inside-out uniform radial opening</h2>
- * Both {@code smooth_stone} (cross) and {@code stone} (petals) open together in
- * {@link #HATCH_RING_COUNT} = 9 concentric rings of constant squared distance
- * {@code d2 = dx*dx + dz*dz} from {@code (0,12)}: {@code 0,1,2,4,5,8,9,10,13}
- * (sizes {@code 1,4,4,4,8,4,4,8,8} = 45). Every ring is 90°-rotation
- * symmetric, so clearing rings in order makes the opening expand evenly from
- * the centre to the surroundings (never material-by-material or one petal
- * first). Ring k opens at tick {@code (k-1)*20} (ticks 0,20,...,160), so all
- * 45 hatch cells are air and the black exit is fully exposed by tick 160 —
- * 10 ticks before the last warning sound (170) and 40 ticks before R10 wave0
- * (200). After opening, the glass dome and open hatch stay as the R10+ UFO
- * visual until round/session cleanup restores the recorded original blocks.
+ * <h2>Hatch: one 3-block step per warning sound (synced with glass)</h2>
+ * The same 15 warning sounds also drive the y=105 hatch, so glass growth and
+ * hatch opening advance together on every sound (no independent tick timer):
+ * {@link #HATCH_STEP_COUNT} = 15 steps × {@link #HATCH_BLOCKS_PER_STEP} = 3
+ * cells = {@link #HATCH_BLOCK_COUNT} = 45. Both {@code smooth_stone} (cross)
+ * and {@code stone} (petals) are interleaved by distance: cells are ordered
+ * by increasing squared radius {@code d2 = dx*dx + dz*dz} from {@code (0,12)}
+ * ({@code 0,1,2,4,5,8,9,10,13}), and within each radius ring they are opened
+ * as opposite pairs around the centre first (angle-sorted, then
+ * {@code 0, n/2, 1, n/2+1, ...}), so every step spreads evenly around the
+ * hatch instead of clearing one side or one material first. Step k (1..15) is
+ * applied by {@link #hatchStep(int)} on warning sound k: sound #1 (tick 0)
+ * opens the centre cell plus the two opposite cross arms (3 cells), ..., and
+ * sound #15 (tick 170) opens the last 3 outer cells — all 45 hatch cells are
+ * then air and the y=107 black exit is fully exposed, 30 ticks before R10
+ * wave0 (200). After opening, the glass dome and open hatch stay as the R10+
+ * UFO visual until round/session cleanup restores the recorded original blocks.
  *
  * <h2>Round gating & provenance</h2>
  * Opening animation and UFO warning remain <b>R10-only</b>
@@ -197,12 +202,12 @@ public final class UfoOpeningAnimation {
     public static final int HATCH_SMOOTH_STONE_COUNT = 13;
     /** Normal stone petal count (dx != 0 and dz != 0 inside the footprint: 4 petals × 8). */
     public static final int HATCH_STONE_COUNT = 32;
-    /** Number of concentric 90°-symmetric hatch opening rings, inside -> outside. */
-    public static final int HATCH_RING_COUNT = 9;
-    /** Ticks between hatch ring openings ([remake] pacing): ring 1 at t=0, ..., ring 9 at t=160. */
-    public static final int HATCH_RING_INTERVAL_TICKS = 20;
-    /** Squared radii of the 9 hatch rings from centre (0,12), sorted inner -> outer. */
-    public static final List<Integer> HATCH_RING_RADII_SQ =
+    /** Hatch opening steps = exact number of UFO warning sounds (15: one step per sound, synced with glass). */
+    public static final int HATCH_STEP_COUNT = ElderGuardianWarningSequence.TOTAL_SOUNDS;
+    /** Hatch cells opened by one warning sound: 45 / 15 = 3. */
+    public static final int HATCH_BLOCKS_PER_STEP = HATCH_BLOCK_COUNT / HATCH_STEP_COUNT;
+    /** Squared radii from centre (0,12) used to order the 45 hatch cells inside -> outside. */
+    public static final List<Integer> HATCH_RADII_SQ =
             List.of(0, 1, 2, 4, 5, 8, 9, 10, 13);
 
     /** Glass growth segments = exact number of UFO warning sounds (15: one segment per sound). */
@@ -342,9 +347,10 @@ public final class UfoOpeningAnimation {
     /**
      * One hatch block in the y=105 exit hatch (pure model coordinates).
      * {@code material} is the pristine map block name ({@code smooth_stone} for
-     * the + cross, {@code stone} for the four quadrant petals).
+     * the + cross, {@code stone} for the four quadrant petals); {@code stepIndex}
+     * is the 0-based warning step (0..14) whose sound opens this cell.
      */
-    public record HatchCell(int x, int y, int z, String material, int squaredRadius, int ringIndex) {
+    public record HatchCell(int x, int y, int z, String material, int squaredRadius, int stepIndex) {
         public HatchCell {
             if (material == null || material.isEmpty()) {
                 throw new IllegalArgumentException("material required");
@@ -706,7 +712,7 @@ public final class UfoOpeningAnimation {
     private static final List<Block> RIM_TRAPDOORS;
     private static final List<Block> ALL_FRAME_BLOCKS;
     private static final List<List<Block>> GLASS_GROWTH_STEPS;
-    private static final List<List<HatchCell>> HATCH_RINGS;
+    private static final List<List<HatchCell>> HATCH_STEPS;
 
     static {
         final int[][] tables = {FRAME_0_BLOCKS, FRAME_1_BLOCKS, FRAME_2_BLOCKS};
@@ -760,7 +766,7 @@ public final class UfoOpeningAnimation {
         ANIMATED_BLOCKS = List.copyOf(animated);
         RIM_TRAPDOORS = List.copyOf(rim);
         ALL_FRAME_BLOCKS = List.copyOf(all);
-        HATCH_RINGS = buildHatchRings();
+        HATCH_STEPS = buildHatchSteps();
         GLASS_GROWTH_STEPS = buildGlassGrowthSteps();
     }
 
@@ -982,52 +988,50 @@ public final class UfoOpeningAnimation {
     }
 
     // ------------------------------------------- y=105 stone hatch opening model
-    /** Number of concentric hatch rings (9). */
-    public static int hatchRingCount() {
-        return HATCH_RINGS.size();
+    /** Number of warning-synced hatch steps (15, same as warning sounds / glass segments). */
+    public static int hatchStepCount() {
+        return HATCH_STEPS.size();
     }
 
     /**
-     * How many inner hatch rings are open at relative animation tick
-     * {@code elapsedTicks} (0-based): ring 1 opens at tick 0, then one more ring
-     * every {@link #HATCH_RING_INTERVAL_TICKS} ticks; all 9 are open from tick
-     * 160 onward (last warning sound is at 170, wave0 at 200).
+     * The 15 warning-synced hatch steps in opening order (inside -> outside):
+     * step 1 opens on warning sound #1, ..., step 15 on sound #15.
      */
-    public static int hatchOpenRingCountAtTick(final long elapsedTicks) {
-        if (elapsedTicks < 0L) {
-            return 0;
-        }
-        return (int) Math.min(HATCH_RING_COUNT, elapsedTicks / HATCH_RING_INTERVAL_TICKS + 1L);
+    public static List<List<HatchCell>> hatchSteps() {
+        return HATCH_STEPS;
     }
 
-    /** All 9 hatch rings in opening order (inner -> outer). */
-    public static List<List<HatchCell>> hatchRings() {
-        return HATCH_RINGS;
-    }
-
-    /** One hatch ring by 0-based index (0 = centre smooth_stone, 8 = outermost stone ring). */
-    public static List<HatchCell> hatchRing(final int ringIndex) {
-        if (ringIndex < 0 || ringIndex >= HATCH_RINGS.size()) {
+    /**
+     * Hatch cells opened by warning sound number {@code soundNumber} (1-based,
+     * 1..15, synced 1:1 with {@link #glassGrowthStep(int)}). Out-of-range
+     * returns an empty list.
+     */
+    public static List<HatchCell> hatchStep(final int soundNumber) {
+        if (soundNumber < 1 || soundNumber > HATCH_STEPS.size()) {
             return List.of();
         }
-        return HATCH_RINGS.get(ringIndex);
+        return HATCH_STEPS.get(soundNumber - 1);
     }
 
     /** All 45 y=105 hatch cells (13 smooth_stone cross + 32 stone petals). */
     public static List<HatchCell> hatchCells() {
         final List<HatchCell> out = new ArrayList<>(HATCH_BLOCK_COUNT);
-        for (final List<HatchCell> ring : HATCH_RINGS) {
-            out.addAll(ring);
+        for (final List<HatchCell> step : HATCH_STEPS) {
+            out.addAll(step);
         }
         return List.copyOf(out);
     }
 
-    /** Hatch cells belonging to the innermost {@code openRings} rings (clamped 0..9). */
-    public static List<HatchCell> hatchCellsUpToRingCount(final int openRings) {
-        final int n = Math.max(0, Math.min(HATCH_RINGS.size(), openRings));
+    /**
+     * Cumulative hatch cells opened after {@code soundsPlayed} warning sounds
+     * (clamped to 0..15). After 15 sounds this is all 45 hatch cells; after 1
+     * sound it is the centre plus the two opposite cross arms (3 cells).
+     */
+    public static List<HatchCell> hatchCellsAfterSteps(final int soundsPlayed) {
+        final int n = Math.max(0, Math.min(HATCH_STEPS.size(), soundsPlayed));
         final List<HatchCell> out = new ArrayList<>(HATCH_BLOCK_COUNT);
         for (int i = 0; i < n; i++) {
-            out.addAll(HATCH_RINGS.get(i));
+            out.addAll(HATCH_STEPS.get(i));
         }
         return List.copyOf(out);
     }
@@ -1051,7 +1055,7 @@ public final class UfoOpeningAnimation {
     public static List<HatchCell> blackExitCells() {
         final List<HatchCell> out = new ArrayList<>(HATCH_BLOCK_COUNT);
         for (final HatchCell c : hatchCells()) {
-            out.add(new HatchCell(c.x(), BLACK_EXIT_Y, c.z(), "black_wool", c.squaredRadius(), c.ringIndex()));
+            out.add(new HatchCell(c.x(), BLACK_EXIT_Y, c.z(), "black_wool", c.squaredRadius(), c.stepIndex()));
         }
         return List.copyOf(out);
     }
@@ -1066,50 +1070,83 @@ public final class UfoOpeningAnimation {
         return OPENING_FINISH_TICK * 1000L / TICKS_PER_SECOND;
     }
 
-    private static List<List<HatchCell>> buildHatchRings() {
-        final List<List<HatchCell>> mutable = new ArrayList<>(HATCH_RING_COUNT);
-        for (int i = 0; i < HATCH_RING_COUNT; i++) {
-            mutable.add(new ArrayList<>());
-        }
+    private static List<List<HatchCell>> buildHatchSteps() {
+        // 1) Gather the 45 cells by squared distance from (0,12), inner -> outer.
+        final Map<Integer, List<int[]>> byRadius = new TreeMap<>();
         for (int dx = -HATCH_HALF_EXTENT; dx <= HATCH_HALF_EXTENT; dx++) {
             for (int dz = -HATCH_HALF_EXTENT; dz <= HATCH_HALF_EXTENT; dz++) {
                 if (Math.abs(dx) == HATCH_HALF_EXTENT && Math.abs(dz) == HATCH_HALF_EXTENT) {
                     continue; // outer four corners are ring dispensers, never touched
                 }
                 final int d2 = dx * dx + dz * dz;
-                final int ringIndex = HATCH_RING_RADII_SQ.indexOf(d2);
-                if (ringIndex < 0) {
+                if (!HATCH_RADII_SQ.contains(d2)) {
                     throw new IllegalStateException("unexpected hatch squared radius " + d2);
                 }
-                final String material = (dx == 0 || dz == 0)
-                        ? HATCH_SMOOTH_STONE_MATERIAL : HATCH_STONE_MATERIAL;
-                mutable.get(ringIndex).add(new HatchCell(
-                        WORLD_UFO_CENTER_X + dx, HATCH_Y, WORLD_UFO_CENTER_Z + dz,
-                        material, d2, ringIndex));
+                byRadius.computeIfAbsent(d2, k -> new ArrayList<>()).add(new int[] {dx, dz});
             }
         }
-        final List<List<HatchCell>> frozen = new ArrayList<>(HATCH_RING_COUNT);
+        // 2) Within each constant-radius ring, sort by angle around the centre and
+        //    open opposite pairs first (0, n/2, 1, n/2+1, ...) so every step is
+        //    spread around the hatch instead of clearing one side first.
+        final List<HatchCell> ordered = new ArrayList<>(HATCH_BLOCK_COUNT);
+        for (final Map.Entry<Integer, List<int[]>> entry : byRadius.entrySet()) {
+            final int d2 = entry.getKey();
+            final List<int[]> ring = entry.getValue();
+            ring.sort((a, b) -> {
+                final int cmp = Double.compare(normalizedAngle(a[0], a[1]), normalizedAngle(b[0], b[1]));
+                if (cmp != 0) {
+                    return cmp;
+                }
+                final int cx = Integer.compare(a[0], b[0]);
+                return cx != 0 ? cx : Integer.compare(a[1], b[1]);
+            });
+            final int n = ring.size();
+            for (int i = 0; i < n; i++) {
+                final int[] off = ring.get(i % 2 == 0 ? i / 2 : n / 2 + i / 2);
+                final int dx = off[0];
+                final int dz = off[1];
+                final String material = (dx == 0 || dz == 0)
+                        ? HATCH_SMOOTH_STONE_MATERIAL : HATCH_STONE_MATERIAL;
+                ordered.add(new HatchCell(
+                        WORLD_UFO_CENTER_X + dx, HATCH_Y, WORLD_UFO_CENTER_Z + dz,
+                        material, d2, -1));
+            }
+        }
+        if (ordered.size() != HATCH_BLOCK_COUNT) {
+            throw new IllegalStateException("hatch cell order lost cells: " + ordered.size());
+        }
+        // 3) Slice the inside -> outside order into 15 warning-synced steps of 3.
+        final List<List<HatchCell>> steps = new ArrayList<>(HATCH_STEP_COUNT);
         int crossCount = 0;
         int stoneCount = 0;
-        int total = 0;
-        for (final List<HatchCell> ring : mutable) {
-            ring.sort(Comparator.comparingInt(HatchCell::x).thenComparingInt(HatchCell::z));
-            for (final HatchCell c : ring) {
+        for (int s = 0; s < HATCH_STEP_COUNT; s++) {
+            final int from = HATCH_BLOCKS_PER_STEP * s;
+            final List<HatchCell> step = new ArrayList<>(HATCH_BLOCKS_PER_STEP);
+            for (int i = 0; i < HATCH_BLOCKS_PER_STEP; i++) {
+                final HatchCell c = ordered.get(from + i);
+                step.add(new HatchCell(c.x(), c.y(), c.z(), c.material(), c.squaredRadius(), s));
                 if (c.isSmoothStoneCross()) {
                     crossCount++;
                 } else {
                     stoneCount++;
                 }
             }
-            total += ring.size();
-            frozen.add(List.copyOf(ring));
+            steps.add(List.copyOf(step));
         }
-        if (total != HATCH_BLOCK_COUNT || crossCount != HATCH_SMOOTH_STONE_COUNT
-                || stoneCount != HATCH_STONE_COUNT || frozen.size() != HATCH_RING_COUNT) {
-            throw new IllegalStateException("hatch model count mismatch: total=" + total
-                    + " cross=" + crossCount + " stone=" + stoneCount);
+        if (crossCount != HATCH_SMOOTH_STONE_COUNT || stoneCount != HATCH_STONE_COUNT) {
+            throw new IllegalStateException("hatch model count mismatch: cross=" + crossCount
+                    + " stone=" + stoneCount);
         }
-        return List.copyOf(frozen);
+        return List.copyOf(steps);
+    }
+
+    /** Angle of (dx,dz) around the centre in [0, 2π), starting from +X and turning towards +Z. */
+    private static double normalizedAngle(final int dx, final int dz) {
+        double angle = Math.atan2(dz, dx);
+        if (angle < 0.0) {
+            angle += 2.0 * Math.PI;
+        }
+        return angle;
     }
 
     // ---------------------------------------------------------------- digest
