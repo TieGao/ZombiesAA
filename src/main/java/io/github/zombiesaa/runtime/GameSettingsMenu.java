@@ -352,23 +352,25 @@ public final class GameSettingsMenu implements Listener {
         addLoreLines(lore, switch (target) {
             case EZ -> TextLang.pick(lang,
                     "Easy world difficulty; permanent Resistance I (20%);\n"
-                            + "Regen III out of combat, -1 tier per hit taken (III->II->I);\n"
+                            + "Regen III out of combat, II after a hit;\n"
                             + "AA keeps only 75 rounds (105 becomes 71-75).",
                     "世界难度为简单；常驻抗性提升 I（20% 减伤）；\n"
-                            + "脱战恢复 III，实际受伤逐级降档（III→II→I）；\n"
+                            + "脱战恢复 III，受击后直接降为 II；\n"
                             + "AA 仅保留 75 回合（原 101-105 变为 71-75）。");
             case NORMAL -> TextLang.pick(lang,
                     "Normal world difficulty; the standard full 105-round flow.\n"
-                            + "Regen III out of combat, -1 tier per hit taken (III->II->I).",
+                            + "Regen III out of combat, I after a hit.",
                     "世界难度为普通；标准完整 105 回合流程。\n"
-                            + "脱战恢复 III，实际受伤逐级降档（III→II→I）。");
+                            + "脱战恢复 III，受击后直接降为 I。");
             case RIP -> TextLang.pick(lang,
                     "Hard world difficulty; mobs deal 1.5x damage.\n"
                             + "Pig zombie enrages at half health; Eye Hunter moves and shoots;\n"
-                            + "Charged Creeper centre is lethal; The Old One may hold a diamond axe.",
+                            + "Charged Creeper centre is lethal; The Old One may hold a diamond axe.\n"
+                            + "Regen III out of combat, I after a hit.",
                     "世界难度为困难；怪物伤害 1.5 倍。\n"
                             + "僵尸猪人半血激怒；眼球猎手边走边射；\n"
-                            + "高压苦力怕中心可秒杀；长者 6.66% 持钻石斧。");
+                            + "高压苦力怕中心可秒杀；长者 6.66% 持钻石斧。\n"
+                            + "脱战恢复 III，受击后直接降为 I。");
         }, NamedTextColor.GRAY);
         return menuItem(material,
                 (selected ? "▶ " : "") + difficultyName(target, lang), lore);

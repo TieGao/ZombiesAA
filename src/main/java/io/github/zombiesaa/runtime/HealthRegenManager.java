@@ -36,11 +36,12 @@ import java.util.UUID;
  *       overwrites a stronger or temporary Resistance the player already has.
  *       Once an external temporary Resistance expires, EZ's Resistance I is
  *       restored automatically. Normal and RIP never touch Resistance.</li>
- *   <li><b>One regeneration rule for every mode (EZ / Normal / RIP):</b>
- *       <b>Regeneration III</b> (amp 2) out of combat. Taking actual HP damage
- *       drops Regeneration <b>by one tier</b> — III → II → I, floor Regeneration
- *       I (amp 0) — immediately in the damage event, so a single hit from
- *       Regeneration III gives Regeneration <b>II</b>, not I.</li>
+ *   <li><b>Per-difficulty combat regeneration (2026-12-25 latest):</b>
+ *       <b>Regeneration III</b> (amp 2) out of combat in every mode. Taking
+ *       actual HP damage immediately sets the difficulty's combat tier:
+ *       <b>EZ Regeneration II</b> (amp 1) and <b>NORMAL / RIP Regeneration
+ *       I</b> (amp 0). The drop is direct, not one tier per hit — repeated
+ *       hits while in combat keep that same per-difficulty tier.</li>
  *   <li><b>All damage types are listened to</b> via {@link EntityDamageEvent}
  *       at MONITOR with {@code ignoreCancelled = false}, and a hit counts only
  *       when it deals real damage: {@link DifficultyRules#isCombatHit} requires
@@ -48,18 +49,18 @@ import java.util.UUID;
  *       {@code getFinalDamage()} is the exact HP amount removed after BLOCKING,
  *       ARMOR (resolved at HIGHEST by the plugin), RESISTANCE and MAGIC, a hit
  *       blocked at 100% reduction (no actual damage, or vanilla-cancelled
- *       block) never downgrades. In Official mode sword/shield block is 50%
- *       before armor so reduction never reaches 100% and blocked hits still
- *       downgrade. Downgrading uses an explicit remove-then-add because plain
- *       {@code addPotionEffect} cannot replace an infinite higher amplifier;
- *       see {@link #setInfiniteEffect}.</li>
+ *       block) never changes regeneration. In Official mode sword/shield block
+ *       is 50% before armor so reduction never reaches 100% and blocked hits
+ *       still apply the combat tier. Changing the tier uses an explicit
+ *       remove-then-add because plain {@code addPotionEffect} cannot replace
+ *       an infinite higher amplifier; see {@link #setInfiniteEffect}.</li>
  *   <li>Out-of-combat rule: after <b>3 s</b> without actual damage (and not
  *       burning/poisoned/withered), the 1 s sweep upgrades Regeneration back to
- *       III. During the in-combat window the sweep preserves the current
- *       stepped-down tier (II or I) instead of forcing I. Revive / rejoin /
- *       first sighting of a living participant starts a fresh 3 s in-combat
- *       window at Regeneration I, so a downed player never returns with stale
- *       Regeneration III.</li>
+ *       III. During the in-combat window the sweep keeps the difficulty's
+ *       combat tier (EZ II, NORMAL/RIP I). Revive / rejoin / first sighting of
+ *       a living participant starts a fresh 3 s in-combat window at that
+ *       combat tier, so a downed player never returns with stale Regeneration
+ *       III.</li>
  *   <li>World {@code natural_health_regeneration} stays off and any
  *       {@link EntityRegainHealthEvent.RegainReason#SATIATED} heal is denied, so
  *       only the deterministic potion-driven regeneration runs. Heal skill /
@@ -150,8 +151,9 @@ public final class HealthRegenManager implements Listener {
                 continue;
             }
             // First sighting of a living participant (including revive and
-            // rejoin) starts a fresh 3 s in-combat window at the Regeneration I
-            // floor before upgrading to III once out of combat.
+            // rejoin) starts a fresh 3 s in-combat window at the difficulty's
+            // combat tier (EZ II, NORMAL/RIP I) before upgrading to III once
+            // out of combat.
             if (!livingAdventure.contains(id)) {
                 livingAdventure.add(id);
                 lastDamageAt.put(id, now);
@@ -173,18 +175,13 @@ public final class HealthRegenManager implements Listener {
                     player.hasPotionEffect(PotionEffectType.WITHER));
             final int regenAmplifier = outOfCombat
                     ? DifficultyRules.regenerationAmplifierOutOfCombat()
-                    : DifficultyRules.inCombatRegenAmplifier(currentRegenAmplifier(player));
+                    : DifficultyRules.combatRegenerationAmplifier(session.getDifficulty());
             setInfiniteEffect(player, PotionEffectType.REGENERATION, regenAmplifier, false);
         }
         // Forget players who left / stopped being participants, so a rejoin
         // starts again from the initial in-combat floor.
         lastDamageAt.keySet().retainAll(tracked);
         livingAdventure.retainAll(tracked);
-    }
-
-    private static int currentRegenAmplifier(final Player player) {
-        final PotionEffect current = player.getPotionEffect(PotionEffectType.REGENERATION);
-        return current == null ? -1 : current.getAmplifier();
     }
 
     /**
@@ -248,9 +245,10 @@ public final class HealthRegenManager implements Listener {
      * explosion, fire/lava, fall, poison, drowning, ...). Only hits where the
      * player actually loses HP — event not cancelled and
      * {@code getFinalDamage() > 0} after block / armor / Resistance — restart
-     * the 3 s combat timer and immediately drop Regeneration by one tier
-     * (III → II → I). Runs at MONITOR with {@code ignoreCancelled = false} so
-     * cancelled full blocks are observed and skipped by
+     * the 3 s combat timer and immediately set the difficulty's combat tier
+     * (EZ Regeneration II, NORMAL/RIP Regeneration I). Runs at MONITOR with
+     * {@code ignoreCancelled = false} so cancelled full blocks are observed
+     * and skipped by
      * {@link DifficultyRules#isCombatHit(double, boolean)}.
      */
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
@@ -277,13 +275,10 @@ public final class HealthRegenManager implements Listener {
         if (player.isDead() || player.getGameMode() != GameMode.ADVENTURE) {
             return;
         }
-        // Immediate one-tier downgrade (Regeneration III -> II -> I), never a
-        // direct III -> I jump. Remove-then-add is required by setInfiniteEffect.
-        final PotionEffect current = player.getPotionEffect(PotionEffectType.REGENERATION);
-        final int currentAmplifier = current == null
-                ? DifficultyRules.OUT_OF_COMBAT_REGEN_AMPLIFIER : current.getAmplifier();
-        final int nextAmplifier = DifficultyRules.regenerationAmplifierAfterDamage(
-                session.getDifficulty(), currentAmplifier);
+        // Direct per-difficulty combat tier: EZ -> II (amp 1), NORMAL/RIP ->
+        // I (amp 0). Remove-then-add is required by setInfiniteEffect.
+        final int nextAmplifier =
+                DifficultyRules.regenerationAmplifierAfterDamage(session.getDifficulty());
         setInfiniteEffect(player, PotionEffectType.REGENERATION, nextAmplifier, false);
     }
 

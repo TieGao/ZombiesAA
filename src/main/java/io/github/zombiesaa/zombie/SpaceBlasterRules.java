@@ -1,6 +1,9 @@
 package io.github.zombiesaa.zombie;
 import io.github.zombiesaa.core.content.ZombieKind;
 
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.random.RandomGenerator;
+
 /**
  * Pure logic and tuning constants for the Space Blaster / Mini Space Blaster
  * hit-scan bullet (2026-12-20 16:0x user feedback: "space blaster 攻击方式与
@@ -46,6 +49,12 @@ import io.github.zombiesaa.core.content.ZombieKind;
  *       UUID, so firing/spawning one kind never resets or delays another.
  *       The existing 500 ms {@code maintainZombies} pass adds at most 0.5 s of
  *       scheduling jitter, exactly like the Rainbow volley.</li>
+ *   <li><b>±0.3 s timer jitter (2026-12-25 user):</b> every Space Blaster
+ *       family timer — the first shot after spawn and each subsequent shot,
+ *       regular and Mini alike — is rolled uniformly within ±0.3 s
+ *       ({@link #VOLLEY_JITTER_MILLIS} = ±300 ms) of that kind's base
+ *       interval. Regular: 4.2–4.8 s around 4.5 s; Mini: 1.2–1.8 s around
+ *       1.5 s. The Rainbow Zombie's 5 s timer is not jittered.</li>
  *   <li><b>1 bullet per volley</b>, 0 ticks between bullets (a single shot,
  *       no burst).</li>
  *   <li><b>8.0 damage</b> for a regular Space Blaster: top of the lead's
@@ -81,6 +90,12 @@ public final class SpaceBlasterRules {
 
     /** [remake] interval between two shots of a Mini Space Blaster: 1.5 s (independent, faster timer). */
     public static final long MINI_SPACE_BLASTER_VOLLEY_INTERVAL_MILLIS = 1_500L;
+
+    /**
+     * [remake] uniform ±0.3 s (±300 ms) jitter applied to each Space Blaster
+     * family timer (regular and Mini alike), inclusive at both ends.
+     */
+    public static final long VOLLEY_JITTER_MILLIS = 300L;
 
     /**
      * Legacy alias for the regular Space Blaster interval. Prefer
@@ -145,8 +160,10 @@ public final class SpaceBlasterRules {
     }
 
     /**
-     * Per-kind shot interval in milliseconds: regular Space Blaster 4500 ms,
-     * Mini Space Blaster 1500 ms, and 0 for kinds outside the family.
+     * Base per-kind shot interval in milliseconds before jitter: regular Space
+     * Blaster 4500 ms, Mini Space Blaster 1500 ms, and 0 for kinds outside the
+     * family. The actual timer adds ±{@link #VOLLEY_JITTER_MILLIS}; see
+     * {@link #volleyIntervalMillis(ZombieKind, RandomGenerator)}.
      */
     public static long volleyIntervalMillis(final ZombieKind kind) {
         if (kind == ZombieKind.SPACE_BLASTER) {
@@ -156,6 +173,22 @@ public final class SpaceBlasterRules {
             return MINI_SPACE_BLASTER_VOLLEY_INTERVAL_MILLIS;
         }
         return 0L;
+    }
+
+    /**
+     * Actual timer interval for one Space Blaster family shot: the kind's
+     * base interval plus a uniform random offset in
+     * {@code [-VOLLEY_JITTER_MILLIS, +VOLLEY_JITTER_MILLIS]} (both ends
+     * inclusive). Kinds outside the family, whose base interval is 0, return 0
+     * unchanged. A fresh offset is rolled for every timer, including the first
+     * shot after spawn.
+     */
+    public static long volleyIntervalMillis(final ZombieKind kind, final RandomGenerator random) {
+        final long base = volleyIntervalMillis(kind);
+        if (base <= 0L || VOLLEY_JITTER_MILLIS <= 0L) {
+            return base;
+        }
+        return base + random.nextLong(-VOLLEY_JITTER_MILLIS, VOLLEY_JITTER_MILLIS + 1L);
     }
 
     /** Per-bullet spread half-angle in degrees. */
@@ -178,14 +211,28 @@ public final class SpaceBlasterRules {
         return nowMillis >= nextVolleyAtMillis;
     }
 
-    /** Deadline of the next bullet when one fires at {@code nowMillis}. */
+    /**
+     * Legacy fixed-base deadline for the regular Space Blaster (no jitter).
+     * Prefer {@link #nextVolleyAt(ZombieKind, long)}, which applies the ±0.3 s
+     * timer jitter for both Space Blaster kinds.
+     */
     public static long nextVolleyAt(final long nowMillis) {
         return nowMillis + SPACE_BLASTER_VOLLEY_INTERVAL_MILLIS;
     }
 
-    /** Per-kind deadline of the next shot when one fires (or first spawns) at {@code nowMillis}. */
+    /**
+     * Per-kind deadline of the next shot when one fires (or first spawns) at
+     * {@code nowMillis}, with a fresh uniform ±0.3 s jitter applied to the
+     * kind's base interval.
+     */
     public static long nextVolleyAt(final ZombieKind kind, final long nowMillis) {
-        return nowMillis + volleyIntervalMillis(kind);
+        return nextVolleyAt(kind, nowMillis, ThreadLocalRandom.current());
+    }
+
+    /** Jittered per-kind deadline with an explicit random source. */
+    public static long nextVolleyAt(final ZombieKind kind, final long nowMillis,
+                                    final RandomGenerator random) {
+        return nowMillis + volleyIntervalMillis(kind, random);
     }
 
     /**

@@ -455,8 +455,13 @@ public final class ZombieRangedService implements ZombieOperations.RangedOperati
         }
         // Move the deadline forward even if there is no target this tick, so a
         // zombie without line of sight waits a full interval instead of
-        // re-checking (and potentially firing late) every 10 ticks.
-        rainbowVolleyNextAt.put(id, now + spec.intervalMillis());
+        // re-checking (and potentially firing late) every 10 ticks. Every
+        // Space Blaster family interval (normal and Mini) rolls a fresh
+        // ±0.3 s jitter; the Rainbow Zombie keeps its fixed 5 s timer.
+        final long nextDeadline = SpaceBlasterRules.isSpaceBlaster(tracked.kind())
+                ? SpaceBlasterRules.nextVolleyAt(tracked.kind(), now)
+                : now + spec.intervalMillis();
+        rainbowVolleyNextAt.put(id, nextDeadline);
         final Player target = nearestVolleyTarget(entity, spec.maxDistance());
         if (target == null) {
             return;
