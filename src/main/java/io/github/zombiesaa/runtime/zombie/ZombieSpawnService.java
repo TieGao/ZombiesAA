@@ -115,8 +115,14 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
 
     /** Plays one UFO warning sound (Elder Guardian curse, pitch 1.4) at every participant's own position. */
     private void playUfoWarningSound() {
-        playWarningSound(Sound.ENTITY_ELDER_GUARDIAN_CURSE,
+        final boolean played = playWarningSound(Sound.ENTITY_ELDER_GUARDIAN_CURSE,
                 ElderGuardianWarningSequence.VOLUME, ElderGuardianWarningSequence.PITCH);
+        // 1 sound = 1 glass growth segment ("每响一次警告 玻璃长出来一段").
+        // Guarded by session/phase inside playWarningSound, so glass only grows
+        // on a sound that actually played, and only while R10 opening is active.
+        if (played && host.session() != null) {
+            host.onUfoWarningSoundPlayed(host.session().getRound());
+        }
     }
 
     /** Plays one Giant {@code converted} warning sound (pitch 2.0) at every participant. */
@@ -248,10 +254,13 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
         return null;
     }
 
-    /** Per-player warning playback at the player's own position (always audible). */
-    private void playWarningSound(final Sound sound, final float volume, final float pitch) {
+    /**
+     * Per-player warning playback at the player's own position (always audible).
+     * Returns true when the sound was actually played (session RUNNING), false when skipped.
+     */
+    private boolean playWarningSound(final Sound sound, final float volume, final float pitch) {
         if (host.session() == null || host.session().getPhase() != GamePhase.RUNNING) {
-            return;
+            return false;
         }
         for (final GamePlayer gp : host.session().getPlayers()) {
             final Player player = Bukkit.getPlayer(gp.getUuid());
@@ -259,6 +268,7 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
                 player.playSound(player.getLocation(), sound, volume, pitch);
             }
         }
+        return true;
     }
 
     /** Cancels every pending UFO / Giant warning sound task of the current round. */
@@ -1150,11 +1160,13 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
         final long roundStartMillis = host.roundStartedAtMillis();
         // Task-39: R10+ central UFO visuals are transient per round. Clear any
         // stale UFO visual state first (selective restore only).
-        // Task-26 revision (2026-12-21 09:2x feedback): the opening animation
-        // plays ONLY on R10 (single pass shallow -> middle -> deep = 12 ticks /
-        // 0.6 s); R11+ never replays it and instead shows the static decoded
-        // glass dome directly. R10's opening ends exactly on the dome pose and
-        // those panes are adopted as the long-term dome (no restore flicker).
+        // 2026-12-25 rework: the opening animation plays ONLY on R10 and runs
+        // with the UFO warning sequence (glass grows one segment per warning
+        // sound on ticks 0..170; the y=105 smooth_stone cross + stone hatch opens
+        // inside-out in 9 rings by tick 160, exposing the y=107 black_wool exit).
+        // At tick 171 the grown dome and open hatch are adopted without restore
+        // flicker. R11+ never replays the animation and places the already-open
+        // static UFO (155-pane glass dome + open y=105 hatch) directly.
         // Warning sounds (UFO 0..170 R10 only, Giant own sequence), wave0 (200)
         // and all airdrop mechanics are untouched.
         host.clearUfoRoundState();

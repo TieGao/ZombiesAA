@@ -6,140 +6,88 @@ import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 
 /**
- * Decoded <b>R10 UFO opening animation</b> (task-18 / task-53) — pure JDK
- * (no Bukkit, no NBT library), so the whole table and timing rule can be
- * evaluated by pure callers.
+ * R10 UFO opening model (pure JDK, no Bukkit): lime glass growth per warning
+ * sound + inside-out stone hatch opening above y=103.
  *
- * <h2>Source</h2>
- * WorldEdit schematic {@code r10dymaticopen.schem} (783 B gzip, Sponge
- * Schematic v3, DataVersion 4903, uncompressed NBT 10,880 B, 11 × 21 × 40 =
- * 9,240 block entries, palette 14, no block entities). Decoded and validated
- * by {@code tools/parse_r10_ufo_schem.py}; the block tables below are emitted
- * by that script ({@code --emit-java}) and checked against
- * {@link #FRAME_DATA_SHA256} via {@link #canonicalDigest()}.
- *
- * <h2>What the schematic contains</h2>
- * It is <b>not</b> a single animation snapshot: it holds three alternative
- * poses ("frames") of the same dome-like lime-glass curtain, laid side by
- * side along Z, each followed by a {@code minecraft:red_wool} marker block:
- * <pre>
- *   frame 0: z  0.. 8   red_wool at (x=10, y=13, z= 9)   deepest dome
- *   frame 1: z 15..23   red_wool at (x=10, y=13, z=24)   middle pose
- *   frame 2: z 30..38   red_wool at (x=10, y=13, z=39)   shallowest pose
- * </pre>
- * So {@link #FRAME_COUNT} = 3, {@link #FRAME_DEPTH} = 9 z-slices per pose and
- * {@link #FRAME_STRIDE} = 15 (= 9 content + 5 air + 1 marker). The
- * {@code red_wool} blocks (3) are Hypixel <b>markers only</b>: they are
- * stripped from every frame, returned separately by {@link #markers()} and
- * must never be placed. Every frame keeps only the lime-glass content:
+ * <h2>2026-12-25 rework (user spec)</h2>
+ * User spec (verbatim):
  * <ul>
- *   <li>{@code minecraft:lime_stained_glass_pane[...]} — the animated blocks.
- *       The schematic uses 11 distinct connection shapes (all four
- *       {@code east/north/south/west} booleans, {@code waterlogged=false}),
- *       kept verbatim in {@link #PANE_STATES}. Counts: 155 / 69 / 55
- *       (total 279).</li>
- *   <li>{@code minecraft:iron_trapdoor[facing=north,half=top,open=false,
- *       powered=false,waterlogged=false]} — 8 per frame, all on local y=20,
- *       identical in all three frames. The bundled world already contains
- *       exactly these 8 trapdoors at world y=103 (same state, same x/z), so
- *       they are the static rim: they are recorded in
- *       {@link Frame#blocks()} / {@link Frame#rimTrapdoors()} for fidelity
- *       but are <b>not</b> part of {@link #animatedBlocks()} (the
- *       place/restore set is the glass panes only).</li>
+ *   <li>「平滑石和普通石头会有由内向外的展开动画」</li>
+ *   <li>「每响一次警告 玻璃长出来一段」(earlier live feedback: 「玻璃长的太快了」)</li>
+ *   <li>「中间的石头从中心向四周均匀开启 露出UFO黑色出口」</li>
+ *   <li>「UFO的石头在y=103之上 这里几乎没有别的干扰」</li>
+ *   <li>「你应该能看到十字架的平滑石头 这是出口的明显特征」</li>
  * </ul>
- * Per-frame totals: 163 / 77 / 63 blocks (panes 155/69/55 + trapdoors 8/8/8).
- * Glass panes per schematic-local Y (14..20):
- * frame 0 = {3, 15, 19, 25, 29, 32, 32}; frame 1 = {0, 0, 0, 3, 10, 24, 32};
- * frame 2 = {0, 0, 0, 0, 4, 20, 31}. The three poses share the top rim and
- * get progressively shallower (deep → middle → shallow in schematic order;
- * whether that is the play direction is a [remake] choice — reverse
- * {@link #frames()} if the opposite looks right in game).
- *
- * <h2>World placement (1:1 against the saved world, 2026-12-20)</h2>
- * Checked against {@code ArcadeLobby/dimensions/minecraft/zombiesaa/region}
- * ({@code r.-1.0.mca}, {@code r.0.0.mca}):
- * <pre>
- *   world x = local x - 5               local x  1..9   -> world x -4..4 (centre x = 0)
- *   world y = local y + 83              local y 14..20  -> world y 97..103
- *   world z = frame-local z + 8         local z  0..8   -> world z  8..16 (centre z = 12)
- * </pre>
- * Anchors that pin this mapping:
+ * Pristine AA capture ({@code 03_地图与玩法/外星游乐园.zip}, DataVersion 4903)
+ * block-probed facts behind this model:
  * <ul>
- *   <li>the original UFO bottom block at world {@code (0,105,12)} is
- *       {@code smooth_stone}; world y=104 is the bottom ring with the opening
- *       inside x -3..3 / z 9..15, and y=103 holds the 8 iron trapdoors;</li>
- *   <li>the schematic's frame-0 local y=20 trapdoors map to exactly those 8
- *       world positions and states: (-3,8) (3,8) (-4,9) (4,9) (-4,15) (4,15)
- *       (-3,16) (3,16) at y=103, hence local y=20 ↔ world y=103 and
- *       frame-local z=0 ↔ world z=8;</li>
- *   <li>the whole box world x[-5..5] y[97..103] z[8..16] is otherwise air
- *       (nothing is overwritten except the already-identical rim trapdoors).</li>
- * </ul>
- * {@link Block#worldX()}, {@link Block#worldY()}, {@link Block#worldZ()}
- * apply this mapping to each decoded block; {@link #animatedBlocks()} is the
- * exact ordered place/restore list (279 glass panes, frame order, sorted by
- * localY, localZ, localX).
- *
- * <h2>Task-26 revision (2026-12-21 09:2x feedback): R10-only opening + real dome</h2>
- * The user complained “r11了还播放一次开启动画” and “这个开启动画可以返工了
- * 一个shit” (the old long-term 43-pane 8-column curtain). The revised design:
- * <ul>
- *   <li><b>Opening plays only on R10</b> — {@link #playsOpeningAnimation(int)}
- *       is true only for {@link #OPENING_FIRST_ROUND} (10); R11+ never plays
- *       the animation.</li>
- *   <li><b>Single pass, shallow → middle → deep</b> —
- *       {@link #OPENING_SEQUENCE_FRAMES} = {2, 1, 0}, each pose
- *       {@link #OPENING_TICKS_PER_FRAME} = 4 ticks:
- *       {@link #openingSchedule()} = 12 ticks = 600 ms
- *       ({@link #openingTotalTicks()} / {@link #openingDurationMillis()}).</li>
- *   <li><b>The full decoded dome is the long-term R10+ visual</b> —
- *       {@link #domeFrame()} / {@link #domeBlocks()} = frame 0, the deepest
- *       pose with all {@link #DOME_PANE_COUNT} = 155 lime glass panes. Because
- *       the opening ends on frame 0, the last pose can be adopted as the static
- *       dome without a restore/re-place flicker
- *       ({@link #panesToRestoreWhenDomeTakesOver(int)} is empty for frame 0).</li>
- *   <li><b>Cleanup</b> — {@link #domePanesToRestoreOnCleanup()} lists exactly
- *       the animation's own dome panes for selective
- *       {@code restoreSessionBlocks}; the three red_wool markers and the 8
- *       static rim trapdoors are never in any place/restore list.</li>
+ *   <li><b>Exit hatch at {@code y=105}</b> (above y=103): exactly
+ *       {@link #HATCH_BLOCK_COUNT} = 45 solid blocks inside the dispenser
+ *       ring, centred at {@code (0,105,12)}:
+ *       <ul>
+ *         <li>{@link #HATCH_SMOOTH_STONE_COUNT} = 13 {@code smooth_stone}
+ *             blocks forming the <b>+ cross landmark</b> ({@code dx == 0 ||
+ *             dz == 0});</li>
+ *         <li>{@link #HATCH_STONE_COUNT} = 32 {@code stone} blocks in four
+ *             symmetric quadrant petals ({@code dx != 0 && dz != 0}, 8 per
+ *             quadrant).</li>
+ *       </ul>
+ *       The 45 footprint is {@code |dx| <= 3, |dz| <= 3} minus the four outer
+ *       corners {@code (±3,±3)} (which are ring dispensers).</li>
+ *   <li><b>Black exit at {@code y=107}</b>: those exact same 45 {@code (x,z)}
+ *       columns hold {@code black_wool} at y=107 (45 blocks), with y=106 an
+ *       air cavity between hatch and black wool (only the map's two barriers
+ *       at {@code (-2,15)} and {@code (2,15)} aside). The plugin never places
+ *       or removes {@code black_wool}: opening the y=105 hatch uncovers it.</li>
+ *   <li><b>Glass dome below/at y=103</b>: from schematic
+ *       {@code r10dymaticopen.schem} frame 0 — 155 lime stained-glass panes at
+ *       world x -4..4, y 97..103, z 8..16 (top ring y=103 hangs under the 8
+ *       existing iron trapdoors; centre of the ring shell is hollow).</li>
  * </ul>
  *
- * <h2>Legacy 3-pass schedule (task-18, kept until the task-26 runtime wiring)</h2>
- * Task-18 needed 2–5 ticks/frame AND 1–3 s total, which a single 3-pose pass
- * cannot satisfy, so {@link #defaultSchedule()} was 3 passes × 3 poses × 4
- * ticks = {@link #defaultTotalTicks()} = 36 ticks = 1.8 s. It is kept only so
- * the current ZombieManager wiring keeps compiling and behaves unchanged until
- * task-26 is wired; the new runtime wiring must switch to
- * {@link #openingSchedule()} + {@link #playsOpeningAnimation(int)}. Everything
- * else is plain data: {@link #schedule(int, int)}, {@link #totalTicks(List)},
- * {@link #withinTaskBounds(List)} (task-18 bounds) and
- * {@link #frameAtTick(List, long)} ({@code -1} once finished).
+ * <h2>Glass: one segment per warning sound</h2>
+ * {@link ElderGuardianWarningSequence} plays 15 UFO warning sounds on R10 at
+ * ticks {@code 0,5,10, 40,45,50, 80,85,90, 120,125,130, 160,165,170}
+ * ({@link #GLASS_SEGMENT_COUNT} = 15). Each sound grows one glass segment via
+ * {@link #glassGrowthStep(int)}; segments are disjoint and strictly additive
+ * (a growing segment never removes an earlier pane, so no mid-growth restore
+ * flicker). Order is top rim y=103 down to bottom tip y=97; inside each Y
+ * layer panes are interleaved across four diagonal 90° sectors so every
+ * segment grows evenly around the whole ring rather than one side at a time.
+ * Segment sizes are 10 or 11 (cumulative {@code floor(155*k/15)}), reaching
+ * all 155 frame-0 panes on sound #15 at tick 170.
  *
- * <h2>Runtime wiring (task-26, after monster-dev releases ZombieManager)</h2>
- * Planned wiring — not done in this class (pure data only):
- * <ol>
- *   <li>{@code spawnRound}: play the opening only when
- *       {@link #playsOpeningAnimation(round)}; on every other R10+ round place
- *       the static dome directly (no animation).</li>
- *   <li>Opening: place each {@link Step} frame's {@link Frame#glassPanes()} via
- *       {@code MapRuntime.setSessionBlock(...)}, restoring the previous pose's
- *       dropped panes through {@link #panesToRestoreOnSwitch(int, int)} and the
- *       runtime's own recorded position set only.</li>
- *   <li>End of opening (tick {@link #openingTotalTicks()}): do NOT clear frame 0
- *       — adopt those panes as the static dome (or clear and re-place
- *       {@link #domeBlocks()}; both are pure-data neutral).</li>
- *   <li>Round end / jump / cleanup: {@link #domePanesToRestoreOnCleanup()} via
- *       selective rollback. Keep the 8 smooth_stone anchors (y=104), green
- *       particles and all task-39 mechanics/warning/airdrop timings
- *       unchanged.</li>
- *   <li>Replace the legacy 8-column pillar curtain in
- *       {@code UfoVisualRules.defaultPanePositions()} with
- *       {@code UfoVisualRules.domePanePositions()}/${@code domePanes()}.</li>
- * </ol>
- * Never place {@link #markers()}; the static rim trapdoors are already in the
- * world and untouched. This class does not touch any world/Bukkit state.
+ * <h2>Hatch: inside-out uniform radial opening</h2>
+ * Both {@code smooth_stone} (cross) and {@code stone} (petals) open together in
+ * {@link #HATCH_RING_COUNT} = 9 concentric rings of constant squared distance
+ * {@code d2 = dx*dx + dz*dz} from {@code (0,12)}: {@code 0,1,2,4,5,8,9,10,13}
+ * (sizes {@code 1,4,4,4,8,4,4,8,8} = 45). Every ring is 90°-rotation
+ * symmetric, so clearing rings in order makes the opening expand evenly from
+ * the centre to the surroundings (never material-by-material or one petal
+ * first). Ring k opens at tick {@code (k-1)*20} (ticks 0,20,...,160), so all
+ * 45 hatch cells are air and the black exit is fully exposed by tick 160 —
+ * 10 ticks before the last warning sound (170) and 40 ticks before R10 wave0
+ * (200). After opening, the glass dome and open hatch stay as the R10+ UFO
+ * visual until round/session cleanup restores the recorded original blocks.
+ *
+ * <h2>Round gating & provenance</h2>
+ * Opening animation and UFO warning remain <b>R10-only</b>
+ * ({@link #playsOpeningAnimation(int)}, unchanged user decision 2026-12-21);
+ * R11+ keeps UFO airdrops and shows the already-open static UFO (full glass
+ * dome + open y=105 hatch, no animation, no warning).
+ *
+ * Decoded source: {@code r10dymaticopen.schem} (783 B gzip, Sponge v3,
+ * DataVersion 4903, 11×21×40, palette 14, 3 poses along Z with red_wool markers
+ * and 8 static iron trapdoors per pose). Generated tables below are emitted by
+ * {@code tools/parse_r10_ufo_schem.py} and verified by {@link #canonicalDigest()}
+ * against {@link #FRAME_DATA_SHA256}. {@link #markers()} (red_wool) and the 8
+ * rim iron trapdoors are never placed. World mapping of the schematic:
+ * {@code worldX = localX - 5}, {@code worldY = localY + 83},
+ * {@code worldZ = frameLocalZ + 8}. This class touches no Bukkit/world state.
  */
 public final class UfoOpeningAnimation {
     private UfoOpeningAnimation() {
@@ -233,23 +181,57 @@ public final class UfoOpeningAnimation {
     public static final int WORLD_MIN_Z = 8;
     public static final int WORLD_MAX_Z = 16;
 
-    // ------------------------------------------------------- timing ([remake])
-    /** Minimum ticks a single pose may stay on screen (task-18 bound). */
-    public static final int MIN_FRAME_TICKS = 2;
-    /** Maximum ticks a single pose may stay on screen (task-18 bound). */
-    public static final int MAX_FRAME_TICKS = 5;
+    // ------------------------------------------- 2026-12-25 opening timing & hatch
     /** Minecraft ticks per second (20 -> 1 tick = 50 ms). */
     public static final int TICKS_PER_SECOND = 20;
-    /** Task-18 total-duration lower bound: 1 s = 20 ticks. */
-    public static final int MIN_TOTAL_TICKS = 20;
-    /** Task-18 total-duration upper bound: 3 s = 60 ticks. */
-    public static final int MAX_TOTAL_TICKS = 60;
-    /** Default number of passes over the 3 decoded poses (see class javadoc). */
-    public static final int DEFAULT_PASSES = 3;
-    /** Default ticks each pose stays on screen (2..5). */
-    public static final int DEFAULT_TICKS_PER_FRAME = 4;
-    /** Default total: 3 passes × 3 frames × 4 ticks = 36 ticks = 1.8 s. */
-    public static final int DEFAULT_TOTAL_TICKS = DEFAULT_PASSES * FRAME_COUNT * DEFAULT_TICKS_PER_FRAME;
+
+    /** Exit hatch block layer (above y=103): smooth_stone cross + stone petals. */
+    public static final int HATCH_Y = 105;
+    /** Black exit layer in the map (black_wool disc directly above the hatch): never touched by plugin. */
+    public static final int BLACK_EXIT_Y = 107;
+    /** Chebyshev radius of the hatch inside the surrounding dispenser ring (|dx|,|dz| <= 3). */
+    public static final int HATCH_HALF_EXTENT = 3;
+    /** Hatch footprint block count: 49 square cells minus 4 corner dispensers = 45. */
+    public static final int HATCH_BLOCK_COUNT = 45;
+    /** Smooth stone cross landmark count (dx == 0 or dz == 0 inside the footprint). */
+    public static final int HATCH_SMOOTH_STONE_COUNT = 13;
+    /** Normal stone petal count (dx != 0 and dz != 0 inside the footprint: 4 petals × 8). */
+    public static final int HATCH_STONE_COUNT = 32;
+    /** Number of concentric 90°-symmetric hatch opening rings, inside -> outside. */
+    public static final int HATCH_RING_COUNT = 9;
+    /** Ticks between hatch ring openings ([remake] pacing): ring 1 at t=0, ..., ring 9 at t=160. */
+    public static final int HATCH_RING_INTERVAL_TICKS = 20;
+    /** Squared radii of the 9 hatch rings from centre (0,12), sorted inner -> outer. */
+    public static final List<Integer> HATCH_RING_RADII_SQ =
+            List.of(0, 1, 2, 4, 5, 8, 9, 10, 13);
+
+    /** Glass growth segments = exact number of UFO warning sounds (15: one segment per sound). */
+    public static final int GLASS_SEGMENT_COUNT = ElderGuardianWarningSequence.TOTAL_SOUNDS;
+    /**
+     * Tick at which the opening finishes and adopts the grown dome + open hatch
+     * as static R10+ visual: one tick after the last warning sound
+     * ({@link ElderGuardianWarningSequence#LEAD_TICKS} = 170) so sound #15 has
+     * already placed segment #15. Wave0 stays at tick 200 (29 ticks later).
+     */
+    public static final int OPENING_FINISH_TICK = ElderGuardianWarningSequence.LEAD_TICKS + 1;
+
+    /** Material name of the cross blocks at y=105. */
+    public static final String HATCH_SMOOTH_STONE_MATERIAL = "smooth_stone";
+    /** Material name of the petal blocks at y=105. */
+    public static final String HATCH_STONE_MATERIAL = "stone";
+
+    // ------------------------------------- R10-only opening + long-term dome
+    /** The opening animation plays only when the central UFO first opens: R10. */
+    public static final int OPENING_FIRST_ROUND = UfoDropRules.FROM_ROUND;
+    /** R10+ every round keeps the real glass dome as its long-term visual. */
+    public static final int DOME_FIRST_ROUND = UfoDropRules.FROM_ROUND;
+    /** Final / long-term glass dome pose: full frame 0. */
+    public static final int DOME_FRAME_INDEX = 0;
+    /** Full glass dome pane count (frame 0): 155 lime glass panes. */
+    public static final int DOME_PANE_COUNT = FRAME_PANE_COUNTS[DOME_FRAME_INDEX];
+    /** Lowest / highest world y of the static dome (world y 97..103). */
+    public static final int DOME_MIN_WORLD_Y = WORLD_MIN_Y;
+    public static final int DOME_MAX_WORLD_Y = WORLD_MAX_Y;
 
     /** What a decoded block is: animated glass pane, static rim trapdoor, or red_wool marker. */
     public enum Kind {
@@ -357,15 +339,31 @@ public final class UfoOpeningAnimation {
         }
     }
 
-    /** One scheduled pose change: after {@code ticks} ticks, show pose {@code frameIndex}. */
-    public record Step(int ticks, int frameIndex) {
-        public Step {
-            if (ticks < 1) {
-                throw new IllegalArgumentException("ticks must be >= 1: " + ticks);
+    /**
+     * One hatch block in the y=105 exit hatch (pure model coordinates).
+     * {@code material} is the pristine map block name ({@code smooth_stone} for
+     * the + cross, {@code stone} for the four quadrant petals).
+     */
+    public record HatchCell(int x, int y, int z, String material, int squaredRadius, int ringIndex) {
+        public HatchCell {
+            if (material == null || material.isEmpty()) {
+                throw new IllegalArgumentException("material required");
             }
-            if (frameIndex < 0 || frameIndex >= FRAME_COUNT) {
-                throw new IllegalArgumentException("frameIndex out of range: " + frameIndex);
-            }
+        }
+
+        /** True for the 13 smooth_stone blocks of the + cross landmark. */
+        public boolean isSmoothStoneCross() {
+            return HATCH_SMOOTH_STONE_MATERIAL.equals(material);
+        }
+
+        /** Horizontal offset from the UFO axis x=0. */
+        public int dx() {
+            return x - WORLD_UFO_CENTER_X;
+        }
+
+        /** Horizontal offset from the UFO axis z=12. */
+        public int dz() {
+            return z - WORLD_UFO_CENTER_Z;
         }
     }
 
@@ -707,7 +705,8 @@ public final class UfoOpeningAnimation {
     private static final List<Block> ANIMATED_BLOCKS;
     private static final List<Block> RIM_TRAPDOORS;
     private static final List<Block> ALL_FRAME_BLOCKS;
-    private static final List<Step> DEFAULT_SCHEDULE;
+    private static final List<List<Block>> GLASS_GROWTH_STEPS;
+    private static final List<List<HatchCell>> HATCH_RINGS;
 
     static {
         final int[][] tables = {FRAME_0_BLOCKS, FRAME_1_BLOCKS, FRAME_2_BLOCKS};
@@ -761,7 +760,8 @@ public final class UfoOpeningAnimation {
         ANIMATED_BLOCKS = List.copyOf(animated);
         RIM_TRAPDOORS = List.copyOf(rim);
         ALL_FRAME_BLOCKS = List.copyOf(all);
-        DEFAULT_SCHEDULE = schedule(DEFAULT_PASSES, DEFAULT_TICKS_PER_FRAME);
+        HATCH_RINGS = buildHatchRings();
+        GLASS_GROWTH_STEPS = buildGlassGrowthSteps();
     }
 
     // -------------------------------------------------------------- accessors
@@ -804,89 +804,6 @@ public final class UfoOpeningAnimation {
         return RIM_TRAPDOORS;
     }
 
-    /**
-     * Task-53 runtime diff helper: the glass panes of {@code fromFrame} that
-     * must be restored (selected rollback, original block data via
-     * {@code MapRuntime.restoreSessionBlocks}) when switching the display to
-     * {@code toFrame}, because the new pose does not keep a pane at that
-     * position. Panes present in both poses keep their recorded original and
-     * are simply re-stated to the new pose's block data (no restore). When
-     * {@code toFrame < 0} (animation finished) every pane of {@code fromFrame}
-     * is returned; {@code fromFrame < 0} returns an empty list.
-     *
-     * <p>Only glass panes are ever returned: red_wool markers and the static
-     * iron-trapdoor rim are never part of the animation's restore set.</p>
-     */
-    public static List<Block> panesToRestoreOnSwitch(final int fromFrame, final int toFrame) {
-        if (fromFrame < 0 || fromFrame >= FRAME_COUNT) {
-            return List.of();
-        }
-        final List<Block> fromPanes = FRAMES.get(fromFrame).glassPanes();
-        if (toFrame < 0) {
-            return fromPanes;
-        }
-        if (toFrame >= FRAME_COUNT) {
-            return List.of();
-        }
-        final java.util.Set<String> keep = new java.util.HashSet<>();
-        for (final Block b : FRAMES.get(toFrame).glassPanes()) {
-            keep.add(b.worldX() + "," + b.worldY() + "," + b.worldZ());
-        }
-        final List<Block> out = new ArrayList<>();
-        for (final Block b : fromPanes) {
-            if (!keep.contains(b.worldX() + "," + b.worldY() + "," + b.worldZ())) {
-                out.add(b);
-            }
-        }
-        return List.copyOf(out);
-    }
-
-    /**
-     * Whether a glass pane of {@code fromFrame} exists at the same world
-     * position in {@code toFrame} (possibly with different connection state).
-     * Used by the runtime diff/tests: shared positions are re-stated, not
-     * restored and re-recorded.
-     */
-    public static boolean sharesPanePosition(final int fromFrame, final int toFrame,
-                                             final Block pane) {
-        if (pane == null || fromFrame < 0 || fromFrame >= FRAME_COUNT
-                || toFrame < 0 || toFrame >= FRAME_COUNT) {
-            return false;
-        }
-        for (final Block b : FRAMES.get(toFrame).glassPanes()) {
-            if (b.worldX() == pane.worldX() && b.worldY() == pane.worldY()
-                    && b.worldZ() == pane.worldZ()) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    // ------------------------------------- task-26: R10-only opening + long-term dome
-    /** The opening animation plays only when the central UFO first opens: R10. */
-    public static final int OPENING_FIRST_ROUND = UfoDropRules.FROM_ROUND;
-    /** R10+ every round keeps the real glass dome as its long-term visual. */
-    public static final int DOME_FIRST_ROUND = UfoDropRules.FROM_ROUND;
-    /**
-     * R10 single-pass pose order: shallow (frame 2) → middle (frame 1) → deep /
-     * full dome (frame 0). The UFO "opens" from the flattest ring outward and
-     * ends on the complete decoded dome, which then stays as the long-term
-     * R10+ visual. (The schematic stores the poses deep→middle→shallow; the
-     * playback order is reversed for the opening semantic — [remake].)
-     */
-    public static final int[] OPENING_SEQUENCE_FRAMES = {2, 1, 0};
-    /** Ticks each opening pose is shown: 4 × 3 poses = 12 ticks (0.6 s). */
-    public static final int OPENING_TICKS_PER_FRAME = 4;
-    /** Total R10 opening duration: 3 poses × 4 ticks = 12 ticks = 600 ms. */
-    public static final int OPENING_TOTAL_TICKS = OPENING_SEQUENCE_FRAMES.length * OPENING_TICKS_PER_FRAME;
-    /** The pose kept as the long-term R10+ dome: the deepest/full frame. */
-    public static final int DOME_FRAME_INDEX = 0;
-    /** Static dome pane count (frame 0): 155 lime glass panes. */
-    public static final int DOME_PANE_COUNT = FRAME_PANE_COUNTS[DOME_FRAME_INDEX];
-    /** Lowest / highest world y of the static dome (world y 97..103). */
-    public static final int DOME_MIN_WORLD_Y = WORLD_MIN_Y;
-    public static final int DOME_MAX_WORLD_Y = WORLD_MAX_Y;
-
     /** True only for R10: the opening animation is a one-off first-open. */
     public static boolean playsOpeningAnimation(final int roundNumber) {
         return roundNumber == OPENING_FIRST_ROUND;
@@ -903,10 +820,8 @@ public final class UfoOpeningAnimation {
     }
 
     /**
-     * The static long-term dome panes: frame 0's 155 lime glass panes (the
-     * complete decoded dome). Placed once for R10+ and restored only at a
-     * round/session boundary; never the red_wool markers or the static rim
-     * trapdoors.
+     * All 155 lime glass panes of the full grown dome (frame 0, with their exact
+     * decoded connection states). Never red_wool markers or rim trapdoors.
      */
     public static List<Block> domeBlocks() {
         return domeFrame().glassPanes();
@@ -926,155 +841,275 @@ public final class UfoOpeningAnimation {
         return false;
     }
 
-    /**
-     * The R10 opening schedule: one pass, frames
-     * {@link #OPENING_SEQUENCE_FRAMES} (shallow → middle → deep), each held
-     * {@link #OPENING_TICKS_PER_FRAME} ticks. 9 → 12 ticks (600 ms), and it
-     * ends exactly on the long-term dome pose (frame 0), so the runtime can
-     * adopt the last pose as the static dome instead of removing it.
-     */
-    public static List<Step> openingSchedule() {
-        final List<Step> steps = new ArrayList<>(OPENING_SEQUENCE_FRAMES.length);
-        for (final int frame : OPENING_SEQUENCE_FRAMES) {
-            steps.add(new Step(OPENING_TICKS_PER_FRAME, frame));
-        }
-        return List.copyOf(steps);
-    }
-
-    /** R10 opening duration in ticks (12). */
-    public static int openingTotalTicks() {
-        return OPENING_TOTAL_TICKS;
-    }
-
-    /** R10 opening duration in milliseconds (600). */
-    public static long openingDurationMillis() {
-        return OPENING_TOTAL_TICKS * 1000L / TICKS_PER_SECOND;
-    }
-
-    /**
-     * Panes the runtime must restore (selective rollback of its own positions)
-     * when the opening finishes on {@code fromFrame} and the static dome
-     * (frame 0) takes over. The opening's last pose is usually already frame 0
-     * → empty list (the panes can be adopted as the dome without a restore
-     * flicker). Switching from a shallower pose restores the extra panes.
-     */
-    public static List<Block> panesToRestoreWhenDomeTakesOver(final int fromFrame) {
-        return panesToRestoreOnSwitch(fromFrame, DOME_FRAME_INDEX);
-    }
-
-    /**
-     * Panes the runtime must restore when clearing the static dome / leaving
-     * R10+ visuals (all {@link #domeBlocks()} panes at their own recorded
-     * positions). Equivalent to {@code panesToRestoreOnSwitch(0, -1)}.
-     */
+    /** Panes of the long-term glass dome restored on static dome cleanup (reference list). */
     public static List<Block> domePanesToRestoreOnCleanup() {
-        return panesToRestoreOnSwitch(DOME_FRAME_INDEX, -1);
+        return domeBlocks();
     }
 
-    // ----------------------------------------------------------------- timing
+    // --------------------------------------------- 15 warning-synced glass steps
+    /** Number of glass growth segments (15 = number of UFO warning sounds). */
+    public static int glassSegmentCount() {
+        return GLASS_GROWTH_STEPS.size();
+    }
+
+    /** Reference sound offsets (ticks from round start): 0,5,10,...,170. Runtime advances on actual sound playback. */
+    public static int[] glassSegmentReferenceTicks() {
+        return ElderGuardianWarningSequence.offsets();
+    }
+
+    /** The 15 disjoint glass delta segments: sound #1 adds step 1, ..., sound #15 adds step 15. */
+    public static List<List<Block>> glassGrowthSteps() {
+        return GLASS_GROWTH_STEPS;
+    }
+
     /**
-     * Builds a schedule: {@code passes} repetitions of poses 0, 1, 2, each
-     * held for {@code ticksPerFrame} ticks. No range restriction beyond
-     * positive values so alternative timings can be compared; use
-     * {@link #withinTaskBounds(List)} to check the task-18 bounds (2–5
-     * ticks/pose and 20–60 ticks total).
+     * Glass delta segment added by warning sound number {@code soundNumber}
+     * (1-based, 1..15). Out-of-range returns an empty list.
      */
-    public static List<Step> schedule(final int passes, final int ticksPerFrame) {
-        if (passes < 1) {
-            throw new IllegalArgumentException("passes must be >= 1: " + passes);
+    public static List<Block> glassGrowthStep(final int soundNumber) {
+        if (soundNumber < 1 || soundNumber > GLASS_GROWTH_STEPS.size()) {
+            return List.of();
         }
-        if (ticksPerFrame < 1) {
-            throw new IllegalArgumentException("ticksPerFrame must be >= 1: " + ticksPerFrame);
+        return GLASS_GROWTH_STEPS.get(soundNumber - 1);
+    }
+
+    /**
+     * Cumulative glass panes visible after {@code soundsPlayed} warning sounds
+     * (clamped to 0..15). After 15 sounds this is the full 155-pane dome.
+     */
+    public static List<Block> glassPanesAfterSegments(final int soundsPlayed) {
+        final int n = Math.max(0, Math.min(GLASS_GROWTH_STEPS.size(), soundsPlayed));
+        final List<Block> out = new ArrayList<>(DOME_PANE_COUNT);
+        for (int i = 0; i < n; i++) {
+            out.addAll(GLASS_GROWTH_STEPS.get(i));
         }
-        final List<Step> steps = new ArrayList<>(passes * FRAME_COUNT);
-        for (int p = 0; p < passes; p++) {
-            for (int f = 0; f < FRAME_COUNT; f++) {
-                steps.add(new Step(ticksPerFrame, f));
+        return List.copyOf(out);
+    }
+
+    private static List<List<Block>> buildGlassGrowthSteps() {
+        final Map<Integer, List<Block>> byWorldY = new TreeMap<>(Comparator.reverseOrder());
+        for (final Block pane : domeBlocks()) {
+            byWorldY.computeIfAbsent(pane.worldY(), k -> new ArrayList<>()).add(pane);
+        }
+        final List<Block> ordered = new ArrayList<>(DOME_PANE_COUNT);
+        for (final List<Block> layer : byWorldY.values()) {
+            final List<List<Block>> sectors = new ArrayList<>(4);
+            for (int s = 0; s < 4; s++) {
+                sectors.add(new ArrayList<>());
+            }
+            for (final Block pane : layer) {
+                final int dx = pane.worldX() - WORLD_UFO_CENTER_X;
+                final int dz = pane.worldZ() - WORLD_UFO_CENTER_Z;
+                sectors.get(sectorIndex(dx, dz)).add(pane);
+            }
+            for (int s = 0; s < 4; s++) {
+                final int sector = s;
+                sectors.get(s).sort((a, b) -> {
+                    final int cmp = Double.compare(sectorAngleOffset(a, sector), sectorAngleOffset(b, sector));
+                    if (cmp != 0) {
+                        return cmp;
+                    }
+                    final int ra = squaredOffsetRadius(a);
+                    final int rb = squaredOffsetRadius(b);
+                    if (ra != rb) {
+                        return Integer.compare(ra, rb);
+                    }
+                    final int cx = Integer.compare(a.worldX(), b.worldX());
+                    return cx != 0 ? cx : Integer.compare(a.worldZ(), b.worldZ());
+                });
+            }
+            int maxSectorSize = 0;
+            for (final List<Block> sector : sectors) {
+                maxSectorSize = Math.max(maxSectorSize, sector.size());
+            }
+            for (int i = 0; i < maxSectorSize; i++) {
+                for (int s = 0; s < 4; s++) {
+                    if (i < sectors.get(s).size()) {
+                        ordered.add(sectors.get(s).get(i));
+                    }
+                }
             }
         }
+        if (ordered.size() != DOME_PANE_COUNT) {
+            throw new IllegalStateException("glass growth order lost panes: " + ordered.size());
+        }
+        final List<List<Block>> steps = new ArrayList<>(GLASS_SEGMENT_COUNT);
+        for (int k = 0; k < GLASS_SEGMENT_COUNT; k++) {
+            final int from = DOME_PANE_COUNT * k / GLASS_SEGMENT_COUNT;
+            final int to = DOME_PANE_COUNT * (k + 1) / GLASS_SEGMENT_COUNT;
+            steps.add(List.copyOf(ordered.subList(from, to)));
+        }
         return List.copyOf(steps);
     }
 
     /**
-     * Default playback ([remake]): 3 passes of the 3 poses at 4 ticks each =
-     * 9 steps, 36 ticks = 1.8 s. Satisfies both task-18 bounds (each step
-     * 2–5 ticks, total 20–60 ticks).
+     * Integer-only quadrant of a (dx,dz) offset bounded by the four diagonals:
+     * sector 0 around +X, 1 around +Z, 2 around -X, 3 around -Z. Boundary rays
+     * belong deterministically to one sector; (0,0) never occurs on the shell.
      */
-    public static List<Step> defaultSchedule() {
-        return DEFAULT_SCHEDULE;
-    }
-
-    /** Sum of the step durations in ticks (0 for a null/empty schedule). */
-    public static int totalTicks(final List<Step> schedule) {
-        if (schedule == null) {
+    private static int sectorIndex(final int dx, final int dz) {
+        final int p = dx + dz;
+        final int q = dx - dz;
+        if (p >= 0 && q > 0) {
             return 0;
         }
-        int total = 0;
-        for (final Step step : schedule) {
-            total += step.ticks();
+        if (p > 0 && q <= 0) {
+            return 1;
         }
-        return total;
+        if (p <= 0 && q < 0) {
+            return 2;
+        }
+        return 3;
     }
 
-    /** Duration of a schedule in milliseconds (1 tick = 50 ms). */
-    public static long durationMillis(final List<Step> schedule) {
-        return totalTicks(schedule) * 1000L / TICKS_PER_SECOND;
+    /** Angle in [0, 2π) measured from the sector's starting diagonal (sector s starts at s*π/2 − π/4). */
+    private static double sectorAngleOffset(final Block pane, final int sector) {
+        final double twoPi = 2.0 * Math.PI;
+        final double start = sector * (Math.PI / 2.0) - (Math.PI / 4.0);
+        double offset = Math.atan2(pane.worldZ() - WORLD_UFO_CENTER_Z,
+                pane.worldX() - WORLD_UFO_CENTER_X) - start;
+        offset %= twoPi;
+        if (offset < 0.0) {
+            offset += twoPi;
+        }
+        return offset;
+    }
+
+    private static int squaredOffsetRadius(final Block pane) {
+        final int dx = pane.worldX() - WORLD_UFO_CENTER_X;
+        final int dz = pane.worldZ() - WORLD_UFO_CENTER_Z;
+        return dx * dx + dz * dz;
+    }
+
+    // ------------------------------------------- y=105 stone hatch opening model
+    /** Number of concentric hatch rings (9). */
+    public static int hatchRingCount() {
+        return HATCH_RINGS.size();
     }
 
     /**
-     * Task-18 bounds: every step holds a pose for {@link #MIN_FRAME_TICKS}..
-     * {@link #MAX_FRAME_TICKS} ticks (2–5) AND the whole schedule lasts
-     * {@link #MIN_TOTAL_TICKS}..{@link #MAX_TOTAL_TICKS} ticks (20–60 = 1–3 s).
-     * An empty schedule fails.
+     * How many inner hatch rings are open at relative animation tick
+     * {@code elapsedTicks} (0-based): ring 1 opens at tick 0, then one more ring
+     * every {@link #HATCH_RING_INTERVAL_TICKS} ticks; all 9 are open from tick
+     * 160 onward (last warning sound is at 170, wave0 at 200).
      */
-    public static boolean withinTaskBounds(final List<Step> schedule) {
-        if (schedule == null || schedule.isEmpty()) {
+    public static int hatchOpenRingCountAtTick(final long elapsedTicks) {
+        if (elapsedTicks < 0L) {
+            return 0;
+        }
+        return (int) Math.min(HATCH_RING_COUNT, elapsedTicks / HATCH_RING_INTERVAL_TICKS + 1L);
+    }
+
+    /** All 9 hatch rings in opening order (inner -> outer). */
+    public static List<List<HatchCell>> hatchRings() {
+        return HATCH_RINGS;
+    }
+
+    /** One hatch ring by 0-based index (0 = centre smooth_stone, 8 = outermost stone ring). */
+    public static List<HatchCell> hatchRing(final int ringIndex) {
+        if (ringIndex < 0 || ringIndex >= HATCH_RINGS.size()) {
+            return List.of();
+        }
+        return HATCH_RINGS.get(ringIndex);
+    }
+
+    /** All 45 y=105 hatch cells (13 smooth_stone cross + 32 stone petals). */
+    public static List<HatchCell> hatchCells() {
+        final List<HatchCell> out = new ArrayList<>(HATCH_BLOCK_COUNT);
+        for (final List<HatchCell> ring : HATCH_RINGS) {
+            out.addAll(ring);
+        }
+        return List.copyOf(out);
+    }
+
+    /** Hatch cells belonging to the innermost {@code openRings} rings (clamped 0..9). */
+    public static List<HatchCell> hatchCellsUpToRingCount(final int openRings) {
+        final int n = Math.max(0, Math.min(HATCH_RINGS.size(), openRings));
+        final List<HatchCell> out = new ArrayList<>(HATCH_BLOCK_COUNT);
+        for (int i = 0; i < n; i++) {
+            out.addAll(HATCH_RINGS.get(i));
+        }
+        return List.copyOf(out);
+    }
+
+    /** True when (x,y,z) is one of the 45 y=105 hatch cells. */
+    public static boolean isHatchCell(final int x, final int y, final int z) {
+        if (y != HATCH_Y) {
             return false;
         }
-        for (final Step step : schedule) {
-            if (step.ticks() < MIN_FRAME_TICKS || step.ticks() > MAX_FRAME_TICKS) {
-                return false;
-            }
-        }
-        final int total = totalTicks(schedule);
-        return total >= MIN_TOTAL_TICKS && total <= MAX_TOTAL_TICKS;
+        final int dx = Math.abs(x - WORLD_UFO_CENTER_X);
+        final int dz = Math.abs(z - WORLD_UFO_CENTER_Z);
+        return dx <= HATCH_HALF_EXTENT && dz <= HATCH_HALF_EXTENT
+                && !(dx == HATCH_HALF_EXTENT && dz == HATCH_HALF_EXTENT);
     }
 
     /**
-     * Default total duration in ticks (36 = 1.8 s) — the tick at which the
-     * animation is finished and every placed pane should be removed again.
+     * Reference positions of the 45 map {@code black_wool} exit blocks at y=107
+     * (same 45 (x,z) columns as the hatch, 1:1). The runtime NEVER places or
+     * removes black_wool — clearing the hatch simply uncovers these blocks.
      */
-    public static int defaultTotalTicks() {
-        return DEFAULT_TOTAL_TICKS;
-    }
-
-    /** Default total duration in milliseconds (1800 ms). */
-    public static long defaultDurationMillis() {
-        return DEFAULT_TOTAL_TICKS * 1000L / TICKS_PER_SECOND;
-    }
-
-    /**
-     * Pose index to display at relative tick {@code tick} (0-based, while the
-     * animation runs): {@code 0..2}, or {@code -1} when {@code tick} is
-     * negative or at/after {@link #totalTicks(List)} (finished).
-     */
-    public static int frameAtTick(final List<Step> schedule, final long tick) {
-        if (schedule == null || tick < 0L) {
-            return -1;
+    public static List<HatchCell> blackExitCells() {
+        final List<HatchCell> out = new ArrayList<>(HATCH_BLOCK_COUNT);
+        for (final HatchCell c : hatchCells()) {
+            out.add(new HatchCell(c.x(), BLACK_EXIT_Y, c.z(), "black_wool", c.squaredRadius(), c.ringIndex()));
         }
-        long cursor = 0L;
-        for (final Step step : schedule) {
-            cursor += step.ticks();
-            if (tick < cursor) {
-                return step.frameIndex();
+        return List.copyOf(out);
+    }
+
+    /** Total opening duration in ticks until static takeover (171 ticks = 8.55 s; wave0 at 200). */
+    public static int openingTotalTicks() {
+        return OPENING_FINISH_TICK;
+    }
+
+    /** Total opening duration in milliseconds (8550 ms). */
+    public static long openingDurationMillis() {
+        return OPENING_FINISH_TICK * 1000L / TICKS_PER_SECOND;
+    }
+
+    private static List<List<HatchCell>> buildHatchRings() {
+        final List<List<HatchCell>> mutable = new ArrayList<>(HATCH_RING_COUNT);
+        for (int i = 0; i < HATCH_RING_COUNT; i++) {
+            mutable.add(new ArrayList<>());
+        }
+        for (int dx = -HATCH_HALF_EXTENT; dx <= HATCH_HALF_EXTENT; dx++) {
+            for (int dz = -HATCH_HALF_EXTENT; dz <= HATCH_HALF_EXTENT; dz++) {
+                if (Math.abs(dx) == HATCH_HALF_EXTENT && Math.abs(dz) == HATCH_HALF_EXTENT) {
+                    continue; // outer four corners are ring dispensers, never touched
+                }
+                final int d2 = dx * dx + dz * dz;
+                final int ringIndex = HATCH_RING_RADII_SQ.indexOf(d2);
+                if (ringIndex < 0) {
+                    throw new IllegalStateException("unexpected hatch squared radius " + d2);
+                }
+                final String material = (dx == 0 || dz == 0)
+                        ? HATCH_SMOOTH_STONE_MATERIAL : HATCH_STONE_MATERIAL;
+                mutable.get(ringIndex).add(new HatchCell(
+                        WORLD_UFO_CENTER_X + dx, HATCH_Y, WORLD_UFO_CENTER_Z + dz,
+                        material, d2, ringIndex));
             }
         }
-        return -1;
-    }
-
-    /** {@link #frameAtTick(List, long)} using {@link #defaultSchedule()}. */
-    public static int frameAtTick(final long tick) {
-        return frameAtTick(DEFAULT_SCHEDULE, tick);
+        final List<List<HatchCell>> frozen = new ArrayList<>(HATCH_RING_COUNT);
+        int crossCount = 0;
+        int stoneCount = 0;
+        int total = 0;
+        for (final List<HatchCell> ring : mutable) {
+            ring.sort(Comparator.comparingInt(HatchCell::x).thenComparingInt(HatchCell::z));
+            for (final HatchCell c : ring) {
+                if (c.isSmoothStoneCross()) {
+                    crossCount++;
+                } else {
+                    stoneCount++;
+                }
+            }
+            total += ring.size();
+            frozen.add(List.copyOf(ring));
+        }
+        if (total != HATCH_BLOCK_COUNT || crossCount != HATCH_SMOOTH_STONE_COUNT
+                || stoneCount != HATCH_STONE_COUNT || frozen.size() != HATCH_RING_COUNT) {
+            throw new IllegalStateException("hatch model count mismatch: total=" + total
+                    + " cross=" + crossCount + " stone=" + stoneCount);
+        }
+        return List.copyOf(frozen);
     }
 
     // ---------------------------------------------------------------- digest

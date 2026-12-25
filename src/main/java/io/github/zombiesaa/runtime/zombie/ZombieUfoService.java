@@ -27,7 +27,6 @@ import org.bukkit.scheduler.BukkitTask;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -38,10 +37,10 @@ import io.github.zombiesaa.zombie.ZombieManager;
 import static io.github.zombiesaa.zombie.ZombieManager.UFO_DROP_TAG;
 
 /**
- * Zombie UFO service (R4-03 safe subslice): the R10+ central-UFO drop, visual
- * blocks and opening animation that used to live inside {@code ZombieManager}.
- * Owns the 10 UFO state fields + its 7 private layout constants in the shared
- * live {@link ZombieManager} host; no state is copied.
+ * Zombie UFO service: the R10+ central-UFO drop, transient visual blocks and
+ * R10 opening animation. Owns its UFO state fields locally in the shared live
+ * {@link ZombieManager} host; block changes go through session block recording
+ * and are restored selectively.
  */
 public final class ZombieUfoService implements ZombieOperations.UfoOperations {
 
@@ -57,10 +56,12 @@ public final class ZombieUfoService implements ZombieOperations.UfoOperations {
     private final Map<UUID, Double> ufoFallMultiplierOriginal = new HashMap<>();
     private final Set<BlockPos> ufoVisualBlocks = new HashSet<>();
     private final List<UfoVisualRules.Pane> ufoActivePanes = new ArrayList<>();
+    /** Positions owned by the running opening (grown glass panes + opened y=105 hatch cells). */
     private final Set<BlockPos> ufoOpeningBlocks = new HashSet<>();
     private BukkitTask ufoOpeningTask;
-    private int ufoOpeningElapsedTicks;
-    private int ufoOpeningFrame = -1;
+    private int ufoOpeningTicks;
+    private int ufoOpeningSoundsPlayed;
+    private int ufoOpeningRingsOpened;
     private int ufoOpeningRound = -1;
     private int ufoOpeningSequence;
     private final NamespacedKey ufoDropKey;
@@ -153,14 +154,14 @@ public final class ZombieUfoService implements ZombieOperations.UfoOperations {
      *
      * <p><b>2026-12-21 20:0x user feedback ("史莱姆 magma cube 铁傀儡会卡在飞碟
      * 上 / 卡在飞碟的玻璃片上"):</b> the check only reached y=101, so the dome's
-     * top panes at y=102/103 and the smooth_stone anchors at y=104 were never
-     * inspected — a column with panes only in those top layers passed, the mob
-     * spawned at y=101 inside the dome shell and its head / wide body stuck in
-     * the glass. The column is now required to be air from y=72 through the
-     * anchors (y=104, {@link UfoVisualRules#SMOOTH_STONE_Y}); additionally a
-     * 3x3 footprint around the landing column must be air across the dome band
-     * (y=97..104, {@link UfoOpeningAnimation#DOME_MIN_WORLD_Y}..anchors) so
-     * wide bodies (Iron Golem 1.4 wide) cannot overlap ring panes either.</p>
+     * top panes at y=102/103 and the y=104 bottom ring were never inspected —
+     * a column with panes only in those top layers passed, the mob spawned at
+     * y=101 inside the dome shell and its head / wide body stuck in the glass.
+     * The column is now required to be air from y=72 through y=104
+     * ({@link UfoVisualRules#SMOOTH_STONE_Y}, one below the y=105 exit hatch);
+     * additionally a 3x3 footprint around the landing column must be air across
+     * the dome band (y=97..104, {@link UfoOpeningAnimation#DOME_MIN_WORLD_Y}..104)
+     * so wide bodies (Iron Golem 1.4 wide) cannot overlap ring panes either.</p>
      */
     private int[] pickUfoLandingSpot() {
         final List<int[]> spots = new ArrayList<>();
@@ -181,7 +182,7 @@ public final class ZombieUfoService implements ZombieOperations.UfoOperations {
         return spots.get(ThreadLocalRandom.current().nextInt(spots.size()));
     }
 
-    /** True when every block from y=72 through the y=104 dome anchors is air. */
+    /** True when every block from y=72 through the y=104 ring layer is air. */
     private boolean isClearUfoDropColumn(final int x, final int z) {
         if (host.activeWorld() == null) {
             return false;
@@ -198,7 +199,7 @@ public final class ZombieUfoService implements ZombieOperations.UfoOperations {
     /**
      * True when the 3x3 columns around the landing column are all air across
      * the dome band (y=97..104). A 2.9-wide body can be dropped at the centre
-     * of this footprint without overlapping ring panes or the y=104 anchors.
+     * of this footprint without overlapping ring panes or y=104 ring blocks.
      */
     private boolean isClearUfoDropFootprint(final int x, final int z) {
         if (host.activeWorld() == null) {
@@ -287,20 +288,26 @@ public final class ZombieUfoService implements ZombieOperations.UfoOperations {
     }
 
     /**
-     * Changes one transient UFO visual block through {@code setSessionBlock}
-     * and remembers its position for selective rollback. Skips positions
-     * already recorded by another owner (windows/doors/task-53) and no-op
-     * changes, so the UFO cleanup never steals another system's saved block.
+     * Changes one transient static UFO visual block through {@code setSessionBlock}
+     * and remembers its position for selective rollback. Never touches positions
+     * owned by the running opening animation or by another system, and never
+     * overwrites foreign non-air blocks with decorative glass panes.
      */
     private boolean setUfoVisualBlock(final Block block, final BlockData data) {
         if (block == null || data == null) {
             return false;
         }
         final BlockPos pos = new BlockPos(block.getX(), block.getY(), block.getZ());
-        if (host.recordedChanges().contains(pos)) {
+        final boolean owned = ufoVisualBlocks.contains(pos);
+        if (ufoOpeningBlocks.contains(pos) || (!owned && host.recordedChanges().contains(pos))) {
             return false;
         }
         if (block.getBlockData().equals(data)) {
+            ufoVisualBlocks.add(pos);
+            return true;
+        }
+        if (!owned && data.getMaterial() == Material.LIME_STAINED_GLASS_PANE
+                && !block.getType().isAir()) {
             return false;
         }
         host.setSessionBlock(block, data);
@@ -309,58 +316,57 @@ public final class ZombieUfoService implements ZombieOperations.UfoOperations {
     }
 
     /**
-     * R10+ static UFO visual (task-39 geometry + task-26 real dome): the eight
-     * {@code smooth_stone} anchors at y=104 (four corners ±3,9/15 + four edge
-     * midpoints ±4,12 and 0,8/16) plus the <b>decoded glass dome</b>
-     * ({@link UfoVisualRules#domePanes()}, 155 lime panes at world x -4..4 /
-     * y 97..103 / z 8..16, each with its decoded connection state). This
-     * replaces the old 43-pane 8-column pillar curtain (“一个shit” feedback) and
-     * is used directly on every R11+ round (no animation) and as the take-over
-     * target after R10's opening. Every changed block goes through
-     * {@link #setUfoVisualBlock} (setSessionBlock + own position set) and is
-     * tracked in {@link #ufoVisualBlocks} for selective restore only.
+     * Static R10+ UFO visual (used on R11+; R10 opening adopts the identical
+     * final state without flicker): full 155-pane lime glass dome below/at
+     * y=103 plus the y=105 exit hatch already open (45 cells set to air,
+     * uncovering the map's real 45 black_wool blocks at y=107). The surrounding
+     * y=104 dispenser/quartz ring and the 8 iron trapdoors at y=103 are never
+     * overwritten — the old task-39 "8 smooth_stone anchors" overwrote 8 real
+     * ring dispensers at y=104 and are removed. {@code black_wool} is never
+     * placed or removed by us: opening the y=105 hatch uncovers it. All changed
+     * positions are tracked in {@link #ufoVisualBlocks} for selective restore.
      */
     public void setupUfoVisualsForRound() {
         if (host.session() == null || host.activeWorld() == null || host.session().getPhase() != GamePhase.RUNNING) {
             return;
         }
+        clearUfoOpeningAnimation();
         clearUfoVisuals();
-        final int stones = placeUfoAnchors();
-        int panes = 0;
+        final int panes = placeStaticGlassDome();
+        final int hatchOpened = openStaticHatch();
+        host.plugin().getLogger().fine("[ufo] open UFO static visual active for round "
+                + (host.session() == null ? "?" : host.session().getRound())
+                + ": glassDomePanes=" + panes + "/" + UfoVisualRules.DOME_PANE_COUNT
+                + " openHatchCells=" + hatchOpened + "/" + UfoOpeningAnimation.HATCH_BLOCK_COUNT
+                + " (y=105 hatch open -> y=107 black exit uncovered)");
+    }
+
+    /** Places the 155 decoded lime glass dome panes as static visuals and populates particle panes. */
+    private int placeStaticGlassDome() {
         for (final UfoVisualRules.DomePane pane : UfoVisualRules.domePanes()) {
             final Block block = host.activeWorld().getBlockAt(pane.x(), pane.y(), pane.z());
             final BlockData paneData = Bukkit.createBlockData(pane.state());
-            if (block.getBlockData().equals(paneData)) {
-                ufoActivePanes.add(pane.pane());
-                panes++;
-            } else if (block.getType().isAir() && setUfoVisualBlock(block, paneData)) {
-                ufoActivePanes.add(pane.pane());
-                panes++;
+            if (setUfoVisualBlock(block, paneData)) {
+                final UfoVisualRules.Pane p = pane.pane();
+                if (!ufoActivePanes.contains(p)) {
+                    ufoActivePanes.add(p);
+                }
             }
         }
-        host.plugin().getLogger().fine("[ufo] dome visual active for round "
-                + (host.session() == null ? "?" : host.session().getRound()) + ": anchors=" + stones
-                + " domePanes=" + panes + "/" + UfoVisualRules.DOME_PANE_COUNT
-                + " (decoded r10dymaticopen dome, R10+ long-term visual)");
+        return ufoActivePanes.size();
     }
 
-    /**
-     * Places the eight task-39 {@code smooth_stone} anchors at y=104 through
-     * {@link #setUfoVisualBlock} and returns how many are present. Anchors sit
-     * above the dome box, so they never collide with a pane.
-     */
-    private int placeUfoAnchors() {
-        final BlockData stoneData = Material.SMOOTH_STONE.createBlockData();
-        int stones = 0;
-        for (final UfoVisualRules.Point point : UfoVisualRules.smoothStonePositions()) {
-            final Block block = host.activeWorld().getBlockAt(point.x(), point.y(), point.z());
-            if (block.getBlockData().equals(stoneData)) {
-                stones++;
-            } else if (setUfoVisualBlock(block, stoneData)) {
-                stones++;
+    /** Opens all 45 y=105 hatch cells to air (static state), recording their original stone/smooth_stone. */
+    private int openStaticHatch() {
+        final BlockData airData = Material.AIR.createBlockData();
+        int opened = 0;
+        for (final UfoOpeningAnimation.HatchCell cell : UfoOpeningAnimation.hatchCells()) {
+            final Block block = host.activeWorld().getBlockAt(cell.x(), cell.y(), cell.z());
+            if (setUfoVisualBlock(block, airData)) {
+                opened++;
             }
         }
-        return stones;
+        return opened;
     }
 
     /** Restores only this round's UFO blocks via MapRuntime selective rollback and clears particle positions. */
@@ -373,12 +379,12 @@ public final class ZombieUfoService implements ZombieOperations.UfoOperations {
     }
 
     /**
-     * Clears all transient UFO state (task-26 R10 opening animation, task-39/
-     * task-26 static dome + anchors, tags, fall protection, Slow Falling) for a
-     * round boundary (round clear, jump/skip, game over, abort, cleanup, new
-     * round). Both block layers restore only their own recorded positions
-     * through {@code restoreSessionBlocks} (the opening set and the static
-     * visual set, which includes adopted R10 dome panes); the global
+     * Clears all transient UFO state (R10 opening animation, R10+ static open
+     * visual, tags, fall protection, Slow Falling) for a round boundary (round
+     * clear, jump/skip, game over, abort, cleanup, new round). Both block sets
+     * restore only their own recorded positions through {@code restoreSessionBlocks}
+     * (including hatch cells, whose recorded originals are the map's real
+     * {@code smooth_stone} cross and {@code stone} petals); the global
      * {@code restoreBlocks()} is never used here.
      */
     public void clearUfoRoundState() {
@@ -431,27 +437,28 @@ public final class ZombieUfoService implements ZombieOperations.UfoOperations {
         }
     }
 
-    // ------------------------------------------ task-26 R10 opening animation
+    // ------------------------------------------ 2026-12-25 R10 opening animation
 
     /**
-     * Task-26: plays the one-off R10 "UFO opening" at round start.
-     *
-     * <p>Only R10 reaches this method ({@link #spawnRound} gates on
-     * {@link UfoOpeningAnimation#playsOpeningAnimation(int)}); R11+ places the
-     * static dome directly. Decoded from {@code r10dymaticopen.schem}: a single
-     * pass shallow → middle → deep, 4 ticks per pose = 12 ticks = 0.6 s
-     * ({@link UfoOpeningAnimation#openingSchedule()}), ending exactly on the
-     * long-term dome pose (frame 0). Only lime stained-glass panes are placed
-     * (never the three red_wool markers, never the static iron-trapdoor rim),
-     * each via {@code MapRuntime.setSessionBlock} and tracked in
-     * {@link #ufoOpeningBlocks} for selective rollback.</p>
-     *
-     * <p>The 8 smooth_stone anchors are placed when the opening finishes (they
-     * would be hidden by nothing during the 0.6 s animation). Warning-timing
-     * contract untouched: the UFO Elder Guardian sequence stays on ticks 0..170
-     * (Giant uses its own converted/cure sequence), wave0 of R10 keeps its 200
-     * ticks (30 of silence after the warning); the 12-tick opening leaves 188
-     * ticks before wave0.</p>
+     * Plays the R10 UFO opening (R10 only; {@link UfoOpeningAnimation#playsOpeningAnimation(int)}):
+     * <ul>
+     *   <li><b>Glass grows one segment per warning sound</b> — driven by
+     *       {@link #onUfoWarningSoundPlayed(int)} called from
+     *       {@code ZombieSpawnService.playUfoWarningSound()}. 15 sounds at ticks
+     *       0..170 -> 15 additive segments (no mid-growth pane removal), growing
+     *       from the top y=103 rim down to the y=97 tip into the full 155-pane dome.</li>
+     *   <li><b>Hatch opens inside-out from the centre</b> — the 45 blocks at
+     *       {@code y=105} (13 {@code smooth_stone} cross + 32 {@code stone}
+     *       petals, above y=103) open in 9 concentric 90°-symmetric rings:
+     *       ring 1 at tick 0, then one ring every 20 ticks, all open by tick 160.
+     *       Opened cells become air via {@code setSessionBlock} (original
+     *       stone/smooth_stone recorded for restore), uncovering the map's real
+     *       {@code black_wool} exit at y=107 without touching black_wool.</li>
+     *   <li><b>Warning/airdrop timing unchanged</b> — UFO warning stays on ticks
+     *       0..170 (Giant warnings separate); animation adopts the finished
+     *       state at tick {@link UfoOpeningAnimation#OPENING_FINISH_TICK} (171),
+     *       before R10 wave0 at tick 200.</li>
+     * </ul>
      */
     public void startUfoOpeningAnimation(final int roundNumber) {
         clearUfoOpeningAnimation();
@@ -462,17 +469,21 @@ public final class ZombieUfoService implements ZombieOperations.UfoOperations {
                 || !UfoOpeningAnimation.playsOpeningAnimation(roundNumber)) {
             return;
         }
-        final List<UfoOpeningAnimation.Step> schedule = UfoOpeningAnimation.openingSchedule();
+        clearUfoVisuals(); // opening starts on pristine UFO blocks (closed hatch, no old dome)
         final int token = ++ufoOpeningSequence;
         ufoOpeningRound = roundNumber;
-        ufoOpeningElapsedTicks = 0;
-        applyUfoOpeningFrame(UfoOpeningAnimation.frameAtTick(schedule, 0L));
+        ufoOpeningTicks = 0;
+        ufoOpeningSoundsPlayed = 0;
+        ufoOpeningRingsOpened = 0;
+        // Innermost ring (centre of the smooth_stone cross) opens with tick 0's first warning.
+        applyUfoOpeningHatchRings(UfoOpeningAnimation.hatchOpenRingCountAtTick(0L));
+        final int lastHatchTick = (UfoOpeningAnimation.hatchRingCount() - 1)
+                * UfoOpeningAnimation.HATCH_RING_INTERVAL_TICKS;
         host.plugin().getLogger().fine("[ufo] opening animation started for round " + roundNumber
-                + ": poses=" + UfoOpeningAnimation.OPENING_SEQUENCE_FRAMES.length
-                + " (shallow->middle->deep) ticks/pose="
-                + UfoOpeningAnimation.OPENING_TICKS_PER_FRAME + " total="
-                + UfoOpeningAnimation.openingTotalTicks() + "t (R10 only) domePanes="
-                + UfoOpeningAnimation.DOME_PANE_COUNT);
+                + ": glass segments=" + UfoOpeningAnimation.glassSegmentCount()
+                + " (1 per warning sound, 0..170t); hatch y=105 opens inside-out in "
+                + UfoOpeningAnimation.hatchRingCount() + " rings by tick " + lastHatchTick
+                + " (adopt at " + UfoOpeningAnimation.OPENING_FINISH_TICK + "t, wave0 200t, R10 only)");
         ufoOpeningTask = Bukkit.getScheduler().runTaskTimer(host.plugin(), () -> {
             if (token != ufoOpeningSequence) {
                 return; // superseded or cancelled by a round boundary
@@ -482,94 +493,117 @@ public final class ZombieUfoService implements ZombieOperations.UfoOperations {
                 clearUfoOpeningAnimation();
                 return;
             }
-            ufoOpeningElapsedTicks++;
-            final int frame = UfoOpeningAnimation.frameAtTick(schedule, ufoOpeningElapsedTicks);
-            if (frame < 0) {
+            ufoOpeningTicks++;
+            applyUfoOpeningHatchRings(
+                    UfoOpeningAnimation.hatchOpenRingCountAtTick(ufoOpeningTicks));
+            if (ufoOpeningTicks >= UfoOpeningAnimation.OPENING_FINISH_TICK) {
                 finishUfoOpeningAnimation();
-                return;
-            }
-            if (frame != ufoOpeningFrame) {
-                applyUfoOpeningFrame(frame);
             }
         }, 1L, 1L);
     }
 
     /**
-     * Task-53: switches the displayed opening pose. The diff keeps shared
-     * positions recorded (only their block data is re-stated) and selectively
-     * restores the panes that the new pose no longer uses
-     * ({@link UfoOpeningAnimation#panesToRestoreOnSwitch(int, int)} through
-     * {@code restoreSessionBlocks}), so it never touches task-39 static
-     * visuals, window boards, doors or any other session() block. Positions
-     * already booked by another system are skipped; the three red_wool markers
-     * and the rim trapdoors are never part of any list handled here.
+     * Grows exactly one glass segment per UFO warning sound that actually
+     * played. No-op outside the active R10 opening (e.g. R11+, after finish, or
+     * after round cleanup), so stray warnings can never spawn unowned glass.
      */
-    private void applyUfoOpeningFrame(final int frameIndex) {
-        if (host.activeWorld() == null || frameIndex < 0 || frameIndex >= UfoOpeningAnimation.FRAME_COUNT) {
+    @Override
+    public void onUfoWarningSoundPlayed(final int roundNumber) {
+        if (ufoOpeningTask == null || roundNumber < 0 || ufoOpeningRound != roundNumber
+                || host.session() == null || host.cleaningUp() || host.activeWorld() == null
+                || host.session().getPhase() != GamePhase.RUNNING
+                || host.session().getRound() != roundNumber
+                || !UfoOpeningAnimation.playsOpeningAnimation(roundNumber)) {
             return;
         }
-        final List<UfoOpeningAnimation.Block> panes = UfoOpeningAnimation.frame(frameIndex).glassPanes();
-        final Map<BlockPos, UfoOpeningAnimation.Block> next = new LinkedHashMap<>();
-        for (final UfoOpeningAnimation.Block pane : panes) {
-            next.put(new BlockPos(pane.worldX(), pane.worldY(), pane.worldZ()), pane);
+        if (ufoOpeningSoundsPlayed >= UfoOpeningAnimation.glassSegmentCount()) {
+            return;
         }
-        // 1) Selectively restore panes of the previous pose that the new pose
-        //    does not keep (owned positions only -> never another system's block).
-        final Set<BlockPos> stale = new HashSet<>();
-        if (ufoOpeningFrame >= 0 && ufoOpeningFrame != frameIndex) {
-            for (final UfoOpeningAnimation.Block b
-                    : UfoOpeningAnimation.panesToRestoreOnSwitch(ufoOpeningFrame, frameIndex)) {
-                final BlockPos pos = new BlockPos(b.worldX(), b.worldY(), b.worldZ());
-                if (ufoOpeningBlocks.contains(pos)) {
-                    stale.add(pos);
-                }
-            }
-        }
-        // Defensive: any position we still own that the next pose does not use.
-        for (final BlockPos pos : ufoOpeningBlocks) {
-            if (!next.containsKey(pos)) {
-                stale.add(pos);
-            }
-        }
-        if (!stale.isEmpty()) {
-            host.restoreSessionBlocks(stale);
-            ufoOpeningBlocks.removeAll(stale);
-        }
-        // 2) Place / re-state the new pose's panes. setSessionBlock records the
-        //    ORIGINAL block data only on the first write of a position, so a
-        //    shared position keeps its pre-animation original across poses.
-        for (final Map.Entry<BlockPos, UfoOpeningAnimation.Block> entry : next.entrySet()) {
-            final BlockPos pos = entry.getKey();
-            final boolean owned = ufoOpeningBlocks.contains(pos);
-            if (!owned && host.recordedChanges().contains(pos)) {
-                continue; // another system's session block at this position: never steal it
-            }
-            final Block block = host.activeWorld().getBlockAt(pos.x(), pos.y(), pos.z());
-            final BlockData data = Bukkit.createBlockData(entry.getValue().state());
-            if (block.getBlockData().equals(data)) {
-                continue;
-            }
-            host.setSessionBlock(block, data);
-            ufoOpeningBlocks.add(pos);
-        }
-        ufoOpeningFrame = frameIndex;
+        ufoOpeningSoundsPlayed++;
+        applyUfoOpeningGlassSegment(ufoOpeningSoundsPlayed);
     }
 
     /**
-     * Task-26: the R10 opening reached its last tick (round tick 12). The
-     * final pose is already the long-term dome pose, so instead of restoring it
-     * and re-placing the same 155 panes (which would flicker), the animation's
-     * panes are <b>adopted</b> as the static dome: ownership moves from
-     * {@link #ufoOpeningBlocks} to {@link #ufoVisualBlocks}, the particle list
-     * switches to the dome positions and the 8 smooth_stone anchors are placed.
-     * If the last frame is not the dome pose (defensive), the animation is
-     * rolled back and {@link #setupUfoVisualsForRound()} places the dome
-     * normally. Does nothing if the session()/round changed in between.
+     * Adds glass growth segment {@code soundNumber} (1-based): strictly additive
+     * placement (never removes earlier panes during growth), keeping exact
+     * decoded connection states. Never places red_wool or rim trapdoors and
+     * never steals a position recorded by another system.
+     */
+    private void applyUfoOpeningGlassSegment(final int soundNumber) {
+        if (host.activeWorld() == null) {
+            return;
+        }
+        for (final UfoOpeningAnimation.Block pane : UfoOpeningAnimation.glassGrowthStep(soundNumber)) {
+            final BlockPos pos = new BlockPos(pane.worldX(), pane.worldY(), pane.worldZ());
+            final boolean owned = ufoOpeningBlocks.contains(pos);
+            if (!owned && host.recordedChanges().contains(pos)) {
+                continue; // another system's session block: never steal
+            }
+            final Block block = host.activeWorld().getBlockAt(pos.x(), pos.y(), pos.z());
+            if (!owned && !block.getType().isAir()) {
+                continue; // never overwrite a non-air block with decorative glass
+            }
+            final BlockData data = Bukkit.createBlockData(pane.state());
+            if (!block.getBlockData().equals(data)) {
+                host.setSessionBlock(block, data); // records original air on first write
+            }
+            ufoOpeningBlocks.add(pos);
+        }
+        refreshOpeningGlassParticles();
+    }
+
+    /**
+     * Opens hatch rings up to {@code targetRingCount} (inside-out, 90°-symmetric
+     * rings from centre (0,105,12)): sets newly opened {@code smooth_stone} and
+     * {@code stone} hatch blocks to air, uncovering the y=107 black_wool exit.
+     * Never restores opened rings during opening (hatch only opens further).
+     */
+    private void applyUfoOpeningHatchRings(final int targetRingCount) {
+        if (host.activeWorld() == null) {
+            return;
+        }
+        final int target = Math.max(ufoOpeningRingsOpened,
+                Math.min(UfoOpeningAnimation.hatchRingCount(), targetRingCount));
+        final BlockData airData = Material.AIR.createBlockData();
+        for (int r = ufoOpeningRingsOpened; r < target; r++) {
+            for (final UfoOpeningAnimation.HatchCell cell : UfoOpeningAnimation.hatchRing(r)) {
+                final BlockPos pos = new BlockPos(cell.x(), cell.y(), cell.z());
+                final boolean owned = ufoOpeningBlocks.contains(pos);
+                if (!owned && host.recordedChanges().contains(pos)) {
+                    continue; // another system's session block: never steal
+                }
+                final Block block = host.activeWorld().getBlockAt(pos.x(), pos.y(), pos.z());
+                if (!block.getBlockData().equals(airData)) {
+                    host.setSessionBlock(block, airData); // records original smooth_stone/stone
+                }
+                ufoOpeningBlocks.add(pos);
+            }
+        }
+        ufoOpeningRingsOpened = target;
+    }
+
+    /** Keeps green dust particles only on glass panes actually placed so far (grows with the glass). */
+    private void refreshOpeningGlassParticles() {
+        ufoActivePanes.clear();
+        for (final UfoOpeningAnimation.Block b
+                : UfoOpeningAnimation.glassPanesAfterSegments(ufoOpeningSoundsPlayed)) {
+            final BlockPos pos = new BlockPos(b.worldX(), b.worldY(), b.worldZ());
+            if (ufoOpeningBlocks.contains(pos)) {
+                ufoActivePanes.add(new UfoVisualRules.Pane(b.worldX(), b.worldY(), b.worldZ()));
+            }
+        }
+    }
+
+    /**
+     * Opening end (tick 171, after the 15th warning sound at tick 170): ensures
+     * all 15 glass segments and all 9 hatch rings are applied (safety net if a
+     * warning callback was skipped), then adopts the owned blocks as the static
+     * UFO visual without restoring or re-placing (zero flicker). Session/round
+     * mismatch rolls back the animation's own blocks instead.
      */
     private void finishUfoOpeningAnimation() {
         final int roundNumber = ufoOpeningRound;
-        final int elapsed = ufoOpeningElapsedTicks;
-        final int frame = ufoOpeningFrame;
+        final int elapsed = ufoOpeningTicks;
         if (host.session() == null || host.cleaningUp() || host.session().getPhase() != GamePhase.RUNNING
                 || host.session().getRound() != roundNumber
                 || !host.currentMapRules().ufoEnabled()
@@ -577,35 +611,36 @@ public final class ZombieUfoService implements ZombieOperations.UfoOperations {
             clearUfoOpeningAnimation();
             return;
         }
-        if (frame != UfoOpeningAnimation.DOME_FRAME_INDEX) {
-            clearUfoOpeningAnimation();
-            setupUfoVisualsForRound();
-            host.plugin().getLogger().fine("[ufo] opening finished at tick " + elapsed
-                    + " from non-dome pose " + frame + "; dome re-placed for round " + roundNumber);
-            return;
+        for (int s = ufoOpeningSoundsPlayed + 1; s <= UfoOpeningAnimation.glassSegmentCount(); s++) {
+            applyUfoOpeningGlassSegment(s);
         }
-        adoptUfoOpeningDomeAsStatic();
-        final int stones = placeUfoAnchors();
+        ufoOpeningSoundsPlayed = UfoOpeningAnimation.glassSegmentCount();
+        refreshOpeningGlassParticles();
+        applyUfoOpeningHatchRings(UfoOpeningAnimation.hatchRingCount());
+        final int grownPanes = ufoActivePanes.size();
+        final int adoptedPositions = ufoOpeningBlocks.size();
+        adoptUfoOpeningAsStatic();
         host.plugin().getLogger().fine("[ufo] opening finished at tick " + elapsed
-                + "; adopted " + ufoVisualBlocks.size() + " dome blocks as the R10+ static visual"
-                + " (anchors=" + stones + ")");
+                + " for round " + roundNumber + ": glassSegments="
+                + UfoOpeningAnimation.glassSegmentCount() + ", glassPanes=" + grownPanes
+                + "/" + UfoOpeningAnimation.DOME_PANE_COUNT
+                + ", hatch open (y=105 uncovered -> y=107 black exit visible); adopted "
+                + adoptedPositions + " positions as static UFO visual (y=104 dispensers untouched)");
     }
 
     /**
-     * Task-26: turns the opening's final dome panes into the static R10+ dome
-     * without restoring/replacing them. Cancels the task, transfers the owned
-     * positions to {@link #ufoVisualBlocks} (so round-end cleanup restores
-     * exactly these blocks) and rebuilds the particle list from
-     * {@link UfoVisualRules#domePanePositions()}.
+     * Transfers ownership of grown glass + opened hatch positions from
+     * {@link #ufoOpeningBlocks} to {@link #ufoVisualBlocks} (and cancels the
+     * timer task) WITHOUT restoring them, so round-end cleanup still restores
+     * exactly those positions through {@code restoreSessionBlocks}.
      */
-    private void adoptUfoOpeningDomeAsStatic() {
+    private void adoptUfoOpeningAsStatic() {
         endUfoOpeningTask();
         ufoVisualBlocks.addAll(ufoOpeningBlocks);
         ufoOpeningBlocks.clear();
-        ufoActivePanes.clear();
-        ufoActivePanes.addAll(UfoVisualRules.domePanePositions());
-        ufoOpeningFrame = -1;
-        ufoOpeningElapsedTicks = 0;
+        ufoOpeningTicks = 0;
+        ufoOpeningSoundsPlayed = 0;
+        ufoOpeningRingsOpened = 0;
         ufoOpeningRound = -1;
     }
 
@@ -617,13 +652,12 @@ public final class ZombieUfoService implements ZombieOperations.UfoOperations {
     }
 
     /**
-     * Task-53: cancels the opening-animation task (if any), restores ONLY the
-     * session() block positions it recorded in {@link #ufoOpeningBlocks}
-     * (through {@code restoreSessionBlocks}) and clears its state. It never
-     * calls the global {@code restoreBlocks()} and never touches the task-39
-     * visual set, window boards or doors. Idempotent; called from
-     * {@link #clearUfoRoundState()} so round clear / jump / skip / game over /
-     * abort / cleanup / next round all roll the animation back.
+     * Cancels the opening-animation task (if any), restores ONLY positions it
+     * recorded in {@link #ufoOpeningBlocks} (grown glass back to air, opened
+     * hatch back to original smooth_stone/stone via {@code restoreSessionBlocks})
+     * and clears its state. Never calls global {@code restoreBlocks()} and never
+     * touches other systems' blocks. Idempotent; called from
+     * {@link #clearUfoRoundState()} and before {@link #setupUfoVisualsForRound()}.
      */
     private void clearUfoOpeningAnimation() {
         endUfoOpeningTask();
@@ -632,8 +666,10 @@ public final class ZombieUfoService implements ZombieOperations.UfoOperations {
             host.restoreSessionBlocks(stale);
         }
         ufoOpeningBlocks.clear();
-        ufoOpeningFrame = -1;
-        ufoOpeningElapsedTicks = 0;
+        ufoActivePanes.clear();
+        ufoOpeningTicks = 0;
+        ufoOpeningSoundsPlayed = 0;
+        ufoOpeningRingsOpened = 0;
         ufoOpeningRound = -1;
     }
 }

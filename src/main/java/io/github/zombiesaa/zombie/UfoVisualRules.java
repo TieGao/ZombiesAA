@@ -25,9 +25,12 @@ import java.util.List;
  * <ul>
  *   <li>UFO centre (0,103,12), bottom beam starts at y=104 (HANDOFF §26.3-B /
  *       task-39);</li>
- *   <li>eight {@code smooth_stone} anchors at y=104: four corners
- *       (±3,104,9/15) plus four edge midpoints (±4,104,12), (0,104,8/16)
- *       (lead-confirmed geometry);</li>
+ *   <li>eight legacy task-39 anchor columns at y=104 ({@link #smoothStonePositions()}) —
+ *       2026-12-25 note: these 8 positions are REAL dispensers in the map's
+ *       y=104 ring and are no longer overwritten with smooth_stone by
+ *       {@code ZombieUfoService}; they remain here only as conservative pure
+ *       drop-footprint exclusion points, and y=104 stays the drop-clearance
+ *       ceiling below the real y=105 exit hatch ({@link UfoOpeningAnimation#HATCH_Y});</li>
  *   <li>{@code beam_height} default = 8, kept as a constant here because
  *       maps/aa.yml / MapLoader / MapDefinition are intentionally out of scope
  *       for task-39 (task-53/map-dev owns map-schema changes);</li>

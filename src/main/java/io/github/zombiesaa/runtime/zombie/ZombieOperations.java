@@ -54,6 +54,9 @@ public final class ZombieOperations {
 
         void startUfoOpeningAnimation(int roundNumber);
 
+        /** Called once per UFO warning sound actually played; R10 opening grows one glass segment per call. */
+        void onUfoWarningSoundPlayed(int roundNumber);
+
         void tickUfoDropStates();
 
         boolean isUfoDropEntity(Entity entity);

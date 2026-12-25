@@ -907,6 +907,10 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
         ufoOperations.startUfoOpeningAnimation(roundNumber);
     }
 
+    public void onUfoWarningSoundPlayed(final int roundNumber) {
+        ufoOperations.onUfoWarningSoundPlayed(roundNumber);
+    }
+
     public void tickUfoDropStates() {
         ufoOperations.tickUfoDropStates();
     }
