@@ -1059,6 +1059,12 @@ public final class PowerUpService {
      * as the repair-carpet centre. The old trigger-only radius missed drops
      * around the outer corners of the opening and a short distance beyond the
      * wall, leaving power-ups visibly stuck in/at the window.</p>
+     *
+     * <p>2026-12-25: also capture the window zombie's walk-in corridor from
+     * its configured spawn point to the opening. Spawn points sit several
+     * blocks outside the window (AA up to 7.5 blocks), so a carrier killed at
+     * the spawn point or on the approach was outside both older capture
+     * circles and its power-up stayed outside the wall.</p>
      */
     private Location relocateDropOutOfWindow(final Location loc) {
         final MapDefinition map = host.game.currentMap();
@@ -1066,7 +1072,8 @@ public final class PowerUpService {
             return loc;
         }
         final PowerUpWindowRules.Relocation relocation = PowerUpWindowRules
-                .findRelocation(loc.getX(), loc.getY(), loc.getZ(), map.windows())
+                .findRelocation(loc.getX(), loc.getY(), loc.getZ(),
+                        map.windows(), map.spawnPoints())
                 .orElse(null);
         if (relocation == null) {
             return loc;
