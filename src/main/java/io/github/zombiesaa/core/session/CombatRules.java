@@ -109,6 +109,7 @@ public final class CombatRules {
      * multiplier is selected separately from {@link GameplayOptions}.
      */
     public static final long CRIT_PERCENT = 150L;
+    public static final long ENHANCED_CRIT_PERCENT = 200L;
 
     /** Official critical damage multiplier (1.5x). */
     public static final double OFFICIAL_CRIT_DAMAGE_MULTIPLIER = 1.5;
@@ -282,15 +283,26 @@ public final class CombatRules {
      * exactly {@code baseHitGold}, preserving the M3-0 numbers (Pistol 10,
      * Rifle 7, Shotgun 8 per pellet, Knife 10).
      */
+    /** Selected critical gold percent: official 150% (1.5x), enhanced 200% (2.0x). */
+    public static long criticalGoldPercent(final GameplayOptions options) {
+        return options != null && options.enhancedCritDamage()
+                ? ENHANCED_CRIT_PERCENT : CRIT_PERCENT;
+    }
+
     public static long hitGold(final long baseHitGold, final boolean critical,
                                final boolean goldenBullets) {
+        return hitGold(baseHitGold, critical, goldenBullets, GameplayOptions.OFFICIAL);
+    }
+
+    public static long hitGold(final long baseHitGold, final boolean critical,
+                               final boolean goldenBullets, final GameplayOptions options) {
         if (baseHitGold < 0L) {
             throw new IllegalArgumentException("baseHitGold must be >= 0: " + baseHitGold);
         }
         if (!critical) {
             return baseHitGold;
         }
-        final long scaled = GameRules.applyPercent(baseHitGold, CRIT_PERCENT);
+        final long scaled = GameRules.applyPercent(baseHitGold, criticalGoldPercent(options));
         if (!goldenBullets) {
             return scaled;
         }
@@ -408,7 +420,12 @@ public final class CombatRules {
      * part of these weapon hit-gold awards, so the bonus flag is false).
      */
     public static long pelletHitGoldFor(final long baseHitGold, final double directionY) {
-        return hitGold(baseHitGold, isCriticalShot(directionY), false);
+        return pelletHitGoldFor(baseHitGold, directionY, GameplayOptions.OFFICIAL);
+    }
+
+    public static long pelletHitGoldFor(final long baseHitGold, final double directionY,
+                                        final GameplayOptions options) {
+        return hitGold(baseHitGold, isCriticalShot(directionY), false, options);
     }
 
     /** Applies a percentage to a base fire interval, floored, never negative. */

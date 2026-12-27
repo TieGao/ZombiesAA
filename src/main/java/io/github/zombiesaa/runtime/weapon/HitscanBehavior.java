@@ -96,7 +96,7 @@ public final class HitscanBehavior implements WeaponBehavior {
                 // 2026-12-20 10:42 task-40: a critical hit deals 1.5x base damage and
                 // that full 1.5x damage ignores armor; non-critical hits take the flat
                 // 1.8 armor. Gold is 1.5x too.
-                final long baseGold = CombatRules.hitGold(type.getHitGold(), critical, false);
+                final long baseGold = CombatRules.hitGold(type.getHitGold(), critical, false, rules);
                 final UUID targetId = target.getUniqueId();
                 final TrackedZombie tracked = ctx.zombies().get(targetId);
                 final String targetName = tracked == null ? target.getName() : tracked.kind().displayName();

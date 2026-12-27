@@ -181,7 +181,7 @@ public final class ShotgunBehavior implements WeaponBehavior {
                         zombie, eye, direction, SHOTGUN_RANGE);
                 final double pelletDamage = pelletCritical
                         ? CombatRules.criticalDamage(type.getDamage(), rules) : type.getDamage();
-                final long pelletGold = CombatRules.hitGold(type.getHitGold(), pelletCritical, false);
+                final long pelletGold = CombatRules.hitGold(type.getHitGold(), pelletCritical, false, rules);
                 final double pelletBypass = CombatRules.armorBypassDamage(
                         pelletDamage, pelletCritical, rules);
                 if (!ledger.recordHit(zombie.getUniqueId(), target.name(), zombie.getHealth(),
@@ -306,7 +306,7 @@ public final class ShotgunBehavior implements WeaponBehavior {
                             target, eye, direction, hitPoint, SHOTGUN_RANGE);
                     final double pelletDamage = pelletCritical
                             ? CombatRules.criticalDamage(type.getDamage(), rules) : type.getDamage();
-                    final long pelletGold = CombatRules.hitGold(type.getHitGold(), pelletCritical, false);
+                    final long pelletGold = CombatRules.hitGold(type.getHitGold(), pelletCritical, false, rules);
                     if (ledger.recordHit(target.getUniqueId(), targetName, target.getHealth(),
                             pelletDamage * outgoingDamageScale, pelletGold)) {
                         rawDamageByTarget.merge(target.getUniqueId(), pelletDamage, Double::sum);
