@@ -200,6 +200,9 @@ public final class GameLifecycleService {
     public void cleanupSession(final String reason) { sessionService.cleanupSession(reason); }
     public void abortSetup() { sessionService.abortSetup(); }
     public boolean forceStart(final CommandSender sender) { return rounds.forceStart(sender); }
+    public boolean isCountdownPaused() { return rounds.isCountdownPaused(); }
+    public boolean toggleCountdownPause(final Player actor) { return rounds.toggleCountdownPause(actor); }
+    public boolean extendCountdown(final Player actor, final int extraSeconds) { return rounds.extendCountdown(actor, extraSeconds); }
     public boolean rejoin(final CommandSender sender) { return joins.rejoin(sender); }
     public boolean forceJoin(final CommandSender sender, final String rawTarget) { return joins.forceJoin(sender, rawTarget); }
     public void saveRejoinState(final Player player, final GamePlayer gp) { joins.saveRejoinState(player, gp); }

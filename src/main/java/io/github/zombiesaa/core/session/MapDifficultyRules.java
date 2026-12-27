@@ -84,11 +84,15 @@ public final class MapDifficultyRules {
         if (leaderId != null && !actor.equals(leaderId)) {
             return false;
         }
-        if (!supportsDifficultySelection(mapId) || selectionLocked || target == current) {
+        if (!supportsDifficultySelection(mapId) || target == current) {
             return false;
         }
+        // EZ is ALWAYS unrestricted (never locked by party-size < 3!)
         if (target == GameDifficulty.EZ) {
             return true;
+        }
+        if (selectionLocked) {
+            return false;
         }
         return initialPartySize >= 3 && currentPartySize >= 3;
     }
