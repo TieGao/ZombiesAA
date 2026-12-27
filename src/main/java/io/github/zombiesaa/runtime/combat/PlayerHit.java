@@ -12,6 +12,37 @@ final class PlayerHit {
 
     private PlayerHit() {}
 
+    /**
+     * Deterministic Enhanced-sword-block guard. When a real vanilla blocking
+     * modifier applied and the flat armor rule covers the whole post-block
+     * remainder, cancel the hit outright instead of relying on downstream
+     * modifier recomputation/rounding to end at exactly zero.
+     */
+    static boolean fullyBlocked(final EntityDamageEvent hit, final double armor) {
+        if (hit == null || hit.isCancelled()) {
+            return false;
+        }
+        final double blocking = hit.getDamage(DamageModifier.BLOCKING);
+        if (blocking >= 0.0) {
+            return false;
+        }
+        double beforeBlock = 0.0;
+        for (final DamageModifier modifier : MODIFIERS) {
+            if (modifier == DamageModifier.BLOCKING || modifier == DamageModifier.ARMOR) {
+                break;
+            }
+            beforeBlock += hit.getDamage(modifier);
+        }
+        final double available = Math.max(0.0, beforeBlock + blocking);
+        if (available <= 1.0e-9) {
+            return true;
+        }
+        final double armorBase = Math.max(0.0, beforeBlock);
+        final double absorbed = Math.min(available,
+                armorBase * DamageReductionRules.armorReductionFactor(armor, armorBase, 0));
+        return available - absorbed <= 1.0e-6;
+    }
+
     static boolean resolve(final EntityDamageEvent hit, final double armor,
                            final boolean enhancedBlock, final double health) {
         if (hit.isCancelled()) {

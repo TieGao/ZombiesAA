@@ -93,3 +93,10 @@ mvn -DskipTests package     # 生成 target/ZombiesAA-0.1.0.jar
 ## 协议
 
 本项目采用 **MIT** 协议，详见 [LICENSE](LICENSE)。
+
+---
+
+## AI 陪玩扩展
+
+可选的服务器 AI 陪玩插件位于独立仓库：[TieGao/ZombiesAACompanion](https://github.com/TieGao/ZombiesAACompanion)。
+它通过本插件的 `io.github.zombiesaa.api` 扩展点加入最多 3 个服务器陪玩（LOW / MID / HIGH / EXTREME 四档、17 项能力独立开关、逐玩家商店悬浮字等）。

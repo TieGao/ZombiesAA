@@ -29,7 +29,7 @@ import java.util.List;
  *       owned weapon (2026-12-21 task-24 feedback).</li>
  *   <li>Re-rolling the Puncher when one is already owned <b>cannot be
  *       claimed</b>; the duplicate must be left to vanish.</li>
- *   <li>A skill (Heal / Lightning Rod) always goes to the skill slot and never
+ *   <li>A skill (original or Enhanced+ remake-only) always goes to the skill slot and never
  *       occupies a gun slot.</li>
  * </ul>
  *

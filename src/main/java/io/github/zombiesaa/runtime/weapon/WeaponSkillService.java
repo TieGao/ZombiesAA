@@ -39,8 +39,9 @@ import static io.github.zombiesaa.runtime.RuntimeSupport.LIGHTNING_ROD_CHAIN_RAD
 import static io.github.zombiesaa.runtime.RuntimeSupport.LIGHTNING_ROD_AIM_CONE_DEGREES;
 
 /**
- * Weapon skill service (R4-04): the former {@code WeaponSkills} instance layer
- * -- slot-5 Heal / Lightning Rod casting, target search and cooldown use.
+ * Weapon skill service (R4-04): slot-5 Heal / Lightning Rod casting plus the
+ * Enhanced+ Ice Bind / Magic Armor / Meteor Strike casts, target search and
+ * cooldown use.
  * Holds no mutable state of its own; FX helpers are delegated to the injected
  * {@link WeaponFxService}.
  */
@@ -50,6 +51,8 @@ public final class WeaponSkillService {
     private final WeaponHost host;
     /** Explicit FX collaborator (Ray/cone queries + particle lines). */
     private final WeaponFxService fx;
+    /** Timed effects and armor state for the new Enhanced+ skills. */
+    private final SkillEffectService effects;
 
     public WeaponSkillService(final WeaponHost host, final WeaponFxService fx) {
         if (host == null) {
@@ -60,6 +63,7 @@ public final class WeaponSkillService {
         }
         this.host = host;
         this.fx = fx;
+        this.effects = new SkillEffectService(host);
     }
 
     /** Pure copy of the former inherited RuntimeSupport helper. */
@@ -84,7 +88,8 @@ public final class WeaponSkillService {
      * only applies the Bukkit effects.
      */
     public void handleSkillUse(final Player player, final GamePlayer gp, final SkillType skill) {
-        if (host.session() == null || host.session().getPhase() != GamePhase.RUNNING || gp.isDowned()) {
+        final GameSession activeSession = host.session();
+        if (activeSession == null || activeSession.getPhase() != GamePhase.RUNNING || gp.isDowned()) {
             return;
         }
         if (gp.getSkill() != skill) {
@@ -102,6 +107,37 @@ public final class WeaponSkillService {
                     "{0} cooldown: {1}s", "{0}冷却中：{1} 秒",
                     TextNames.skill(skill, lang), ceilSeconds(remaining)), NamedTextColor.YELLOW);
             player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.7f, 1.0f);
+            return;
+        }
+        if (skill == SkillType.ICE_BIND) {
+            if (!effects.castIceBind(player, gp)) {
+                host.feedback(player, TextLang.pick(LocalizedText.lang(player),
+                        "Ice Bind: no zombie on the field.",
+                        "冰封：场上没有可冻结的怪物。"), NamedTextColor.YELLOW);
+                return;
+            }
+            gp.startSkillCooldown(now);
+            host.refreshHud();
+            return;
+        }
+        if (skill == SkillType.MAGIC_ARMOR) {
+            final long cooldown = effects.castMagicArmor(player, gp);
+            if (cooldown < 0L) {
+                return;
+            }
+            gp.startSkillCooldown(now, cooldown);
+            host.refreshHud();
+            return;
+        }
+        if (skill == SkillType.METEOR) {
+            if (!effects.castMeteor(player, gp)) {
+                host.feedback(player, TextLang.pick(LocalizedText.lang(player),
+                        "Meteor Strike: no valid target point.",
+                        "陨星：没有可用的落点。"), NamedTextColor.YELLOW);
+                return;
+            }
+            gp.startSkillCooldown(now);
+            host.refreshHud();
             return;
         }
         if (skill == SkillType.LIGHTNING_ROD) {
@@ -174,6 +210,27 @@ public final class WeaponSkillService {
             applyHeal(player);
             host.refreshHud();
         }
+    }
+
+    /** Cancels pending timed skill effects and restores temporary armor. */
+    public void cancelEffects() {
+        effects.cancelEffects();
+    }
+
+    /** Magic Armor special: right-click with a melee weapon throws the giant sword. */
+    public boolean tryUseGiantSword(final Player player, final GamePlayer gp,
+                                    final io.github.zombiesaa.core.content.WeaponType weapon) {
+        return effects.tryUseGiantSword(player, gp, weapon);
+    }
+
+    /** Frozen Bullets hit rider: start/refresh the continuous slow-phase ice particles. */
+    public void applyFrozenBulletsAura(final LivingEntity target, final long now) {
+        effects.applyFrozenBulletsAura(target, now);
+    }
+
+    /** Called from the existing 1-tick weapon loop to animate active Frozen Bullets slows. */
+    public void tickFrozenBulletAuras(final long now) {
+        effects.tickFrozenBulletAuras(now);
     }
 
     /** Zombies hit by Lightning Rod: primary aimed target plus nearby ones, capped at 50. */

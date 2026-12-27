@@ -10,6 +10,7 @@ import io.github.zombiesaa.core.session.GameSession;
 import io.github.zombiesaa.core.session.GameplayOption;
 import io.github.zombiesaa.core.session.GameplayOptions;
 import io.github.zombiesaa.core.session.HotbarLayout;
+import io.github.zombiesaa.core.session.SkillAccessRules;
 import io.github.zombiesaa.i18n.LocalizedText;
 import io.github.zombiesaa.i18n.TextLang;
 import io.github.zombiesaa.core.session.TextNames;
@@ -178,8 +179,8 @@ final class LuckyChestClaimService {
         private UUID lineRollingId;
         /** Roll-only reward-name line below the static price line ("<item>", gold); null when absent. */
         private UUID lineItemId;
-        /** MapRuntime static price line temporarily showing "<opener> is rolling..."; null when not repurposed. */
-        private UUID priceLineId;
+        /** MapRuntime static price lines temporarily showing "<opener> is rolling..." (one per viewer). */
+        private final List<UUID> priceLineIds = new ArrayList<>();
         /** Floating reward item (drop Item) above the chest; null when absent. */
         private UUID previewId;
         /** Every roll-only decoration entity (item + item line + fallback lines). */
@@ -330,8 +331,12 @@ final class LuckyChestClaimService {
         // to the rolled reward if the map/pool is unavailable). Item 0 is on
         // show from the moment the chest opens; every pling advances it.
         final MapDefinition map = host.game.currentMap();
+        final GameplayOptions rollOptions = session == null
+                ? GameplayOptions.OFFICIAL : session.getGameplayOptions();
+        final String rollMapId = session == null ? null : session.getMapId();
         pending.rollPool = LuckyChestClaimRules.rollDisplayPool(
-                map == null ? List.of() : map.luckyChestPool(), reward);
+                SkillAccessRules.augmentLuckyPool(rollOptions, rollMapId,
+                        map == null ? List.of() : map.luckyChestPool()), reward);
         spawnRollStage(pending);
         final boolean spree = session != null
                 && session.isPowerUpActive(PowerUpType.SHOPPING_SPREE, System.currentTimeMillis());
@@ -851,7 +856,6 @@ final class LuckyChestClaimService {
         pending.lineTitleId = null;
         pending.lineRollingId = null;
         pending.lineItemId = null;
-        pending.priceLineId = null;
         pending.previewId = null;
     }
 
@@ -993,7 +997,7 @@ final class LuckyChestClaimService {
         final double nameY = LuckyChestDisplayRules.staticNameY(pending.chestBlockY);
         final Location anchor = new Location(world, pending.centerX, priceY, pending.centerZ);
         ArmorStand nameStand = null;
-        ArmorStand priceStand = null;
+        final List<ArmorStand> priceStands = new ArrayList<>();
         TextDisplay twoLineDisplay = null;
         // task-49: language-agnostic fallbacks. MapRuntime's static Lucky Chest
         // label is two marker ArmorStands at the exact chest centre and the
@@ -1010,8 +1014,8 @@ final class LuckyChestClaimService {
             }
             if (entity instanceof ArmorStand stand && stand.isMarker()) {
                 if (repurposedPriceLines.containsKey(stand.getUniqueId())) {
-                    if (priceStand == null) {
-                        priceStand = stand;
+                    if (!priceStands.contains(stand)) {
+                        priceStands.add(stand);
                     }
                     continue;
                 }
@@ -1021,8 +1025,8 @@ final class LuckyChestClaimService {
                         nameStand = stand;
                     }
                 } else if (isGoldPriceText(plain)) {
-                    if (priceStand == null) {
-                        priceStand = stand;
+                    if (!priceStands.contains(stand)) {
+                        priceStands.add(stand);
                     }
                 }
                 if (slotNameStand == null && isAtStaticSlot(stand.getLocation(),
@@ -1052,19 +1056,21 @@ final class LuckyChestClaimService {
                 }
             }
         }
-        if (priceStand == null) {
-            priceStand = slotPriceStand;
+        if (slotPriceStand != null && !priceStands.contains(slotPriceStand)) {
+            priceStands.add(slotPriceStand);
         }
         if (nameStand == null) {
             nameStand = slotNameStand;
         }
-        if (twoLineDisplay == null && priceStand == null) {
+        if (twoLineDisplay == null && priceStands.isEmpty()) {
             // Legacy two-line TextDisplay label: only used when no marker price
             // stand was found by text or by its static slot.
             twoLineDisplay = anyTwoLineDisplay;
         }
-        if (priceStand != null) {
-            repurposePriceStand(pending, priceStand);
+        if (!priceStands.isEmpty()) {
+            for (final ArmorStand stand : priceStands) {
+                repurposePriceStand(pending, stand);
+            }
         } else if (twoLineDisplay != null) {
             repurposeTextDisplay(pending, twoLineDisplay);
         } else {
@@ -1101,8 +1107,13 @@ final class LuckyChestClaimService {
             repurposedPriceLines.put(id, state);
         }
         state.users++;
-        stand.customName(rollLineRolling(pending.openerName, pending.lang));
-        pending.priceLineId = id;
+        // Per-player label copies have their own language. Derive it from the
+        // price text that was on this copy (Gold / 金币), not from the opener's
+        // client, so each viewer sees the roll status in their own language.
+        final String lang = plainText(stand.customName()).contains("金币")
+                ? TextLang.ZH : TextLang.EN;
+        stand.customName(rollLineRolling(pending.openerName, lang));
+        pending.priceLineIds.add(id);
     }
 
     /** Rewrites a legacy two-line TextDisplay label into "Lucky Chest / rolling" (ref-counted). */
@@ -1117,32 +1128,34 @@ final class LuckyChestClaimService {
         display.text(rollLineTitle(pending.lang)
                 .append(Component.newline())
                 .append(rollLineRolling(pending.openerName, pending.lang)));
-        pending.priceLineId = id;
+        pending.priceLineIds.add(id);
     }
 
     /** Restores the static price line this pending repurposed (ref-counted). */
     private void restoreStaticPriceLine(final Pending pending) {
-        final UUID id = pending.priceLineId;
-        pending.priceLineId = null;
-        if (id == null) {
+        if (pending.priceLineIds.isEmpty()) {
             return;
         }
-        final RepurposedPriceLine state = repurposedPriceLines.get(id);
-        if (state == null) {
-            return;
-        }
-        state.users--;
-        if (state.users > 0) {
-            return;
-        }
-        repurposedPriceLines.remove(id);
-        final Entity entity = Bukkit.getEntity(id);
-        if (state.textDisplay) {
-            if (entity instanceof TextDisplay display && display.isValid()) {
-                display.text(state.originalText);
+        final List<UUID> ids = List.copyOf(pending.priceLineIds);
+        pending.priceLineIds.clear();
+        for (final UUID id : ids) {
+            final RepurposedPriceLine state = repurposedPriceLines.get(id);
+            if (state == null) {
+                continue;
             }
-        } else if (entity instanceof ArmorStand stand && stand.isValid()) {
-            stand.customName(state.originalText);
+            state.users--;
+            if (state.users > 0) {
+                continue;
+            }
+            repurposedPriceLines.remove(id);
+            final Entity entity = Bukkit.getEntity(id);
+            if (state.textDisplay) {
+                if (entity instanceof TextDisplay display && display.isValid()) {
+                    display.text(state.originalText);
+                }
+            } else if (entity instanceof ArmorStand stand && stand.isValid()) {
+                stand.customName(state.originalText);
+            }
         }
     }
 
@@ -1179,7 +1192,7 @@ final class LuckyChestClaimService {
     private static Material displayMaterial(final LuckyReward reward) {
         if (reward.kind() == LuckyReward.Kind.SKILL) {
             final SkillType skill = SkillType.byId(reward.id());
-            return skill == SkillType.HEAL ? Material.GOLDEN_APPLE : Material.BLAZE_ROD;
+            return SkillItemFactory.materialFor(skill);
         }
         final WeaponType type = WeaponType.byId(reward.id());
         return type == null ? Material.CHEST : WeaponItemFactory.materialFor(type);

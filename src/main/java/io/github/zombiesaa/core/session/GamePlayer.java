@@ -3,6 +3,7 @@ import io.github.zombiesaa.core.content.WeaponFamily;
 
 import io.github.zombiesaa.core.content.ArmorTier;
 import io.github.zombiesaa.core.content.PerkType;
+import io.github.zombiesaa.core.content.SkillRules;
 import io.github.zombiesaa.core.content.SkillType;
 import io.github.zombiesaa.core.content.UltimatePerkRules;
 import io.github.zombiesaa.core.session.WeaponState;
@@ -92,6 +93,12 @@ public final class GamePlayer {
     private SkillType skill;
     /** Monotonic millisecond deadline for the next skill use. */
     private long skillReadyAtMillis;
+    /** /zgui debug toggle: firearms do not consume magazine rounds. */
+    private boolean infiniteAmmoMode;
+    /** /zgui debug toggle: firearm firing intervals are skipped (melee/special unchanged). */
+    private boolean firearmNoCooldownMode;
+    /** /zgui debug toggle: skill cooldowns are reduced to the 1s cast guard. */
+    private boolean skillNoCooldownMode;
 
     /**
      * Creates a player with 0 gold, 0 kills, not downed, and full weapon
@@ -641,6 +648,48 @@ public final class GamePlayer {
         return Math.max(1L, (long) Math.floor(base * 100.0 / 125.0));
     }
 
+    /** /zgui debug toggle: all owned firearms fire without consuming ammo. */
+    public boolean isInfiniteAmmoMode() {
+        return infiniteAmmoMode;
+    }
+
+    public void setInfiniteAmmoMode(final boolean enabled) {
+        infiniteAmmoMode = enabled;
+    }
+
+    /** /zgui debug toggle: firearm firing intervals are skipped. */
+    public boolean isFirearmNoCooldownMode() {
+        return firearmNoCooldownMode;
+    }
+
+    public void setFirearmNoCooldownMode(final boolean enabled) {
+        firearmNoCooldownMode = enabled;
+        if (enabled) {
+            for (final WeaponState state : getOwnedWeaponStates()) {
+                if (state.getType().isFirearm()) {
+                    state.clearFireCooldown();
+                }
+            }
+        }
+    }
+
+    /**
+     * /zgui debug toggle: normal skill cooldowns are skipped, but every cast
+     * still consumes the 1s protection interval in {@link #startSkillCooldown}.
+     * Effect durations, weapon cooldowns and reload times are unchanged.
+     */
+    public boolean isSkillNoCooldownMode() {
+        return skillNoCooldownMode;
+    }
+
+    public void setSkillNoCooldownMode(final boolean enabled) {
+        skillNoCooldownMode = enabled;
+        if (enabled) {
+            // Take effect immediately; the next cast still gets the 1s guard.
+            skillReadyAtMillis = 0L;
+        }
+    }
+
     public SkillType getSkill() {
         return skill;
     }
@@ -667,8 +716,26 @@ public final class GamePlayer {
 
     public void startSkillCooldown(final long now) {
         if (skill != null) {
-            skillReadyAtMillis = now + skill.getCooldownMillis();
+            startSkillCooldown(now, skill.getCooldownMillis());
         }
+    }
+
+    /**
+     * Starts the equipped skill's cooldown with a cast-time calculated duration
+     * (Magic Armor uses the armor-tier ladder). Negative values behave like 0.
+     */
+    public void startSkillCooldown(final long now, final long cooldownMillis) {
+        if (skill != null) {
+            final long guard = SkillRules.SKILL_CAST_INTERVAL_GUARD_MILLIS;
+            final long effective = skillNoCooldownMode
+                    ? guard : Math.max(guard, Math.max(0L, cooldownMillis));
+            skillReadyAtMillis = now + effective;
+        }
+    }
+
+    /** Clears the current skill cooldown immediately (used by /zgui). */
+    public void clearSkillCooldown() {
+        skillReadyAtMillis = 0L;
     }
 
     /**
@@ -690,7 +757,10 @@ public final class GamePlayer {
      */
     public boolean tryUseSpecial(final io.github.zombiesaa.core.content.WeaponFamily family,
                                  final long now, final long cooldownMillis) {
-        if (family == null || cooldownMillis < 0L || !isSpecialReady(family, now)) {
+        if (family == null || cooldownMillis < 0L) {
+            return false;
+        }
+        if (!isSpecialReady(family, now)) {
             return false;
         }
         specialReadyAtMillis.put(family, now + cooldownMillis);

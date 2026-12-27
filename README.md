@@ -91,3 +91,11 @@ Verification is performed by running the plugin on a real Paper server and check
 ## License
 
 Distributed under the **MIT License**. See [LICENSE](LICENSE).
+
+---
+
+## AI companion extension
+
+An optional server-side AI companion add-on lives in its own repository:
+[TieGao/ZombiesAACompanion](https://github.com/TieGao/ZombiesAACompanion).
+It adds up to three server-side companions (LOW / MID / HIGH / EXTREME tiers, 17 independently toggleable abilities, per-player shop holograms) through the `io.github.zombiesaa.api` extension point in this plugin.

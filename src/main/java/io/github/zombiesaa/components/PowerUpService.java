@@ -1224,6 +1224,11 @@ public final class PowerUpService {
                 && stack.getItemMeta().getPersistentDataContainer().has(powerUpKey, PersistentDataType.STRING);
     }
 
+    /** Public read-only predicate for companion pickup planning. */
+    public boolean isPowerUpItem(final Item item) {
+        return item != null && isPowerUpStack(item.getItemStack());
+    }
+
     // ------------------------------------------------------------------
     // Tick / lifecycle
     // ------------------------------------------------------------------

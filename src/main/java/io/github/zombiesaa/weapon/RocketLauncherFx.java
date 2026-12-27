@@ -1,5 +1,6 @@
 package io.github.zombiesaa.weapon;
 
+import io.github.zombiesaa.core.content.RocketLauncherRules;
 import org.bukkit.Location;
 import org.bukkit.Particle;
 import org.bukkit.Sound;
@@ -12,9 +13,18 @@ import org.bukkit.entity.Player;
  * <p>The source only says that the weapon fires a fireball-like rocket which
  * explodes on impact. No client capture of its exact particle ids, pitches or
  * volumes exists, so all numeric choices here are documented
- * {@code [remake]} values: a firework launch crack for the shot, a heavy
- * generic explosion at the impact point (spawned by
- * {@code ExplosiveBehavior}), and a thick flame/smoke trail.</p>
+ * {@code [remake]} values: a firework launch crack for the shot, a thick
+ * flame/smoke trail that now follows the moving rocket, and a heavy
+ * detonation at the impact point.</p>
+ *
+ * <p>2026-12-26 user tuning: the detonation is now TNT-equivalent plus two
+ * levels ({@link RocketLauncherRules#TNT_EQUIVALENT_FX_LEVEL} + 2):
+ * multiple large {@code EXPLOSION_EMITTER} bursts, a visible 3-block blast
+ * ring of small explosions/smoke, denser flame/smoke, and three layered
+ * explosion sounds (TNT's volume-4 generic explode as the baseline plus two
+ * stronger layers). The per-hit {@link #impact} flame burst is intentionally
+ * unchanged so hitting monsters still produces the current flame particles.
+ * Everything remains presentation-only.</p>
  */
 public final class RocketLauncherFx implements WeaponFx {
     @Override
@@ -57,10 +67,38 @@ public final class RocketLauncherFx implements WeaponFx {
     public void explosion(final WeaponFxHost host, final World world, final Location center) {
         // Presentation only: no vanilla Explosion is created, so no blocks,
         // fire, or player damage. Particle/sound choices are [remake].
-        world.spawnParticle(Particle.EXPLOSION, center, 1, 0.0, 0.0, 0.0, 0.0);
-        world.spawnParticle(Particle.LARGE_SMOKE, center, 12, 0.9, 0.6, 0.9, 0.04);
-        world.spawnParticle(Particle.FLAME, center, 8, 0.55, 0.45, 0.55, 0.03);
-        world.playSound(center, Sound.ENTITY_GENERIC_EXPLODE, 1.0f, 1.15f);
+        // TNT-equivalent large blast (vanilla TNT uses EXPLOSION_EMITTER with
+        // ENTITY_GENERIC_EXPLODE at volume 4 / pitch 1), then one extra large
+        // emitter burst per bonus level (+2 -> three bursts total).
+        world.spawnParticle(Particle.EXPLOSION_EMITTER, center, 1, 0.0, 0.0, 0.0, 0.0);
+        for (int level = 1; level < RocketLauncherRules.EXPLOSION_EMITTER_BURSTS; level++) {
+            final double angle = Math.PI * (level - 1);
+            final double offset = 0.6 * level;
+            final Location extra = center.clone().add(
+                    Math.cos(angle) * offset, 0.18 * level, Math.sin(angle) * offset);
+            world.spawnParticle(Particle.EXPLOSION_EMITTER, extra, 1, 0.0, 0.0, 0.0, 0.0);
+        }
+        // Visible circular blast edge: small explosion puffs + smoke every
+        // 30 degrees around the radius-3 circle of the actual damage query.
+        final int ringPoints = 12;
+        for (int i = 0; i < ringPoints; i++) {
+            final double angle = (Math.PI * 2.0 * i) / ringPoints;
+            final Location onRing = center.clone().add(
+                    Math.cos(angle) * RocketLauncherRules.BLAST_RADIUS, 0.0,
+                    Math.sin(angle) * RocketLauncherRules.BLAST_RADIUS);
+            world.spawnParticle(Particle.EXPLOSION, onRing, 1, 0.0, 0.0, 0.0, 0.0);
+            world.spawnParticle(Particle.LARGE_SMOKE, onRing, 1, 0.12, 0.06, 0.12, 0.012);
+        }
+        // Dense centre plume, still within the old visual vocabulary
+        // (explosion / large smoke / flame) with counts scaled for +2 levels.
+        world.spawnParticle(Particle.EXPLOSION, center, 6, 1.5, 0.6, 1.5, 0.0);
+        world.spawnParticle(Particle.LARGE_SMOKE, center, 32, 1.5, 0.8, 1.5, 0.055);
+        world.spawnParticle(Particle.SMOKE, center, 18, 1.9, 0.7, 1.9, 0.035);
+        world.spawnParticle(Particle.FLAME, center, 24, 1.1, 0.55, 1.1, 0.035);
+        // Layered detonation: TNT-equivalent baseline, then two heavier levels.
+        world.playSound(center, Sound.ENTITY_GENERIC_EXPLODE, 4.0f, 1.0f);
+        world.playSound(center, Sound.ENTITY_GENERIC_EXPLODE, 2.6f, 0.85f);
+        world.playSound(center, Sound.ENTITY_FIREWORK_ROCKET_LARGE_BLAST, 2.0f, 0.8f);
     }
 
     @Override

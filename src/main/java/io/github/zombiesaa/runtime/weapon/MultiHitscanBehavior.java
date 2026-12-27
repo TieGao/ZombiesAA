@@ -98,7 +98,7 @@ public final class MultiHitscanBehavior implements WeaponBehavior {
             // before it fires. A dry magazine stops the burst and starts the
             // normal auto-reload (only the rounds actually fired are spent).
             final WeaponState state = gp.getWeapon(type);
-            if (state == null || state.consumeAmmo(1) != 1) {
+            if (state == null || state.consumeAmmo(1, !gp.isInfiniteAmmoMode()) != 1) {
                 ctx.cancelBurstTask(holder[0]);
                 ctx.endBurst(playerId);
                 ctx.autoReloadAfterEmpty(player, gp, type);

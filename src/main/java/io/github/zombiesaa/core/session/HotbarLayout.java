@@ -13,7 +13,7 @@ import io.github.zombiesaa.core.map.MapRules;
  * <pre>
  *   original slot 1      -> index 0 : melee weapon (Knife / The Puncher)
  *   original slots 2-4   -> index 1-3: three gun slots (AA default)
- *   original slot 5      -> index 4 : active skill (Heal / Lightning Rod)
+ *   original slot 5      -> index 4 : active skill (original or Enhanced+ skills)
  *   original slot 6      -> index 5 : unused
  *   original slots 7-9   -> index 6-8: three Perk display slots
  * </pre>

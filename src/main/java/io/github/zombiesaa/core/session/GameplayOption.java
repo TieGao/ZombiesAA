@@ -5,8 +5,8 @@ import java.util.List;
 
 /**
  * The independently configurable gameplay rules shown in the preparation-phase
- * settings menu. Each option carries the value used by the two presets; a
- * manual change may diverge from both and makes the session "custom".
+ * settings menu. Each option carries the value used by the three presets; a
+ * manual change may diverge from them and makes the session "custom".
  *
  * <p>Map-only options declare the {@link MapDifficultyRules.MapKind}s they are
  * available on. This keeps future per-map Enhanced content from appearing in
@@ -22,13 +22,13 @@ public enum GameplayOption {
     SHOTGUN_AUTO_AIM("shotgun_auto_aim", false, true),
     /** Enhanced allows Double Gold / Carpenter to drop repeatedly in one round. */
     REPEAT_ROUND_POWER_UPS("repeat_round_power_ups", false, true),
-    /** Off in both presets; restores the legacy 25-degree Zapper auto-lock. */
+    /** Off in all three presets; restores the legacy 25-degree Zapper auto-lock. */
     ZAPPER_AUTO_AIM("zapper_auto_aim", false, false),
     /** Enhanced enables the custom ULTIMATE PERK purchase and its damage bonus. */
     ULTIMATE_PERK("ultimate_perk", false, true),
     /** Enhanced uses 2.0x critical damage; Official uses the official 1.5x. */
     ENHANCED_CRIT_DAMAGE("enhanced_crit_damage", false, true),
-    /** On in both presets; when off, crits keep their multiplier but take armor normally. */
+    /** On in all three presets; when off, crits keep their multiplier but take armor normally. */
     CRIT_ARMOR_BYPASS("crit_armor_bypass", true, true),
     /**
      * Enhanced-only helper-mod convenience: append the remaining draws of a
@@ -59,18 +59,52 @@ public enum GameplayOption {
      * the original fixed 4.5 s / 1.5 s timers with no jitter.
      */
     SPACE_BLASTER_TIMER_JITTER("space_blaster_timer_jitter", false, true,
-            MapDifficultyRules.MapKind.ALIEN_ARCARDIUM);
+            MapDifficultyRules.MapKind.ALIEN_ARCARDIUM),
+    /**
+     * <b>REMAKE-ONLY / Enhanced+ only</b>: add Ice Bind to every map's Lucky
+     * Chest pool while enabled. Off in Official and
+     * Enhanced, on by default in Enhanced+.
+     */
+    SKILL_ICE_BIND("skill_ice_bind", false, false, true),
+    /**
+     * <b>REMAKE-ONLY / Enhanced+ only</b>: add Magic Armor to every map's
+     * Lucky Chest pool while enabled. Off in Official and
+     * Enhanced, on by default in Enhanced+.
+     */
+    SKILL_MAGIC_ARMOR("skill_magic_armor", false, false, true),
+    /**
+     * <b>REMAKE-ONLY / Enhanced+ only</b>: add Meteor Strike to every map's
+     * Lucky Chest pool while enabled. Off in Official and
+     * Enhanced, on by default in Enhanced+.
+     */
+    SKILL_METEOR("skill_meteor", false, false, true),
+    /**
+     * <b>REMAKE-ONLY / Enhanced+ only</b>: Magic Armor's later Protection IV
+     * cooldown tier. When on, a participant wearing a full Protection IV armor
+     * set is charged 30 s instead of the diamond-chestplate 40 s tier. The
+     * current armor shop does not yet sell that set, so this option is ready
+     * for the later armor tier rather than changing today's shop ladder.
+     */
+    MAGIC_ARMOR_PROTECTION_IV_TIER("magic_armor_protection_iv_tier", false, false, true);
 
     private final String id;
     private final boolean officialValue;
     private final boolean enhancedValue;
+    private final boolean enhancedPlusValue;
     private final List<MapDifficultyRules.MapKind> maps;
 
     GameplayOption(final String id, final boolean officialValue, final boolean enhancedValue,
                    final MapDifficultyRules.MapKind... maps) {
+        this(id, officialValue, enhancedValue, enhancedValue, maps);
+    }
+
+    GameplayOption(final String id, final boolean officialValue, final boolean enhancedValue,
+                   final boolean enhancedPlusValue,
+                   final MapDifficultyRules.MapKind... maps) {
         this.id = id;
         this.officialValue = officialValue;
         this.enhancedValue = enhancedValue;
+        this.enhancedPlusValue = enhancedPlusValue;
         this.maps = List.copyOf(Arrays.asList(maps));
     }
 
@@ -86,8 +120,33 @@ public enum GameplayOption {
         return enhancedValue;
     }
 
+    public boolean enhancedPlusValue() {
+        return enhancedPlusValue;
+    }
+
     public boolean valueIn(final GameplayPreset preset) {
-        return preset == GameplayPreset.ENHANCED ? enhancedValue : officialValue;
+        if (preset == null) {
+            return officialValue;
+        }
+        return switch (preset) {
+            case OFFICIAL -> officialValue;
+            case ENHANCED -> enhancedValue;
+            case ENHANCED_PLUS -> enhancedPlusValue;
+        };
+    }
+
+    /** Exactly one settings-menu category for this option. */
+    public GameplayOptionCategory category() {
+        return switch (this) {
+            case REPEAT_ROUND_POWER_UPS, ENHANCED_CRIT_DAMAGE, CRIT_ARMOR_BYPASS,
+                    LUCKY_CHEST_USES_HINT -> GameplayOptionCategory.GAMEPLAY;
+            case ENHANCED_SWORD_BLOCK, ZAPPER_REPEAT_HITS, SHOTGUN_AUTO_AIM,
+                    ZAPPER_AUTO_AIM, BLACK_HOLE_HIT_GOLD, BLACK_HOLE_STRAIGHT_TRAJECTORY,
+                    SPACE_BLASTER_TIMER_JITTER -> GameplayOptionCategory.WEAPON;
+            case ULTIMATE_PERK -> GameplayOptionCategory.PERK;
+            case SKILL_ICE_BIND, SKILL_MAGIC_ARMOR, SKILL_METEOR,
+                    MAGIC_ARMOR_PROTECTION_IV_TIER -> GameplayOptionCategory.SKILL;
+        };
     }
 
     /** Whether this option belongs to the settings shown for {@code mapId}. */
@@ -98,6 +157,15 @@ public enum GameplayOption {
     /** Map-applicable options in declaration/menu order. */
     public static List<GameplayOption> forMap(final String mapId) {
         return Arrays.stream(values()).filter(option -> option.appliesTo(mapId)).toList();
+    }
+
+    /** Map-applicable options of one category, in declaration/menu order. */
+    public static List<GameplayOption> forMapAndCategory(final String mapId,
+                                                         final GameplayOptionCategory category) {
+        return Arrays.stream(values())
+                .filter(option -> option.category() == category)
+                .filter(option -> option.appliesTo(mapId))
+                .toList();
     }
 
     public static GameplayOption byId(final String raw) {

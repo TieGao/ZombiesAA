@@ -2,6 +2,8 @@ package io.github.zombiesaa.runtime.lifecycle;
 import io.github.zombiesaa.runtime.PracticeDummyManager;
 import io.github.zombiesaa.runtime.GameSettingsMenu;
 import io.github.zombiesaa.runtime.GameManager;
+import io.github.zombiesaa.api.CompanionStartRequest;
+import io.github.zombiesaa.runtime.GameViewImpl;
 
 import io.github.zombiesaa.compat.CubeMobCompat;
 import io.github.zombiesaa.core.session.GamePlayer;
@@ -236,10 +238,6 @@ final class GameSessionService {
                     "玩家过多：{0} > 上限 {1}。", players.size(), definition.maxPlayers());
             return false;
         }
-        joins.setParty(sender instanceof Player hostPlayer
-                && players.stream().anyMatch(candidate ->
-                        candidate.getUniqueId().equals(hostPlayer.getUniqueId()))
-                ? hostPlayer.getUniqueId() : null, players.size());
         if (definition.spawnPoints().isEmpty()) {
             replyf(sender, NamedTextColor.RED,
                     "Map '{0}' has no zombie spawn points configured; refusing to start.",
@@ -257,6 +255,26 @@ final class GameSessionService {
         final SpawnPos spawnPos = definition.spawn();
         final Location spawn = new Location(world, spawnPos.x(), spawnPos.y(), spawnPos.z(),
                 spawnPos.yaw(), spawnPos.pitch());
+
+        // Optional companion extension: the provider spawns/returns real
+        // server players before the GameSession participant list is frozen.
+        final List<Player> companions = host.companionBridge().provideCompanions(
+                new CompanionStartRequest(sender, key, definition.maxPlayers(), spawn.clone(),
+                        List.copyOf(players)));
+        for (final Player companion : companions) {
+            players.add(companion);
+        }
+        if (players.size() > definition.maxPlayers()) {
+            replyf(sender, NamedTextColor.RED,
+                    "Too many players (including companions): {0} > max {1}.",
+                    "玩家过多（含陪玩）：{0} > 上限 {1}。", players.size(), definition.maxPlayers());
+            host.companionBridge().notifySessionEnded(null);
+            return false;
+        }
+        joins.setParty(sender instanceof Player hostPlayer
+                && players.stream().anyMatch(candidate ->
+                        candidate.getUniqueId().equals(hostPlayer.getUniqueId()))
+                ? hostPlayer.getUniqueId() : null, players.size());
 
         readTimingConfig();
         // A brand-new game never inherits a previous game's /rejoin loadouts.
@@ -280,6 +298,7 @@ final class GameSessionService {
             host.restoreDoorBlocks();
             state.setActiveSpawn(spawn.clone());
             state.setSession(new GameSession(key, corePlayers));
+            host.companionBridge().notifySessionStarted(new GameViewImpl(host));
             worldDifficultyBeforeSession = previousWorldDifficulty;
             applySessionWorldDifficulty();
             if (state.countdownSeconds() > 0) {
@@ -366,6 +385,7 @@ final class GameSessionService {
     }
 
     public void cleanupSession(final String reason) {
+        final UUID previousSessionId = state.session() == null ? null : state.session().getId();
         restoreWorldDifficulty();
         joins.resetSessionState();
         practiceDummies.removeAll();
@@ -376,9 +396,11 @@ final class GameSessionService {
         // countdown-cancel path).
         host.restoreTabNames();
         host.performSessionCleanup(reason);
+        host.companionBridge().notifySessionEnded(previousSessionId);
     }
 
     public void abortSetup() {
+        final UUID previousSessionId = state.session() == null ? null : state.session().getId();
         restoreWorldDifficulty();
         joins.resetSessionState();
         practiceDummies.removeAll();
@@ -386,6 +408,7 @@ final class GameSessionService {
         // task-42: also undo any Tab names written before the rollback.
         host.restoreTabNames();
         host.performAbortSetup();
+        host.companionBridge().notifySessionEnded(previousSessionId);
     }
 
     private void readTimingConfig() {

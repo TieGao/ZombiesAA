@@ -307,10 +307,17 @@ public final class WeaponCombatService implements WeaponContext {
         return fx.findConeTargets(eye, aim, halfAngleDegrees, range, pointBlankRelaxed);
     }
 
-    /** Rocket Launcher blast query: live zombies with line of sight to the impact point. */
+    /** Spherical blast query (Black Hole Gun): live zombies with line of sight to the blast point. */
     @Override
     public List<LivingEntity> findBlastTargets(final Location center, final double radius) {
         return fx.findBlastTargets(center, radius);
+    }
+
+    /** Rocket Launcher circular blast query: horizontal radius + vertical band, with line of sight. */
+    @Override
+    public List<LivingEntity> findCircularBlastTargets(final Location center, final double radius,
+                                                       final double verticalTolerance) {
+        return fx.findCircularBlastTargets(center, radius, verticalTolerance);
     }
 
 public void tickWeaponItems() {
@@ -324,6 +331,7 @@ public void tickWeaponItems() {
         }
         final long now = System.currentTimeMillis();
         tickPoisonDots(now);
+        skillService.tickFrozenBulletAuras(now);
         for (final GamePlayer gp : host.session().getPlayers()) {
             if (gp.isDowned()) {
                 continue;
@@ -643,6 +651,11 @@ public void tickWeaponItems() {
                 return;
             }
             if (held != null && held.isMelee()) {
+                // Magic Armor's special is a right-click thrown sword. The
+                // Knife still starts its normal guard on this same click, so
+                // Enhanced's block-stacking immunity is not lost while the
+                // buff is active.
+                skillService.tryUseGiantSword(player, gp, held);
                 if (held.getFamily() == WeaponFamily.KNIFE) {
                     // 2026-12-21 19:4x user: the sword (Knife) carries the
                     // shield-style blocks_attacks component (50% block). Vanilla
@@ -791,8 +804,9 @@ public void tickWeaponItems() {
         if (host.activeBursts().contains(player.getUniqueId())) {
             return;
         }
-        final long interval = gp.getFireIntervalMillis(type);
-        final WeaponState.FireResult result = state.tryFire(now, interval);
+        final long interval = gp.isFirearmNoCooldownMode() ? 0L : gp.getFireIntervalMillis(type);
+        final WeaponState.FireResult result = state.tryFire(now, interval,
+                !gp.isInfiniteAmmoMode());
         // Diagnostic for gun-swap / per-weapon cooldown reports (FINE, off by
         // default — 2026-12-20 log-noise cleanup): one line per trigger attempt
         // showing which gun was asked to fire and whether its OWN cooldown
@@ -847,6 +861,11 @@ public void tickWeaponItems() {
         final WeaponState state = gp.getWeapon(type);
         if (state == null) {
             return false;
+        }
+        // /zgui infinite-ammo mode never needs a reload and keeps firing with
+        // the current (refilled) magazine; do not start a blocking reload.
+        if (gp.isInfiniteAmmoMode()) {
+            return true;
         }
         if (state.isReloading(now)) {
             return true;
@@ -912,6 +931,7 @@ public void tickWeaponItems() {
             target.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS,
                     (int) (CombatRules.FROZEN_BULLETS_DURATION_MILLIS / 50L), 1,
                     false, false, true));
+            skillService.applyFrozenBulletsAura(target, now);
         }
     }
 

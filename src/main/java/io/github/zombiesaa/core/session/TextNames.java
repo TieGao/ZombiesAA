@@ -217,6 +217,9 @@ public final class TextNames {
         return switch (skill.getId()) {
             case "heal" -> "治疗术";
             case "lightning_rod" -> "电击棒";
+            case "ice_bind" -> "冰封";
+            case "magic_armor" -> "魔铠";
+            case "meteor" -> "陨星";
             default -> skill.getDisplayName();
         };
     }

@@ -170,6 +170,9 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
     /** R4-06: session lifecycle, countdown/round transitions, rejoin and lobby helpers. */
     private final GameLifecycleService lifecycleService;
 
+    /** Optional companion extension registration/invocation bridge (no AI here). */
+    private final CompanionBridge companionBridge;
+
     /** P5: player combat/damage/death rules, loadout preparation and area queries. */
     private final PlayerCombatService combatService;
 
@@ -211,7 +214,13 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
     private final Map<UUID, Double> pigZombieBaseSpeed = new HashMap<>();
 
     public GameManager(final Plugin plugin, final WorldView worldManager) {
+        this(plugin, worldManager, new CompanionBridge(plugin));
+    }
+
+    public GameManager(final Plugin plugin, final WorldView worldManager,
+                       final CompanionBridge companionBridge) {
         this.support = new RuntimeSupport(plugin, worldManager, this);
+        this.companionBridge = companionBridge;
         // R4-03e: the former ZombieManager constructor created the Blaze fireball
         // PDC key before any zombie service was installed. GameManager now owns it
         // directly; the key is still created before every service construction.
@@ -810,6 +819,19 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
      */
     public M4Runtime m4Runtime() {
         return support.m4Runtime;
+    }
+
+    /** Optional companion extension bridge (registration only; no AI lives here). */
+    public CompanionBridge companionBridge() {
+        return companionBridge;
+    }
+    /** The one live weapon combat service, shared with the normal player path. */
+    public WeaponCombatService weaponCombat() {
+        return support.weaponCombatService;
+    }
+    /** The one live weapon skill service, shared with the normal player path. */
+    public WeaponSkillService weaponSkills() {
+        return support.weaponSkillService;
     }
 
     public void refreshHud() {
@@ -1519,6 +1541,9 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
     }
 
     public void cancelBurstTasks() {
+        if (support.weaponSkillService != null) {
+            support.weaponSkillService.cancelEffects();
+        }
         support.cancelBurstTasks();
     }
 

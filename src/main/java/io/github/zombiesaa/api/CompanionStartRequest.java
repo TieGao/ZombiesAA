@@ -1,0 +1,40 @@
+package io.github.zombiesaa.api;
+
+import org.bukkit.Location;
+import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Player;
+
+import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
+
+/**
+ * Immutable context passed to a {@link CompanionProvider} immediately before
+ * the authoritative {@code GameSession} is constructed.
+ *
+ * <p>The companion plugin may spawn its server-side fake players here and
+ * return them. The main plugin treats every returned player exactly like a
+ * normal participant: it gets a {@code GamePlayer}, a snapshot, the normal
+ * COUNTDOWN loadout and the normal round-one loadout. This is deliberately a
+ * pre-start hook rather than a post-start "add player" call, because the
+ * original participant list is captured by the {@code GameSession}
+ * constructor.</p>
+ */
+public record CompanionStartRequest(CommandSender sender, String mapId, int maxPlayers,
+                                    Location spawn, List<Player> humanPlayers) {
+    public CompanionStartRequest {
+        Objects.requireNonNull(mapId, "mapId");
+        Objects.requireNonNull(spawn, "spawn");
+        humanPlayers = humanPlayers == null ? List.of() : List.copyOf(humanPlayers);
+    }
+
+    /** UUIDs of the human participants, in their original order. */
+    public List<UUID> humanPlayerIds() {
+        return humanPlayers.stream().map(Player::getUniqueId).toList();
+    }
+
+    /** First human participant, used as the default party leader/owner. */
+    public UUID ownerId() {
+        return humanPlayers.isEmpty() ? null : humanPlayers.get(0).getUniqueId();
+    }
+}

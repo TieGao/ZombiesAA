@@ -22,7 +22,7 @@ import io.github.zombiesaa.core.content.UltimatePerkRules;
  * <p><b>Critical damage and armor bypass are separate settings.</b> Official
  * uses 1.5x base damage, Enhanced uses 2.0x; the damage multiplier is selected
  * through {@link GameplayOption#ENHANCED_CRIT_DAMAGE}. The separate
- * {@link GameplayOption#CRIT_ARMOR_BYPASS} switch is on in both presets and
+ * {@link GameplayOption#CRIT_ARMOR_BYPASS} switch is on in all three presets and
  * lets the full critical damage ignore the flat 1.8 armor and the Mega Magma
  * 90-armor layer; turning it off applies normal armor to the multiplied hit.
  * Critical <b>gold</b> always stays 1.5x, floored (Golden Bullets adds +3; not

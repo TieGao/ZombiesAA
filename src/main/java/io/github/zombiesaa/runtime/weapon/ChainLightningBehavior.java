@@ -83,7 +83,7 @@ public final class ChainLightningBehavior implements WeaponBehavior {
             primaryHitPoint = primaryTrace.endpoint();
         }
         if (primary == null && rules.zapperAutoAim()) {
-            // Optional legacy fallback (off in both presets): if the crosshair
+            // Optional legacy fallback (off in all three presets): if the crosshair
             // ray misses, lock the nearest visible zombie inside a 25-degree
             // frontal cone. findConeTargets sorts by angle, so pick nearest by
             // its returned eye-to-hit distance explicitly.

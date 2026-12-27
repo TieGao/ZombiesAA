@@ -479,6 +479,11 @@ public final class M4Runtime implements Listener {
         return powerUps.debugDrop(sender, playerName, powerUpId);
     }
 
+    /** Whether a dropped item carries the power-up PDC tag. */
+    public boolean isPowerUpItem(final org.bukkit.entity.Item item) {
+        return powerUps.isPowerUpItem(item);
+    }
+
     /**
      * Admin command hook: trigger a configured component as if {@code player}
      * right-clicked it. For the Team Machine the optional {@code option} is

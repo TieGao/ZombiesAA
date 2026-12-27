@@ -1,15 +1,19 @@
 package io.github.zombiesaa.core.content;
 
 /**
- * AA Lucky Chest skill-slot items (hotbar slot 5 / inventory index 4). Heal
- * restores 8 hearts to the user and 4 hearts to nearby players on a 30s
- * cooldown; Lightning Rod damages zombies in front on a 20s cooldown. Values
- * are the community-sourced AA figures (evidence grade E); radius/angle are
- * remake approximations documented in the M4 implementation note.
+ * Lucky Chest skill-slot items (hotbar slot 5 / inventory index 4). Heal and
+ * Lightning Rod are the original AA skills; Ice Bind, Magic Armor and Meteor
+ * are Enhanced+ remake-only skills gated by
+ * {@link io.github.zombiesaa.core.session.SkillAccessRules}. Magic Armor's
+ * effective cooldown is computed from the caster's armor tier at cast time,
+ * so its enum value is the 100-second default (none / Leather).
  */
 public enum SkillType {
     HEAL("heal", "Heal", 30_000L),
-    LIGHTNING_ROD("lightning_rod", "Lightning Rod", 20_000L);
+    LIGHTNING_ROD("lightning_rod", "Lightning Rod", 20_000L),
+    ICE_BIND("ice_bind", "Ice Bind", 40_000L),
+    MAGIC_ARMOR("magic_armor", "Magic Armor", 100_000L),
+    METEOR("meteor", "Meteor Strike", 45_000L);
 
     private final String id;
     private final String displayName;

@@ -117,6 +117,11 @@ public final class WeaponState {
         return nextFireAtMillis;
     }
 
+    /** Clears only the shot-rate cooldown (used when /zgui no-cooldown turns on). */
+    public void clearFireCooldown() {
+        nextFireAtMillis = NOT_FIRED_YET;
+    }
+
     /**
      * Attempts to fire at caller time {@code now}.
      *
@@ -145,6 +150,17 @@ public final class WeaponState {
      * @return {@link FireResult#FIRED} or the reason the shot was refused
      */
     public FireResult tryFire(final long now, final long fireIntervalMillis) {
+        return tryFire(now, fireIntervalMillis, true);
+    }
+
+    /**
+     * /zgui no-cooldown / infinite-ammo variant. When {@code consumesAmmo} is
+     * false, an empty magazine is accepted and no round is removed, so the
+     * debug toggle can keep firing without a reload. All other refusal rules
+     * and the next-fire timestamp are unchanged.
+     */
+    public FireResult tryFire(final long now, final long fireIntervalMillis,
+                              final boolean consumesAmmo) {
         if (!type.isInfiniteAmmo()) {
             settleIfDue(now);
         }
@@ -154,10 +170,10 @@ public final class WeaponState {
         if (now < nextFireAtMillis) {
             return FireResult.COOLDOWN;
         }
-        if (!type.isInfiniteAmmo() && ammoInMagazine <= 0) {
+        if (!type.isInfiniteAmmo() && consumesAmmo && ammoInMagazine <= 0) {
             return FireResult.EMPTY;
         }
-        if (!type.isInfiniteAmmo()) {
+        if (!type.isInfiniteAmmo() && consumesAmmo) {
             ammoInMagazine--;
         }
         nextFireAtMillis = now + Math.max(0L, fireIntervalMillis);
@@ -174,8 +190,21 @@ public final class WeaponState {
      * @return how many extra rounds were actually consumed (0..requestedRounds)
      */
     public int consumeAmmo(final int requestedRounds) {
+        return consumeAmmo(requestedRounds, true);
+    }
+
+    /**
+     * /zgui infinite-ammo variant: when {@code consumesAmmo} is false, report
+     * the requested rounds as available without changing the magazine. A
+     * multi-round burst uses its normal follow-up path while the magazine
+     * display stays full.
+     */
+    public int consumeAmmo(final int requestedRounds, final boolean consumesAmmo) {
         if (type.isInfiniteAmmo() || requestedRounds <= 0) {
             return 0;
+        }
+        if (!consumesAmmo) {
+            return requestedRounds;
         }
         final int consumed = Math.min(requestedRounds, Math.max(ammoInMagazine, 0));
         ammoInMagazine -= consumed;

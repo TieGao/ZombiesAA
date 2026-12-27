@@ -235,6 +235,19 @@ public interface WeaponContext {
         return List.of();
     }
 
+    /**
+     * Live tracked zombies (and practice dummies) inside the Rocket Launcher's
+     * horizontal circular blast: the horizontal gap from {@code center} to the
+     * target's bounding-box footprint is at most {@code radius} and its
+     * vertical gap is at most {@code verticalTolerance}, with line of sight
+     * from the impact point. Used by {@link RocketShot}; the default is empty
+     * so lightweight behaviour-test contexts remain valid.
+     */
+    default List<LivingEntity> findCircularBlastTargets(final Location center, final double radius,
+                                                         final double verticalTolerance) {
+        return List.of();
+    }
+
     Location jitter(Location center, double radius);
 
     Vector coneDirection(Vector aim, double coneAngleRadians);

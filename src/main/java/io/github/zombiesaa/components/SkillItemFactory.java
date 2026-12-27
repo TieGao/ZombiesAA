@@ -15,12 +15,14 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.Plugin;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Tagged hotbar items for the two AA Lucky-Chest skills (slot 5 / inventory
- * index 4). Heal uses a golden apple and Lightning Rod a blaze rod, matching
- * the original vanilla-item icons recorded in the M4 source notes.
+ * Tagged hotbar items for Lucky-Chest skills (slot 5 / inventory index 4).
+ * The original Heal / Lightning Rod icons stay golden apple / blaze rod; the
+ * Enhanced+ remake-only skills use blue ice, a netherite chestplate and a
+ * stick as requested by the user.
  *
  * <p>The hotbar stack count is reserved for the skill cooldown display: a
  * freshly created item starts at {@code amount=1}, and {@code HudManager}
@@ -48,7 +50,7 @@ public final class SkillItemFactory {
      */
     public ItemStack create(final SkillType type, final String lang) {
         final boolean zh = TextLang.isChinese(lang);
-        final Material material = type == SkillType.HEAL ? Material.GOLDEN_APPLE : Material.BLAZE_ROD;
+        final Material material = materialFor(type);
         final ItemStack item = new ItemStack(material); // fresh stack: amount starts at 1
         final ItemMeta meta = item.getItemMeta();
         if (meta == null) {
@@ -58,22 +60,73 @@ public final class SkillItemFactory {
         // 2026-12-22 user: both skill item display names are cyan (aqua).
         meta.displayName(Component.text(zh ? skillName + "技能" : skillName + " Skill",
                 NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false));
-        meta.lore(ItemLore.plain(List.of(
-                Component.text(zh
-                        ? (type == SkillType.HEAL
-                                ? "右键：治疗 8 颗心（附近队友 4 颗心）"
-                                : "右键：电击棒（160 点基础伤害）")
-                        : (type == SkillType.HEAL
-                                ? "Right-click: heal 8 hearts (nearby 4)"
-                                : "Right-click: Lightning Rod (160 base damage)"), NamedTextColor.GRAY),
-                Component.text(zh
-                        ? "冷却 " + (type.getCooldownMillis() / 1000L) + " 秒"
-                        : "Cooldown " + (type.getCooldownMillis() / 1000L) + "s", NamedTextColor.DARK_GRAY))));
+        final List<Component> lore = new ArrayList<>();
+        switch (type) {
+            case HEAL -> lore.add(Component.text(zh
+                    ? "右键：治疗 8 颗心（附近队友 4 颗心）"
+                    : "Right-click: heal 8 hearts (nearby 4)", NamedTextColor.GRAY));
+            case LIGHTNING_ROD -> lore.add(Component.text(zh
+                    ? "右键：电击棒（160 点基础伤害）"
+                    : "Right-click: Lightning Rod (160 base damage)", NamedTextColor.GRAY));
+            case ICE_BIND -> {
+                lore.add(Component.text(zh
+                        ? "右键：全场冰冻 5 秒 → 50% 减速 5 秒"
+                        : "Right-click: freeze all zombies 5s, then 50% slow 5s",
+                        NamedTextColor.GRAY));
+                lore.add(Component.text(zh
+                        ? "火焰系瞬间受 75% 最大生命伤害"
+                        : "Fire-type zombies instantly take 75% max health damage",
+                        NamedTextColor.GRAY));
+            }
+            case MAGIC_ARMOR -> {
+                lore.add(Component.text(zh
+                        ? "右键：8 秒下界合金甲 + 保护 IV"
+                        : "Right-click: 8s Netherite armor + Protection IV",
+                        NamedTextColor.GRAY));
+                lore.add(Component.text(zh
+                        ? "近战右键掷出巨剑：100 点无视护甲范围伤害（2 秒 CD）"
+                        : "Right-click melee: throw a giant sword for 100 armor-ignoring AOE damage (2s CD)",
+                        NamedTextColor.GRAY));
+            }
+            case METEOR -> {
+                lore.add(Component.text(zh
+                        ? "右键：前方 5 格半径陨星雨，持续 10 秒"
+                        : "Right-click: aimed 5-block Meteor storm for 10s",
+                        NamedTextColor.GRAY));
+                lore.add(Component.text(zh
+                        ? "范围内：40 伤害/秒 + 50% 减速"
+                        : "Inside: 40 damage/s + 50% slow",
+                        NamedTextColor.GRAY));
+            }
+        }
+        lore.add(Component.text(zh
+                ? (type == SkillType.MAGIC_ARMOR
+                        ? "冷却：100 → 40 秒（按护甲档；保护 IV 档 30 秒）"
+                        : "冷却 " + (type.getCooldownMillis() / 1000L) + " 秒")
+                : (type == SkillType.MAGIC_ARMOR
+                        ? "Cooldown: 100s → 40s by armor tier (Protection IV tier 30s)"
+                        : "Cooldown " + (type.getCooldownMillis() / 1000L) + "s"),
+                NamedTextColor.DARK_GRAY));
+        meta.lore(ItemLore.plain(lore));
         meta.setUnbreakable(true);
         meta.addItemFlags(ItemFlag.HIDE_UNBREAKABLE, ItemFlag.HIDE_ATTRIBUTES);
         meta.getPersistentDataContainer().set(skillKey, PersistentDataType.STRING, type.getId());
         item.setItemMeta(meta);
         return item;
+    }
+
+    /** Visual/skill-slot item material for each skill (also used by lucky-chest displays). */
+    public static Material materialFor(final SkillType type) {
+        if (type == null) {
+            return Material.BLAZE_ROD;
+        }
+        return switch (type) {
+            case HEAL -> Material.GOLDEN_APPLE;
+            case LIGHTNING_ROD -> Material.BLAZE_ROD;
+            case ICE_BIND -> Material.BLUE_ICE;
+            case MAGIC_ARMOR -> Material.NETHERITE_CHESTPLATE;
+            case METEOR -> Material.STICK;
+        };
     }
 
     /**

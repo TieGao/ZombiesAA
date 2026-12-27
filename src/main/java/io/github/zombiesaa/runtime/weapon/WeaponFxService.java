@@ -23,6 +23,7 @@ import io.github.zombiesaa.weapon.ZapperFx;
 import io.github.zombiesaa.weapon.ZombieSoakerFx;
 import io.github.zombiesaa.core.content.WeaponFamily;
 import io.github.zombiesaa.core.content.WeaponType;
+import io.github.zombiesaa.core.content.RocketLauncherRules;
 import org.bukkit.Color;
 import org.bukkit.FluidCollisionMode;
 import org.bukkit.Location;
@@ -415,6 +416,75 @@ public final class WeaponFxService implements WeaponFxHost {
         final double dz = Math.max(Math.max(box.getMinZ() - center.getZ(), 0.0),
                 center.getZ() - box.getMaxZ());
         return Math.sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
+    /**
+     * Rocket Launcher circular blast query: live tracked zombies / practice
+     * dummies whose bounding-box footprint lies within the horizontal circle
+     * of {@code radius} around {@code center} and whose vertical gap from the
+     * blast plane is at most {@code verticalTolerance}. Uses the same line of
+     * sight trace as the spherical blast above, nearest-first by horizontal
+     * gap (the same distance the splash falloff uses).
+     */
+    public List<LivingEntity> findCircularBlastTargets(final Location center, final double radius,
+                                                         final double verticalTolerance) {
+        final List<LivingEntity> result = new ArrayList<>();
+        if (center == null || center.getWorld() == null || !(radius > 0.0) || !(verticalTolerance >= 0.0)) {
+            return result;
+        }
+        for (final TrackedZombie tracked : host.zombies().values()) {
+            addCircularBlastTarget(result, tracked.entity(), center, radius, verticalTolerance);
+        }
+        for (final LivingEntity extra : host.extraWeaponTargets()) {
+            addCircularBlastTarget(result, extra, center, radius, verticalTolerance);
+        }
+        result.sort((a, b) -> Double.compare(circularBlastDistance(center, a), circularBlastDistance(center, b)));
+        return result;
+    }
+
+    private void addCircularBlastTarget(final List<LivingEntity> result, final LivingEntity entity,
+                                        final Location center, final double radius,
+                                        final double verticalTolerance) {
+        if (entity == null || !isHitscanTarget(entity)) {
+            return;
+        }
+        if (circularBlastDistance(center, entity) > radius
+                || circularBlastVerticalGap(center, entity) > verticalTolerance) {
+            return;
+        }
+        final BoundingBox box = entity.getBoundingBox();
+        final Location targetCenter = box != null
+                ? new Location(center.getWorld(),
+                        (box.getMinX() + box.getMaxX()) * 0.5,
+                        (box.getMinY() + box.getMaxY()) * 0.5,
+                        (box.getMinZ() + box.getMaxZ()) * 0.5)
+                : entity.getLocation().clone().add(0.0, entity.getHeight() * 0.5, 0.0);
+        if (pointVisible(center, targetCenter)) {
+            result.add(entity);
+        }
+    }
+
+    /** Horizontal XZ gap between the blast center and the entity's bounding-box footprint. */
+    private static double circularBlastDistance(final Location center, final LivingEntity entity) {
+        final BoundingBox box = entity.getBoundingBox();
+        if (box != null && box.getMaxY() - box.getMinY() > 1.0e-4) {
+            return RocketLauncherRules.horizontalGap(center.getX(), center.getZ(),
+                    box.getMinX(), box.getMaxX(), box.getMinZ(), box.getMaxZ());
+        }
+        final Location at = entity.getLocation();
+        final double half = Math.max(0.0, entity.getWidth() * 0.5);
+        return RocketLauncherRules.horizontalGap(center.getX(), center.getZ(),
+                at.getX() - half, at.getX() + half, at.getZ() - half, at.getZ() + half);
+    }
+
+    /** Vertical gap between the blast plane and the entity's bounding-box [minY, maxY]. */
+    private static double circularBlastVerticalGap(final Location center, final LivingEntity entity) {
+        final BoundingBox box = entity.getBoundingBox();
+        if (box != null && box.getMaxY() - box.getMinY() > 1.0e-4) {
+            return RocketLauncherRules.verticalGap(center.getY(), box.getMinY(), box.getMaxY());
+        }
+        final double feetY = entity.getLocation().getY();
+        return RocketLauncherRules.verticalGap(center.getY(), feetY, feetY + Math.max(0.1, entity.getHeight()));
     }
 
     private boolean pointVisible(final Location from, final Location target) {

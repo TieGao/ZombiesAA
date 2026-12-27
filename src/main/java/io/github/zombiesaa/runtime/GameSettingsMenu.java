@@ -1,4 +1,5 @@
 package io.github.zombiesaa.runtime;
+
 import io.github.zombiesaa.core.session.MapDifficultyRules;
 import io.github.zombiesaa.core.session.HotbarLayout;
 import io.github.zombiesaa.core.session.GameplayPreset;
@@ -8,6 +9,7 @@ import io.github.zombiesaa.core.session.GameSession;
 import io.github.zombiesaa.core.session.GamePlayer;
 import io.github.zombiesaa.core.session.GamePhase;
 import io.github.zombiesaa.core.session.GameDifficulty;
+import io.github.zombiesaa.core.session.GameplayOptionCategory;
 
 import io.github.zombiesaa.i18n.LocalizedText;
 import io.github.zombiesaa.i18n.TextLang;
@@ -48,27 +50,42 @@ import java.util.UUID;
  * <p>A right-clickable settings item is placed in the centre slot
  * {@link HotbarLayout#CENTER_SLOT}
  * during COUNTDOWN. The 45-slot menu renders the current session snapshot,
- * offers Official / Enhanced preset buttons and the independently toggleable
- * options applicable to this map. Every change mutates only {@link GameSession} while still in
+ * offers Official / Enhanced / Enhanced+ preset buttons, four category tabs
+ * (Gameplay / Weapon / Perk / Skill) and the independently toggleable options
+ * applicable to the selected category and map. Every change mutates only
+ * {@link GameSession} while still in
  * COUNTDOWN; once round one starts the item is removed, the menu is closed and
  * {@link GameSession} freezes the snapshot. All clicks in the menu, including
  * bottom-inventory/shift/number/drop actions, are cancelled.</p>
  */
 public final class GameSettingsMenu implements Listener {
     private static final int MENU_SIZE = 45;
-    private static final int INFO_SLOT = 4;
-    private static final int OFFICIAL_SLOT = 11;
-    private static final int ENHANCED_SLOT = 15;
+    private static final int INFO_SLOT = 8;
+    private static final int OFFICIAL_SLOT = 10;
+    private static final int ENHANCED_SLOT = 12;
+    private static final int ENHANCED_PLUS_SLOT = 14;
+    private static final int CLOSE_SLOT = 16;
     private static final int OPTIONS_START = 18;
-    private static final int CLOSE_SLOT = 31;
+    private static final int OPTION_CAPACITY = 18;
+    private static final int COMPANION_SLOT = 33;
     private static final int DIFFICULTY_LABEL_SLOT = 36;
     private static final int DIFFICULTY_EZ_SLOT = 38;
     private static final int DIFFICULTY_NORMAL_SLOT = 40;
     private static final int DIFFICULTY_RIP_SLOT = 42;
 
+    /** One viewer's top inventory plus the category tab they are looking at. */
+    private static final class MenuView {
+        private final Inventory inventory;
+        private GameplayOptionCategory category = GameplayOptionCategory.GAMEPLAY;
+
+        private MenuView(final Inventory inventory) {
+            this.inventory = inventory;
+        }
+    }
+
     private final GameManager game;
     private final NamespacedKey settingsItemKey;
-    private final Map<UUID, Inventory> openMenus = new HashMap<>();
+    private final Map<UUID, MenuView> openMenus = new HashMap<>();
 
     public GameSettingsMenu(final GameManager game, final Plugin plugin) {
         this.game = game;
@@ -166,30 +183,43 @@ public final class GameSettingsMenu implements Listener {
         final Inventory inventory = Bukkit.createInventory(null, MENU_SIZE,
                 Component.text(TextLang.pick(LocalizedText.lang(player),
                         "Zombies · Game Settings", "僵尸末日 · 游戏设置"), NamedTextColor.DARK_PURPLE));
-        openMenus.put(player.getUniqueId(), inventory);
-        render(inventory, session, player, LocalizedText.lang(player));
+        final MenuView view = new MenuView(inventory);
+        openMenus.put(player.getUniqueId(), view);
+        render(view, session, player, LocalizedText.lang(player));
         player.openInventory(inventory);
         player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 0.55f, 1.25f);
     }
 
-    private void render(final Inventory inventory, final GameSession session,
+    private void render(final MenuView view, final GameSession session,
                         final Player viewer, final String lang) {
+        final Inventory inventory = view.inventory;
         final GameplayOptions options = session.getGameplayOptions();
         final GameplayPreset currentPreset = options.matchingPreset();
         for (int slot = 0; slot < MENU_SIZE; slot++) {
             inventory.setItem(slot, filler());
+        }
+        for (final GameplayOptionCategory category : GameplayOptionCategory.values()) {
+            final int count = GameplayOption.forMapAndCategory(session.getMapId(), category).size();
+            inventory.setItem(categorySlot(category), categoryTabItem(category,
+                    category == view.category, count, lang));
         }
         inventory.setItem(INFO_SLOT, infoItem(session, currentPreset, lang));
         inventory.setItem(OFFICIAL_SLOT, presetItem(GameplayPreset.OFFICIAL, currentPreset, lang,
                 session.getMapId()));
         inventory.setItem(ENHANCED_SLOT, presetItem(GameplayPreset.ENHANCED, currentPreset, lang,
                 session.getMapId()));
-        final List<GameplayOption> values = GameplayOption.forMap(session.getMapId());
-        for (int i = 0; i < values.size() && OPTIONS_START + i < MENU_SIZE; i++) {
+        inventory.setItem(ENHANCED_PLUS_SLOT, presetItem(GameplayPreset.ENHANCED_PLUS, currentPreset,
+                lang, session.getMapId()));
+        final List<GameplayOption> values =
+                GameplayOption.forMapAndCategory(session.getMapId(), view.category);
+        for (int i = 0; i < values.size() && i < OPTION_CAPACITY; i++) {
             final GameplayOption option = values.get(i);
             inventory.setItem(OPTIONS_START + i, optionItem(option, options.isEnabled(option), lang));
         }
         renderDifficulty(inventory, session, viewer, lang);
+        if (game.companionBridge().hasMenu()) {
+            inventory.setItem(COMPANION_SLOT, companionItem(lang));
+        }
         inventory.setItem(CLOSE_SLOT, menuItem(Material.BARRIER,
                 TextLang.pick(lang, "Close", "关闭"),
                 List.of(Component.text(TextLang.pick(lang,
@@ -201,13 +231,78 @@ public final class GameSettingsMenu implements Listener {
         return menuItem(Material.GRAY_STAINED_GLASS_PANE, " ", List.of());
     }
 
+    private static ItemStack companionItem(final String lang) {
+        return menuItem(Material.PLAYER_HEAD,
+                TextLang.pick(lang, "AI Companions", "AI 陪玩"),
+                List.of(
+                        Component.text(TextLang.pick(lang,
+                                "Open the companion slots, tiers and abilities.",
+                                "打开陪玩槽位、档位与能力设置。"), NamedTextColor.GRAY),
+                        Component.text(TextLang.pick(lang,
+                                "Up to 3 companions; only editable during preparation.",
+                                "最多 3 个陪玩；仅准备阶段可修改。"), NamedTextColor.DARK_GRAY)));
+    }
+
+    private static int categorySlot(final GameplayOptionCategory category) {
+        return category.ordinal() * 2;
+    }
+
+    private static GameplayOptionCategory categoryAtSlot(final int slot) {
+        if (slot < 0 || slot > 6 || (slot & 1) != 0) {
+            return null;
+        }
+        final GameplayOptionCategory[] categories = GameplayOptionCategory.values();
+        final int ordinal = slot / 2;
+        return ordinal < categories.length ? categories[ordinal] : null;
+    }
+
+    private static ItemStack categoryTabItem(final GameplayOptionCategory category,
+                                             final boolean selected, final int count,
+                                             final String lang) {
+        final Material material = switch (category) {
+            case GAMEPLAY -> Material.COMPASS;
+            case WEAPON -> Material.IRON_SWORD;
+            case PERK -> Material.ENCHANTED_BOOK;
+            case SKILL -> Material.BLAZE_ROD;
+        };
+        final List<Component> lore = new ArrayList<>();
+        lore.add(Component.text(selected
+                        ? TextLang.pick(lang, "▶ Current category", "▶ 当前分类")
+                        : TextLang.pick(lang, "Click to switch category", "点击切换分类"),
+                selected ? NamedTextColor.GREEN : NamedTextColor.YELLOW));
+        lore.add(Component.text(TextLang.pick(lang, "Applicable options: ", "适用选项：")
+                + count, NamedTextColor.GRAY));
+        if (selected) {
+            lore.add(Component.text(TextLang.pick(lang,
+                    "The options below belong to this category.",
+                    "下方只显示属于该分类的选项。"), NamedTextColor.DARK_GRAY));
+        }
+        final ItemStack item = menuItem(material,
+                (selected ? "▶ " : "") + category.displayName(lang), lore);
+        if (selected) {
+            final ItemMeta meta = item.getItemMeta();
+            if (meta != null) {
+                meta.setEnchantmentGlintOverride(Boolean.TRUE);
+                item.setItemMeta(meta);
+            }
+        }
+        return item;
+    }
+
+    private static String presetName(final GameplayPreset preset, final String lang) {
+        if (preset == null) {
+            return TextLang.pick(lang, "Custom", "自定义");
+        }
+        return switch (preset) {
+            case OFFICIAL -> TextLang.pick(lang, "Official (default)", "官方（默认）");
+            case ENHANCED -> "Enhanced";
+            case ENHANCED_PLUS -> "Enhanced+";
+        };
+    }
+
     private static ItemStack infoItem(final GameSession session, final GameplayPreset preset,
                                       final String lang) {
-        final String current = preset == GameplayPreset.OFFICIAL
-                ? TextLang.pick(lang, "Official (default)", "官方（默认）")
-                : preset == GameplayPreset.ENHANCED
-                        ? "Enhanced"
-                        : TextLang.pick(lang, "Custom", "自定义");
+        final String current = presetName(preset, lang);
         final List<Component> lore = new ArrayList<>();
         lore.add(Component.text(TextLang.pick(lang, "Current preset: ", "当前预设："), NamedTextColor.GRAY)
                 .append(Component.text(current, NamedTextColor.GREEN)));
@@ -230,62 +325,34 @@ public final class GameSettingsMenu implements Listener {
                                         final GameplayPreset active, final String lang,
                                         final String mapId) {
         final boolean selected = preset == active;
-        final String name = preset == GameplayPreset.OFFICIAL
-                ? TextLang.pick(lang, "Official (default)", "官方（默认）")
-                : TextLang.pick(lang, "Enhanced (current)", "Enhanced（当前）");
+        final String name = presetName(preset, lang);
         final List<Component> lore = new ArrayList<>();
         lore.add(Component.text(selected
                 ? TextLang.pick(lang, "▶ Currently selected", "▶ 当前已选")
                 : TextLang.pick(lang, "Click to apply this preset", "点击应用此预设"),
                 selected ? NamedTextColor.GREEN : NamedTextColor.YELLOW));
-        if (preset == GameplayPreset.OFFICIAL) {
-            addLoreLines(lore, TextLang.pick(lang,
-                    "50% block; one-hit Zapper bounces;\n"
-                            + "manual shotgun pellets; one Double Gold / Carpenter per round;\n"
-                            + "Ultimate Perk off; 1.5x crits; crit armor bypass on; Zapper auto-aim off;\n"
-                            + "no Lucky Chest remaining-draw hint.",
-                    "50% 格挡；电击枪每目标单次弹射；\n"
-                            + "霰弹枪逐弹丸射线；双倍金币/木匠每回合各一次；\n"
-                            + "终极 Perk 关闭；暴击 1.5×；暴击破甲开；电击枪自瞄关；\n"
-                            + "不提示幸运箱剩余次数。"),
-                    NamedTextColor.GRAY);
-        } else {
-            addLoreLines(lore, TextLang.pick(lang,
-                    "Full block; repeat Zapper bounces;\n"
-                            + "shotgun auto-targeting; repeat Double Gold / Carpenter;\n"
-                            + "Ultimate Perk on; 2.0x crits; crit armor bypass on; Zapper auto-aim off;\n"
-                            + "Lucky Chest remaining-draw hint on.",
-                    "剑格挡 100%；电击枪重复弹射；\n"
-                            + "霰弹枪自瞄；双倍金币/木匠可重复掉落；\n"
-                            + "终极 Perk 开启；暴击 2.0×；暴击破甲开；电击枪自瞄关；\n"
-                            + "显示幸运箱剩余次数。"),
-                    NamedTextColor.GRAY);
+        final GameplayOptions values = GameplayOptions.fromPreset(preset);
+        for (final GameplayOptionCategory category : GameplayOptionCategory.values()) {
+            final List<GameplayOption> categoryOptions =
+                    GameplayOption.forMapAndCategory(mapId, category);
+            final long enabled = categoryOptions.stream().filter(values::isEnabled).count();
+            lore.add(Component.text(category.displayName(lang) + ": " + enabled + "/"
+                    + categoryOptions.size() + " "
+                    + TextLang.pick(lang, "enabled", "开启"), NamedTextColor.GRAY));
         }
-        if (GameplayOption.BLACK_HOLE_HIT_GOLD.appliesTo(mapId)) {
-            lore.add(Component.text(TextLang.pick(lang,
-                    preset == GameplayPreset.ENHANCED
-                            ? "Black Hole Gun hit gold: on (remake-only)."
-                            : "Black Hole Gun hit gold: off (official).",
-                    preset == GameplayPreset.ENHANCED
-                            ? "黑洞枪命中金币：开启（仅 remake）。"
-                            : "黑洞枪命中金币：关闭（官方）。"), NamedTextColor.GRAY));
-            lore.add(Component.text(TextLang.pick(lang,
-                    preset == GameplayPreset.ENHANCED
-                            ? "Black Hole trajectory: straight line (remake-only)."
-                            : "Black Hole trajectory: ballistic projectile.",
-                    preset == GameplayPreset.ENHANCED
-                            ? "黑洞枪弹道：直线（仅 remake）。"
-                            : "黑洞枪弹道：抛射物弧线。"), NamedTextColor.GRAY));
-        }
-        if (GameplayOption.SPACE_BLASTER_TIMER_JITTER.appliesTo(mapId)) {
-            lore.add(Component.text(TextLang.pick(lang,
-                    preset == GameplayPreset.ENHANCED
-                            ? "Space Blaster timer: ±0.3 s jitter (Enhanced)."
-                            : "Space Blaster timer: fixed intervals (official).",
-                    preset == GameplayPreset.ENHANCED
-                            ? "太空射手 Timer：±0.3 s 浮动（Enhanced）。"
-                            : "太空射手 Timer：固定间隔（官方）。"), NamedTextColor.GRAY));
-        }
+        addLoreLines(lore, switch (preset) {
+            case OFFICIAL -> TextLang.pick(lang,
+                    "Official rules: Zapper auto-aim off, 1.5x crits and no new remake-only skills.",
+                    "官方规则：电击枪自瞄关闭、暴击 1.5×，不启用新增 remake 技能。");
+            case ENHANCED -> TextLang.pick(lang,
+                    "Enhanced conveniences: 2.0x crits, Ultimate Perk and more; new skills stay off.",
+                    "Enhanced 便利：暴击 2.0×、终极 Perk 等；新增技能默认关闭。");
+            case ENHANCED_PLUS -> TextLang.pick(lang,
+                    "Everything in Enhanced, plus Ice Bind, Magic Armor, Meteor Strike\n"
+                            + "and Magic Armor's Protection IV cooldown-tier option.",
+                    "继承 Enhanced 全部内容，并额外启用冰封、魔铠、陨星\n"
+                            + "以及魔铠的保护 IV 冷却档选项。");
+        }, NamedTextColor.DARK_GRAY);
         return menuItem(selected ? Material.ENCHANTED_BOOK : Material.BOOK,
                 (selected ? "▶ " : "") + name, lore);
     }
@@ -387,12 +454,13 @@ public final class GameSettingsMenu implements Listener {
 
     private static ItemStack optionItem(final GameplayOption option, final boolean enabled,
                                         final String lang) {
-        final Material material;
-        if (option == GameplayOption.ULTIMATE_PERK) {
-            material = enabled ? Material.NETHER_STAR : Material.BARRIER;
-        } else {
-            material = enabled ? Material.LIME_DYE : Material.GRAY_DYE;
-        }
+        final Material material = switch (option) {
+            case ULTIMATE_PERK -> enabled ? Material.NETHER_STAR : Material.BARRIER;
+            case SKILL_ICE_BIND -> Material.BLUE_ICE;
+            case SKILL_MAGIC_ARMOR, MAGIC_ARMOR_PROTECTION_IV_TIER -> Material.NETHERITE_CHESTPLATE;
+            case SKILL_METEOR -> Material.NETHER_STAR;
+            default -> enabled ? Material.LIME_DYE : Material.GRAY_DYE;
+        };
         final List<Component> lore = new ArrayList<>();
         final String value = option == GameplayOption.ENHANCED_CRIT_DAMAGE
                 ? (enabled ? "2.0x" : "1.5x")
@@ -432,6 +500,15 @@ public final class GameSettingsMenu implements Listener {
             case SPACE_BLASTER_TIMER_JITTER -> TextLang.pick(lang,
                     "Space Blaster Timer Jitter (AA)",
                     "太空射手 Timer 浮动（仅 AA）");
+            case SKILL_ICE_BIND -> TextLang.pick(lang,
+                    "Ice Bind Skill (Enhanced+)", "冰封技能（Enhanced+）");
+            case SKILL_MAGIC_ARMOR -> TextLang.pick(lang,
+                    "Magic Armor Skill (Enhanced+)", "魔铠技能（Enhanced+）");
+            case SKILL_METEOR -> TextLang.pick(lang,
+                    "Meteor Strike Skill (Enhanced+)", "陨星技能（Enhanced+）");
+            case MAGIC_ARMOR_PROTECTION_IV_TIER -> TextLang.pick(lang,
+                    "Magic Armor: Protection IV Tier (Enhanced+)",
+                    "魔铠：保护 IV 冷却档（Enhanced+）");
         };
     }
 
@@ -524,6 +601,54 @@ public final class GameSettingsMenu implements Listener {
                     : TextLang.pick(lang,
                             "Official, AA only: fixed 4.5 s (Space Blaster) /\n1.5 s (Mini Space Blaster) timers, no jitter.",
                             "官方 / 仅 AA：固定间隔（普通 4.5 s /\n迷你 1.5 s），不浮动。");
+            case SKILL_ICE_BIND -> enabled
+                    ? TextLang.pick(lang,
+                            "Remake-only / Enhanced+: Ice Bind enters lucky pools.\n"
+                                    + "Freeze all zombies 5s, then slow 50% for 5s;\n"
+                                    + "instantly deal 75% max health to fire-type zombies. CD 40s.",
+                            "仅 remake / Enhanced+：冰封进入幸运池。\n"
+                                    + "全场怪物冰冻 5 秒，随后 50% 减速 5 秒；\n"
+                                    + "释放瞬间对火焰系怪物造成 75% 最大生命伤害。CD 40 秒。")
+                    : TextLang.pick(lang,
+                            "Off: Ice Bind is not added to lucky pools (admin-given items still work).",
+                            "关闭：冰封不会加入幸运池（管理员直接给予的技能仍可使用）。");
+            case SKILL_MAGIC_ARMOR -> enabled
+                    ? TextLang.pick(lang,
+                            "Remake-only / Enhanced+: Magic Armor enters lucky pools.\n"
+                                    + "8s Netherite armor + Protection IV; right-click with a melee\n"
+                                    + "weapon to hurl a giant sword for 100 armor-ignoring AOE damage\n"
+                                    + "(its own 2s cooldown).\n"
+                                    + "CD: 100s by default, down to 40s with full diamond armor.",
+                            "仅 remake / Enhanced+：魔铠进入幸运池。\n"
+                                    + "8 秒下界合金甲 + 保护 IV；手持近战武器右键向指定地点掷出巨剑，\n"
+                                    + "造成 100 点无视护甲的巨额范围伤害（巨剑自身 2 秒冷却）。\n"
+                                    + "CD：默认 100 秒，全套钻石甲降至 40 秒。")
+                    : TextLang.pick(lang,
+                            "Off: Magic Armor is not added to lucky pools (admin-given items still work).",
+                            "关闭：魔铠不会加入幸运池（管理员直接给予的技能仍可使用）。");
+            case SKILL_METEOR -> enabled
+                    ? TextLang.pick(lang,
+                            "Remake-only / Enhanced+: Meteor Strike enters lucky pools.\n"
+                                    + "Aim a 5-block-radius area; falling Nether Stars deal\n"
+                                    + "40 damage/s and 50% slow for 10s. CD 45s.",
+                            "仅 remake / Enhanced+：陨星进入幸运池。\n"
+                                    + "在前方指定 5 格半径圆域持续落下下界之星，\n"
+                                    + "进入范围受到 40 点/秒伤害与 50% 减速，持续 10 秒。CD 45 秒。")
+                    : TextLang.pick(lang,
+                            "Off: Meteor Strike is not added to lucky pools (admin-given items still work).",
+                            "关闭：陨星不会加入幸运池（管理员直接给予的技能仍可使用）。");
+            case MAGIC_ARMOR_PROTECTION_IV_TIER -> enabled
+                    ? TextLang.pick(lang,
+                            "Remake-only / Enhanced+: a full Protection IV armor set\n"
+                                    + "counts as Magic Armor's 30s cooldown tier.\n"
+                                    + "Reserved for the later Protection IV armor tier;\n"
+                                    + "the current armor shop ladder is unchanged.",
+                            "仅 remake / Enhanced+：全套保护 IV 附魔护甲\n"
+                                    + "可作为魔铠的 30 秒冷却档。\n"
+                                    + "为后期保护 IV 护甲档预留；当前护甲商店阶梯不变。")
+                    : TextLang.pick(lang,
+                            "Off: Protection IV armor falls back to the normal\nMagic Armor cooldown tier (40s at full diamond).",
+                            "关闭：即使穿保护 IV 护甲，也按正常魔铠冷却档计算\n（全套钻石甲为 40 秒）。");
         };
     }
 
@@ -543,14 +668,15 @@ public final class GameSettingsMenu implements Listener {
         if (!(event.getWhoClicked() instanceof Player player)) {
             return;
         }
-        final Inventory menu = openMenus.get(player.getUniqueId());
-        if (menu == null || !menu.equals(event.getView().getTopInventory())) {
+        final MenuView view = openMenus.get(player.getUniqueId());
+        if (view == null || !view.inventory.equals(event.getView().getTopInventory())) {
             return;
         }
         // Cancel every click while our menu is open, including the player's
         // bottom inventory, shift-clicks, number keys, drops and double-clicks.
         event.setCancelled(true);
-        if (event.getClickedInventory() == null || !menu.equals(event.getClickedInventory())) {
+        if (event.getClickedInventory() == null
+                || !view.inventory.equals(event.getClickedInventory())) {
             return;
         }
         if (!event.isLeftClick() && !event.isRightClick()) {
@@ -564,20 +690,33 @@ public final class GameSettingsMenu implements Listener {
             removeHotbarItem(player);
             player.sendMessage(Component.text(TextLang.pick(LocalizedText.lang(player),
                     "Rules can only be edited during preparation.",
-                    "只能在准备阶段修改规则。"), NamedTextColor.RED));
+                "只能在准备阶段修改规则。"), NamedTextColor.RED));
             return;
         }
+        if (slot == COMPANION_SLOT && game.companionBridge().openMenu(player, new GameViewImpl(game))) {
+            return;
+        }
+        final GameplayOptionCategory category = categoryAtSlot(slot);
+        if (category != null) {
+            view.category = category;
+            player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.45f, 1.2f);
+            refreshOpenMenus();
+            return;
+        }
+        final List<GameplayOption> visibleOptions =
+                GameplayOption.forMapAndCategory(session.getMapId(), view.category);
         boolean changed = false;
         if (slot == OFFICIAL_SLOT) {
             changed = session.applyGameplayPreset(GameplayPreset.OFFICIAL);
         } else if (slot == ENHANCED_SLOT) {
             changed = session.applyGameplayPreset(GameplayPreset.ENHANCED);
+        } else if (slot == ENHANCED_PLUS_SLOT) {
+            changed = session.applyGameplayPreset(GameplayPreset.ENHANCED_PLUS);
         } else if (slot >= OPTIONS_START
-                && slot < OPTIONS_START + GameplayOption.forMap(session.getMapId()).size()) {
-            final List<GameplayOption> options = GameplayOption.forMap(session.getMapId());
+                && slot < OPTIONS_START + Math.min(OPTION_CAPACITY, visibleOptions.size())) {
             final int optionIndex = slot - OPTIONS_START;
-            if (optionIndex < options.size()) {
-                changed = session.toggleGameplayOption(options.get(optionIndex));
+            if (optionIndex < visibleOptions.size()) {
+                changed = session.toggleGameplayOption(visibleOptions.get(optionIndex));
             }
         } else if (slot == DIFFICULTY_EZ_SLOT || slot == DIFFICULTY_NORMAL_SLOT
                 || slot == DIFFICULTY_RIP_SLOT) {
@@ -604,8 +743,8 @@ public final class GameSettingsMenu implements Listener {
         if (!(event.getWhoClicked() instanceof Player player)) {
             return;
         }
-        final Inventory menu = openMenus.get(player.getUniqueId());
-        if (menu != null && menu.equals(event.getView().getTopInventory())) {
+        final MenuView view = openMenus.get(player.getUniqueId());
+        if (view != null && view.inventory.equals(event.getView().getTopInventory())) {
             event.setCancelled(true);
         }
     }
@@ -613,7 +752,10 @@ public final class GameSettingsMenu implements Listener {
     @EventHandler
     public void onInventoryClose(final InventoryCloseEvent event) {
         if (event.getPlayer() instanceof Player player) {
-            openMenus.remove(player.getUniqueId(), event.getInventory());
+            final MenuView view = openMenus.get(player.getUniqueId());
+            if (view != null && view.inventory.equals(event.getInventory())) {
+                openMenus.remove(player.getUniqueId());
+            }
         }
     }
 
@@ -625,13 +767,13 @@ public final class GameSettingsMenu implements Listener {
     /** Redraws every currently-open rules menu after a shared session change. */
     public void refreshOpenMenus() {
         final GameSession session = game.currentSession();
-        for (final Map.Entry<UUID, Inventory> entry : new ArrayList<>(openMenus.entrySet())) {
+        for (final Map.Entry<UUID, MenuView> entry : new ArrayList<>(openMenus.entrySet())) {
             final Player online = Bukkit.getPlayer(entry.getKey());
             if (online == null || !online.isOnline() || session == null
                     || session.getPhase() != GamePhase.COUNTDOWN) {
                 continue;
             }
-            if (entry.getValue().equals(online.getOpenInventory().getTopInventory())) {
+            if (entry.getValue().inventory.equals(online.getOpenInventory().getTopInventory())) {
                 render(entry.getValue(), session, online, LocalizedText.lang(online));
             }
         }
@@ -648,11 +790,11 @@ public final class GameSettingsMenu implements Listener {
     public void closeAll() {
         for (final UUID id : new ArrayList<>(openMenus.keySet())) {
             final Player online = Bukkit.getPlayer(id);
-            final Inventory menu = openMenus.remove(id);
+            final MenuView view = openMenus.remove(id);
             if (online == null) {
                 continue;
             }
-            if (menu != null && menu.equals(online.getOpenInventory().getTopInventory())) {
+            if (view != null && view.inventory.equals(online.getOpenInventory().getTopInventory())) {
                 online.closeInventory();
             }
             removeHotbarItem(online);
@@ -663,8 +805,8 @@ public final class GameSettingsMenu implements Listener {
     }
 
     private void closeMenu(final Player player) {
-        final Inventory menu = openMenus.remove(player.getUniqueId());
-        if (menu != null && menu.equals(player.getOpenInventory().getTopInventory())) {
+        final MenuView view = openMenus.remove(player.getUniqueId());
+        if (view != null && view.inventory.equals(player.getOpenInventory().getTopInventory())) {
             player.closeInventory();
         }
     }

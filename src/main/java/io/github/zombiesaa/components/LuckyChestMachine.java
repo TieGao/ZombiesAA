@@ -5,6 +5,7 @@ import io.github.zombiesaa.components.M4Runtime;
 import io.github.zombiesaa.core.session.GamePlayer;
 import io.github.zombiesaa.core.session.GameFeedbackText;
 import io.github.zombiesaa.core.session.GameSession;
+import io.github.zombiesaa.core.session.SkillAccessRules;
 import io.github.zombiesaa.i18n.TextLang;
 import io.github.zombiesaa.map.ComponentDefinition;
 import io.github.zombiesaa.map.MapDefinition;
@@ -17,8 +18,9 @@ import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * Lucky Chest: 1000 G per roll (100 G under Shopping Spree), one reward from
- * the map's lucky-chest pool: a skill (Heal / Lightning Rod) or a weapon
- * (Puncher family or a firearm).
+ * the map's lucky-chest pool: a skill or a weapon (Puncher family or a
+ * firearm). Enhanced+ switches additionally append their enabled new-skill
+ * tokens through {@link SkillAccessRules}; the configured pool is not mutated.
  *
  * <p>Opening a chest only pays for and rolls the reward; the reward is then
  * handed to {@link LuckyChestClaimService}, which floats it over the chest
@@ -58,7 +60,9 @@ public final class LuckyChestMachine implements MachineHandler {
         switch (result.outcome()) {
             case OPENED -> {
                 final MapDefinition map = host.game.currentMap();
-                final List<String> pool = map == null ? List.of() : map.luckyChestPool();
+                final List<String> pool = SkillAccessRules.augmentLuckyPool(
+                        session.getGameplayOptions(), session.getMapId(),
+                        map == null ? List.of() : map.luckyChestPool());
                 final LuckyReward reward = rollReward(pool);
                 if (reward == null) {
                     M4Runtime.message(player, lang -> Component.text(TextLang.pick(lang,

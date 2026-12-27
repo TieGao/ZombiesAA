@@ -432,6 +432,9 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
             case CLEAR_SKILL -> clearSkill(player, gp);
             case RESET_SKILL_COOLDOWN -> resetSkillCooldown(player, gp);
             case ADD_GOLD -> addGold(player, gp);
+            case INFINITE_AMMO -> toggleInfiniteAmmo(player, gp);
+            case FIREARM_NO_COOLDOWN -> toggleFirearmNoCooldown(player, gp);
+            case SKILL_NO_COOLDOWN -> toggleSkillNoCooldown(player, gp);
             default -> {
             }
         }
@@ -632,6 +635,14 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
     }
 
     private void refillFirearms(final Player player, final GamePlayer gp) {
+        final int refilled = refillOwnedFirearms(gp);
+        player.playSound(player.getLocation(), Sound.ITEM_CROSSBOW_LOADING_END, 0.75f, 1.3f);
+        toast(player, NamedTextColor.GREEN,
+                "Refilled ammo for all owned firearms (" + refilled + ").",
+                "已补满已拥有的枪械弹药（" + refilled + " 把）。");
+    }
+
+    private static int refillOwnedFirearms(final GamePlayer gp) {
         int refilled = 0;
         for (final WeaponState state : gp.getOwnedWeaponStates()) {
             if (!state.getType().isMelee()) {
@@ -639,10 +650,42 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
                 refilled++;
             }
         }
-        player.playSound(player.getLocation(), Sound.ITEM_CROSSBOW_LOADING_END, 0.75f, 1.3f);
-        toast(player, NamedTextColor.GREEN,
-                "Refilled ammo for all owned firearms (" + refilled + ").",
-                "已补满已拥有的枪械弹药（" + refilled + " 把）。");
+        return refilled;
+    }
+
+    private void toggleInfiniteAmmo(final Player player, final GamePlayer gp) {
+        final boolean enabled = !gp.isInfiniteAmmoMode();
+        gp.setInfiniteAmmoMode(enabled);
+        if (enabled) {
+            refillOwnedFirearms(gp);
+            game.refreshHud();
+        }
+        player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 0.65f,
+                enabled ? 1.5f : 0.55f);
+        toast(player, enabled ? NamedTextColor.GREEN : NamedTextColor.YELLOW,
+                "Infinite ammo mode: " + (enabled ? "ON" : "OFF"),
+                "无限弹药模式：" + (enabled ? "开启" : "关闭"));
+    }
+
+    private void toggleFirearmNoCooldown(final Player player, final GamePlayer gp) {
+        final boolean enabled = !gp.isFirearmNoCooldownMode();
+        gp.setFirearmNoCooldownMode(enabled);
+        player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 0.65f,
+                enabled ? 1.5f : 0.55f);
+        toast(player, enabled ? NamedTextColor.GREEN : NamedTextColor.YELLOW,
+                "Firearm no-cooldown mode: " + (enabled ? "ON" : "OFF"),
+                "枪械无CD模式：" + (enabled ? "开启" : "关闭"));
+    }
+
+    private void toggleSkillNoCooldown(final Player player, final GamePlayer gp) {
+        final boolean enabled = !gp.isSkillNoCooldownMode();
+        gp.setSkillNoCooldownMode(enabled);
+        game.refreshHud();
+        player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 0.65f,
+                enabled ? 1.5f : 0.55f);
+        toast(player, enabled ? NamedTextColor.AQUA : NamedTextColor.YELLOW,
+                "Skill no-cooldown mode: " + (enabled ? "ON (1s guard)" : "OFF"),
+                "技能无CD模式：" + (enabled ? "开启（1 秒间隔保护）" : "关闭"));
     }
 
     private void setArmor(final Player player, final GamePlayer gp, final ArmorTier tier) {
@@ -1205,6 +1248,43 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
                         "左键：立即增加 " + UTILITY_GOLD_AMOUNT + " 金币（不触发双倍）。"),
                         NamedTextColor.GREEN));
             }
+            case INFINITE_AMMO -> {
+                final boolean enabled = gp.isInfiniteAmmoMode();
+                lore.add(Component.text(TextLang.pick(lang, "Current: ", "当前：")
+                        + (enabled ? "ON" : "OFF"),
+                        enabled ? NamedTextColor.GREEN : NamedTextColor.GRAY));
+                lore.add(Component.text(TextLang.pick(lang,
+                        "Left-click: toggle infinite ammo. Enabling refills all owned firearms\n"
+                                + "and shots no longer consume magazine rounds.",
+                        "左键：切换无限弹药。开启时会补满所有已拥有枪械，\n"
+                                + "之后开火不再消耗弹匣弹药。"), NamedTextColor.GREEN));
+            }
+            case FIREARM_NO_COOLDOWN -> {
+                final boolean enabled = gp.isFirearmNoCooldownMode();
+                lore.add(Component.text(TextLang.pick(lang, "Current: ", "当前：")
+                        + (enabled ? "ON" : "OFF"),
+                        enabled ? NamedTextColor.GREEN : NamedTextColor.GRAY));
+                lore.add(Component.text(TextLang.pick(lang,
+                        "Left-click: toggle firearm no-cooldown mode. Owned firearms can fire\n"
+                                + "without their shot interval; melee, weapon specials, reload time\n"
+                                + "and skill cooldowns are unchanged.",
+                        "左键：切换枪械无CD模式。已拥有枪械开火不再等待射速间隔；\n"
+                                + "近战、武器特殊冷却、换弹时间与技能冷却均不变。"),
+                        NamedTextColor.GREEN));
+            }
+            case SKILL_NO_COOLDOWN -> {
+                final boolean enabled = gp.isSkillNoCooldownMode();
+                lore.add(Component.text(TextLang.pick(lang, "Current: ", "当前：")
+                        + (enabled ? "ON (1s guard)" : "OFF"),
+                        enabled ? NamedTextColor.AQUA : NamedTextColor.GRAY));
+                lore.add(Component.text(TextLang.pick(lang,
+                        "Left-click: toggle skill no-cooldown mode. Normal skill cooldowns\n"
+                                + "are skipped, but every cast still has a 1-second interval guard;\n"
+                                + "effect durations and firearm cooldowns are unchanged.",
+                        "左键：切换技能无CD模式。普通技能冷却不再等待，\n"
+                                + "但每次施放仍有 1 秒间隔保护；技能持续时间与枪械冷却不变。"),
+                        NamedTextColor.GREEN));
+            }
             default -> {
                 lore.add(Component.text("Left-click: apply.", NamedTextColor.GRAY));
             }
@@ -1231,6 +1311,9 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
             case CLEAR_SKILL -> zh ? "卸下当前技能" : "Unequip skill";
             case RESET_SKILL_COOLDOWN -> zh ? "重置技能冷却" : "Reset skill cooldown";
             case ADD_GOLD -> zh ? "金币 +" + UTILITY_GOLD_AMOUNT : "+" + UTILITY_GOLD_AMOUNT + " Gold";
+            case INFINITE_AMMO -> zh ? "无限弹药模式" : "Infinite ammo mode";
+            case FIREARM_NO_COOLDOWN -> zh ? "枪械无CD模式" : "Firearm no-cooldown mode";
+            case SKILL_NO_COOLDOWN -> zh ? "技能无CD模式" : "Skill no-cooldown mode";
         };
     }
 
@@ -1287,7 +1370,10 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
         CLEAR_ARMOR(Material.LEATHER_CHESTPLATE, NamedTextColor.RED),
         CLEAR_SKILL(Material.BLAZE_ROD, NamedTextColor.RED),
         RESET_SKILL_COOLDOWN(Material.GOLDEN_APPLE, NamedTextColor.AQUA),
-        ADD_GOLD(Material.GOLD_INGOT, NamedTextColor.GOLD);
+        ADD_GOLD(Material.GOLD_INGOT, NamedTextColor.GOLD),
+        INFINITE_AMMO(Material.ARROW, NamedTextColor.GREEN),
+        FIREARM_NO_COOLDOWN(Material.CLOCK, NamedTextColor.YELLOW),
+        SKILL_NO_COOLDOWN(Material.NETHER_STAR, NamedTextColor.AQUA);
 
         private final Material icon;
         private final NamedTextColor color;

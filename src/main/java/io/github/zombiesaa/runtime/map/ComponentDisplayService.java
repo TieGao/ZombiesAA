@@ -22,6 +22,8 @@ import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.NamespacedKey;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.util.Vector;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -46,12 +48,44 @@ import static io.github.zombiesaa.map.MapRuntime.componentDisplayIcon;
  */
 public final class ComponentDisplayService {
 
+    private static final String LABEL_TAG_KEY = "component_label";
+
+    /** One spawned per-player two-line label pair (owner = one session player). */
+    private static final class ViewerLabel {
+        private final int componentIndex;
+        private final UUID nameStandId;
+        private final UUID priceStandId;
+        private String cacheKey;
+
+        private ViewerLabel(final int componentIndex, final UUID nameStandId,
+                            final UUID priceStandId, final String cacheKey) {
+            this.componentIndex = componentIndex;
+            this.nameStandId = nameStandId;
+            this.priceStandId = priceStandId;
+            this.cacheKey = cacheKey;
+        }
+    }
+
+    /** Static text anchor for one component; labels themselves are per-player. */
+    private record LabelAnchor(int componentIndex, Location priceLocation, Location nameLocation) {
+    }
+
     /** Port to the one live runtime (GameManager); never a state copy. */
     private final MapHost host;
     /** The single shared owner of the 10 former MapRuntime instance fields. */
     private final MapServiceState state;
     /** Explicit inter-service collaborator (same package, no state copy). */
     private final DoorService doorService;
+    /**
+     * task-49 follow-up: one label pair per viewer, not one shared pair per
+     * component. Paper has no per-viewer custom-name packet for a single
+     * entity, so duplicate invisible marker stands are the stable API-only
+     * equivalent. {@link Player#showEntity(org.bukkit.plugin.Plugin, Entity)}
+     * and {@link Player#hideEntity(org.bukkit.plugin.Plugin, Entity)} select
+     * which copy each client can see.
+     */
+    private final Map<Integer, LabelAnchor> componentLabelAnchors = new HashMap<>();
+    private final Map<UUID, ViewerLabel> viewerLabels = new HashMap<>();
 
     public ComponentDisplayService(final MapHost host, final MapServiceState state, final DoorService doorService) {
         if (host == null) {
@@ -171,16 +205,10 @@ public final class ComponentDisplayService {
             // Ammo" head below (2026-12-24; the Max Ammo power-up keeps its
             // own arrow drop).
             final Material icon = componentDisplayIcon(component.type(), component.weaponId());
-            // Live text: the Ammo Refill price follows the current round and the
-            // armor ladder / weapon ownership follow the nearest player, so the
-            // hologram is refreshed every HUD tick (see
-            // updateComponentLabelVisibility).
-            // task-49: the shared two-line label uses the nearest participant's
-            // language at spawn (EN if none); updateComponentLabelVisibility
-            // re-renders it per tick and includes the language in its cache key.
-            final String labelLang = nearestParticipantLanguage(host, labelBase);
-            final ComponentHologramText.Hologram hologram = componentHologram(component, null,
-                    host.session() == null ? 0 : host.session().getRound(), false, labelLang);
+            // Text is rendered per viewer in updateComponentLabelVisibility():
+            // the Ammo Refill price follows the current round, while the armor
+            // ladder / weapon ownership and client language follow that viewer,
+            // never the nearest teammate.
             // 2026-12-19 20:0x user feedback ("悬浮物品仍然高一格"): put the
             // dropped item in the air block the trigger sits in (directly above
             // the machine's top face) instead of one block higher. When the
@@ -225,24 +253,15 @@ public final class ComponentDisplayService {
                                     + (armorShop ? ARMOR_LABEL_LIFT : 0.0)
                                     + (luckyChest ? LUCKY_LABEL_LIFT : 0.0);
             try {
-                // 2026-12-20 13:5x feedback: use the exact Lucky Chest floating
-                // text style — two independent invisible marker ArmorStands with
-                // one plain line each (name above price), no background and the
-                // default name-tag font size. The distance-based "only the
-                // nearest machine is visible" rule still toggles both stands.
-                final Component priceComponent = Component.text(hologram.price(), NamedTextColor.GOLD);
-                final org.bukkit.entity.ArmorStand priceStand = spawnHologramLine(host, 
-                        labelBase.clone().add(0.0, labelOffset, 0.0), priceComponent, false);
-                final org.bukkit.entity.ArmorStand nameStand = spawnHologramLine(host, 
-                        labelBase.clone().add(0.0, labelOffset + 0.25, 0.0),
-                        Component.text(hologram.name(), nameColor(hologram)), false);
-                host.componentDisplays().add(nameStand.getUniqueId());
-                host.componentDisplays().add(priceStand.getUniqueId());
-                host.componentLabels().add(new ComponentLabel(index, labelBase.clone(), nameStand.getUniqueId()));
-                state.componentLabelPriceStands.put(nameStand.getUniqueId(), priceStand.getUniqueId());
-                state.componentLabelPriceComponents.put(nameStand.getUniqueId(), priceComponent);
-                state.componentLabelTexts.put(nameStand.getUniqueId(),
-                        componentLabelCacheKey(labelLang, hologram));
+                // Store the two static text slots. The actual marker-stand pair
+                // is spawned lazily per viewer in updateComponentLabelVisibility()
+                // so two clients can see different language / progression text.
+                final Location priceLocation = labelBase.clone().add(0.0, labelOffset, 0.0);
+                final Location nameLocation = priceLocation.clone().add(0.0, 0.25, 0.0);
+                componentLabelAnchors.put(index,
+                        new LabelAnchor(index, priceLocation, nameLocation));
+                purgeStaleComponentLabels(priceLocation);
+                purgeStaleComponentLabels(nameLocation);
                 // 2026-12-19 19:2x 用户反馈：悬浮图标应该是"掉落的物品"实体停在
                 // 石英倒台阶上方，而不是一个顶着物品的隐形盔甲架。物品实体用
                 // 无重力/不可拾取/不老化，全息字仍由上面的 marker 盔甲架显示。
@@ -361,6 +380,14 @@ public final class ComponentDisplayService {
     static org.bukkit.entity.ArmorStand spawnHologramLine(final MapHost host, final Location location,
                                                             final Component name,
                                                             final boolean visible) {
+        return spawnHologramLine(host, location, name, visible, true);
+    }
+
+    /** Variant used by per-player labels: {@code false} keeps the entity hidden from every tracker. */
+    static org.bukkit.entity.ArmorStand spawnHologramLine(final MapHost host, final Location location,
+                                                            final Component name,
+                                                            final boolean visible,
+                                                            final boolean visibleByDefault) {
         return host.activeWorld().spawn(location, org.bukkit.entity.ArmorStand.class, s -> {
             s.setInvisible(true);
             s.setMarker(true);
@@ -369,8 +396,11 @@ public final class ComponentDisplayService {
             s.setInvulnerable(true);
             s.setSilent(true);
             s.setBasePlate(false);
+            s.setCanTick(false);
+            s.setPersistent(false);
             s.setCustomNameVisible(visible);
             s.setRemoveWhenFarAway(false);
+            s.setVisibleByDefault(visibleByDefault);
             s.customName(name);
         });
     }
@@ -381,6 +411,8 @@ public final class ComponentDisplayService {
     }
 
     public void clearComponentDisplays() {
+        clearViewerLabels();
+        componentLabelAnchors.clear();
         for (final UUID id : host.componentDisplays()) {
             final org.bukkit.entity.Entity entity = Bukkit.getEntity(id);
             if (entity != null) {
@@ -582,121 +614,198 @@ public final class ComponentDisplayService {
     }
 
     /**
-     * Shows only the single nearest real component's text to each player so the
-     * practice-hall fixtures / adjacent machines can no longer stack long
-     * hologram lines on screen at once.
+     * Shows each player only the nearest machine's own two-line label, rendered
+     * in that player's language and from that player's armor/perk/weapon
+     * progression. Every viewer gets a private marker-stand pair; Paper has no
+     * per-viewer custom-name packet for one shared entity.
      *
-     * <p>The text is recomputed every HUD tick from the nearest player and the
-     * current round, so the Ammo Refill (and an owned weapon shop's ammo price)
-     * follows the 400/500/600 G brackets live and the armor shop shows the next
-     * tier's real price. Names are only re-applied when the text actually
-     * changed, so this does not churn entity metadata.</p>
+     * <p>Pairs are lazy (spawned only while the viewer is within 6 blocks) and
+     * torn down when the viewer moves away, so entity count is at most two per
+     * player, not two per component per player. Names are only re-applied when
+     * the rendered text actually changes.</p>
      */
     public void updateComponentLabelVisibility() {
         // task-49: refresh door holograms in the same HUD pass (doors exist
         // independently of the component-label list).
         doorService.updateDoorHologramTexts();
-        if (host.componentLabels().isEmpty() || host.session() == null || host.activeMap() == null) {
+        if (componentLabelAnchors.isEmpty() || host.session() == null || host.activeMap() == null) {
+            clearViewerLabels();
             return;
         }
         final List<ComponentDefinition> components = host.activeMap().components();
         final int round = host.session().getRound();
-        final Set<Integer> visible = new HashSet<>();
-        final Map<Integer, GamePlayer> nearestPlayers = new HashMap<>();
-        final Map<Integer, Player> nearestPlayerEntities = new HashMap<>();
-        final Map<Integer, Double> nearestDistances = new HashMap<>();
+        final Set<UUID> activeViewers = new HashSet<>();
         for (final GamePlayer gp : host.session().getPlayers()) {
-            final Player p = Bukkit.getPlayer(gp.getUuid());
-            if (p == null || !p.isOnline()) {
+            final Player viewer = Bukkit.getPlayer(gp.getUuid());
+            if (viewer == null || !viewer.isOnline()) {
                 continue;
             }
-            // 2026-12-21 21:26 incident (Task #27 tickSession): a participant
-            // standing in another world (lobby/overworld during a session) made
-            // label.pos().distanceSquared(p.getLocation()) throw
-            // "Cannot measure distance between zombiesaa and overworld", which
-            // aborted the whole HUD tick (maintainZombies never ran). Only a
-            // label in the player's own world may be measured for that player.
-            ComponentLabel best = null;
+            LabelAnchor best = null;
             double bestDist = 6.0 * 6.0;
-            for (final ComponentLabel label : host.componentLabels()) {
-                if (label.pos().getWorld() != p.getWorld()) {
+            for (final LabelAnchor anchor : componentLabelAnchors.values()) {
+                if (anchor.priceLocation().getWorld() != viewer.getWorld()) {
                     continue;
                 }
-                final double d = label.pos().distanceSquared(p.getLocation());
-                if (d < bestDist) {
-                    bestDist = d;
-                    best = label;
-                }
-                // The nearest player to a hologram drives its live price, exactly
-                // like the armor-stand preview in updateArmorDisplays.
-                final Double previous = nearestDistances.get(label.componentIndex());
-                final Player previousPlayer = nearestPlayerEntities.get(label.componentIndex());
-                if (previous == null || isPreferredNearest(p, d, previousPlayer, previous)) {
-                    nearestDistances.put(label.componentIndex(), d);
-                    nearestPlayers.put(label.componentIndex(), gp);
-                    nearestPlayerEntities.put(label.componentIndex(), p);
+                final double distance = anchor.priceLocation()
+                        .distanceSquared(viewer.getLocation());
+                if (distance < bestDist) {
+                    bestDist = distance;
+                    best = anchor;
                 }
             }
-            if (best != null) {
-                visible.add(best.componentIndex());
+            if (best == null || best.componentIndex() < 0
+                    || best.componentIndex() >= components.size()) {
+                removeViewerLabel(viewer.getUniqueId());
+                continue;
+            }
+            final ComponentDefinition component = components.get(best.componentIndex());
+            final String lang = LocalizedText.lang(viewer);
+            final boolean ownsWeapon = ownsShopWeapon(viewer, component);
+            final ComponentHologramText.Hologram hologram = componentHologram(component,
+                    gp, round, ownsWeapon, lang);
+            final String cacheKey = componentLabelCacheKey(lang, hologram);
+            ViewerLabel active = viewerLabels.get(viewer.getUniqueId());
+            if (active == null || active.componentIndex != best.componentIndex()) {
+                removeViewerLabel(viewer.getUniqueId());
+                active = spawnViewerLabel(viewer, best, hologram, cacheKey);
+                if (active == null) {
+                    continue;
+                }
+            }
+            final Entity nameEntity = Bukkit.getEntity(active.nameStandId);
+            final Entity priceEntity = Bukkit.getEntity(active.priceStandId);
+            if (!(nameEntity instanceof org.bukkit.entity.ArmorStand nameStand)
+                    || !(priceEntity instanceof org.bukkit.entity.ArmorStand priceStand)
+                    || !nameStand.isValid() || !priceStand.isValid()) {
+                removeViewerLabel(viewer.getUniqueId());
+                continue;
+            }
+            if (!cacheKey.equals(active.cacheKey)) {
+                // LuckyChestClaimService may temporarily rewrite every static
+                // price line to "<opener> is rolling...". Leave a line that no
+                // longer matches our owned Component alone; the service restores
+                // it after the roll and the next HUD tick converges.
+                final Component expectedPrice =
+                        state.componentLabelPriceComponents.get(active.nameStandId);
+                if (expectedPrice == null
+                        || Objects.equals(priceStand.customName(), expectedPrice)) {
+                    nameStand.customName(Component.text(hologram.name(), nameColor(hologram)));
+                    final Component priceComponent =
+                            Component.text(hologram.price(), NamedTextColor.GOLD);
+                    priceStand.customName(priceComponent);
+                    state.componentLabelPriceComponents.put(active.nameStandId, priceComponent);
+                    active.cacheKey = cacheKey;
+                }
+            }
+            if (!nameStand.isCustomNameVisible()) {
+                nameStand.setCustomNameVisible(true);
+            }
+            if (!priceStand.isCustomNameVisible()) {
+                priceStand.setCustomNameVisible(true);
+            }
+            activeViewers.add(viewer.getUniqueId());
+        }
+        for (final UUID viewerId : List.copyOf(viewerLabels.keySet())) {
+            if (!activeViewers.contains(viewerId)) {
+                removeViewerLabel(viewerId);
             }
         }
-        for (final ComponentLabel label : host.componentLabels()) {
-            final Entity entity = Bukkit.getEntity(label.standId());
-            if (!(entity instanceof org.bukkit.entity.ArmorStand nameStand)) {
-                continue;
-            }
-            org.bukkit.entity.ArmorStand priceStand = null;
-            final UUID priceId = state.componentLabelPriceStands.get(label.standId());
-            if (priceId != null) {
-                final Entity priceEntity = Bukkit.getEntity(priceId);
-                if (priceEntity instanceof org.bukkit.entity.ArmorStand stand) {
-                    priceStand = stand;
+    }
+
+    /** Spawns one viewer-owned pair at the shared anchor and shows it only to that player. */
+    private ViewerLabel spawnViewerLabel(final Player viewer, final LabelAnchor anchor,
+                                         final ComponentHologramText.Hologram hologram,
+                                         final String cacheKey) {
+        if (viewer == null || anchor == null || host.activeMap() == null
+                || anchor.componentIndex() < 0
+                || anchor.componentIndex() >= host.activeMap().components().size()) {
+            return null;
+        }
+        try {
+            final org.bukkit.entity.ArmorStand priceStand = spawnHologramLine(host,
+                    anchor.priceLocation(), Component.text(hologram.price(), NamedTextColor.GOLD),
+                    true, false);
+            final org.bukkit.entity.ArmorStand nameStand = spawnHologramLine(host,
+                    anchor.nameLocation(), Component.text(hologram.name(), nameColor(hologram)),
+                    true, false);
+            host.componentDisplays().add(nameStand.getUniqueId());
+            host.componentDisplays().add(priceStand.getUniqueId());
+            tagComponentLabel(nameStand);
+            tagComponentLabel(priceStand);
+            // setVisibleByDefault(false) prevents future joiners from receiving
+            // the entity; hideEntity is an extra guard for already-online peers.
+            for (final Player online : Bukkit.getOnlinePlayers()) {
+                if (!online.getUniqueId().equals(viewer.getUniqueId())) {
+                    online.hideEntity(host.plugin(), nameStand);
+                    online.hideEntity(host.plugin(), priceStand);
                 }
             }
-            final boolean show = visible.contains(label.componentIndex());
-            final int index = label.componentIndex();
-            if (index < 0 || index >= components.size()) {
-                continue;
-            }
-            if (nameStand.isCustomNameVisible() != show) {
-                nameStand.setCustomNameVisible(show);
-            }
-            if (priceStand != null && priceStand.isCustomNameVisible() != show) {
-                priceStand.setCustomNameVisible(show);
-            }
-            if (!show) {
-                continue;
-            }
-            final ComponentDefinition component = components.get(index);
-            final Player owner = nearestPlayerEntities.get(index);
-            final boolean ownsWeapon = ownsShopWeapon(owner, component);
-            // task-49: language follows the same nearest participant that drives
-            // the live price/ownership; ties are broken deterministically (UUID)
-            // so co-located players cannot make the shared label flap.
-            final String lang = owner == null ? TextLang.EN : LocalizedText.lang(owner);
-            final ComponentHologramText.Hologram hologram = componentHologram(component,
-                    nearestPlayers.get(index), round, ownsWeapon, lang);
-            final String cacheKey = componentLabelCacheKey(lang, hologram);
-            if (!cacheKey.equals(state.componentLabelTexts.get(label.standId()))) {
-                // task-49: LuckyChestClaimService temporarily rewrites the Lucky
-                // Chest price stand to "<opener> is rolling..." while a roll runs.
-                // If the current customName is not the exact Component MapRuntime
-                // last wrote, an external system owns the line: leave this label
-                // untouched (name + roll status stay coherent) and retry after the
-                // service restores the original price Component.
-                final Component expectedPrice = state.componentLabelPriceComponents.get(label.standId());
-                if (priceStand != null && expectedPrice != null
-                        && !Objects.equals(priceStand.customName(), expectedPrice)) {
-                    continue;
-                }
-                state.componentLabelTexts.put(label.standId(), cacheKey);
-                nameStand.customName(Component.text(hologram.name(), nameColor(hologram)));
-                if (priceStand != null) {
-                    final Component priceComponent = Component.text(hologram.price(), NamedTextColor.GOLD);
-                    priceStand.customName(priceComponent);
-                    state.componentLabelPriceComponents.put(label.standId(), priceComponent);
-                }
+            viewer.showEntity(host.plugin(), nameStand);
+            viewer.showEntity(host.plugin(), priceStand);
+            state.componentLabelPriceStands.put(nameStand.getUniqueId(), priceStand.getUniqueId());
+            state.componentLabelTexts.put(nameStand.getUniqueId(), cacheKey);
+            final ViewerLabel created = new ViewerLabel(anchor.componentIndex(), nameStand.getUniqueId(),
+                    priceStand.getUniqueId(), cacheKey);
+            // Must be registered immediately: otherwise the next HUD tick sees
+            // no owner for this pair and spawns another one every tick.
+            viewerLabels.put(viewer.getUniqueId(), created);
+            return created;
+        } catch (final RuntimeException ex) {
+            host.plugin().getLogger().log(Level.WARNING,
+                    "Could not spawn per-player component label for " + viewer.getName(), ex);
+            return null;
+        }
+    }
+
+    private void removeViewerLabel(final UUID viewerId) {
+        final ViewerLabel label = viewerLabels.remove(viewerId);
+        if (label == null) {
+            return;
+        }
+        removeLabelEntity(label.nameStandId);
+        removeLabelEntity(label.priceStandId);
+        state.componentLabelPriceStands.remove(label.nameStandId);
+        state.componentLabelPriceComponents.remove(label.nameStandId);
+        state.componentLabelTexts.remove(label.nameStandId);
+    }
+
+    private void removeLabelEntity(final UUID id) {
+        if (id == null) {
+            return;
+        }
+        host.componentDisplays().remove(id);
+        final Entity entity = Bukkit.getEntity(id);
+        if (entity != null) {
+            entity.remove();
+        }
+    }
+
+    private void clearViewerLabels() {
+        for (final UUID viewerId : List.copyOf(viewerLabels.keySet())) {
+            removeViewerLabel(viewerId);
+        }
+    }
+
+    private void tagComponentLabel(final org.bukkit.entity.ArmorStand stand) {
+        stand.getPersistentDataContainer().set(new NamespacedKey(host.plugin(), LABEL_TAG_KEY),
+                PersistentDataType.BYTE, (byte) 1);
+    }
+
+    /**
+     * Old releases left shared marker stands in the world. Before a new label
+     * pair is created, remove unmarked marker stands at the same static slot;
+     * newly created per-player labels carry {@link #LABEL_TAG_KEY} and survive.
+     */
+    private void purgeStaleComponentLabels(final Location at) {
+        if (at == null || at.getWorld() == null) {
+            return;
+        }
+        final NamespacedKey key = new NamespacedKey(host.plugin(), LABEL_TAG_KEY);
+        for (final Entity entity : at.getWorld().getNearbyEntities(at, 0.5, 0.5, 0.5)) {
+            if (entity instanceof org.bukkit.entity.ArmorStand stand
+                    && stand.isMarker()
+                    && !stand.getPersistentDataContainer().has(key, PersistentDataType.BYTE)) {
+                stand.remove();
             }
         }
     }

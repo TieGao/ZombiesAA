@@ -201,8 +201,18 @@ public final class PlayerCombatService {
             return;
         }
         final AttributeInstance armor = player.getAttribute(Attribute.ARMOR);
-        if (PlayerHit.resolve(event, armor == null ? 0.0 : armor.getValue(),
-                host.session().getGameplayOptions().enhancedSwordBlock(), player.getHealth())) {
+        final double armorPoints = armor == null ? 0.0 : armor.getValue();
+        final boolean enhancedSwordBlock =
+                host.session().getGameplayOptions().enhancedSwordBlock();
+        if (enhancedSwordBlock && PlayerHit.fullyBlocked(event, armorPoints)) {
+            // Enhanced's full block-stacking immunity: stop the event here so
+            // later handlers cannot see a residual/rounding hit or trigger a
+            // knock-down on an attack that should be completely negated.
+            event.setCancelled(true);
+            return;
+        }
+        if (PlayerHit.resolve(event, armorPoints,
+                enhancedSwordBlock, player.getHealth())) {
             event.setCancelled(true);
             // 2026-12-20 chat restore: attribute the down to the actual
             // attacker for "X was knocked down by <killer> in <Area>!" — a

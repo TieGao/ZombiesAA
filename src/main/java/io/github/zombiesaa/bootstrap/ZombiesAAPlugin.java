@@ -1,4 +1,5 @@
 package io.github.zombiesaa.bootstrap;
+import io.github.zombiesaa.api.ZombiesAAApi;
 import io.github.zombiesaa.components.M4Runtime;
 
 import io.github.zombiesaa.runtime.GameListener;
@@ -18,11 +19,14 @@ import io.github.zombiesaa.party.PartyCommand;
 import io.github.zombiesaa.party.PartyListener;
 import io.github.zombiesaa.party.PartyManager;
 import io.github.zombiesaa.runtime.GameRuntime;
+import io.github.zombiesaa.runtime.CompanionBridge;
+import io.github.zombiesaa.runtime.ZombiesAAApiImpl;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.plugin.ServicePriority;
 
 import java.util.List;
 
@@ -34,6 +38,8 @@ public final class ZombiesAAPlugin extends JavaPlugin {
     private LobbyManager lobbyManager;
     private HealthRegenManager healthRegenManager;
     private MarkManager markManager;
+    private CompanionBridge companionBridge;
+    private ZombiesAAApi api;
 
     @Override
     public void onEnable() {
@@ -46,7 +52,10 @@ public final class ZombiesAAPlugin extends JavaPlugin {
                 getConfig().getLong("party.invite-timeout-seconds", 60L) * 1000L);
         getServer().getPluginManager().registerEvents(new PartyListener(partyManager), this);
 
-        gameManager = new GameManager(this, worldManager);
+        companionBridge = new CompanionBridge(this);
+        gameManager = new GameManager(this, worldManager, companionBridge);
+        api = new ZombiesAAApiImpl(gameManager, companionBridge);
+        getServer().getServicesManager().register(ZombiesAAApi.class, api, this, ServicePriority.Normal);
         // P3 R3-03: the new composition-root skeleton wraps the one existing
         // GameManager (the live GameContext port). It is created here once and
         // never replaces the legacy manager, registers no listeners and owns no
@@ -206,6 +215,11 @@ public final class ZombiesAAPlugin extends JavaPlugin {
      */
     public GameRuntime getGameRuntime() {
         return gameRuntime;
+    }
+
+    /** Public extension API for optional companion/other plugins. */
+    public ZombiesAAApi getApi() {
+        return api;
     }
 
     public LobbyManager getLobbyManager() {

@@ -63,6 +63,13 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
             case "skip" -> skip(sender, args);
             case "status" -> gameManager.sendStatus(sender);
             case "gui" -> gui(sender, args);
+            case "companion" -> {
+                if (!gameManager.companionBridge().handleCommand(sender, args)) {
+                    reply(sender, NamedTextColor.RED,
+                            "The companion plugin is not installed or not enabled.",
+                            "陪玩插件未安装或未启用。");
+                }
+            }
             case "debug" -> debug(sender, args);
             case "reload" -> reload(sender);
             default -> replyf(sender, NamedTextColor.RED,
@@ -193,8 +200,8 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
 
     private static void sendUsage(final CommandSender sender) {
         reply(sender, NamedTextColor.YELLOW,
-                "Usage: /zombies <worlds|tp <player> <key>|spawn <key>|start <map> [player...]  (empty = your party)|stop|forcestart|rejoin|forcejoin [player]|skip [round]|status|gui [player]|reload|debug ...>",
-                "用法：/zombies <worlds|tp <玩家> <世界key>|spawn <世界key>|start <地图> [玩家…]（留空 = 你的队伍）|stop|forcestart|rejoin|forcejoin [玩家]|skip [回合]|status|gui [玩家]|reload|debug ...>");
+                "Usage: /zombies <worlds|tp <player> <key>|spawn <key>|start <map> [player...]  (empty = your party)|stop|forcestart|rejoin|forcejoin [player]|skip [round]|status|gui [player]|companion ...|reload|debug ...>",
+                "用法：/zombies <worlds|tp <玩家> <世界key>|spawn <世界key>|start <地图> [玩家…]（留空 = 你的队伍）|stop|forcestart|rejoin|forcejoin [玩家]|skip [回合]|status|gui [玩家]|companion ...|reload|debug ...>");
     }
 
     /** {@code /zombies skip [round]}: same semantics as {@code /skipround [round]}. */
@@ -371,7 +378,7 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
                 "Usage: /zombies debug gold <player> <amount> | killzombies <player> | down <player> | revive [player]"
                         + " | round <n>"
                         + " | breakwindow [windowId] | weapon <player> <weaponId> [1-4]"
-                        + " | upgrade <player> | skill <player> <heal|lightning_rod>"
+                        + " | upgrade <player> | skill <player> <skillId>"
                         + " | buyperk <player> <perkId> | grantperk <player> <perkId> | refill <player>"
                         + " | powerup <player> <insta_kill|max_ammo|double_gold|shopping_spree|carpenter|bonus_gold>"
                         + " | machine <player> <componentId> [ammo_supply|full_revive|dragons_wrath]"
@@ -379,7 +386,7 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
                 "用法：/zombies debug gold <玩家> <数量> | killzombies <玩家> | down <玩家> | revive [玩家]"
                         + " | round <回合>"
                         + " | breakwindow [窗口id] | weapon <玩家> <武器id> [1-4]"
-                        + " | upgrade <玩家> | skill <玩家> <heal|lightning_rod>"
+                        + " | upgrade <玩家> | skill <玩家> <skillId>"
                         + " | buyperk <玩家> <perkId> | grantperk <玩家> <perkId> | refill <玩家>"
                         + " | powerup <玩家> <insta_kill|max_ammo|double_gold|shopping_spree|carpenter|bonus_gold>"
                         + " | machine <玩家> <componentId> [ammo_supply|full_revive|dragons_wrath]"
@@ -403,7 +410,7 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
                                       final String alias, final String[] args) {
         if (args.length == 1) {
             return filter(List.of("worlds", "spawn", "tp", "start", "stop", "forcestart", "status", "gui",
-                    "rejoin", "forcejoin", "skip", "reload", "debug"), args[0]);
+                    "companion", "rejoin", "forcejoin", "skip", "reload", "debug"), args[0]);
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("forcejoin")) {
             return filter(Bukkit.getOnlinePlayers().stream().map(Player::getName).toList(), args[1]);
@@ -413,6 +420,9 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("gui")) {
             return filter(Bukkit.getOnlinePlayers().stream().map(Player::getName).toList(), args[1]);
+        }
+        if (args.length >= 2 && args[0].equalsIgnoreCase("companion")) {
+            return gameManager.companionBridge().tabComplete(sender, args);
         }
         if (args.length == 2 && (args[0].equalsIgnoreCase("spawn") || args[0].equalsIgnoreCase("tp")
                 || args[0].equalsIgnoreCase("start"))) {
