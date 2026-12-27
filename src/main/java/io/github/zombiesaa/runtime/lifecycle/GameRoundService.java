@@ -165,6 +165,7 @@ final class GameRoundService {
     private final Runnable applyWorldDifficulty;
 
     private int introQuoteIndex;
+    private boolean countdownPaused;
     private BukkitTask ghastVolleyTask;
     private BukkitTask heavyChaserTask;
 
@@ -180,6 +181,7 @@ final class GameRoundService {
     }
 
     void beginCountdown() {
+        countdownPaused = false;
         state.setCountdownLeft(state.countdownSeconds());
         settingsMenu.giveHotbarItems();
         practiceDummies.spawnAll();
@@ -219,6 +221,12 @@ final class GameRoundService {
             if (state.session() == null || state.cleaningUp()) {
                 cancelTask(state.countdownTask());
                 state.setCountdownTask(null);
+                countdownPaused = false;
+                return;
+            }
+            if (countdownPaused) {
+                host.updateHud();
+                settingsMenu.refreshOpenMenus();
                 return;
             }
             state.setCountdownLeft(state.countdownLeft() - 1);
@@ -234,9 +242,11 @@ final class GameRoundService {
                     broadcastIntroStart();
                 }
                 host.updateHud();
+                settingsMenu.refreshOpenMenus();
             } else {
                 cancelTask(state.countdownTask());
                 state.setCountdownTask(null);
+                countdownPaused = false;
                 beginRunningRoundOne();
             }
         }, 20L, 20L));
@@ -274,7 +284,45 @@ final class GameRoundService {
         }
     }
 
+    boolean isCountdownPaused() {
+        return countdownPaused;
+    }
+
+    boolean toggleCountdownPause(final Player actor) {
+        if (state.session() == null || state.session().getPhase() != GamePhase.COUNTDOWN) {
+            return false;
+        }
+        countdownPaused = !countdownPaused;
+        final String name = actor == null ? "Server" : actor.getName();
+        host.broadcast(lang -> Component.text(name, NamedTextColor.AQUA)
+                .append(Component.text(countdownPaused
+                        ? TextLang.pick(lang, " paused the preparation countdown.", " 暂停了准备倒计时。")
+                        : TextLang.pick(lang, " resumed the preparation countdown.", " 恢复了准备倒计时。"),
+                        NamedTextColor.YELLOW)));
+        host.updateHud();
+        settingsMenu.refreshOpenMenus();
+        return true;
+    }
+
+    boolean extendCountdown(final Player actor, final int extraSeconds) {
+        if (state.session() == null || state.session().getPhase() != GamePhase.COUNTDOWN || extraSeconds <= 0) {
+            return false;
+        }
+        final int updated = Math.min(300, Math.max(1, state.countdownLeft()) + extraSeconds);
+        state.setCountdownLeft(updated);
+        final String name = actor == null ? "Server" : actor.getName();
+        host.broadcast(lang -> Component.text(name, NamedTextColor.AQUA)
+                .append(Component.text(TextLang.pick(lang,
+                        " extended preparation by +" + extraSeconds + "s (" + updated + "s left).",
+                        " 延长了准备倒计时 +" + extraSeconds + " 秒（剩余 " + updated + " 秒）。"),
+                        NamedTextColor.YELLOW)));
+        host.updateHud();
+        settingsMenu.refreshOpenMenus();
+        return true;
+    }
+
     void beginRunningRoundOne() {
+        countdownPaused = false;
         if (state.session() == null || state.session().getPhase() != GamePhase.COUNTDOWN) {
             return;
         }

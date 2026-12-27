@@ -248,7 +248,7 @@ public enum ZombieKind {
      * all-down -> GAME_OVER flow); killing it within 5.0 s cancels the wipe and
      * clears R101 to the paper Old One of R102.</p>
      */
-    WORLD_ENDER("world_ender", "World Ender", 500.0, 2.0, 0.25, true),
+    WORLD_ENDER("world_ender", "World Ender", 1000.0, 2.0, 0.25, true),
     /**
      * Summoned small variant of Worm Zombie (not in the round tables): when a
      * {@link #WORM_ZOMBIE} dies it turns into this baby zombie with the

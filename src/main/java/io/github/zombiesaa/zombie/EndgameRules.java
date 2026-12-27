@@ -41,8 +41,13 @@ public final class EndgameRules {
     /** Same delay in server ticks (50 ms per tick): 100 ticks. */
     public static final long WORLD_ENDER_WIPE_DELAY_TICKS = WORLD_ENDER_WIPE_DELAY_MILLIS / 50L;
 
-    /** Archived: World Ender HP 500 (also {@link ZombieKind#WORLD_ENDER} max health). */
-    public static final double WORLD_ENDER_HEALTH = 500.0;
+    /** Base World Ender HP (2x the original 500 HP baseline; scaled by player count on spawn). */
+    public static final double WORLD_ENDER_HEALTH = 1000.0;
+
+    /** Scales World Ender max HP by active session player count (1x for solo, Nx for N players). */
+    public static double worldEnderMaxHealth(final int playerCount) {
+        return WORLD_ENDER_HEALTH * Math.max(1, playerCount);
+    }
     /** Archived NamuWiki cross-check: 20 armour. Applied as the vanilla ARMOR attribute [remake: plain attribute]. */
     public static final double WORLD_ENDER_ARMOR = 20.0;
 

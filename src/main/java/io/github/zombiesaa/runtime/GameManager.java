@@ -1955,6 +1955,18 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
         return lifecycleService.forceStart(sender);
     }
 
+    public boolean isCountdownPaused() {
+        return lifecycleService.isCountdownPaused();
+    }
+
+    public boolean toggleCountdownPause(final Player actor) {
+        return lifecycleService.toggleCountdownPause(actor);
+    }
+
+    public boolean extendCountdown(final Player actor, final int extraSeconds) {
+        return lifecycleService.extendCountdown(actor, extraSeconds);
+    }
+
     public boolean rejoin(final CommandSender sender) {
         return lifecycleService.rejoin(sender);
     }

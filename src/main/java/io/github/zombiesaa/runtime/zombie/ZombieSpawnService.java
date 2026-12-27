@@ -459,7 +459,7 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
             // visible, body armour missing) regression.
             final Entity created = VanillaMobVariants.spawnUnrandomized(host.activeWorld(), location,
                     entityType, living -> applySpawnLoadout(living, kind, appearance, profileId,
-                            paperOldOne, difficulty));
+                            paperOldOne, difficulty, slimeSizeOverride));
             if (!(created instanceof LivingEntity living)) {
                 if (created != null) {
                     created.remove();
@@ -467,18 +467,9 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
                 return null;
             }
             spawned = living;
-            // Paper 26.2: Slime and MagmaCube are siblings, both extend
-            // AbstractCubeMob (MagmaCube is NOT a Slime here) — use the common
-            // cube type so magma blob children get their size too. Ordinary
-            // growing blobs pass Size 0 here (task-37); Mega chain children pass
-            // their explicit chain stage size (task-40: 23→15→11→7→3→1→0).
-            if (slimeSizeOverride >= 0 && CubeMobCompat.isCube(living)) {
-                // slimeSizeOverride is the NBT Size (0 = terminal, 23 = king).
-                // The cube setSize expects the internal size (NBT + 1,
-                // clamped 1..127); it also resets health / size-derived
-                // attributes, so the overrides below follow it.
-                CubeMobCompat.setApiSize(living, CubeSplitRules.apiSize(slimeSizeOverride));
-            }
+            // Cube size override was already applied inside applySpawnLoadout BEFORE
+            // addEntityToWorld so clients never see a 1-tick Size-8/9 ghost flash when
+            // Mega Blob / Mega Magma splits into smaller children (or when Size-0 blobs spawn).
             final int finalCubeSize = slimeSizeOverride >= 0 ? slimeSizeOverride
                     : (appearance != null ? appearance.slimeSize() : 0);
             // 2026-12-21 Iron Golem authoritative per-round / per-wave table:
@@ -490,10 +481,14 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
             final double baseMaxHp = paperOldOne ? EndgameRules.PAPER_OLD_ONE_HEALTH
                     : ZombieRoundStats.maxHealth(kind, round,
                             spawningWaveIndex, spawningWaveAtSeconds);
-            final double maxHp = healthOverride > 0.0
+            final double resolvedMaxHp = healthOverride > 0.0
                     ? healthOverride
                     : (paperOldOne ? baseMaxHp
                             : ZombieOverridePolicy.maxHealth(mapRules, difficulty, kind, round, baseMaxHp));
+            // Scale World Ender max HP by active player count (solo = 1x = 1000 HP, 4 players = 4x = 4000 HP)
+            final double maxHp = (kind == ZombieKind.WORLD_ENDER && healthOverride <= 0.0)
+                    ? resolvedMaxHp * Math.max(1, host.session().getPlayers().size())
+                    : resolvedMaxHp;
             // Resolve the rolled hand after the loadout callback, including the
             // RIP axe and the per-wave Rainbow Giant sword. Preserve map overrides.
             final double baseAttack = host.session().isAlienArcadium()
@@ -876,12 +871,19 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
     private void applySpawnLoadout(final LivingEntity living, final ZombieKind kind,
                                    final ZombieAppearance appearance, final String profileId,
                                    final boolean paperOldOne,
-                                   final io.github.zombiesaa.core.session.GameDifficulty difficulty) {
+                                   final io.github.zombiesaa.core.session.GameDifficulty difficulty,
+                                   final int slimeSizeOverride) {
         if (appearance != null) {
             // applyBody (baby/adult) + sanitize + cleared equipment loadout
             // (chest/legs/boots first, head last) in one call.
             appearance.applySpawnState(living);
-        } else {
+        }
+        // Apply explicit cube size override BEFORE addEntityToWorld so the initial
+        // client pairing packet carries the exact child/growth size (no 1-tick Size-8/9 ghost!).
+        if (slimeSizeOverride >= 0 && CubeMobCompat.isCube(living)) {
+            CubeMobCompat.setApiSize(living, CubeSplitRules.apiSize(slimeSizeOverride));
+        }
+        if (appearance == null) {
             // Fallback for an unconfigured kind (none of the 31 kinds today).
             if (living instanceof Zombie zombie) {
                 // World/capture state can produce a baby Zombie variant; M2

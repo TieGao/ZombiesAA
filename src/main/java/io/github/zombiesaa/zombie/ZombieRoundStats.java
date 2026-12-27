@@ -755,7 +755,7 @@ public static double effectiveAttackDamage(final ZombieKind kind) {
             case MEGA_MAGMA:
                 return anchoredHealth(kind, roundNumber, 35, 900.0);
             case WORLD_ENDER:
-                return anchoredHealth(kind, roundNumber, 101, 500.0);
+                return anchoredHealth(kind, roundNumber, 101, EndgameRules.WORLD_ENDER_HEALTH);
             default:
                 return kind.maxHealth();
         }
