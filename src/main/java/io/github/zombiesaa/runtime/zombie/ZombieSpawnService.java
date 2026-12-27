@@ -18,6 +18,7 @@ import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.Sound;
 import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
@@ -502,7 +503,19 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
             if (maxHealth != null) {
                 maxHealth.setBaseValue(maxHp);
             }
-            living.setHealth(maxHp);
+            // Paper/Spigot caps Attribute.MAX_HEALTH at spigot.yml settings.attribute.maxHealth.max
+            // (default 1024.0). Clamp setHealth to the effective attribute ceiling so multi-player
+            // World Ender (2000..4000 HP) never throws IllegalArgumentException, and record the
+            // overflow ratio in PDC so incoming damage scales down to preserve exact effective HP!
+            final double effectiveMaxHp = maxHealth != null ? maxHealth.getValue() : maxHp;
+            final double clampedHp = Math.max(1.0, Math.min(maxHp, effectiveMaxHp));
+            living.setHealth(clampedHp);
+            if (maxHp > effectiveMaxHp + 1.0e-6 && effectiveMaxHp > 0.0) {
+                living.getPersistentDataContainer().set(
+                        new NamespacedKey("zombiesaa", "overflow_hp_scale"),
+                        PersistentDataType.DOUBLE,
+                        effectiveMaxHp / maxHp);
+            }
             // Manual attacks and ranged-only kinds do not gain a second melee hit.
             final AttributeInstance attackDamage = living.getAttribute(Attribute.ATTACK_DAMAGE);
             if (attackDamage != null) {
