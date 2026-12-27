@@ -53,7 +53,7 @@ public final class PerkReplacementMenu {
     static final int REPLACE_STRIDE = 2;
     static final int CANCEL_SLOT = 22;
 
-    record ReplacementMenu(Inventory inventory, PerkType newPerk, boolean free,
+    record ReplacementMenu(Inventory inventory, UUID targetId, PerkType newPerk, boolean free,
                            ComponentDefinition returnDefinition, MachineHandler returnHandler,
                            Runnable onReturn) {
     }
@@ -75,7 +75,7 @@ public final class PerkReplacementMenu {
         }
         final String lang = LocalizedText.lang(player);
         final Inventory inventory = Bukkit.createInventory(null, MENU_SIZE, title(lang));
-        final ReplacementMenu menu = new ReplacementMenu(inventory, newPerk, false,
+        final ReplacementMenu menu = new ReplacementMenu(inventory, gp.getUuid(), newPerk, false,
                 returnDefinition, returnHandler, null);
         render(menu, gp, session.getEffectivePlayerCount(), lang);
         openMenus.put(player.getUniqueId(), menu);
@@ -83,7 +83,12 @@ public final class PerkReplacementMenu {
         player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 0.5f, 1.3f);
     }
 
-    /** Free (admin Quick Menu) replacement picker; {@code onReturn} reopens the quick menu. */
+    /**
+     * Free (admin Quick Menu) replacement picker; {@code onReturn} reopens the
+     * quick menu. The picker opens for {@code player} (the command executor)
+     * but replaces the perks of {@code gp}, which may belong to another target
+     * player selected through {@code /zgui <target>}.
+     */
     public void openFree(final Player player, final GamePlayer gp, final PerkType newPerk,
                          final Runnable onReturn) {
         if (player == null || gp == null || newPerk == null) {
@@ -91,7 +96,7 @@ public final class PerkReplacementMenu {
         }
         final String lang = LocalizedText.lang(player);
         final Inventory inventory = Bukkit.createInventory(null, MENU_SIZE, title(lang));
-        final ReplacementMenu menu = new ReplacementMenu(inventory, newPerk, true,
+        final ReplacementMenu menu = new ReplacementMenu(inventory, gp.getUuid(), newPerk, true,
                 null, null, onReturn);
         final GameSession current = host.game.currentSession();
         render(menu, gp, current == null ? 1 : current.getEffectivePlayerCount(), lang);
@@ -220,8 +225,9 @@ public final class PerkReplacementMenu {
             return;
         }
         final GameSession session = host.game.currentSession();
-        final GamePlayer gp = session == null ? null : session.getPlayer(player.getUniqueId());
-        if (session == null || session.getPhase() != GamePhase.RUNNING || gp == null || gp.isDowned()) {
+        final GamePlayer gp = session == null ? null : session.getPlayer(menu.targetId());
+        if (session == null || session.getPhase() != GamePhase.RUNNING || gp == null
+                || (!menu.free() && gp.isDowned())) {
             M4Runtime.message(player, lang -> Component.text(TextLang.pick(lang,
                     "The game is not running.", "游戏未在进行中。"), NamedTextColor.RED));
             closeOnly(player, menu);
@@ -259,7 +265,10 @@ public final class PerkReplacementMenu {
             reopenSource(player, menu);
             return;
         }
-        host.game.syncPerkEffects(player, gp);
+        final Player holder = Bukkit.getPlayer(gp.getUuid());
+        if (holder != null && holder.isOnline()) {
+            host.game.syncPerkEffects(holder, gp);
+        }
         player.playSound(player.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.65f, 1.5f);
         M4Runtime.message(player, lang -> Component.text(TextLang.fmt(lang,
                 "Replaced {0} with {1}.", "已将{0}替换为{1}。",

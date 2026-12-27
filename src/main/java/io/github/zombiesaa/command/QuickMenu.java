@@ -86,8 +86,12 @@ import java.util.UUID;
  *
  * <p>Every click and drag in the menu is cancelled, so the container is a
  * pure control panel and never becomes an item source. The menu stays open
- * and re-renders its status after each action. All actions validate that the
- * viewer is still an admin participant in the current RUNNING session.</p>
+ * and re-renders its status after each action. The panel always opens for the
+ * command executor (who must hold {@code zombies.admin}); the optional player
+ * argument is the <em>target</em> whose game state the actions modify, and the
+ * target's own permissions are irrelevant. All actions validate that the
+ * viewer still holds {@code zombies.admin} and that the target is still an
+ * online participant in the current RUNNING session.</p>
  */
 public final class QuickMenu implements Listener, CommandExecutor, TabCompleter {
     private static final int MENU_SIZE = 45;
@@ -177,63 +181,67 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
     }
 
     /**
-     * Opens the debug panel for {@code targetName}, or for the sender when
-     * omitted. The target must be online, hold {@code zombies.admin}, and be a
-     * participant in the current RUNNING game. A fresh command open starts on
-     * the Weapon tab's first page.
+     * Opens the debug panel for the command executor (never for the target).
+     * {@code targetName} selects the online RUNNING participant whose game
+     * state the panel modifies and defaults to the executor when omitted. The
+     * executor must hold {@code zombies.admin}; the target's own permissions
+     * are never checked. A fresh command open starts on the Weapon tab's first
+     * page.
      */
     public void open(final CommandSender sender, final String targetName) {
         openAt(sender, targetName, 0);
     }
 
     private void openAt(final CommandSender sender, final String targetName, final int requestedPage) {
+        if (!(sender instanceof Player viewer)) {
+            send(sender, NamedTextColor.YELLOW,
+                    "The debug panel is opened for the command executor; console should use /zombies debug ... instead.",
+                    "调试面板由执行指令的玩家自己打开；控制台请改用 /zombies debug ... 指令。");
+            return;
+        }
+        if (!viewer.hasPermission(ADMIN_PERMISSION)) {
+            sendf(viewer, NamedTextColor.RED,
+                    "Requires the {0} permission.", "需要 {0} 权限。", ADMIN_PERMISSION);
+            return;
+        }
         final Player target;
         if (targetName == null || targetName.isBlank()) {
-            if (!(sender instanceof Player player)) {
-                send(sender, NamedTextColor.YELLOW,
-                        "Console must specify a player: /zgui <player> or /zombies gui <player>",
-                        "控制台需要指定玩家: /zgui <玩家> 或 /zombies gui <玩家>");
-                return;
-            }
-            target = player;
+            target = viewer;
         } else {
             target = Bukkit.getPlayerExact(targetName.trim());
             if (target == null) {
-                sendf(sender, NamedTextColor.RED,
+                sendf(viewer, NamedTextColor.RED,
                         "Player not online: {0}", "玩家不在线: {0}", targetName);
                 return;
             }
         }
-        if (!target.hasPermission(ADMIN_PERMISSION)) {
-            sendf(sender, NamedTextColor.RED,
-                    "{0} does not have the {1} permission.",
-                    "{0} 没有 {1} 权限。", target.getName(), ADMIN_PERMISSION);
-            return;
-        }
         final GameSession session = game.currentSession();
         if (session == null || session.getPhase() != GamePhase.RUNNING) {
-            send(sender, NamedTextColor.RED,
+            send(viewer, NamedTextColor.RED,
                     "There is no running game. Start one first with /zombies start aa <player>.",
                     "当前没有进行中的对局。先用 /zombies start aa <玩家> 开局。");
             return;
         }
         final GamePlayer gp = session.getPlayer(target.getUniqueId());
         if (gp == null) {
-            sendf(sender, NamedTextColor.RED,
+            sendf(viewer, NamedTextColor.RED,
                     "{0} is not in the current game.", "{0} 不在当前对局中。", target.getName());
             return;
         }
-        final String lang = LocalizedText.lang(target);
+        final String lang = LocalizedText.lang(viewer);
         final Inventory menu = Bukkit.createInventory(null, MENU_SIZE,
-                Component.text(TextLang.pick(lang, "ZombiesAA Debug Panel", "ZombiesAA 调试面板"),
+                Component.text(TextLang.pick(lang, "ZombiesAA Debug Panel", "ZombiesAA 调试面板")
+                                + " · " + target.getName(),
                         NamedTextColor.DARK_PURPLE));
-        final MenuState state = new MenuState(menu, PAGES.clamp(requestedPage));
+        final MenuState state = new MenuState(menu, target.getUniqueId(), target.getName(),
+                PAGES.clamp(requestedPage));
         render(state, gp, lang);
-        openMenus.put(target.getUniqueId(), state);
-        target.openInventory(menu);
-        if (!target.equals(sender)) {
-            sendf(sender, NamedTextColor.GREEN,
-                    "Opened the debug panel for {0}.", "已为 {0} 打开调试面板。", target.getName());
+        openMenus.put(viewer.getUniqueId(), state);
+        viewer.openInventory(menu);
+        if (!target.equals(viewer)) {
+            sendf(viewer, NamedTextColor.GREEN,
+                    "Debug panel opened. Target: {0}.",
+                    "调试面板已打开，操作目标：{0}。", target.getName());
         }
     }
 
@@ -284,15 +292,16 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
                     "对局已结束，调试面板已关闭。");
             return;
         }
-        final GamePlayer gp = session.getPlayer(player.getUniqueId());
-        if (gp == null) {
+        final Player target = Bukkit.getPlayer(state.targetId);
+        final GamePlayer gp = session.getPlayer(state.targetId);
+        if (target == null || !target.isOnline() || gp == null) {
             player.closeInventory();
             send(player, NamedTextColor.RED,
-                    "You are not in the current game; the debug panel has been closed.",
-                    "你不在当前对局中，调试面板已关闭。");
+                    "The debug target is no longer in the current game; the debug panel has been closed.",
+                    "调试目标已离线或不在当前对局中，调试面板已关闭。");
             return;
         }
-        handleSlotAction(player, gp, state, slot, left, right);
+        handleSlotAction(player, target, gp, state, slot, left, right);
         // Re-render only if the menu was not replaced/closed by the action.
         if (openMenus.get(player.getUniqueId()) == state) {
             render(state, gp, LocalizedText.lang(player));
@@ -323,36 +332,53 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
 
     @EventHandler
     public void onPlayerQuit(final PlayerQuitEvent event) {
-        openMenus.remove(event.getPlayer().getUniqueId());
+        final UUID quitter = event.getPlayer().getUniqueId();
+        openMenus.remove(quitter);
+        for (final Map.Entry<UUID, MenuState> entry : new ArrayList<>(openMenus.entrySet())) {
+            if (!entry.getValue().targetId.equals(quitter)) {
+                continue;
+            }
+            openMenus.remove(entry.getKey());
+            final Player viewer = Bukkit.getPlayer(entry.getKey());
+            if (viewer != null && viewer.isOnline()) {
+                if (entry.getValue().inventory.equals(viewer.getOpenInventory().getTopInventory())) {
+                    viewer.closeInventory();
+                }
+                send(viewer, NamedTextColor.RED,
+                        "The debug target left the game; the debug panel has been closed.",
+                        "调试目标已离开对局，调试面板已关闭。");
+            }
+        }
     }
 
-    private void handleSlotAction(final Player player, final GamePlayer gp, final MenuState state,
+    private void handleSlotAction(final Player viewer, final Player target, final GamePlayer gp,
+                                  final MenuState state,
                                   final int slot, final boolean left, final boolean right) {
         if (slot == PREVIOUS_PAGE_SLOT) {
             if (left) {
-                stepPage(player, state, -1);
+                stepPage(viewer, state, -1);
             }
             return;
         }
         if (slot == NEXT_PAGE_SLOT) {
             if (left) {
-                stepPage(player, state, 1);
+                stepPage(viewer, state, 1);
             }
             return;
         }
         if (slot >= CATEGORY_TAB_START && slot < CATEGORY_TAB_START + CATEGORY_TAB_COUNT) {
             if (left) {
-                selectCategory(player, state,
+                selectCategory(viewer, state,
                         QuickMenuPages.Category.values()[slot - CATEGORY_TAB_START]);
             }
             return;
         }
         if (slot == REFILL_SLOT && left) {
-            refillFirearms(player, gp);
+            refillFirearms(viewer, gp);
             return;
         }
         if (slot == CLEAR_PERKS_SLOT && left) {
-            clearPerks(player, gp);
+            clearPerks(viewer, target, gp);
             return;
         }
         if (slot < CONTENT_START || slot >= CONTENT_START + PAGE_SIZE) {
@@ -366,38 +392,38 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
         switch (category) {
             case WEAPONS -> {
                 if (left) {
-                    giveWeapon(player, gp, WEAPON_ORDER.get(index));
+                    giveWeapon(viewer, target, gp, WEAPON_ORDER.get(index));
                 }
             }
             case PERKS -> {
                 final PerkType perk = PerkType.values()[index];
                 if (left) {
-                    grantPerk(player, gp, perk, state.page);
+                    grantPerk(viewer, target, gp, perk, state.page);
                 } else if (right) {
-                    removePerk(player, gp, perk);
+                    removePerk(viewer, target, gp, perk);
                 }
             }
             case POWER_UPS -> {
                 if (left) {
-                    applyPowerUp(player, PowerUpType.values()[index]);
+                    applyPowerUp(viewer, target, PowerUpType.values()[index]);
                 }
             }
             case ARMOR -> {
                 final ArmorTier tier = ArmorTier.values()[index];
                 if (left) {
-                    setArmor(player, gp, tier);
+                    setArmor(viewer, target, gp, tier);
                 } else if (right) {
-                    clearArmor(player, gp);
+                    clearArmor(viewer, target, gp);
                 }
             }
             case SKILLS -> {
                 if (left) {
-                    equipSkill(player, gp, SkillType.values()[index]);
+                    equipSkill(viewer, target, gp, SkillType.values()[index]);
                 }
             }
             case UTILITY -> {
                 if (left) {
-                    handleUtility(player, gp, UtilityAction.values()[index]);
+                    handleUtility(viewer, target, gp, UtilityAction.values()[index]);
                 }
             }
             default -> {
@@ -424,17 +450,18 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
         player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.55f, 1.2f);
     }
 
-    private void handleUtility(final Player player, final GamePlayer gp, final UtilityAction action) {
+    private void handleUtility(final Player viewer, final Player target, final GamePlayer gp,
+                               final UtilityAction action) {
         switch (action) {
-            case REFILL -> refillFirearms(player, gp);
-            case CLEAR_PERKS -> clearPerks(player, gp);
-            case CLEAR_ARMOR -> clearArmor(player, gp);
-            case CLEAR_SKILL -> clearSkill(player, gp);
-            case RESET_SKILL_COOLDOWN -> resetSkillCooldown(player, gp);
-            case ADD_GOLD -> addGold(player, gp);
-            case INFINITE_AMMO -> toggleInfiniteAmmo(player, gp);
-            case FIREARM_NO_COOLDOWN -> toggleFirearmNoCooldown(player, gp);
-            case SKILL_NO_COOLDOWN -> toggleSkillNoCooldown(player, gp);
+            case REFILL -> refillFirearms(viewer, gp);
+            case CLEAR_PERKS -> clearPerks(viewer, target, gp);
+            case CLEAR_ARMOR -> clearArmor(viewer, target, gp);
+            case CLEAR_SKILL -> clearSkill(viewer, target, gp);
+            case RESET_SKILL_COOLDOWN -> resetSkillCooldown(viewer, target, gp);
+            case ADD_GOLD -> addGold(viewer, gp);
+            case INFINITE_AMMO -> toggleInfiniteAmmo(viewer, gp);
+            case FIREARM_NO_COOLDOWN -> toggleFirearmNoCooldown(viewer, gp);
+            case SKILL_NO_COOLDOWN -> toggleSkillNoCooldown(viewer, gp);
             default -> {
             }
         }
@@ -444,18 +471,21 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
     // Actions (same state paths as the debug commands)
     // ------------------------------------------------------------------
 
-    private void giveWeapon(final Player player, final GamePlayer gp, final WeaponType type) {
-        final int slot = findWeaponSlot(player, gp, type);
+    private void giveWeapon(final Player player, final Player target, final GamePlayer gp,
+                            final WeaponType type) {
+        final int slot = findWeaponSlot(target, gp, type);
         final String lang = LocalizedText.lang(player);
-        player.getInventory().setItem(slot, weaponItems.create(type, lang));
+        target.getInventory().setItem(slot, weaponItems.create(type, LocalizedText.lang(target)));
         gp.getWeapon(type);
         player.playSound(player.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.55f, 1.45f);
         toast(player, NamedTextColor.GREEN,
-                "Obtained " + TextNames.weapon(type, TextLang.EN) + " (hotbar slot " + (slot + 1) + ").",
-                "已获得 " + TextNames.weapon(type, lang) + "（快捷栏第 " + (slot + 1) + " 格）");
+                "Gave " + TextNames.weapon(type, TextLang.EN) + " to " + target.getName()
+                        + " (hotbar slot " + (slot + 1) + ").",
+                "已给予 " + target.getName() + " " + TextNames.weapon(type, lang)
+                        + "（快捷栏第 " + (slot + 1) + " 格）");
     }
 
-    private int findWeaponSlot(final Player player, final GamePlayer gp, final WeaponType type) {
+    private int findWeaponSlot(final Player target, final GamePlayer gp, final WeaponType type) {
         if (type.isMelee()) {
             return HotbarLayout.MELEE_SLOT;
         }
@@ -468,16 +498,16 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
         final java.util.List<WeaponType> gunSlots = new java.util.ArrayList<>(gunSlotCount);
         for (int slot = HotbarLayout.FIRST_GUN_SLOT;
              slot < HotbarLayout.FIRST_GUN_SLOT + gunSlotCount; slot++) {
-            final WeaponType existing = weaponItems.weaponOf(player.getInventory().getItem(slot));
+            final WeaponType existing = weaponItems.weaponOf(target.getInventory().getItem(slot));
             gunSlots.add(existing != null && existing.isFirearm() ? existing : null);
         }
         final int chosen = WeaponSlotRules.chooseGunSlot(gunSlots,
-                player.getInventory().getHeldItemSlot(), mapRules, hasExtraWeapon);
+                target.getInventory().getHeldItemSlot(), mapRules, hasExtraWeapon);
         return chosen >= 0 ? chosen : HotbarLayout.FIRST_GUN_SLOT;
     }
 
-    private void grantPerk(final Player player, final GamePlayer gp, final PerkType perk,
-                           final int returnPage) {
+    private void grantPerk(final Player player, final Player target, final GamePlayer gp,
+                           final PerkType perk, final int returnPage) {
         final String lang = LocalizedText.lang(player);
         final GameSession session = game.currentSession();
         if (perk == PerkType.ULTIMATE
@@ -510,7 +540,7 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
                     return;
                 }
                 gp.grantPerk(perk);
-                game.syncPerkEffects(player, gp);
+                game.syncPerkEffects(target, gp);
                 player.playSound(player.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.65f, 1.5f);
                 toast(player, NamedTextColor.GREEN,
                         "Obtained " + TextNames.perk(perk, TextLang.EN) + " tier "
@@ -530,7 +560,7 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
             // cap: choose one of the currently owned perks to replace. The
             // callback returns to this exact flattened page.
             game.m4Runtime().openFreePerkReplacementMenu(player, gp, perk,
-                    () -> openAt(player, null, returnPage));
+                    () -> openAt(player, target.getName(), returnPage));
             return;
         }
         if (!gp.grantPerk(perk)) {
@@ -540,7 +570,7 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
             player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.55f, 1.0f);
             return;
         }
-        game.syncPerkEffects(player, gp);
+        game.syncPerkEffects(target, gp);
         player.playSound(player.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.65f, 1.5f);
         if (perk.isTiered()) {
             toast(player, NamedTextColor.GREEN,
@@ -554,7 +584,8 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
         }
     }
 
-    private void removePerk(final Player player, final GamePlayer gp, final PerkType perk) {
+    private void removePerk(final Player player, final Player target, final GamePlayer gp,
+                            final PerkType perk) {
         final String lang = LocalizedText.lang(player);
         final int oldTier = gp.getPerkTier(perk);
         if (!gp.removePerk(perk)) {
@@ -563,7 +594,7 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
                     "尚未拥有增益：" + TextNames.perk(perk, lang));
             return;
         }
-        game.syncPerkEffects(player, gp);
+        game.syncPerkEffects(target, gp);
         player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 0.65f, 0.65f);
         if (perk.isTiered()) {
             toast(player, NamedTextColor.YELLOW,
@@ -577,31 +608,35 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
         }
     }
 
-    private void clearPerks(final Player player, final GamePlayer gp) {
+    private void clearPerks(final Player player, final Player target, final GamePlayer gp) {
         if (!gp.clearPerks()) {
             toast(player, NamedTextColor.YELLOW,
                     "There are no perks to remove.", "当前没有可移除的增益。");
             player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.55f, 1.0f);
             return;
         }
-        game.syncPerkEffects(player, gp);
+        game.syncPerkEffects(target, gp);
         player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 0.65f, 0.55f);
         toast(player, NamedTextColor.YELLOW,
                 "Cleared all perks (tiered perks reset to 0).",
                 "已清除全部增益（分阶增益已清零）。");
     }
 
-    private void equipSkill(final Player player, final GamePlayer gp, final SkillType skill) {
+    private void equipSkill(final Player player, final Player target, final GamePlayer gp,
+                            final SkillType skill) {
         final String lang = LocalizedText.lang(player);
         gp.setSkill(skill);
-        player.getInventory().setItem(HotbarLayout.SKILL_SLOT, skillItems.create(skill, lang));
+        target.getInventory().setItem(HotbarLayout.SKILL_SLOT,
+                skillItems.create(skill, LocalizedText.lang(target)));
         player.playSound(player.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.55f, 1.45f);
         toast(player, NamedTextColor.AQUA,
-                "Equipped skill: " + TextNames.skill(skill, TextLang.EN) + " (hotbar slot 5).",
-                "已装备技能：" + TextNames.skill(skill, lang) + "（快捷栏第 5 格）");
+                "Gave skill " + TextNames.skill(skill, TextLang.EN) + " to " + target.getName()
+                        + " (hotbar slot 5).",
+                "已为 " + target.getName() + " 装备技能：" + TextNames.skill(skill, lang)
+                        + "（快捷栏第 5 格）");
     }
 
-    private void clearSkill(final Player player, final GamePlayer gp) {
+    private void clearSkill(final Player player, final Player target, final GamePlayer gp) {
         final String lang = LocalizedText.lang(player);
         if (gp.getSkill() == null) {
             toast(player, NamedTextColor.YELLOW,
@@ -610,14 +645,17 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
             return;
         }
         gp.setSkill(null);
-        player.getInventory().setItem(HotbarLayout.SKILL_SLOT, HotbarPlaceholders.skillSlot(lang));
+        target.getInventory().setItem(HotbarLayout.SKILL_SLOT,
+                HotbarPlaceholders.skillSlot(LocalizedText.lang(target)));
         game.refreshHud();
         player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 0.65f, 0.6f);
         toast(player, NamedTextColor.YELLOW,
-                "Unequipped the current skill.", "已卸下当前技能。");
+                "Unequipped " + target.getName() + "'s current skill.",
+                "已卸下 " + target.getName() + " 的当前技能。");
     }
 
-    private void resetSkillCooldown(final Player player, final GamePlayer gp) {
+    private void resetSkillCooldown(final Player player, final Player target,
+                                    final GamePlayer gp) {
         final String lang = LocalizedText.lang(player);
         final SkillType skill = gp.getSkill();
         if (skill == null) {
@@ -627,7 +665,8 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
             return;
         }
         gp.setSkill(skill);
-        player.getInventory().setItem(HotbarLayout.SKILL_SLOT, skillItems.create(skill, lang));
+        target.getInventory().setItem(HotbarLayout.SKILL_SLOT,
+                skillItems.create(skill, LocalizedText.lang(target)));
         player.playSound(player.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.55f, 1.6f);
         toast(player, NamedTextColor.AQUA,
                 "Skill cooldown reset: " + TextNames.skill(skill, TextLang.EN),
@@ -688,25 +727,26 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
                 "技能无CD模式：" + (enabled ? "开启（1 秒间隔保护）" : "关闭"));
     }
 
-    private void setArmor(final Player player, final GamePlayer gp, final ArmorTier tier) {
+    private void setArmor(final Player player, final Player target, final GamePlayer gp,
+                          final ArmorTier tier) {
         final String lang = LocalizedText.lang(player);
         gp.setArmorTier(tier);
-        game.m4Runtime().applyArmor(player, gp);
+        game.m4Runtime().applyArmor(target, gp);
         game.refreshHud();
         player.playSound(player.getLocation(), armorEquipSound(tier), 0.75f, 1.0f);
         toast(player, NamedTextColor.GREEN,
-                "Armor set to " + TextNames.armor(tier, TextLang.EN) + " (tier "
+                "Armor of " + target.getName() + " set to " + TextNames.armor(tier, TextLang.EN) + " (tier "
                         + tier.getOrder() + "/" + ArmorTier.values().length + ").",
-                "护甲已设为" + TextNames.armor(tier, lang) + "（第 "
+                "已将 " + target.getName() + " 的护甲设为" + TextNames.armor(tier, lang) + "（第 "
                         + tier.getOrder() + "/" + ArmorTier.values().length + " 阶）。");
     }
 
-    private void clearArmor(final Player player, final GamePlayer gp) {
+    private void clearArmor(final Player player, final Player target, final GamePlayer gp) {
         gp.setArmorTier(null);
-        player.getInventory().setHelmet(null);
-        player.getInventory().setChestplate(null);
-        player.getInventory().setLeggings(null);
-        player.getInventory().setBoots(null);
+        target.getInventory().setHelmet(null);
+        target.getInventory().setChestplate(null);
+        target.getInventory().setLeggings(null);
+        target.getInventory().setBoots(null);
         game.refreshHud();
         player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 0.65f, 0.6f);
         toast(player, NamedTextColor.YELLOW,
@@ -724,9 +764,9 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
                 "已增加 " + UTILITY_GOLD_AMOUNT + " 金币（当前 " + gp.getGold() + "）。");
     }
 
-    private void applyPowerUp(final Player player, final PowerUpType type) {
+    private void applyPowerUp(final Player player, final Player target, final PowerUpType type) {
         final String lang = LocalizedText.lang(player);
-        final boolean applied = game.m4Runtime().applyPowerUp(player, type, "debug panel");
+        final boolean applied = game.m4Runtime().applyPowerUp(target, type, "debug panel");
         if (applied) {
             toast(player, NamedTextColor.GREEN,
                     "Applied power-up: " + TextNames.powerUp(type, TextLang.EN),
@@ -775,7 +815,7 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
             menu.setItem(CATEGORY_TAB_START + category.ordinal(),
                     categoryTabItem(category, category == current, lang));
         }
-        menu.setItem(PAGE_INFO_SLOT, pageInfoItem(page, gp, lang));
+        menu.setItem(PAGE_INFO_SLOT, pageInfoItem(page, gp, lang, state.targetName));
         final int start = PAGES.itemOffset(page);
         final int end = Math.min(PAGES.itemCount(current), start + PAGE_SIZE);
         for (int index = start; index < end; index++) {
@@ -827,7 +867,8 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
         return item;
     }
 
-    private static ItemStack pageInfoItem(final int page, final GamePlayer gp, final String lang) {
+    private static ItemStack pageInfoItem(final int page, final GamePlayer gp, final String lang,
+                                          final String targetName) {
         final QuickMenuPages.Category category = PAGES.categoryAt(page);
         final int localPage = PAGES.pageWithinCategory(page) + 1;
         final int categoryPages = PAGES.pagesInCategory(category);
@@ -846,6 +887,8 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
         lore.add(Component.text(TextLang.pick(lang,
                 "Click a top tab to jump directly to that category.",
                 "点击顶部分类标签可直接切换到该分类。"), NamedTextColor.GRAY));
+        lore.add(Component.text(TextLang.pick(lang, "Target: ", "操作目标：") + targetName,
+                NamedTextColor.LIGHT_PURPLE));
         lore.add(Component.text(TextLang.pick(lang, "Current Gold: ", "当前金币：")
                 + gp.getGold(), NamedTextColor.GOLD));
         return menuItem(Material.BOOK, Component.text(title, NamedTextColor.YELLOW), lore);
@@ -1355,10 +1398,15 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
     /** Per-player view state; the mutable page index is advanced by tabs / the corner arrows. */
     private static final class MenuState {
         private final Inventory inventory;
+        private final UUID targetId;
+        private final String targetName;
         private int page;
 
-        private MenuState(final Inventory inventory, final int page) {
+        private MenuState(final Inventory inventory, final UUID targetId, final String targetName,
+                          final int page) {
             this.inventory = inventory;
+            this.targetId = targetId;
+            this.targetName = targetName;
             this.page = page;
         }
     }

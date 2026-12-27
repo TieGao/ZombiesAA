@@ -200,8 +200,8 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
 
     private static void sendUsage(final CommandSender sender) {
         reply(sender, NamedTextColor.YELLOW,
-                "Usage: /zombies <worlds|tp <player> <key>|spawn <key>|start <map> [player...]  (empty = your party)|stop|forcestart|rejoin|forcejoin [player]|skip [round]|status|gui [player]|companion ...|reload|debug ...>",
-                "用法：/zombies <worlds|tp <玩家> <世界key>|spawn <世界key>|start <地图> [玩家…]（留空 = 你的队伍）|stop|forcestart|rejoin|forcejoin [玩家]|skip [回合]|status|gui [玩家]|companion ...|reload|debug ...>");
+                "Usage: /zombies <worlds|tp <player> <key>|spawn <key>|start <map> [player...]  (empty = your party)|stop|forcestart|rejoin|forcejoin [player]|skip [round]|status|gui [target]|companion ...|reload|debug ...>",
+                "用法：/zombies <worlds|tp <玩家> <世界key>|spawn <世界key>|start <地图> [玩家…]（留空 = 你的队伍）|stop|forcestart|rejoin|forcejoin [玩家]|skip [回合]|status|gui [目标]|companion ...|reload|debug ...>");
     }
 
     /** {@code /zombies skip [round]}: same semantics as {@code /skipround [round]}. */
@@ -227,7 +227,8 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
     private void gui(final CommandSender sender, final String[] args) {
         if (args.length > 2) {
             reply(sender, NamedTextColor.YELLOW,
-                    "Usage: /zombies gui [player]", "用法：/zombies gui [玩家]");
+                    "Usage: /zombies gui [target] (the panel opens for you)",
+                    "用法：/zombies gui [目标]（面板开给自己）");
             return;
         }
         quickMenu.open(sender, args.length == 2 ? args[1] : null);

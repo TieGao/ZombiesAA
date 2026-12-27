@@ -30,8 +30,8 @@ commands:
     usage: /skipround [round]
     permission: zombies.play
   zgui:
-    description: Open the quick item/perk/weapon admin container menu
-    usage: /zgui [player]
+    description: Open the admin debug panel for yourself; the optional player argument is the target you modify
+    usage: /zgui [target]
     aliases: [zg, zmenu]
     permission: zombies.admin
   hidetutorials:
