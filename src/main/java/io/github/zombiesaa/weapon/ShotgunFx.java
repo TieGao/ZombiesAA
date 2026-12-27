@@ -17,7 +17,7 @@ public final class ShotgunFx implements WeaponFx {
 
     @Override
     public void gunSound(final Player player, final Location eye, final float volumeScale) {
-        player.playSound(eye, Sound.ENTITY_GENERIC_EXPLODE,
+        WeaponFx.playWorldShotSound(player, eye, Sound.ENTITY_GENERIC_EXPLODE,
                 Math.max(0.0f, volumeScale), SHOT_PITCH);
     }
 

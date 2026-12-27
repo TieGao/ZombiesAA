@@ -17,7 +17,7 @@ public final class GoldDiggerFx implements WeaponFx {
 
     @Override
     public void gunSound(final Player player, final Location eye, final float volumeScale) {
-        player.playSound(eye, Sound.BLOCK_STONE_BREAK,
+        WeaponFx.playWorldShotSound(player, eye, Sound.BLOCK_STONE_BREAK,
                 Math.max(0.0f, volumeScale), 2.0f);
     }
 

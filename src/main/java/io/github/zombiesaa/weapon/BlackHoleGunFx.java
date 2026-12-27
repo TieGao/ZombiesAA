@@ -23,8 +23,8 @@ public final class BlackHoleGunFx implements WeaponFx {
     @Override
     public void gunSound(final Player player, final Location eye, final float volumeScale) {
         final float volume = Math.max(0.0f, volumeScale);
-        player.playSound(eye, Sound.ENTITY_ENDERMAN_TELEPORT, volume, 0.70f);
-        player.playSound(eye, Sound.ENTITY_ENDERMAN_AMBIENT, volume * 0.5f, 0.55f);
+        WeaponFx.playWorldShotSound(player, eye, Sound.ENTITY_ENDERMAN_TELEPORT, volume, 0.70f);
+        WeaponFx.playWorldShotSound(player, eye, Sound.ENTITY_ENDERMAN_AMBIENT, volume * 0.5f, 0.55f);
     }
 
     @Override

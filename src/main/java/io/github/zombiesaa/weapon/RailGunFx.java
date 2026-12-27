@@ -20,8 +20,8 @@ public final class RailGunFx implements WeaponFx {
 
     @Override
     public void gunSound(final Player player, final Location eye, final float volumeScale) {
-        player.playSound(eye, Sound.ENTITY_FIREWORK_ROCKET_LARGE_BLAST, Math.max(0.0f, volumeScale), 1.35f);
-        player.playSound(eye, Sound.ITEM_CROSSBOW_SHOOT, Math.max(0.0f, volumeScale) * 0.6f, 1.55f);
+        WeaponFx.playWorldShotSound(player, eye, Sound.ENTITY_FIREWORK_ROCKET_LARGE_BLAST, Math.max(0.0f, volumeScale), 1.35f);
+        WeaponFx.playWorldShotSound(player, eye, Sound.ITEM_CROSSBOW_SHOOT, Math.max(0.0f, volumeScale) * 0.6f, 1.55f);
     }
 
     @Override

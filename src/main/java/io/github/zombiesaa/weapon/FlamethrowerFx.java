@@ -15,7 +15,7 @@ import org.bukkit.entity.Player;
 public final class FlamethrowerFx implements WeaponFx {
     @Override
     public void gunSound(final Player player, final Location eye, final float volumeScale) {
-        player.playSound(eye, Sound.BLOCK_FIRE_AMBIENT,
+        WeaponFx.playWorldShotSound(player, eye, Sound.BLOCK_FIRE_AMBIENT,
                 5.0f * Math.max(0.0f, volumeScale), 2.0f);
     }
 

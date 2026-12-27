@@ -1,6 +1,7 @@
 package io.github.zombiesaa.weapon;
 
 import org.bukkit.Location;
+import org.bukkit.Sound;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
 
@@ -39,6 +40,23 @@ public interface WeaponFx {
      */
     static float hitPitch(final float basePitch, final boolean critical) {
         return critical ? basePitch : critPitch(basePitch);
+    }
+
+    /**
+     * Broadcasts a weapon firing sound in the world at {@code eye} so nearby
+     * teammates hear shots fired by other players and AI companions (falling
+     * back to personal playSound only if the world is unavailable).
+     */
+    static void playWorldShotSound(final Player player, final Location eye,
+                                   final Sound sound, final float volume, final float pitch) {
+        final World world = eye != null && eye.getWorld() != null
+                ? eye.getWorld()
+                : (player != null ? player.getWorld() : null);
+        if (world != null && eye != null) {
+            world.playSound(eye, sound, volume, pitch);
+        } else if (player != null) {
+            player.playSound(eye != null ? eye : player.getLocation(), sound, volume, pitch);
+        }
     }
 
     /** Firing sound layer(s). {@code volumeScale} lets burst follow-ups reuse the family sound. */
