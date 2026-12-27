@@ -22,7 +22,7 @@ public final class ElderGunFx implements WeaponFx {
 
     @Override
     public void gunSound(final Player player, final Location eye, final float volumeScale) {
-        player.playSound(eye, Sound.ENTITY_LIGHTNING_BOLT_THUNDER, Math.max(0.0f, volumeScale), 1.25f);
+        WeaponFx.playWorldShotSound(player, eye, Sound.ENTITY_LIGHTNING_BOLT_THUNDER, Math.max(0.0f, volumeScale), 1.25f);
     }
 
     @Override

@@ -21,7 +21,7 @@ public final class ZombieSoakerFx implements WeaponFx {
 
     @Override
     public void gunSound(final Player player, final Location eye, final float volumeScale) {
-        player.playSound(eye, Sound.ENTITY_SLIME_ATTACK, Math.max(0.0f, volumeScale), 1.55f);
+        WeaponFx.playWorldShotSound(player, eye, Sound.ENTITY_SLIME_ATTACK, Math.max(0.0f, volumeScale), 1.55f);
     }
 
     @Override

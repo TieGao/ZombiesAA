@@ -21,7 +21,7 @@ public final class SniperFx implements WeaponFx {
 
     @Override
     public void gunSound(final Player player, final Location eye, final float volumeScale) {
-        player.playSound(eye, Sound.ENTITY_FIREWORK_ROCKET_LARGE_BLAST,
+        WeaponFx.playWorldShotSound(player, eye, Sound.ENTITY_FIREWORK_ROCKET_LARGE_BLAST,
                 Math.max(0.0f, volumeScale), 1.70f);
     }
 

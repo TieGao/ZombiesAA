@@ -20,7 +20,7 @@ public final class RainbowRifleFx implements WeaponFx {
 
     @Override
     public void gunSound(final Player player, final Location eye, final float volumeScale) {
-        player.playSound(eye, Sound.ENTITY_FIREWORK_ROCKET_BLAST,
+        WeaponFx.playWorldShotSound(player, eye, Sound.ENTITY_FIREWORK_ROCKET_BLAST,
                 Math.max(0.0f, volumeScale), SHOT_PITCH);
     }
 

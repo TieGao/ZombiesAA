@@ -18,7 +18,7 @@ public final class PistolFx implements WeaponFx {
 
     @Override
     public void gunSound(final Player player, final Location eye, final float volumeScale) {
-        player.playSound(eye, Sound.ENTITY_IRON_GOLEM_HURT,
+        WeaponFx.playWorldShotSound(player, eye, Sound.ENTITY_IRON_GOLEM_HURT,
                 Math.max(0.0f, volumeScale), SHOT_PITCH);
     }
 
@@ -30,7 +30,7 @@ public final class PistolFx implements WeaponFx {
     @Override
     public void gunSound(final Player player, final Location eye, final float volumeScale,
                          final float pitchScale) {
-        player.playSound(eye, Sound.ENTITY_IRON_GOLEM_HURT,
+        WeaponFx.playWorldShotSound(player, eye, Sound.ENTITY_IRON_GOLEM_HURT,
                 Math.max(0.0f, volumeScale), SHOT_PITCH * Math.max(0.5f, pitchScale));
     }
 

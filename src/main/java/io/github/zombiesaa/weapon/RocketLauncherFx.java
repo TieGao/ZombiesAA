@@ -30,8 +30,8 @@ public final class RocketLauncherFx implements WeaponFx {
     @Override
     public void gunSound(final Player player, final Location eye, final float volumeScale) {
         final float volume = Math.max(0.0f, volumeScale);
-        player.playSound(eye, Sound.ENTITY_FIREWORK_ROCKET_LAUNCH, volume, 0.80f);
-        player.playSound(eye, Sound.ENTITY_GENERIC_EXPLODE, volume * 0.55f, 1.65f);
+        WeaponFx.playWorldShotSound(player, eye, Sound.ENTITY_FIREWORK_ROCKET_LAUNCH, volume, 0.80f);
+        WeaponFx.playWorldShotSound(player, eye, Sound.ENTITY_GENERIC_EXPLODE, volume * 0.55f, 1.65f);
     }
 
     @Override

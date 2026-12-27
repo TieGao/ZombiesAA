@@ -311,9 +311,7 @@ public final class PowerUpService {
                         }
                     }
                 }
-                if (source != null) {
-                    playPickupSound(source, type);
-                }
+                playPickupSound(session, source, type);
                 showPickupSubtitle(type);
                 host.game.refreshHud();
                 return true;
@@ -340,20 +338,12 @@ public final class PowerUpService {
     }
 
     /**
-     * Per-type pickup sound (2026-12-21 20:3x user sound list), played only to
-     * the picker at their own position with the table's SoundCategory. The
-     * numbers live in {@link PowerUpPickupFeedback} so the dependency-free
-     * callers can inspect them; this method only resolves the pure
-     * {@code soundKey}/{@code category} strings to Bukkit constants.
-     *
-     * <p>Insta Kill's user pitch is {@code 0.0}, but Bukkit clamps a
-     * {@code playSound} pitch to [0.5, 2.0], so the server plays it at ~0.5;
-     * the constant stays {@code 0.0f} to mirror the exact user cue.</p>
+     * Per-type pickup sound (2026-12-21 20:3x user sound list), played to every
+     * online session participant at their own position (so when a teammate or AI
+     * companion picks up a Power-Up, the whole team hears it).
      */
-    private static void playPickupSound(final Player player, final PowerUpType type) {
-        if (player == null) {
-            return;
-        }
+    private static void playPickupSound(final GameSession session, final Player source,
+                                        final PowerUpType type) {
         final PowerUpPickupFeedback.Feedback feedback = PowerUpPickupFeedback.soundFor(type);
         if (feedback == null) {
             return;
@@ -374,7 +364,25 @@ public final class PowerUpService {
             case "PLAYERS" -> SoundCategory.PLAYERS;
             default -> SoundCategory.NEUTRAL;
         };
-        player.playSound(player.getLocation(), sound, category, feedback.volume(), feedback.pitch());
+        boolean playedToSource = false;
+        if (session != null) {
+            for (final GamePlayer gp : session.getPlayers()) {
+                if (gp == null) {
+                    continue;
+                }
+                final Player online = Bukkit.getPlayer(gp.getUuid());
+                if (online != null && online.isOnline()) {
+                    online.playSound(online.getLocation(), sound, category,
+                            feedback.volume(), feedback.pitch());
+                    if (source != null && source.getUniqueId().equals(online.getUniqueId())) {
+                        playedToSource = true;
+                    }
+                }
+            }
+        }
+        if (source != null && source.isOnline() && !playedToSource) {
+            source.playSound(source.getLocation(), sound, category, feedback.volume(), feedback.pitch());
+        }
     }
 
     /**
