@@ -147,7 +147,7 @@ public final class ChainLightningBehavior implements WeaponBehavior {
         // base damage with flat 1.8 armor. Gold is 1.5x too.
         final double damage = critical
                 ? CombatRules.criticalDamage(type.getDamage(), rules) : type.getDamage();
-        final long perGold = CombatRules.hitGold(type.getHitGold(), critical, false);
+        final long perGold = CombatRules.hitGold(type.getHitGold(), critical, false, rules);
         final Map<UUID, HitAccumulator> hits = new LinkedHashMap<>();
         // 2026-12-20 task-47: round-robin rotation over the living candidates
         // plus a distinct-target kill ledger (a target dying on a bounce is

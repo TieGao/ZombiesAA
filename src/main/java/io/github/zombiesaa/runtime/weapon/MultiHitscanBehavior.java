@@ -165,7 +165,7 @@ public final class MultiHitscanBehavior implements WeaponBehavior {
             final GameplayOptions rules = ctx.gameplayOptions();
             final double damage = critical
                     ? CombatRules.criticalDamage(type.getDamage(), rules) : type.getDamage();
-            final long perGold = CombatRules.hitGold(type.getHitGold(), critical, false);
+            final long perGold = CombatRules.hitGold(type.getHitGold(), critical, false, rules);
             final TrackedZombie tracked = ctx.zombies().get(target.getUniqueId());
             final String targetName = tracked == null ? target.getName() : tracked.kind().displayName();
             // 2026-12-19 Insta Kill: each projectile that kills a zombie pays the

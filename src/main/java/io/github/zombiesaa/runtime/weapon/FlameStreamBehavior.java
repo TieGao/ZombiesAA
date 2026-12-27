@@ -99,7 +99,7 @@ public final class FlameStreamBehavior implements WeaponBehavior {
         // 2026-12-20 10:42 task-40: critical = 1.5x damage (2 -> 3) and that
         // full 1.5x damage ignores armor; non-critical = 2 with flat 1.8 armor.
         final double armorBypass = CombatRules.armorBypassDamage(damage, critical, rules);
-        final long perJetGold = CombatRules.hitGold(type.getHitGold(), critical, false);
+        final long perJetGold = CombatRules.hitGold(type.getHitGold(), critical, false, rules);
         // 2026-12-19 Insta Kill: the jet is lethal and pays the flat +50 kill
         // reward (credited + announced inside damageZombieFromSession) instead
         // of the Flamethrower's per-hit / critical hit gold.
