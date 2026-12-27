@@ -24,6 +24,7 @@ import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
+import org.bukkit.NamespacedKey;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.block.Block;
@@ -37,6 +38,7 @@ import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityTargetEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.potion.PotionEffect;
 
 import java.util.ArrayList;
@@ -54,6 +56,9 @@ import static io.github.zombiesaa.hud.HudManager.lockHunger;
  * existing host callbacks (single owner: {@code RuntimeSupport} / session).</p>
  */
 public final class PlayerCombatService {
+
+    private static final NamespacedKey OVERFLOW_HP_SCALE_KEY =
+            new NamespacedKey("zombiesaa", "overflow_hp_scale");
 
     private final GameManager host;
 
@@ -303,6 +308,16 @@ public final class PlayerCombatService {
                 && !host.burnUntil().containsKey(victim.getUniqueId())) {
             event.setCancelled(true);
             return true;
+        }
+        // Preserve exact >1024 effective HP (e.g. multi-player World Ender 2000..4000 HP)
+        // on servers where spigot.yml caps Attribute.MAX_HEALTH at 1024.0.
+        if (event.getCause() != EntityDamageEvent.DamageCause.VOID
+                && event.getCause() != EntityDamageEvent.DamageCause.KILL) {
+            final Double hpScale = victim.getPersistentDataContainer()
+                    .get(OVERFLOW_HP_SCALE_KEY, PersistentDataType.DOUBLE);
+            if (hpScale != null && hpScale > 0.0 && hpScale < 1.0 && event.getDamage() > 0.0) {
+                event.setDamage(event.getDamage() * hpScale);
+            }
         }
         return false;
     }
