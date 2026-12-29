@@ -174,6 +174,10 @@ final class GameSessionService {
         this.rounds = java.util.Objects.requireNonNull(rounds, "rounds");
     }
 
+    void setWorldDifficultyBeforeSession(final Difficulty difficulty) {
+        this.worldDifficultyBeforeSession = difficulty;
+    }
+
     public void applySessionWorldDifficulty() {
         if (state.activeWorld() == null || state.session() == null) {
             return;
@@ -411,7 +415,7 @@ final class GameSessionService {
         host.companionBridge().notifySessionEnded(previousSessionId);
     }
 
-    private void readTimingConfig() {
+    void readTimingConfig() {
         // 2026-12-20 feedback ("游戏开始 intro 准备阶段(30s)"): the default
         // countdown is now the 30 s opening intro/preparation phase; allowed
         // range 0..120, where 0 skips the intro and starts round 1 at once.

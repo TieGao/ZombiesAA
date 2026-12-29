@@ -10,6 +10,7 @@ import io.github.zombiesaa.core.content.WeaponType;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -1661,6 +1662,54 @@ public final class GameSession {
 
     public int getDragonsWrathUses() {
         return dragonsWrathUses;
+    }
+
+    /** Restores persisted session-level state after {@link #markRunning()} (used by /zb continue). */
+    public void restoreSavedState(final long savedStartedAtMillis, final long savedGoldMultiplierPercent,
+                                  final boolean savedPowerOn, final boolean savedBonusGoldUsed,
+                                  final int savedDragonsWrathUses, final Collection<String> savedOpenedDoors,
+                                  final Map<String, Integer> savedLuckyChestUses,
+                                  final Map<PowerUpType, Long> savedPowerUpRemainingMillis,
+                                  final long now) {
+        if (savedStartedAtMillis > 0L) {
+            this.startedAtMillis = savedStartedAtMillis;
+        }
+        if (savedGoldMultiplierPercent >= 0L) {
+            this.goldMultiplierPercent = savedGoldMultiplierPercent;
+        }
+        this.powerOn = savedPowerOn;
+        this.bonusGoldUsed = savedBonusGoldUsed;
+        this.dragonsWrathUses = Math.max(0, savedDragonsWrathUses);
+        this.openedDoors.clear();
+        if (savedOpenedDoors != null) {
+            for (final String doorId : savedOpenedDoors) {
+                if (doorId != null && !doorId.isBlank()) {
+                    this.openedDoors.add(doorId);
+                }
+            }
+        }
+        this.luckyChestUses.clear();
+        if (savedLuckyChestUses != null) {
+            for (final Map.Entry<String, Integer> entry : savedLuckyChestUses.entrySet()) {
+                if (entry.getKey() != null && entry.getValue() != null && entry.getValue() > 0) {
+                    this.luckyChestUses.put(entry.getKey(), entry.getValue());
+                }
+            }
+        }
+        this.powerUpDeadlines.clear();
+        if (savedPowerUpRemainingMillis != null) {
+            for (final Map.Entry<PowerUpType, Long> entry : savedPowerUpRemainingMillis.entrySet()) {
+                if (entry.getKey() != null && entry.getKey().isTimed()
+                        && entry.getValue() != null && entry.getValue() > 0L) {
+                    this.powerUpDeadlines.put(entry.getKey(), safeAdd(now, entry.getValue()));
+                }
+            }
+        }
+    }
+
+    /** Returns an unmodifiable snapshot of lucky-chest use counts (for /zb pause persistence). */
+    public Map<String, Integer> getLuckyChestUsesSnapshot() {
+        return Collections.unmodifiableMap(new LinkedHashMap<>(luckyChestUses));
     }
 
     private boolean hasDownedPlayer() {
