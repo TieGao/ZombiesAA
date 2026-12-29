@@ -469,7 +469,8 @@ public final class ZombieAiService implements ZombieOperations.AiOperations {
                                 ? ZombieManager.BLAZE_WINDOW_EXIT_SEARCH_RADIUS : 16.0);
                 final boolean outsideOrSillForRanged = nearWin != null
                         && (!host.isInteriorSide(nearWin, navLoc)
-                        || (RangedCombatRules.isRangedShooter(entry.getValue().kind())
+                        || ((RangedCombatRules.isRangedShooter(entry.getValue().kind())
+                        || entry.getValue().kind() == ZombieKind.EYE_HUNTER)
                         && isInOrOnWindowSill(nearWin, navLoc)));
                 if (outsideOrSillForRanged) {
                     if (enhancedRipAssault) {
@@ -1145,10 +1146,11 @@ public final class ZombieAiService implements ZombieOperations.AiOperations {
             }
             return;
         }
-        if (kind == ZombieKind.BLAZE && host.isOutsideWindow(event.getEntity().getLocation())) {
-            // While still outside an intact/broken window, a Blaze may only
-            // finish breaking the board and walk out. No target/attack until
-            // it is on the interior side.
+        if ((kind == ZombieKind.BLAZE || kind == ZombieKind.EYE_HUNTER)
+                && host.isOutsideWindow(event.getEntity().getLocation())) {
+            // While still outside an intact/broken window (or perched on its sill),
+            // Blaze & Eye Hunter may only break boards and walk out — never lock
+            // onto a player through the wall!
             if (event.getTarget() != null) {
                 event.setCancelled(true);
             }

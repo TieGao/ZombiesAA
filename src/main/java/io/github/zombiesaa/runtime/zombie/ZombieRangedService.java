@@ -375,14 +375,19 @@ public final class ZombieRangedService implements ZombieOperations.RangedOperati
                 continue;
             }
             final UUID id = shooter.getUniqueId();
-            // Must break & exit the window before rooting/shooting in the arena (prevents camping inside windows!)
+            // Must break & exit the window before rooting/shooting/locking players (prevents wall-locking in windows!)
             if (isOutsideWindow(shooter.getLocation())) {
                 removeEyeHunterSpeedLock(shooter);
                 eyeHunterSeeTicks.put(id, 0);
                 eyeHunterNextShotAt.remove(id);
-                if (shooter instanceof Mob mob && !mob.hasAI()) {
-                    mob.setAI(true);
-                    mob.setAware(true);
+                if (shooter instanceof Mob mob) {
+                    if (mob.getTarget() != null) {
+                        mob.setTarget(null);
+                    }
+                    if (!mob.hasAI()) {
+                        mob.setAI(true);
+                        mob.setAware(true);
+                    }
                 }
                 continue;
             }
