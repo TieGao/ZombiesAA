@@ -496,9 +496,11 @@ public final class ZombieAiService implements ZombieOperations.AiOperations {
                                     : nearWin.nearestIntact(navLoc);
                             if (idx >= 0) {
                                 final BlockPos bp = nearWin.positions.get(idx);
-                                navigator.getPathfinder().moveTo(
-                                        new Location(host.activeWorld(), bp.centerX(), bp.y(), bp.centerZ()),
-                                        enhancedRipAssault ? 1.15 : 1.0);
+                                final Location approach = exteriorBoardApproachSpot(nearWin, bp, navLoc);
+                                final Location dest = approach != null
+                                        ? approach
+                                        : new Location(host.activeWorld(), bp.centerX(), bp.y() - 1.0, bp.centerZ());
+                                navigator.getPathfinder().moveTo(dest, enhancedRipAssault ? 1.15 : 1.0);
                                 host.zombieNavNext().put(id, now + (enhancedRipAssault ? 400L : 500L));
                             }
                         }
@@ -522,6 +524,37 @@ public final class ZombieAiService implements ZombieOperations.AiOperations {
         if (removed && host.session() != null && host.session().getPhase() == GamePhase.RUNNING && host.session().isRoundClear()) {
             host.onRoundCleared();
         }
+    }
+
+    private Location exteriorBoardApproachSpot(final WindowRuntime runtime, final BlockPos bp,
+                                               final Location navLoc) {
+        if (runtime == null || bp == null || host.activeWorld() == null || runtime.positions.isEmpty()) {
+            return null;
+        }
+        double cx = 0.0;
+        double cz = 0.0;
+        for (final BlockPos p : runtime.positions) {
+            cx += p.centerX();
+            cz += p.centerZ();
+        }
+        cx /= runtime.positions.size();
+        cz /= runtime.positions.size();
+        final BlockPos trigger = runtime.definition.trigger();
+        double nx = trigger.centerX() - cx;
+        double nz = trigger.centerZ() - cz;
+        final double len = Math.hypot(nx, nz);
+        if (len > 1.0e-6) {
+            nx /= len;
+            nz /= len;
+        } else {
+            nx = 0.0;
+            nz = 0.0;
+        }
+        final double floorY = navLoc != null ? navLoc.getY() : (bp.y() - 1.0);
+        return new Location(host.activeWorld(),
+                bp.centerX() - nx * 1.15,
+                floorY,
+                bp.centerZ() - nz * 1.15);
     }
 
     /**
