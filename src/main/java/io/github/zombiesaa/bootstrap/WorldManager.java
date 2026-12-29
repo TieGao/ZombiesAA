@@ -57,6 +57,14 @@ public final class WorldManager implements WorldView {
             if (section == null) {
                 continue;
             }
+            // ArcadeCore owns every shared lobby world (loading, spawn, time,
+            // weather, protection and GameRules). Existing server configs may
+            // still contain a legacy `lobby`/`main` entry; never claim it here.
+            if ("lobby".equalsIgnoreCase(key) || section.getBoolean("main", false)) {
+                plugin.getLogger().info("Skipping world entry '" + key
+                        + "': lobby worlds are owned by ArcadeCore.");
+                continue;
+            }
             final String worldName = section.getString("world");
             if (worldName == null || worldName.isBlank()) {
                 plugin.getLogger().warning("World entry '" + key + "' has no world name; skipping");

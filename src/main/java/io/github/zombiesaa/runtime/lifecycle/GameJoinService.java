@@ -1,4 +1,6 @@
 package io.github.zombiesaa.runtime.lifecycle;
+import io.github.arcadecore.api.LeaseAcquireResult;
+import io.github.arcadecore.api.LeaseState;
 import io.github.zombiesaa.runtime.GameSettingsMenu;
 import io.github.zombiesaa.runtime.GameManager;
 import io.github.zombiesaa.core.session.PreGameRules;
@@ -11,7 +13,6 @@ import io.github.zombiesaa.core.session.HotbarLayout;
 import io.github.zombiesaa.components.M4Runtime;
 import io.github.zombiesaa.runtime.admin.AdminDebugHost;
 import io.github.zombiesaa.runtime.admin.AdminDebugService;
-import io.github.zombiesaa.platform.PlayerSnapshot;
 import io.github.zombiesaa.core.session.GameDifficulty;
 import org.bukkit.plugin.Plugin;
 import io.github.zombiesaa.core.content.PerkType;
@@ -298,20 +299,19 @@ final class GameJoinService {
             return;
         }
         settingsMenu.refreshOpenMenus();
-        final PlayerSnapshot snapshot = state.snapshots().remove(id);
         state.huds().remove(id);
         host.clearPowerUpBars(id);
         host.restoreTabNames();
-        final Location lobby = state.worldManager().getSpawn("lobby");
-        if (snapshot != null) {
-            snapshot.restore(player, lobby);
-        } else if (lobby != null) {
-            player.teleport(lobby);
+        // Releasing the lease makes ArcadeCore restore the lobby baseline and
+        // return the player to the lobby they queued from. ZombiesAA must not
+        // touch the lobby spawn or snapshot itself.
+        if (!host.arcadeLeases().releasePlayer(id)) {
+            state.plugin().getLogger().warning("[zombies] Countdown leaver " + player.getName()
+                    + " had no ArcadeCore lease to release.");
         }
         player.sendMessage(Component.text(TextLang.pick(LocalizedText.lang(player),
                 "Returned to the lobby.", "已返回大厅。"), NamedTextColor.GREEN));
-        if (state.session().getPlayers().isEmpty()) {
-            cleanupSession.accept("all players returned to lobby during preparation");
+        if (enforceHumanPresence("all human players returned to lobby during preparation")) {
             return;
         }
         host.broadcast(lang -> Component.text(TextLang.fmt(lang,
@@ -325,6 +325,119 @@ final class GameJoinService {
             cancelTask(task);
         }
         lobbyReturnTasks.clear();
+    }
+
+    /**
+     * Explicit player leave ({@code /zleave}, {@code /zb leave}). Releasing the
+     * Core lease lets ArcadeCore restore the lobby baseline and teleport the
+     * player; once no active human participant remains, the session is cleaned
+     * up so every AI companion is despawned as well.
+     */
+    public boolean leaveGame(final CommandSender sender, final String rawTarget) {
+        final Player target;
+        if (rawTarget == null || rawTarget.isBlank()) {
+            if (!(sender instanceof final Player self)) {
+                reply(sender, NamedTextColor.YELLOW,
+                        "Usage: /zleave or /zombies leave <player>",
+                        "用法：/zleave 或 /zombies leave <玩家>");
+                return false;
+            }
+            target = self;
+        } else {
+            final Player named = Bukkit.getPlayerExact(rawTarget.trim());
+            if (named == null || !named.isOnline()) {
+                replyf(sender, NamedTextColor.RED,
+                        "Player not online: {0}", "玩家不在线：{0}", rawTarget);
+                return false;
+            }
+            if (sender instanceof final Player self
+                    && !self.getUniqueId().equals(named.getUniqueId())
+                    && !sender.hasPermission("zombies.admin")) {
+                reply(sender, NamedTextColor.RED,
+                        "You can only use leave on yourself.", "你只能对自己使用离场命令。");
+                return false;
+            }
+            target = named;
+        }
+        final UUID id = target.getUniqueId();
+        if (host.companionBridge().isCompanion(id)) {
+            reply(sender, NamedTextColor.RED,
+                    "AI companions do not use player leave.", "该命令不用于 AI 陪玩离场。");
+            return false;
+        }
+        cancelLobbyReturnTask(id);
+        if (state.session() == null) {
+            if (host.arcadeLeases().isLeased(id) && host.arcadeLeases().releasePlayer(id)) {
+                reply(sender, NamedTextColor.GREEN,
+                        "Returned to the lobby.", "已返回大厅。");
+                return true;
+            }
+            reply(sender, NamedTextColor.YELLOW,
+                    "You are not in an active Zombies game.", "你不在进行中的 Zombies 对局里。");
+            return false;
+        }
+        final GamePlayer gp = state.session().getPlayer(id);
+        if (gp == null) {
+            if (host.arcadeLeases().isLeased(id)) {
+                host.arcadeLeases().releasePlayer(id);
+            }
+            replyf(sender, NamedTextColor.YELLOW,
+                    "{0} is not a participant in the current game.", "{0} 不在当前对局里。", target.getName());
+            return false;
+        }
+        if (state.session().getPhase() == GamePhase.COUNTDOWN) {
+            leaveCountdownToLobby(target);
+            return true;
+        }
+
+        // RUNNING / GAME_OVER: keep a QUIT record so /rejoin can still restore
+        // this player while other humans keep the session alive, and release
+        // their lease now so Core returns them to the lobby immediately.
+        settingsMenu.releaseFor(target);
+        host.saveRejoinState(target, gp);
+        host.m4Runtime().onPlayerQuit(id);
+        state.huds().remove(id);
+        host.clearPowerUpBars(id);
+        gp.markQuit();
+        host.restoreTabNames();
+        host.arcadeLeases().releasePlayer(id);
+        reply(sender, NamedTextColor.GREEN, "Returned to the lobby.", "已返回大厅。");
+        if (!enforceHumanPresence("all human players left the game")) {
+            host.broadcast(lang -> Component.text(TextLang.fmt(lang,
+                    "{0} returned to the lobby.", "{0} 返回了大厅。", target.getName()),
+                    NamedTextColor.YELLOW));
+            host.updateHud();
+        }
+        return true;
+    }
+
+    /**
+     * Zero-human invariant: AI companions never keep a game alive by themselves.
+     * A human participant counts only while they are non-companion, not marked
+     * QUIT and still holding this game's ArcadeCore lease (so external lease
+     * releases such as Core return-to-lobby paths are covered too).
+     *
+     * @return {@code true} when this call ended/cleaned the session
+     */
+    public boolean enforceHumanPresence(final String reason) {
+        final GameSession session = state.session();
+        if (session == null || state.cleaningUp()) {
+            return false;
+        }
+        for (final GamePlayer gp : session.getPlayers()) {
+            if (gp == null || gp.isQuit()) {
+                continue;
+            }
+            final UUID id = gp.getUuid();
+            if (host.companionBridge().isCompanion(id)) {
+                continue;
+            }
+            if (host.arcadeLeases().isLeased(id)) {
+                return false;
+            }
+        }
+        cleanupSession.accept(reason == null ? "no human players remaining" : reason);
+        return true;
     }
 
     public void cancelLobbyReturnTask(final UUID id) {
@@ -352,7 +465,7 @@ final class GameJoinService {
                     "你不是当前对局中的玩家。");
             return false;
         }
-        if (state.snapshots().containsKey(player.getUniqueId())) {
+        if (host.arcadeLeases().isLeased(player.getUniqueId())) {
             reply(sender, NamedTextColor.YELLOW,
                     "You are already in the game.", "你已经在游戏中了。");
             return false;
@@ -372,6 +485,20 @@ final class GameJoinService {
         if (state.activeSpawn() == null) {
             reply(sender, NamedTextColor.RED,
                     "The game arena is not ready yet.", "游戏场地尚未就绪。");
+            return false;
+        }
+        final LeaseAcquireResult acquired = host.arcadeLeases()
+                .acquireSolo(player.getUniqueId(), LeaseState.PREPARING);
+        if (!acquired.success()) {
+            player.sendMessage(Component.text(host.arcadeLeases()
+                    .describeFailure(acquired, LocalizedText.lang(player)), NamedTextColor.RED));
+            return false;
+        }
+        if (!host.arcadeLeases().markPlaying()) {
+            host.arcadeLeases().releasePlayer(player.getUniqueId());
+            reply(sender, NamedTextColor.RED,
+                    "Could not restore your game session; please try again.",
+                    "无法恢复对局会话，请重试。");
             return false;
         }
         restoreRejoiningPlayer(player, gp);
@@ -414,7 +541,7 @@ final class GameJoinService {
         final UUID id = target.getUniqueId();
         final GamePlayer gp = state.session().getPlayer(id);
         if (gp != null) {
-            if (state.snapshots().containsKey(id)) {
+            if (host.arcadeLeases().isLeased(id)) {
                 replyf(sender, NamedTextColor.YELLOW,
                         "{0} is already in the game.", "{0} 已经在游戏中了。", target.getName());
                 return false;
@@ -437,6 +564,21 @@ final class GameJoinService {
                         "The game arena is not ready yet.", "游戏场地尚未就绪。");
                 return false;
             }
+            final LeaseAcquireResult acquired = host.arcadeLeases()
+                    .acquireSolo(id, LeaseState.PREPARING);
+            if (!acquired.success()) {
+                reply(sender, NamedTextColor.RED,
+                        host.arcadeLeases().describeFailure(acquired, LocalizedText.lang(sender)),
+                        host.arcadeLeases().describeFailure(acquired, LocalizedText.lang(sender)));
+                return false;
+            }
+            if (!host.arcadeLeases().markPlaying()) {
+                host.arcadeLeases().releasePlayer(id);
+                reply(sender, NamedTextColor.RED,
+                        "Could not restore the game session; please try again.",
+                        "无法恢复对局会话，请重试。");
+                return false;
+            }
             restoreRejoiningPlayer(target, gp);
             host.broadcast(lang -> Component.text(TextLang.fmt(lang,
                     "{0} rejoined the game!", "{0} 重新加入了游戏！", gp.getName()),
@@ -447,8 +589,10 @@ final class GameJoinService {
             }
             return true;
         }
-        // A brand-new participant.
-        if (state.session().getPhase() == GamePhase.GAME_OVER) {
+        // A brand-new participant. Preparation joins may displace one AI to
+        // free a slot; RUNNING /forcejoin bypasses maxPlayers and keeps every AI.
+        final GamePhase phaseAtJoin = state.session().getPhase();
+        if (phaseAtJoin == GamePhase.GAME_OVER) {
             reply(sender, NamedTextColor.RED,
                     "The game is over; you can no longer join.",
                     "游戏已经结束，你无法再加入。");
@@ -459,24 +603,41 @@ final class GameJoinService {
                     "The game arena is not ready yet.", "游戏场地尚未就绪。");
             return false;
         }
-        if (state.session().getPlayers().size() >= state.activeMap().maxPlayers()) {
+        final boolean humanJoiner = !host.companionBridge().isCompanion(id);
+        final boolean inPreparation = phaseAtJoin == GamePhase.COUNTDOWN;
+        if (inPreparation
+                && state.session().getPlayers().size() >= state.activeMap().maxPlayers()
+                && (!humanJoiner || findCompanionToDisplace() == null)) {
             reply(sender, NamedTextColor.RED, "The game is full.", "游戏人数已满。");
             return false;
         }
-        state.snapshots().put(id, PlayerSnapshot.capture(target));
-        host.preparePlayer(target, state.activeSpawn());
+        final LeaseAcquireResult acquired = host.arcadeLeases()
+                .acquireSolo(id, LeaseState.PREPARING);
+        if (!acquired.success()) {
+            reply(sender, NamedTextColor.RED,
+                    host.arcadeLeases().describeFailure(acquired, LocalizedText.lang(sender)),
+                    host.arcadeLeases().describeFailure(acquired, LocalizedText.lang(sender)));
+            return false;
+        }
+        if (phaseAtJoin == GamePhase.RUNNING && !host.arcadeLeases().markPlaying()) {
+            host.arcadeLeases().releasePlayer(id);
+            reply(sender, NamedTextColor.RED,
+                    "Could not restore the game session; please try again.",
+                    "无法恢复对局会话，请重试。");
+            return false;
+        }
         final GamePlayer joined = new GamePlayer(id, target.getName());
         if (!state.session().addPlayer(joined)) {
-            // Practically unreachable (gp == null was checked above): undo.
-            final PlayerSnapshot rollback = state.snapshots().remove(id);
-            if (rollback != null) {
-                rollback.restore(target, null);
-            }
+            host.arcadeLeases().releasePlayer(id);
             replyf(sender, NamedTextColor.RED,
                     "{0} could not be added to the game.",
                     "无法将 {0} 加入游戏。", target.getName());
             return false;
         }
+        if (humanJoiner && inPreparation) {
+            displaceOneCompanionForPreparationJoin(target);
+        }
+        host.preparePlayer(target, state.activeSpawn());
         host.syncPerkEffects(target, joined);
         if (state.session().getPhase() == GamePhase.COUNTDOWN) {
             host.applyPreGameLoadout(target, joined);
@@ -492,9 +653,56 @@ final class GameJoinService {
         return true;
     }
 
+    private GamePlayer findCompanionToDisplace() {
+        if (state.session() == null) {
+            return null;
+        }
+        GamePlayer lastActive = null;
+        GamePlayer lastAny = null;
+        for (final GamePlayer candidate : state.session().getPlayers()) {
+            if (candidate == null || !host.companionBridge().isCompanion(candidate.getUuid())) {
+                continue;
+            }
+            lastAny = candidate;
+            if (!candidate.isQuit()) {
+                lastActive = candidate;
+            }
+        }
+        return lastActive != null ? lastActive : lastAny;
+    }
+
+    private void displaceOneCompanionForPreparationJoin(final Player joiningHuman) {
+        final GamePlayer bot = findCompanionToDisplace();
+        if (bot == null || state.session() == null
+                || state.session().getPhase() != GamePhase.COUNTDOWN) {
+            return;
+        }
+        final UUID botId = bot.getUuid();
+        final String botName = bot.getName();
+        final Player botPlayer = Bukkit.getPlayer(botId);
+        if (botPlayer != null) {
+            settingsMenu.releaseFor(botPlayer);
+        }
+        host.m4Runtime().onPlayerQuit(botId);
+        state.huds().remove(botId);
+        host.clearPowerUpBars(botId);
+        // Remove from session before lease release / container disconnect so
+        // no quit or release callback can treat this bot as a leaving human.
+        if (state.session().removePlayer(botId) == null) {
+            return;
+        }
+        host.restoreTabNames();
+        // Release while the fake player is still online so Core takes its normal
+        // online release path; despawn its container entity immediately after.
+        host.arcadeLeases().releasePlayer(botId);
+        host.companionBridge().despawnCompanion(botId);
+        host.plugin().getLogger().info("[zombies] Preparation join by " + joiningHuman.getName()
+                + " displaced companion " + botName + " (" + botId + ")");
+    }
+
     public void saveRejoinState(final Player player, final GamePlayer gp) {
         final UUID id = gp.getUuid();
-        if (!state.snapshots().containsKey(id)) {
+        if (state.session() == null || state.session().getPlayer(id) == null) {
             return;
         }
         final ItemStack[] raw = player.getInventory().getContents();
@@ -508,7 +716,6 @@ final class GameJoinService {
 
     private void restoreRejoiningPlayer(final Player player, final GamePlayer gp) {
         final UUID id = gp.getUuid();
-        state.snapshots().put(id, PlayerSnapshot.capture(player));
         final RejoinState saved = rejoinInventories.remove(id);
         // 2026-12-22 user rule: a quitter who comes back mid-round starts in
         // the DEAD state; only the next round start revives them. Do not clear

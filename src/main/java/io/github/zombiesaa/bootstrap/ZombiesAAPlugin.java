@@ -1,5 +1,7 @@
 package io.github.zombiesaa.bootstrap;
+import io.github.arcadecore.api.ArcadeApi;
 import io.github.zombiesaa.api.ZombiesAAApi;
+import io.github.zombiesaa.arcade.ZombiesArcadeGame;
 import io.github.zombiesaa.components.M4Runtime;
 
 import io.github.zombiesaa.runtime.GameListener;
@@ -11,13 +13,9 @@ import io.github.zombiesaa.command.QuickMenu;
 import io.github.zombiesaa.command.RejoinCommand;
 import io.github.zombiesaa.command.ZombiesCommand;
 import io.github.zombiesaa.command.ZombiesAdminTabCompleter;
-import io.github.zombiesaa.lobby.LobbyManager;
 import io.github.zombiesaa.mark.MarkCommand;
 import io.github.zombiesaa.mark.MarkListener;
 import io.github.zombiesaa.mark.MarkManager;
-import io.github.zombiesaa.party.PartyCommand;
-import io.github.zombiesaa.party.PartyListener;
-import io.github.zombiesaa.party.PartyManager;
 import io.github.zombiesaa.runtime.GameRuntime;
 import io.github.zombiesaa.runtime.CompanionBridge;
 import io.github.zombiesaa.runtime.ZombiesAAApiImpl;
@@ -31,11 +29,11 @@ import org.bukkit.plugin.ServicePriority;
 import java.util.List;
 
 public final class ZombiesAAPlugin extends JavaPlugin {
+    private ArcadeApi arcadeApi;
+    private ZombiesArcadeGame arcadeGame;
     private WorldManager worldManager;
-    private PartyManager partyManager;
     private GameManager gameManager;
     private GameRuntime gameRuntime;
-    private LobbyManager lobbyManager;
     private HealthRegenManager healthRegenManager;
     private MarkManager markManager;
     private CompanionBridge companionBridge;
@@ -44,16 +42,17 @@ public final class ZombiesAAPlugin extends JavaPlugin {
     @Override
     public void onEnable() {
         saveDefaultConfig();
+        arcadeApi = getServer().getServicesManager().load(ArcadeApi.class);
+        if (arcadeApi == null) {
+            getLogger().severe("ArcadeCore is required but ArcadeApi was not found; disabling ZombiesAA.");
+            getServer().getPluginManager().disablePlugin(this);
+            return;
+        }
         worldManager = new WorldManager(this);
         worldManager.loadConfiguredWorlds();
 
-        partyManager = new PartyManager(
-                getConfig().getInt("party.max-size", 4),
-                getConfig().getLong("party.invite-timeout-seconds", 60L) * 1000L);
-        getServer().getPluginManager().registerEvents(new PartyListener(partyManager), this);
-
         companionBridge = new CompanionBridge(this);
-        gameManager = new GameManager(this, worldManager, companionBridge);
+        gameManager = new GameManager(this, worldManager, companionBridge, arcadeApi);
         api = new ZombiesAAApiImpl(gameManager, companionBridge);
         getServer().getServicesManager().register(ZombiesAAApi.class, api, this, ServicePriority.Normal);
         // P3 R3-03: the new composition-root skeleton wraps the one existing
@@ -74,9 +73,13 @@ public final class ZombiesAAPlugin extends JavaPlugin {
         // constructor: doing both made every M4 event fire twice (2026-12-19
         // feedback: a picked-up power-up printed its chat message twice).
         getServer().getPluginManager().registerEvents(gameManager.m4Runtime(), this);
-        lobbyManager = new LobbyManager(this, worldManager, gameManager);
-        getServer().getPluginManager().registerEvents(lobbyManager, this);
-        lobbyManager.enable();
+        // ArcadeCore owns the shared lobbies, their buffs/protection/HUD/items,
+        // global join/quit routing, party state and baseline snapshots.
+        // ZombiesAA only registers its own game-side listeners and runtime.
+        arcadeGame = new ZombiesArcadeGame(gameManager, getLogger());
+        arcadeApi.games().register(arcadeGame);
+        getLogger().info("Registered ArcadeGame '" + arcadeGame.id()
+                + "' with ArcadeCore (available=" + arcadeGame.available() + ").");
 
         // Hypixel-style slow in-game regen: vanilla natural/saturation healing
         // is disabled on game worlds and replaced by a fixed 1 HP / 4 s tick.
@@ -92,7 +95,7 @@ public final class ZombiesAAPlugin extends JavaPlugin {
         final QuickMenu quickMenu = new QuickMenu(this, gameManager);
         getServer().getPluginManager().registerEvents(quickMenu, this);
         final ZombiesCommand zombiesExecutor = new ZombiesCommand(this, worldManager, gameManager,
-                quickMenu, partyManager);
+                quickMenu, arcadeApi);
         zombies.setExecutor(zombiesExecutor);
         zombies.setTabCompleter(new ZombiesAdminTabCompleter(this, zombiesExecutor));
 
@@ -126,6 +129,12 @@ public final class ZombiesAAPlugin extends JavaPlugin {
         rejoin.setExecutor(rejoinExecutor);
         forceJoin.setExecutor(rejoinExecutor);
         forceJoin.setTabCompleter(rejoinExecutor);
+
+        final PluginCommand zleave = requireCommand("zleave");
+        zleave.setExecutor((sender, command, label, args) -> {
+            zombiesExecutor.leave(sender, args);
+            return true;
+        });
 
         // 2026-12-20 feedback ("加入跳过回合功能(跳过当前回合 跳到指定回合)"):
         // /skipround [round] skips the current round (no argument) or jumps to
@@ -161,30 +170,26 @@ public final class ZombiesAAPlugin extends JavaPlugin {
         zgui.setExecutor(quickMenu);
         zgui.setTabCompleter(quickMenu);
 
-        final PluginCommand party = requireCommand("party");
-        final PartyCommand partyExecutor = new PartyCommand(worldManager, partyManager, gameManager);
-        party.setExecutor(partyExecutor);
-        party.setTabCompleter(partyExecutor);
-
         final PluginCommand zombiesMark = requireCommand("zombiesmark");
         final MarkCommand markExecutor = new MarkCommand(markManager);
         zombiesMark.setExecutor(markExecutor);
         zombiesMark.setTabCompleter(markExecutor);
 
-        getLogger().info("ZombiesAA enabled; commands: /zombies (alias /zb), /forcestart (alias /fs), /rejoin, /forcejoin [player], /skipround [round], /zgui (aliases /zg, /zmenu), /party, /zombiesmark (alias /zm); loaded worlds: "
+        getLogger().info("ZombiesAA enabled; commands: /zombies (alias /zb), /forcestart (alias /fs), /rejoin, /forcejoin [player], /skipround [round], /zgui (aliases /zg, /zmenu), /zombiesmark (alias /zm); loaded worlds: "
                 + worldManager.loadedWorldKeys() + "; AA gameplay=" + gameManager.isGameMap("aa"));
     }
 
     @Override
     public void onDisable() {
-        if (lobbyManager != null) {
-            lobbyManager.disable();
-        }
         if (healthRegenManager != null) {
             healthRegenManager.disable();
         }
         if (gameManager != null) {
             gameManager.shutdown();
+        }
+        if (arcadeApi != null && arcadeGame != null) {
+            final boolean removed = arcadeApi.games().unregister(arcadeGame.id());
+            getLogger().info("Unregistered ArcadeGame '" + arcadeGame.id() + "' removed=" + removed + ".");
         }
     }
 
@@ -198,10 +203,6 @@ public final class ZombiesAAPlugin extends JavaPlugin {
 
     public WorldManager getWorldManager() {
         return worldManager;
-    }
-
-    public PartyManager getPartyManager() {
-        return partyManager;
     }
 
     public GameManager getGameManager() {
@@ -222,7 +223,7 @@ public final class ZombiesAAPlugin extends JavaPlugin {
         return api;
     }
 
-    public LobbyManager getLobbyManager() {
-        return lobbyManager;
+    public ArcadeApi getArcadeApi() {
+        return arcadeApi;
     }
 }

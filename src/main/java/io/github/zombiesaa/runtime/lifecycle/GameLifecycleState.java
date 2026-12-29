@@ -2,7 +2,6 @@ package io.github.zombiesaa.runtime.lifecycle;
 
 import io.github.zombiesaa.core.session.GameSession;
 import io.github.zombiesaa.runtime.hud.PlayerHud;
-import io.github.zombiesaa.platform.PlayerSnapshot;
 import io.github.zombiesaa.runtime.RuntimeSupport;
 import io.github.zombiesaa.map.MapDefinition;
 import org.bukkit.Location;
@@ -31,8 +30,6 @@ public interface GameLifecycleState extends io.github.zombiesaa.runtime.GameCont
     void setActiveWorld(World activeWorld);
 
     void setActiveSpawn(Location activeSpawn);
-
-    Map<UUID, PlayerSnapshot> snapshots();
 
     Map<UUID, PlayerHud> huds();
 

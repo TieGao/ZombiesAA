@@ -129,6 +129,19 @@ public final class CompanionBridge {
         }
     }
 
+    public boolean despawnCompanion(final UUID uuid) {
+        final CompanionProvider current = provider;
+        if (current == null || uuid == null) {
+            return false;
+        }
+        try {
+            return current.despawnCompanion(uuid);
+        } catch (final Throwable error) {
+            plugin.getLogger().log(Level.WARNING, "Companion despawn callback failed", error);
+            return false;
+        }
+    }
+
     public boolean openMenu(final Player player, final GameView view) {
         final CompanionMenuProvider current = menu;
         if (current == null || !current.isAvailable() || player == null) {

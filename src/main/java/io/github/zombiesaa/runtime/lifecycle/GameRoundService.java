@@ -224,6 +224,9 @@ final class GameRoundService {
                 countdownPaused = false;
                 return;
             }
+            if (host.enforceHumanPresence("no human players remaining during preparation")) {
+                return;
+            }
             if (countdownPaused) {
                 host.updateHud();
                 settingsMenu.refreshOpenMenus();
@@ -326,8 +329,17 @@ final class GameRoundService {
         if (state.session() == null || state.session().getPhase() != GamePhase.COUNTDOWN) {
             return;
         }
+        if (host.enforceHumanPresence("no human players remaining before round 1")) {
+            return;
+        }
         if (!state.session().markRunning()) {
             return;
+        }
+        // Round 1 has started: bind the match id and advance every lease from
+        // PREPARING to PLAYING. A failure is logged but does not stop the
+        // already-running round; final cleanup still releases the ticket.
+        if (!host.arcadeLeases().markPlaying()) {
+            state.plugin().getLogger().warning("[zombies] Failed to advance ArcadeCore leases to PLAYING for round 1.");
         }
         cancelLobbyReturns.run();
         practiceDummies.removeAll();
@@ -504,6 +516,9 @@ final class GameRoundService {
 
     private void tickSession() {
         if (state.session() == null || state.cleaningUp()) {
+            return;
+        }
+        if (host.enforceHumanPresence("no human players remaining in game")) {
             return;
         }
         final long now = System.currentTimeMillis();

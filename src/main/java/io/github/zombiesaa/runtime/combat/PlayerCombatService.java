@@ -6,7 +6,6 @@ import io.github.zombiesaa.core.session.GamePhase;
 import io.github.zombiesaa.core.session.GamePlayer;
 import io.github.zombiesaa.core.session.GameSession;
 import io.github.zombiesaa.core.session.HotbarLayout;
-import io.github.zombiesaa.platform.PlayerSnapshot;
 import io.github.zombiesaa.runtime.RuntimeSupport.TrackedZombie;
 import io.github.zombiesaa.runtime.RuntimeSupport.WindowRuntime;
 import io.github.zombiesaa.core.map.MapRules;
@@ -511,7 +510,7 @@ public final class PlayerCombatService {
         event.setRespawnLocation(host.activeSpawn().clone());
         final UUID id = event.getPlayer().getUniqueId();
         Bukkit.getScheduler().runTask(host.plugin(), () -> {
-            if (host.session() == null || !host.snapshots().containsKey(id)) {
+            if (host.session() == null || !host.arcadeLeases().isLeased(id)) {
                 return;
             }
             final Player online = Bukkit.getPlayer(id);
@@ -532,31 +531,27 @@ public final class PlayerCombatService {
 
     // ------------------------------------------------------------------ quit
 
-    public void handlePlayerQuit(final Player player) {
-        if (host.session() == null || host.cleaningUp()) {
+    public void handlePlayerQuit(final UUID id, final Player player) {
+        if (host.session() == null || host.cleaningUp() || id == null) {
             return;
         }
-        final UUID id = player.getUniqueId();
         host.cancelLobbyReturnTask(id);
         final GamePlayer gp = host.session().getPlayer(id);
         if (gp == null) {
             return;
         }
         // RUNNING quitters keep their in-game loadout + perks so /rejoin (or
-        // /forcejoin) can restore them. Must happen before the lobby snapshot
-        // overwrites the inventory.
+        // /forcejoin) can restore them. Core still owns the lobby baseline;
+        // ZombiesAA only saves its own in-game rejoin inventory.
         if (host.session().getPhase() == GamePhase.RUNNING) {
-            host.saveRejoinState(player, gp);
-        }
-        host.m4Runtime().onPlayerQuit(id);
-        final PlayerSnapshot snapshot = host.snapshots().remove(id);
-        if (snapshot != null) {
-            try {
-                snapshot.restore(player, null);
-            } catch (final RuntimeException ex) {
-                host.plugin().getLogger().warning("Could not restore quitting player " + player.getName() + ": " + ex);
+            if (player != null && player.isOnline()) {
+                host.saveRejoinState(player, gp);
+            } else {
+                host.plugin().getLogger().warning("[zombies] Could not save rejoin loadout for "
+                        + gp.getName() + ": player object unavailable during quit.");
             }
         }
+        host.m4Runtime().onPlayerQuit(id);
         host.huds().remove(id);
         host.clearPowerUpBars(id);
         if (host.session().getPhase() == GamePhase.COUNTDOWN) {
@@ -586,7 +581,7 @@ public final class PlayerCombatService {
             gp.markQuit();
             return;
         }
-        if (host.session().getPhase() == GamePhase.GAME_OVER && host.snapshots().isEmpty()) {
+        if (host.session().getPhase() == GamePhase.GAME_OVER && !host.arcadeLeases().hasLeases()) {
             host.cleanupSession("last player quit");
         }
     }

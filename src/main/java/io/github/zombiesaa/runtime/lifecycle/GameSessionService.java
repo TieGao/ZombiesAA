@@ -1,4 +1,7 @@
 package io.github.zombiesaa.runtime.lifecycle;
+import io.github.arcadecore.api.JoinResult;
+import io.github.arcadecore.api.LeaseAcquireResult;
+import io.github.arcadecore.api.LeaseState;
 import io.github.zombiesaa.runtime.PracticeDummyManager;
 import io.github.zombiesaa.runtime.GameSettingsMenu;
 import io.github.zombiesaa.runtime.GameManager;
@@ -11,7 +14,6 @@ import io.github.zombiesaa.core.session.GameSession;
 import io.github.zombiesaa.components.M4Runtime;
 import io.github.zombiesaa.runtime.admin.AdminDebugHost;
 import io.github.zombiesaa.runtime.admin.AdminDebugService;
-import io.github.zombiesaa.platform.PlayerSnapshot;
 import org.bukkit.plugin.Plugin;
 import io.github.zombiesaa.components.SkillItemFactory;
 import io.github.zombiesaa.core.map.MapIntroProfile;
@@ -196,26 +198,23 @@ final class GameSessionService {
         worldDifficultyBeforeSession = null;
     }
 
-    public boolean startGame(final CommandSender sender, final String rawKey, final List<UUID> requested) {
+    public JoinResult startGame(final CommandSender sender, final String rawKey, final List<UUID> requested) {
         if (state.session() != null) {
-            replyf(sender, NamedTextColor.RED,
+            return reject(sender,
                     "A game is already running ({0}, round {1}). Use /zombies stop first.",
                     "已有对局正在进行（{0}，第 {1} 回合）。请先使用 /zombies stop。",
                     state.session().getMapId(), state.session().getDisplayRound());
-            return false;
         }
         final String key = rawKey == null ? "" : rawKey.trim().toLowerCase(Locale.ROOT);
         final MapDefinition definition = state.maps().get(key);
         if (definition == null) {
-            replyf(sender, NamedTextColor.RED,
+            return reject(sender,
                     "Unknown game map '{0}' (AA gameplay config is not loaded).",
                     "未知游戏地图“{0}”（AA 玩法配置未加载）。", rawKey);
-            return false;
         }
         if (requested == null || requested.isEmpty()) {
-            reply(sender, NamedTextColor.RED,
+            return reject(sender,
                     "No players to start the game with.", "没有可用于开局的玩家。");
-            return false;
         }
         final List<Player> players = new ArrayList<>();
         final Set<UUID> seen = new LinkedHashSet<>();
@@ -225,35 +224,30 @@ final class GameSessionService {
             }
             final Player online = Bukkit.getPlayer(id);
             if (online == null || !online.isOnline()) {
-                replyf(sender, NamedTextColor.RED,
+                return reject(sender,
                         "Player is not online: {0}", "玩家不在线：{0}", id);
-                return false;
             }
             players.add(online);
         }
         if (players.isEmpty()) {
-            reply(sender, NamedTextColor.RED,
+            return reject(sender,
                     "No players to start the game with.", "没有可用于开局的玩家。");
-            return false;
         }
         if (players.size() > definition.maxPlayers()) {
-            replyf(sender, NamedTextColor.RED,
+            return reject(sender,
                     "Too many players: {0} > max {1}.",
                     "玩家过多：{0} > 上限 {1}。", players.size(), definition.maxPlayers());
-            return false;
         }
         if (definition.spawnPoints().isEmpty()) {
-            replyf(sender, NamedTextColor.RED,
+            return reject(sender,
                     "Map '{0}' has no zombie spawn points configured; refusing to start.",
                     "地图“{0}”没有配置僵尸出生点，拒绝开局。", key);
-            return false;
         }
         final World world = Bukkit.getWorld(definition.world());
         if (world == null) {
-            replyf(sender, NamedTextColor.RED,
+            return reject(sender,
                     "Map '{0}' world is not loaded: {1}",
                     "地图“{0}”的世界未加载：{1}", key, definition.world());
-            return false;
         }
         final Difficulty previousWorldDifficulty = world.getDifficulty();
         final SpawnPos spawnPos = definition.spawn();
@@ -269,11 +263,10 @@ final class GameSessionService {
             players.add(companion);
         }
         if (players.size() > definition.maxPlayers()) {
-            replyf(sender, NamedTextColor.RED,
+            host.companionBridge().notifySessionEnded(null);
+            return reject(sender,
                     "Too many players (including companions): {0} > max {1}.",
                     "玩家过多（含陪玩）：{0} > 上限 {1}。", players.size(), definition.maxPlayers());
-            host.companionBridge().notifySessionEnded(null);
-            return false;
         }
         joins.setParty(sender instanceof Player hostPlayer
                 && players.stream().anyMatch(candidate ->
@@ -289,8 +282,19 @@ final class GameSessionService {
             for (final SpawnPointDefinition point : definition.spawnPoints()) {
                 world.getChunkAt(new Location(world, point.x(), point.y(), point.z()));
             }
-            for (final Player player : players) {
-                state.snapshots().put(player.getUniqueId(), PlayerSnapshot.capture(player));
+            // Core captures the lobby baseline once, before ZombiesAA touches
+            // the player. All players (including companions) are leased
+            // atomically; any denial leaves no partial lease behind.
+            host.arcadeLeases().beginNewTicket();
+            final List<UUID> participantIds = players.stream().map(Player::getUniqueId).toList();
+            final LeaseAcquireResult acquired = host.arcadeLeases()
+                    .acquireParticipants(participantIds, LeaseState.PREPARING);
+            if (!acquired.success()) {
+                final String message = host.arcadeLeases()
+                        .describeFailure(acquired, LocalizedText.lang(sender));
+                host.arcadeLeases().releaseAll();
+                host.companionBridge().notifySessionEnded(null);
+                return JoinResult.rejected(Component.text(message, NamedTextColor.RED));
             }
             final List<GamePlayer> corePlayers = new ArrayList<>();
             for (final Player player : players) {
@@ -336,15 +340,23 @@ final class GameSessionService {
             } else {
                 rounds.beginCountdown();
             }
-            return true;
+            return JoinResult.accepted(Component.text(TextLang.pick(LocalizedText.lang(sender),
+                    "Starting Zombies...", "正在开始 Zombies……"), NamedTextColor.GREEN));
         } catch (final RuntimeException ex) {
             state.plugin().getLogger().log(Level.SEVERE, "Failed to start AA session; rolling back", ex);
             abortSetup();
-            reply(sender, NamedTextColor.RED,
+            return reject(sender,
                     "Failed to start the game (see server log).",
                     "游戏启动失败（请查看服务器日志）。");
-            return false;
         }
+    }
+
+    private static JoinResult reject(final CommandSender sender, final String en, final String zh,
+                                     final Object... args) {
+        final String lang = LocalizedText.lang(sender);
+        final String text = args.length == 0 ? TextLang.pick(lang, en, zh)
+                : TextLang.fmt(lang, en, zh, args);
+        return JoinResult.rejected(Component.text(text, NamedTextColor.RED));
     }
 
     public void stopGame(final CommandSender sender) {
@@ -386,6 +398,9 @@ final class GameSessionService {
             rounds.cancelGhastAndHeavyChaserTasks();
             host.resetWaveState();
         }
+        // Defensive: a failed start or an early shutdown can leave a ticket
+        // without a live session; never strand a player in a zombie lease.
+        host.arcadeLeases().releaseAll();
     }
 
     public void cleanupSession(final String reason) {
@@ -400,6 +415,10 @@ final class GameSessionService {
         // countdown-cancel path).
         host.restoreTabNames();
         host.performSessionCleanup(reason);
+        // Core restores each leased player's lobby baseline, returns them to
+        // the lobby they came from and re-applies lobby HUD/items/buffs. Do
+        // this after ZombiesAA has cancelled its tasks and cleared its HUD.
+        host.arcadeLeases().releaseAll();
         host.companionBridge().notifySessionEnded(previousSessionId);
     }
 
@@ -412,6 +431,7 @@ final class GameSessionService {
         // task-42: also undo any Tab names written before the rollback.
         host.restoreTabNames();
         host.performAbortSetup();
+        host.arcadeLeases().releaseAll();
         host.companionBridge().notifySessionEnded(previousSessionId);
     }
 

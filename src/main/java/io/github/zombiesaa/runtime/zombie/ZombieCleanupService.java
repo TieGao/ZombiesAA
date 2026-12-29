@@ -2,7 +2,6 @@ package io.github.zombiesaa.runtime.zombie;
 
 import io.github.zombiesaa.runtime.GameManager;
 import io.github.zombiesaa.core.session.GamePlayer;
-import io.github.zombiesaa.platform.PlayerSnapshot;
 import io.github.zombiesaa.i18n.LocalizedText;
 import io.github.zombiesaa.i18n.TextLang;
 import net.kyori.adventure.text.Component;
@@ -72,23 +71,9 @@ public final class ZombieCleanupService implements ZombieOperations.CleanupOpera
             host.clearComponentDisplays();
             host.clearZombies();
             host.restoreBlocks();
-            final Set<UUID> restored = new HashSet<>();
-            for (final UUID id : new ArrayList<>(host.snapshots().keySet())) {
-                final PlayerSnapshot snapshot = host.snapshots().remove(id);
-                final Player online = Bukkit.getPlayer(id);
-                if (snapshot != null && online != null) {
-                    try {
-                        snapshot.restore(online, null);
-                    } catch (final RuntimeException ex) {
-                        host.plugin().getLogger().log(Level.WARNING, "Rollback restore failed for " + online.getName(), ex);
-                    }
-                    restored.add(id);
-                }
-                host.huds().remove(id);
-            }
             for (final Map.Entry<UUID, PlayerHud> entry : host.huds().entrySet()) {
                 final Player online = Bukkit.getPlayer(entry.getKey());
-                if (online != null && !restored.contains(entry.getKey())) {
+                if (online != null) {
                     online.setScoreboard(Bukkit.getScoreboardManager().getMainScoreboard());
                     online.sendActionBar(Component.empty());
                     online.resetTitle();
@@ -150,37 +135,9 @@ public final class ZombieCleanupService implements ZombieOperations.CleanupOpera
             host.clearZombies();
             host.restoreBlocks();
 
-            Location lobby = host.worldManager().getSpawn("lobby");
-            if (lobby == null && !Bukkit.getWorlds().isEmpty()) {
-                lobby = Bukkit.getWorlds().get(0).getSpawnLocation();
-            }
-            final Set<UUID> restored = new HashSet<>();
-            for (final UUID id : new ArrayList<>(host.snapshots().keySet())) {
-                final PlayerSnapshot snapshot = host.snapshots().remove(id);
-                final Player player = Bukkit.getPlayer(id);
-                if (player == null) {
-                    continue;
-                }
-                try {
-                    snapshot.restore(player, lobby);
-                } catch (final RuntimeException ex) {
-                    host.plugin().getLogger().log(Level.WARNING, "Restore failed for " + player.getName(), ex);
-                    player.getInventory().clear();
-                    player.setGameMode(GameMode.ADVENTURE);
-                    player.setScoreboard(Bukkit.getScoreboardManager().getMainScoreboard());
-                    if (lobby != null) {
-                        player.teleport(lobby);
-                    }
-                }
-                restored.add(id);
-            }
-            // Snapshot.restore() already puts back each restored player's original
-            // scoreboard. Only players that reconnected after quitting (their snapshot
-            // was restored and removed at quit time) can still have a runtime HUD
-            // without a snapshot; reset exactly those to the main board.
             for (final Map.Entry<UUID, PlayerHud> entry : host.huds().entrySet()) {
                 final Player player = Bukkit.getPlayer(entry.getKey());
-                if (player != null && !restored.contains(entry.getKey())) {
+                if (player != null) {
                     player.setScoreboard(Bukkit.getScoreboardManager().getMainScoreboard());
                     player.sendActionBar(Component.empty());
                     player.resetTitle();
