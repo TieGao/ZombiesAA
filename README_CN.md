@@ -71,6 +71,7 @@
 
 仓库**不包含任何地图数据**。jar 内置的 `maps/aa.yml` 是按某份 Alien Arcadium 抓包校准的——门、窗、机器、出生点和回合刷怪坐标都绑定该地图。换用其它地图时需要重新校准这些点位（或贡献新的地图定义）。
 
+- **地图资产单独归档**：四张竞技场地图快照（`aa` / `prison` / `deadend` / `badblood`，对应文件 `外星游乐园.zip`、`Zombies Prison2-1797518433266.zip`、`ZombiesDeadEndWorld.zip`、`Zombies Bad Blood 1.2.zip`）不随本仓库分发，统一存放在私有仓库 [TieGao/ArcadeCore-Maps](https://github.com/TieGao/ArcadeCore-Maps)（仅用于本地开发与兼容性验证）。所有 Hypixel 地图资产的知识产权归 Hypixel 及其权利人所有；Dead End 模板世界来自 Lama06 Zombies-Plugin 的 release world，并非 Hypixel 官方抓包。本项目与 ArcadeCore 的 MIT 许可证均不适用于上述地图资产。
 - 共享大厅世界、出生点、保护、HUD/物品与大厅快照：归 **ArcadeCore** 所有（`plugins/ArcadeCore/config.yml`）。ZombiesAA 不再加载/修改大厅世界，也不再给大厅效果或大厅快捷物品。
 - 竞技场世界由 ZombiesAA 加载**已有世界**；见 `plugins/ZombiesAA/config.yml` 的 `worlds` 段（默认只包含 `aa`、`prison`、`deadend`、`badblood`）。不需要加载的世界设为 `enabled: false`。旧的 `lobby` / `main` 条目会被跳过并记录日志。
 - 插件只加载已有竞技场世界，不会自动生成替代地图。
