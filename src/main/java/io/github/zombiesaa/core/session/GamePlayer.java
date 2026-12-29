@@ -46,6 +46,14 @@ public final class GamePlayer {
      * the original four states above stay eager for M3-0 compatibility.
      */
     private final Map<WeaponType, WeaponState> extraWeaponStates = new EnumMap<>(WeaponType.class);
+    /**
+     * Highest form of each weapon family this player has ever owned in the
+     * current game. Hypixel Zombies keeps a purchased gun's Ultimate tier when
+     * that gun is replaced; re-acquiring the same family must return the
+     * remembered highest form. Session-scoped: a new game constructs a fresh
+     * player (empty map), while downed/DEAD/quit-rejoin and /zb pause keep it.
+     */
+    private final Map<WeaponFamily, WeaponType> weaponFormMemory = new EnumMap<>(WeaponFamily.class);
     /** Puncher-family special (multi-target knockback) cooldown deadlines. */
     private final Map<io.github.zombiesaa.core.content.WeaponFamily, Long> specialReadyAtMillis =
             new EnumMap<>(io.github.zombiesaa.core.content.WeaponFamily.class);
@@ -862,6 +870,58 @@ public final class GamePlayer {
     }
 
     /**
+     * The form this player actually receives when acquiring {@code requested}
+     * (a shop sale, Lucky Chest reward, etc.): the highest form of that family
+     * the player has ever owned, when it is above {@code requested}. This is
+     * the Hypixel Zombies Ultimate-tier retention rule — replacing a gun and
+     * later buying/receiving that family again must not downgrade it.
+     */
+    public WeaponType formForAcquisition(final WeaponType requested) {
+        if (requested == null) {
+            return null;
+        }
+        final WeaponType remembered = weaponFormMemory.get(requested.getFamily());
+        if (remembered == null || remembered.getUpgradeLevel() <= requested.getUpgradeLevel()) {
+            return requested;
+        }
+        return remembered;
+    }
+
+    /**
+     * Records {@code type} as the highest owned form of its family. Never
+     * downgrades: an Ultimate form remains remembered even after the physical
+     * item was replaced by another gun.
+     */
+    public void rememberWeaponForm(final WeaponType type) {
+        if (type == null) {
+            return;
+        }
+        final WeaponType current = weaponFormMemory.get(type.getFamily());
+        if (current == null || type.getUpgradeLevel() > current.getUpgradeLevel()) {
+            weaponFormMemory.put(type.getFamily(), type);
+        }
+    }
+
+    /** Unmodifiable live view of the remembered highest forms, for save/status. */
+    public Map<WeaponFamily, WeaponType> getWeaponFormMemory() {
+        return Collections.unmodifiableMap(weaponFormMemory);
+    }
+
+    /** Restores remembered forms from a /zb pause save (used by /zb continue). */
+    public void restoreWeaponFormMemory(final Map<WeaponFamily, WeaponType> saved) {
+        if (saved == null) {
+            return;
+        }
+        for (final Map.Entry<WeaponFamily, WeaponType> entry : saved.entrySet()) {
+            if (entry.getKey() == null || entry.getValue() == null
+                    || entry.getKey() != entry.getValue().getFamily()) {
+                continue;
+            }
+            rememberWeaponForm(entry.getValue());
+        }
+    }
+
+    /**
      * Advances a held weapon to its next upgrade form. The old form's state is
      * kept untouched; the new form receives its own state (full ammo the first
      * time it is created). Returns {@code null} when the form is not
@@ -876,6 +936,7 @@ public final class GamePlayer {
             return null;
         }
         getWeapon(next);
+        rememberWeaponForm(next);
         return next;
     }
 

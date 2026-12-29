@@ -32,8 +32,9 @@ public final class WeaponShopRules {
     /**
      * Whether {@code type} may be configured as a {@code weapon_shop}
      * {@code weapon:}: a base (upgrade level 0) firearm. Melee forms, unknown
-     * ids and already-upgraded forms are rejected; the shop always sells the
-     * family's base gun.
+     * ids and already-upgraded forms are rejected; the shop always offers the
+     * family's base gun at its base price. The runtime may return a remembered
+     * higher form of the same family (Ultimate-tier retention).
      */
     public static boolean isShopWeapon(final WeaponType type) {
         return type != null && type.isFirearm() && type.getUpgradeLevel() == 0;

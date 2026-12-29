@@ -40,8 +40,8 @@ import static io.github.zombiesaa.runtime.RuntimeSupport.LIGHTNING_ROD_AIM_CONE_
 
 /**
  * Weapon skill service (R4-04): slot-5 Heal / Lightning Rod casting plus the
- * Enhanced+ Ice Bind / Magic Armor / Meteor Strike casts, target search and
- * cooldown use.
+ * Enhanced+ Ice Bind / Magic Armor / Meteor Strike casts and the Yuanliu Z1
+ * Crushing Leap, target search and cooldown use.
  * Holds no mutable state of its own; FX helpers are delegated to the injected
  * {@link WeaponFxService}.
  */
@@ -107,6 +107,39 @@ public final class WeaponSkillService {
                     "{0} cooldown: {1}s", "{0}冷却中：{1} 秒",
                     TextNames.skill(skill, lang), ceilSeconds(remaining)), NamedTextColor.YELLOW);
             player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.7f, 1.0f);
+            return;
+        }
+        if (skill == SkillType.CRUSHING_LEAP) {
+            if (!effects.castCrushingLeap(player, gp)) {
+                host.feedback(player, TextLang.pick(LocalizedText.lang(player),
+                        "Crushing Leap: no valid landing spot.",
+                        "倾注一击：前方没有可站立的落点。"), NamedTextColor.YELLOW);
+                return;
+            }
+            gp.startSkillCooldown(now);
+            host.refreshHud();
+            return;
+        }
+        if (skill == SkillType.ARROW_BARRAGE) {
+            if (!effects.castArrowBarrage(player, gp)) {
+                host.feedback(player, TextLang.pick(LocalizedText.lang(player),
+                        "Arrow Barrage: no valid target area.",
+                        "万箭齐发：没有可锁定的区域。"), NamedTextColor.YELLOW);
+                return;
+            }
+            gp.startSkillCooldown(now);
+            host.refreshHud();
+            return;
+        }
+        if (skill == SkillType.MYRIAD_BEAM) {
+            if (!effects.castMyriadBeam(player, gp)) {
+                host.feedback(player, TextLang.pick(LocalizedText.lang(player),
+                        "Myriad Beam: cannot channel now.",
+                        "万妙之法：当前无法引导。"), NamedTextColor.YELLOW);
+                return;
+            }
+            gp.startSkillCooldown(now);
+            host.refreshHud();
             return;
         }
         if (skill == SkillType.ICE_BIND) {

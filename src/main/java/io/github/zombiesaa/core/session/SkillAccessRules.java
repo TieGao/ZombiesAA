@@ -28,6 +28,10 @@ public final class SkillAccessRules {
             case ICE_BIND -> GameplayOption.SKILL_ICE_BIND;
             case MAGIC_ARMOR -> GameplayOption.SKILL_MAGIC_ARMOR;
             case METEOR -> GameplayOption.SKILL_METEOR;
+            // Yuanliu Z1/Z3/Z4 are currently reachable through /zgui and the
+            // debug skill command; their Lucky Chest pool integration is still
+            // a design-document open item, so they have no per-session switch.
+            case CRUSHING_LEAP, ARROW_BARRAGE, MYRIAD_BEAM -> null;
         };
     }
 

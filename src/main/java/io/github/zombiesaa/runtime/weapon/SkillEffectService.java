@@ -1,6 +1,9 @@
 package io.github.zombiesaa.runtime.weapon;
 
 import io.github.zombiesaa.core.content.ArmorTier;
+import io.github.zombiesaa.core.content.ArrowBarrageRules;
+import io.github.zombiesaa.core.content.CrushingLeapRules;
+import io.github.zombiesaa.core.content.MyriadBeamRules;
 import io.github.zombiesaa.core.content.SkillRules;
 import io.github.zombiesaa.core.content.WeaponType;
 import io.github.zombiesaa.core.content.ZombieKind;
@@ -16,6 +19,7 @@ import io.github.zombiesaa.runtime.RuntimeSupport.TrackedZombie;
 import io.github.zombiesaa.zombie.ZombieTags;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
+import org.bukkit.Color;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Particle;
@@ -28,6 +32,7 @@ import org.bukkit.attribute.AttributeModifier;
 import org.bukkit.FluidCollisionMode;
 import org.bukkit.Material;
 import org.bukkit.block.BlockFace;
+import org.bukkit.block.Block;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemFlag;
@@ -50,7 +55,8 @@ import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
- * Cast-time effects for the three Enhanced+ remake-only skills.
+ * Cast-time effects for the three Enhanced+ remake-only skills plus the
+ * Yuanliu Z1 Crushing Leap, Z4 Arrow Barrage and Z3 Myriad Beam.
  *
  * <p>Every timed effect owns a Bukkit task tracked here, separate from the
  * weapon burst set. {@link #cancelEffects()} is the single cleanup hook used
@@ -68,6 +74,10 @@ final class SkillEffectService {
     private final Map<UUID, ArmorBuff> armorBuffs = new HashMap<>();
     private final Map<UUID, FrozenBulletAura> frozenBulletAuras = new HashMap<>();
     private final Map<UUID, Long> swordReadyAtMillis = new HashMap<>();
+    /** Active Myriad Beam channel task per caster. */
+    private final Map<UUID, BukkitTask> channelTasks = new HashMap<>();
+    /** Active Myriad Beam self-slow modifier key per caster. */
+    private final Map<UUID, NamespacedKey> channelSlowKeys = new HashMap<>();
     /** Makes every cast's slow modifier key unique so overlapping casts clean up independently. */
     private long slowKeySequence;
     private int iceParticleTick;
@@ -109,6 +119,516 @@ final class SkillEffectService {
             this.target = target;
             this.expiresAtMillis = expiresAtMillis;
         }
+    }
+
+    // ------------------------------------------------------------------
+    // Crushing Leap (Yuanliu Z1, tank lane)
+    // ------------------------------------------------------------------
+
+    /**
+     * Z1 Crushing Leap: jump to a standable landing point up to six blocks
+     * ahead, then damage every live zombie within 4.5 blocks. The inner
+     * 1.8-block ring takes 90 instead of 60 and gets the extra upward pop.
+     * All damage goes through {@link WeaponHost#damageZombieFromSession}.
+     *
+     * @return true when a valid landing point was found and the smash landed
+     */
+    boolean castCrushingLeap(final Player player, final GamePlayer gp) {
+        final GameSession session = host.session();
+        final World world = host.activeWorld();
+        if (player == null || gp == null || session == null || world == null
+                || session.getPhase() != GamePhase.RUNNING || host.cleaningUp()
+                || gp.isDowned()) {
+            return false;
+        }
+        final Location landing = crushingLeapLanding(player);
+        if (landing == null) {
+            return false;
+        }
+        final Location start = player.getLocation().clone();
+        final Vector path = landing.toVector().subtract(start.toVector());
+        final double pathLength = path.length();
+        if (pathLength > 0.01) {
+            final int points = Math.max(1, (int) Math.ceil(pathLength / 0.55));
+            for (int i = 0; i <= points; i++) {
+                final double progress = i / (double) points;
+                final Location point = start.clone().add(path.clone().multiply(progress));
+                point.add(0.0, Math.sin(Math.PI * progress) * 1.1 + 1.0, 0.0);
+                world.spawnParticle(Particle.CLOUD, point, 2, 0.12, 0.08, 0.12, 0.01);
+            }
+        }
+        world.playSound(start, Sound.ENTITY_ENDERMAN_TELEPORT, 0.8f, 0.7f);
+        player.teleport(landing);
+        player.setFallDistance(0.0f);
+        player.setVelocity(new Vector(0.0, 0.0, 0.0));
+
+        final Location blastCenter = landing.clone().add(0.0, 0.5, 0.0);
+        final Vector fallback = player.getEyeLocation().getDirection().clone();
+        fallback.setY(0.0);
+        if (fallback.lengthSquared() < 1.0e-6) {
+            fallback.setX(1.0);
+        }
+        fallback.normalize();
+        int hits = 0;
+        int centerHits = 0;
+        for (final TrackedZombie tracked : new ArrayList<>(host.zombies().values())) {
+            final LivingEntity target = tracked.entity();
+            if (!isLive(target) || target.getWorld() != world) {
+                continue;
+            }
+            final double distance = target.getLocation().distance(blastCenter);
+            if (distance > CrushingLeapRules.BLAST_RADIUS) {
+                continue;
+            }
+            final boolean center = distance <= CrushingLeapRules.CENTER_RADIUS;
+            host.damageZombieFromSession(target, player,
+                    center ? CrushingLeapRules.CENTER_DAMAGE : CrushingLeapRules.EDGE_DAMAGE);
+            final Vector push = target.getLocation().toVector().subtract(blastCenter.toVector());
+            push.setY(0.0);
+            if (push.lengthSquared() < 1.0e-6) {
+                push.setX(fallback.getX());
+                push.setZ(fallback.getZ());
+            }
+            push.normalize().multiply(CrushingLeapRules.EDGE_KNOCKBACK);
+            push.setY(center ? CrushingLeapRules.CENTER_LIFT : 0.12);
+            target.setVelocity(push);
+            hits++;
+            if (center) {
+                centerHits++;
+            }
+        }
+        spawnCrushingLeapImpact(world, blastCenter);
+        host.feedback(player, TextLang.fmt(LocalizedText.lang(player),
+                "Crushing Leap: {0} targets hit ({1} center).",
+                "倾注一击：命中 {0} 个目标（中心 {1} 个）。",
+                hits, centerHits), NamedTextColor.AQUA);
+        return true;
+    }
+
+    private static void spawnCrushingLeapImpact(final World world, final Location center) {
+        world.spawnParticle(Particle.EXPLOSION_EMITTER, center, 1, 0.0, 0.0, 0.0, 0.0);
+        world.spawnParticle(Particle.EXPLOSION, center, 10, 2.2, 0.25, 2.2, 0.0);
+        final int ringPoints = 40;
+        for (int i = 0; i < ringPoints; i++) {
+            final double angle = Math.PI * 2.0 * i / ringPoints;
+            final double x = center.getX() + Math.cos(angle) * CrushingLeapRules.BLAST_RADIUS;
+            final double z = center.getZ() + Math.sin(angle) * CrushingLeapRules.BLAST_RADIUS;
+            final Location at = new Location(world, x, center.getY() + 0.15, z);
+            world.spawnParticle(Particle.DUST_COLOR_TRANSITION, at, 1, 0.0, 0.0, 0.0, 0.0,
+                    new Particle.DustTransition(Color.fromRGB(0x5FD8FF),
+                            Color.fromRGB(0xB8F3FF), 1.15f));
+            if ((i & 3) == 0) {
+                world.spawnParticle(Particle.END_ROD, at, 1, 0.0, 0.04, 0.0, 0.01);
+            }
+        }
+        world.spawnParticle(Particle.CRIT, center, 36, 2.4, 0.35, 2.4, 0.12);
+        world.playSound(center, Sound.ENTITY_GENERIC_EXPLODE, 0.6f, 1.2f);
+        world.playSound(center, Sound.ENTITY_IRON_GOLEM_ATTACK, 1.0f, 0.8f);
+    }
+
+    /** [remake] Search a standable landing block along the horizontal aim. */
+    private static Location crushingLeapLanding(final Player player) {
+        if (player == null || player.getWorld() == null) {
+            return null;
+        }
+        final Location start = player.getLocation();
+        final World world = start.getWorld();
+        final Vector direction = player.getEyeLocation().getDirection().clone();
+        direction.setY(0.0);
+        if (direction.lengthSquared() < 1.0e-6) {
+            return null;
+        }
+        direction.normalize();
+        final int startY = start.getBlockY();
+        for (double distance = CrushingLeapRules.MAX_DISTANCE;
+             distance >= CrushingLeapRules.MIN_DISTANCE;
+             distance -= CrushingLeapRules.LANDING_SEARCH_STEP) {
+            final double x = start.getX() + direction.getX() * distance;
+            final double z = start.getZ() + direction.getZ() * distance;
+            final int blockX = (int) Math.floor(x);
+            final int blockZ = (int) Math.floor(z);
+            for (int y = startY + CrushingLeapRules.LANDING_SCAN_UP;
+                 y >= startY - CrushingLeapRules.LANDING_SCAN_DOWN; y--) {
+                final Block ground = world.getBlockAt(blockX, y, blockZ);
+                if (ground.isPassable() || !ground.getType().isSolid()) {
+                    continue;
+                }
+                if (!world.getBlockAt(blockX, y + 1, blockZ).isPassable()
+                        || !world.getBlockAt(blockX, y + 2, blockZ).isPassable()) {
+                    continue;
+                }
+                return new Location(world, blockX + 0.5, y + 1.0, blockZ + 0.5,
+                        start.getYaw(), start.getPitch());
+            }
+        }
+        return null;
+    }
+
+    // ------------------------------------------------------------------
+    // Arrow Barrage (Yuanliu Z4, archer lane)
+    // ------------------------------------------------------------------
+
+    /**
+     * Z4 Arrow Barrage: lock the aimed ground area for 0.3 s, then fire seven
+     * waves every 0.35 s. Each wave deals 15 to every live zombie in the
+     * 4-block circle (10% double-damage arrows). Speed I (+20%) is active for
+     * the barrage window.
+     *
+     * @return true when the area was locked and the task started
+     */
+    boolean castArrowBarrage(final Player player, final GamePlayer gp) {
+        final GameSession session = host.session();
+        final World world = host.activeWorld();
+        if (player == null || gp == null || session == null || world == null
+                || session.getPhase() != GamePhase.RUNNING || host.cleaningUp()
+                || gp.isDowned()) {
+            return false;
+        }
+        final Location center = aimedGroundPoint(player, ArrowBarrageRules.TARGET_RANGE,
+                ArrowBarrageRules.MIN_TARGET_DISTANCE);
+        if (center == null) {
+            return false;
+        }
+        final int castRound = session.getRound();
+        player.addPotionEffect(new PotionEffect(PotionEffectType.SPEED,
+                ArrowBarrageRules.SPEED_DURATION_TICKS, 0, false, false, false));
+        world.playSound(player.getLocation(), Sound.ENTITY_ARROW_SHOOT, 0.8f, 0.9f);
+        host.feedback(player, TextLang.pick(LocalizedText.lang(player),
+                "Arrow Barrage: area locked for 7 volleys.",
+                "万箭齐发：已锁定区域，连续落下 7 轮箭雨。"), NamedTextColor.AQUA);
+        final int[] elapsed = {0};
+        final int[] waves = {0};
+        final BukkitTask[] task = new BukkitTask[1];
+        task[0] = schedule(() -> {
+            elapsed[0]++;
+            if (!roundActive(castRound, world) || !player.isOnline()
+                    || player.getWorld() != world || gp.isDowned()) {
+                finishTask(task[0]);
+                return;
+            }
+            if (waves[0] < ArrowBarrageRules.WAVES
+                    && elapsed[0] >= ArrowBarrageRules.INITIAL_DELAY_TICKS
+                    + waves[0] * ArrowBarrageRules.WAVE_INTERVAL_TICKS) {
+                fireArrowBarrageWave(world, center, player, waves[0]);
+                waves[0]++;
+            }
+            final int lastWaveTick = ArrowBarrageRules.INITIAL_DELAY_TICKS
+                    + (ArrowBarrageRules.WAVES - 1) * ArrowBarrageRules.WAVE_INTERVAL_TICKS;
+            if (waves[0] >= ArrowBarrageRules.WAVES && elapsed[0] >= lastWaveTick + 2) {
+                finishTask(task[0]);
+            }
+        }, 1L);
+        return true;
+    }
+
+    private void fireArrowBarrageWave(final World world, final Location center,
+                                      final Player player, final int waveIndex) {
+        final List<LivingEntity> targets = liveZombiesInArea(world, center,
+                ArrowBarrageRules.RADIUS, ArrowBarrageRules.VERTICAL_TOLERANCE);
+        for (final LivingEntity target : targets) {
+            double damage = ArrowBarrageRules.DAMAGE_PER_WAVE;
+            if (ThreadLocalRandom.current().nextDouble() < ArrowBarrageRules.CRIT_CHANCE) {
+                damage *= ArrowBarrageRules.CRIT_MULTIPLIER;
+            }
+            host.damageZombieFromSession(target, player, damage);
+            world.spawnParticle(Particle.ENCHANTED_HIT, center(target),
+                    6, 0.3, 0.35, 0.3, 0.05);
+        }
+        final ThreadLocalRandom random = ThreadLocalRandom.current();
+        for (int i = 0; i < 12; i++) {
+            final double angle = random.nextDouble() * Math.PI * 2.0;
+            final double radius = Math.sqrt(random.nextDouble()) * ArrowBarrageRules.RADIUS;
+            final double x = center.getX() + Math.cos(angle) * radius;
+            final double z = center.getZ() + Math.sin(angle) * radius;
+            world.spawnParticle(Particle.END_ROD,
+                    new Location(world, x, center.getY() + 4.0, z), 1, 0.04, 0.05, 0.04, 0.01);
+            world.spawnParticle(Particle.CRIT,
+                    new Location(world, x, center.getY() + 0.2, z), 1, 0.05, 0.02, 0.05, 0.02);
+        }
+        world.playSound(center, Sound.ENTITY_ARROW_SHOOT, 0.9f, 0.85f + waveIndex * 0.05f);
+        world.playSound(center, Sound.ENTITY_ARROW_HIT, 0.45f, 1.2f);
+    }
+
+    // ------------------------------------------------------------------
+    // Myriad Beam (Yuanliu Z3, mage lane, second-generation structure)
+    // ------------------------------------------------------------------
+
+    /**
+     * Z3 Myriad Beam: four-second channeled beam. A hero-class target within
+     * 8 blocks is pulled toward the beam and hit by five energy bolts (40 to
+     * the hero, 25 splash to ordinary zombies); ordinary zombies take 12 per
+     * 0.5 s beam pulse plus 8 from each of up to six side laser links.
+     *
+     * @return true when the channel started
+     */
+    boolean castMyriadBeam(final Player player, final GamePlayer gp) {
+        final GameSession session = host.session();
+        final World world = host.activeWorld();
+        if (player == null || gp == null || session == null || world == null
+                || session.getPhase() != GamePhase.RUNNING || host.cleaningUp()
+                || gp.isDowned()) {
+            return false;
+        }
+        final UUID playerId = player.getUniqueId();
+        stopMyriadBeam(playerId);
+        final NamespacedKey slowKey = nextSlowKey("skill_myriad_beam_slow");
+        applySlow(player, slowKey, MyriadBeamRules.SELF_SLOW_SCALAR);
+        channelSlowKeys.put(playerId, slowKey);
+        final int castRound = session.getRound();
+        final int[] elapsed = {0};
+        final LivingEntity[] lockedHero = {findNearestHeroTarget(player, world)};
+        final BukkitTask[] task = new BukkitTask[1];
+        world.playSound(player.getLocation(), Sound.ENTITY_EVOKER_CAST_SPELL, 1.0f, 0.8f);
+        host.feedback(player, TextLang.pick(LocalizedText.lang(player),
+                "Myriad Beam: channeling for 4s.",
+                "万妙之法：引导光束 4 秒。"), NamedTextColor.AQUA);
+        task[0] = schedule(() -> {
+            elapsed[0]++;
+            if (!roundActive(castRound, world) || !player.isOnline()
+                    || player.getWorld() != world || gp.isDowned()) {
+                stopMyriadBeam(playerId);
+                return;
+            }
+            final Location origin = player.getEyeLocation();
+            final Vector direction = origin.getDirection().clone().normalize();
+            final Location end = origin.clone().add(direction.clone()
+                    .multiply(MyriadBeamRules.BEAM_LENGTH));
+            drawMyriadBeam(world, origin, end);
+            if (lockedHero[0] == null || !isLive(lockedHero[0])
+                    || lockedHero[0].getWorld() != world) {
+                lockedHero[0] = findNearestHeroTarget(player, world);
+            }
+            if (lockedHero[0] != null && isLive(lockedHero[0])) {
+                pullHeroTowardBeam(lockedHero[0], origin, direction);
+                if (elapsed[0] % MyriadBeamRules.ENERGY_BOLT_INTERVAL_TICKS == 0
+                        && elapsed[0] <= MyriadBeamRules.ENERGY_BOLT_INTERVAL_TICKS
+                        * MyriadBeamRules.ENERGY_BOLT_COUNT) {
+                    fireMyriadEnergyBolt(world, player, lockedHero[0], origin, direction);
+                }
+            }
+            if (elapsed[0] % MyriadBeamRules.NORMAL_PULSE_INTERVAL_TICKS == 0) {
+                final List<LivingEntity> beamTargets = normalTargetsInBeam(world, origin, direction);
+                for (final LivingEntity target : beamTargets) {
+                    host.damageZombieFromSession(target, player,
+                            MyriadBeamRules.NORMAL_BEAM_DAMAGE);
+                }
+                fireMyriadLaserLinks(world, player, origin, direction, beamTargets);
+            }
+            if (elapsed[0] >= MyriadBeamRules.DURATION_TICKS) {
+                stopMyriadBeam(playerId);
+            }
+        }, 1L);
+        channelTasks.put(playerId, task[0]);
+        return true;
+    }
+
+    private LivingEntity findNearestHeroTarget(final Player player, final World world) {
+        if (player == null || world == null) {
+            return null;
+        }
+        final Location eye = player.getEyeLocation();
+        double best = MyriadBeamRules.HERO_LOCK_RADIUS * MyriadBeamRules.HERO_LOCK_RADIUS;
+        LivingEntity result = null;
+        for (final TrackedZombie tracked : host.zombies().values()) {
+            final LivingEntity entity = tracked.entity();
+            if (!isLive(entity) || entity.getWorld() != world
+                    || !MyriadBeamRules.isHeroKind(tracked.kind())) {
+                continue;
+            }
+            final double distance = entity.getLocation().distanceSquared(eye);
+            if (distance <= best) {
+                best = distance;
+                result = entity;
+            }
+        }
+        return result;
+    }
+
+    private void pullHeroTowardBeam(final LivingEntity target, final Location origin,
+                                    final Vector direction) {
+        if (!isLive(target)) {
+            return;
+        }
+        final Location targetCenter = center(target);
+        final Location beamPoint = closestPointOnBeam(origin, direction, targetCenter);
+        final Vector pull = beamPoint.toVector().subtract(target.getLocation().toVector());
+        pull.setY(0.0);
+        if (pull.lengthSquared() < 1.0e-6) {
+            return;
+        }
+        if (pull.length() > MyriadBeamRules.HERO_PULL_PER_TICK) {
+            pull.normalize().multiply(MyriadBeamRules.HERO_PULL_PER_TICK);
+        }
+        final Location moved = target.getLocation().clone().add(pull);
+        moved.setYaw(target.getLocation().getYaw());
+        moved.setPitch(target.getLocation().getPitch());
+        target.teleport(moved);
+    }
+
+    private void fireMyriadEnergyBolt(final World world, final Player player,
+                                      final LivingEntity hero, final Location origin,
+                                      final Vector direction) {
+        final Location impact = center(hero);
+        final Location beamPoint = closestPointOnBeam(origin, direction, impact);
+        drawMyriadTrail(world, beamPoint, impact);
+        world.spawnParticle(Particle.EXPLOSION, impact, 3, 0.8, 0.35, 0.8, 0.0);
+        world.spawnParticle(Particle.FLASH, impact, 1, 0.0, 0.0, 0.0, 0.0);
+        world.playSound(impact, Sound.ENTITY_GENERIC_EXPLODE, 0.7f, 1.2f);
+        host.damageZombieFromSession(hero, player, MyriadBeamRules.ENERGY_BOLT_HERO_DAMAGE);
+        final double radiusSquared = MyriadBeamRules.ENERGY_BOLT_AOE_RADIUS
+                * MyriadBeamRules.ENERGY_BOLT_AOE_RADIUS;
+        for (final TrackedZombie tracked : new ArrayList<>(host.zombies().values())) {
+            final LivingEntity target = tracked.entity();
+            if (target == hero || !isLive(target) || target.getWorld() != world
+                    || MyriadBeamRules.isHeroKind(tracked.kind())) {
+                continue;
+            }
+            if (target.getLocation().distanceSquared(impact) <= radiusSquared) {
+                host.damageZombieFromSession(target, player,
+                        MyriadBeamRules.ENERGY_BOLT_NORMAL_DAMAGE);
+            }
+        }
+    }
+
+    private static void drawMyriadBeam(final World world, final Location origin,
+                                       final Location end) {
+        final Vector delta = end.toVector().subtract(origin.toVector());
+        final double length = delta.length();
+        if (length < 0.05) {
+            return;
+        }
+        final Vector step = delta.clone().normalize().multiply(0.45);
+        final Location point = origin.clone();
+        final int count = (int) Math.floor(length / 0.45);
+        for (int i = 0; i <= count; i++) {
+            point.add(step);
+            world.spawnParticle(Particle.DUST_COLOR_TRANSITION, point, 1, 0.0, 0.0, 0.0, 0.0,
+                    new Particle.DustTransition(Color.fromRGB(0x5FD8FF),
+                            Color.fromRGB(0xB8F3FF), 1.0f));
+            if ((i & 1) == 0) {
+                world.spawnParticle(Particle.END_ROD, point, 1, 0.02, 0.02, 0.02, 0.01);
+            }
+        }
+    }
+
+    private static void drawMyriadTrail(final World world, final Location from,
+                                        final Location to) {
+        final Vector delta = to.toVector().subtract(from.toVector());
+        final double length = delta.length();
+        if (length < 0.05) {
+            return;
+        }
+        final Vector step = delta.clone().normalize().multiply(0.35);
+        final Location point = from.clone();
+        final int count = (int) Math.floor(length / 0.35);
+        for (int i = 0; i <= count; i++) {
+            point.add(step);
+            world.spawnParticle(Particle.DUST_COLOR_TRANSITION, point, 1, 0.0, 0.0, 0.0, 0.0,
+                    new Particle.DustTransition(Color.fromRGB(0x5FD8FF),
+                            Color.fromRGB(0xFFFFFF), 0.9f));
+            if ((i & 1) == 0) {
+                world.spawnParticle(Particle.DRAGON_BREATH, point, 1, 0.02, 0.02, 0.02, 0.01);
+            }
+        }
+        world.spawnParticle(Particle.FIREWORK, to, 12, 0.3, 0.3, 0.3, 0.02);
+    }
+
+    private void fireMyriadLaserLinks(final World world, final Player player,
+                                      final Location origin, final Vector direction,
+                                      final List<LivingEntity> beamTargets) {
+        final List<LivingEntity> candidates = new ArrayList<>();
+        for (final TrackedZombie tracked : new ArrayList<>(host.zombies().values())) {
+            final LivingEntity entity = tracked.entity();
+            if (!isLive(entity) || entity.getWorld() != world
+                    || MyriadBeamRules.isHeroKind(tracked.kind())
+                    || beamTargets.contains(entity)) {
+                continue;
+            }
+            if (distanceToBeam(center(entity), origin, direction) <= MyriadBeamRules.LINK_RANGE) {
+                candidates.add(entity);
+            }
+        }
+        candidates.sort((a, b) -> Double.compare(distanceToBeam(center(a), origin, direction),
+                distanceToBeam(center(b), origin, direction)));
+        final int count = Math.min(MyriadBeamRules.MAX_LINK_TARGETS, candidates.size());
+        for (int i = 0; i < count; i++) {
+            final LivingEntity target = candidates.get(i);
+            final Location from = closestPointOnBeam(origin, direction, center(target));
+            drawMyriadTrail(world, from, center(target));
+            host.damageZombieFromSession(target, player, MyriadBeamRules.NORMAL_LINK_DAMAGE);
+        }
+        if (count > 0) {
+            world.playSound(origin, Sound.BLOCK_CONDUIT_ACTIVATE, 0.5f, 1.6f);
+        }
+    }
+
+    private List<LivingEntity> normalTargetsInBeam(final World world, final Location origin,
+                                                   final Vector direction) {
+        final List<LivingEntity> result = new ArrayList<>();
+        for (final TrackedZombie tracked : new ArrayList<>(host.zombies().values())) {
+            final LivingEntity entity = tracked.entity();
+            if (!isLive(entity) || entity.getWorld() != world
+                    || MyriadBeamRules.isHeroKind(tracked.kind())) {
+                continue;
+            }
+            final double distance = distanceToBeam(center(entity), origin, direction);
+            if (distance <= MyriadBeamRules.BEAM_WIDTH * 0.5) {
+                result.add(entity);
+            }
+        }
+        return result;
+    }
+
+    private static double distanceToBeam(final Location point, final Location origin,
+                                         final Vector direction) {
+        final Vector unit = direction.clone().normalize();
+        final Vector relative = point.toVector().subtract(origin.toVector());
+        final double t = Math.max(0.0, Math.min(MyriadBeamRules.BEAM_LENGTH,
+                relative.dot(unit)));
+        final Vector closest = origin.toVector().add(unit.multiply(t));
+        return point.toVector().distance(closest);
+    }
+
+    private static Location closestPointOnBeam(final Location origin, final Vector direction,
+                                               final Location point) {
+        final Vector unit = direction.clone().normalize();
+        final Vector relative = point.toVector().subtract(origin.toVector());
+        final double t = Math.max(0.0, Math.min(MyriadBeamRules.BEAM_LENGTH,
+                relative.dot(unit)));
+        return origin.clone().add(unit.multiply(t));
+    }
+
+    private void stopMyriadBeam(final UUID playerId) {
+        final BukkitTask task = channelTasks.remove(playerId);
+        if (task != null) {
+            finishTask(task);
+        }
+        final NamespacedKey key = channelSlowKeys.remove(playerId);
+        if (key != null) {
+            final Player player = Bukkit.getPlayer(playerId);
+            if (player != null) {
+                removeSlow(player, key);
+            }
+        }
+    }
+
+    private List<LivingEntity> liveZombiesInArea(final World world, final Location center,
+                                                 final double radius,
+                                                 final double verticalTolerance) {
+        final double radiusSquared = radius * radius;
+        final List<LivingEntity> result = new ArrayList<>();
+        for (final TrackedZombie tracked : new ArrayList<>(host.zombies().values())) {
+            final LivingEntity entity = tracked.entity();
+            if (!isLive(entity) || entity.getWorld() != world) {
+                continue;
+            }
+            if (entity.getLocation().distanceSquared(center) <= radiusSquared
+                    && Math.abs(entity.getLocation().getY() - center.getY())
+                    <= verticalTolerance) {
+                result.add(entity);
+            }
+        }
+        return result;
     }
 
     // ------------------------------------------------------------------
@@ -729,6 +1249,12 @@ final class SkillEffectService {
         frozenBulletAuras.clear();
         swordReadyAtMillis.clear();
         iceParticleTick = 0;
+        for (final UUID playerId : new ArrayList<>(channelTasks.keySet())) {
+            stopMyriadBeam(playerId);
+        }
+        for (final UUID playerId : new ArrayList<>(channelSlowKeys.keySet())) {
+            stopMyriadBeam(playerId);
+        }
         for (final UUID playerId : new ArrayList<>(armorBuffs.keySet())) {
             finishArmorBuff(playerId);
         }

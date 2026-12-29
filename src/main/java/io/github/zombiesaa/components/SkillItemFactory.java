@@ -22,7 +22,7 @@ import java.util.List;
  * Tagged hotbar items for Lucky-Chest skills (slot 5 / inventory index 4).
  * The original Heal / Lightning Rod icons stay golden apple / blaze rod; the
  * Enhanced+ remake-only skills use blue ice, a netherite chestplate and a
- * stick as requested by the user.
+ * stick, and the Yuanliu Z1 Crushing Leap uses a mace as its leap-smash icon.
  *
  * <p>The hotbar stack count is reserved for the skill cooldown display: a
  * freshly created item starts at {@code amount=1}, and {@code HudManager}
@@ -66,8 +66,8 @@ public final class SkillItemFactory {
                     ? "右键：治疗 8 颗心（附近队友 4 颗心）"
                     : "Right-click: heal 8 hearts (nearby 4)", NamedTextColor.GRAY));
             case LIGHTNING_ROD -> lore.add(Component.text(zh
-                    ? "右键：电击棒（160 点基础伤害）"
-                    : "Right-click: Lightning Rod (160 base damage)", NamedTextColor.GRAY));
+                    ? "右键：电击棒（80 点基础伤害）"
+                    : "Right-click: Lightning Rod (80 base damage)", NamedTextColor.GRAY));
             case ICE_BIND -> {
                 lore.add(Component.text(zh
                         ? "右键：全场冰冻 5 秒 → 50% 减速 5 秒"
@@ -98,6 +98,36 @@ public final class SkillItemFactory {
                         : "Inside: 40 damage/s + 50% slow",
                         NamedTextColor.GRAY));
             }
+            case CRUSHING_LEAP -> {
+                lore.add(Component.text(zh
+                        ? "右键：朝准星方向跃击 6 格，落地范围 4.5 格"
+                        : "Right-click: leap 6 blocks and smash a 4.5-block area",
+                        NamedTextColor.GRAY));
+                lore.add(Component.text(zh
+                        ? "边缘 60 / 中心 90 伤害；中心上抛，边缘击退"
+                        : "60 edge / 90 center damage; center lift and edge knockback",
+                        NamedTextColor.GRAY));
+            }
+            case ARROW_BARRAGE -> {
+                lore.add(Component.text(zh
+                        ? "右键：锁定 12 格内区域，连下 7 轮箭雨"
+                        : "Right-click: lock a 12-block area and rain 7 volleys",
+                        NamedTextColor.GRAY));
+                lore.add(Component.text(zh
+                        ? "每轮 15 伤害、范围 4 格；期间移速 +20%"
+                        : "15 damage per volley in a 4-block area; +20% speed while active",
+                        NamedTextColor.GRAY));
+            }
+            case MYRIAD_BEAM -> {
+                lore.add(Component.text(zh
+                        ? "右键：4 秒引导 12 格光束（宽 2.2 格）"
+                        : "Right-click: channel a 12-block beam for 4s (2.2 wide)",
+                        NamedTextColor.GRAY));
+                lore.add(Component.text(zh
+                        ? "英雄级：吸附 + 能量弹；普通怪：光束 + 激光连线"
+                        : "Heroes: pull + energy bolts; normal zombies: beam + laser links",
+                        NamedTextColor.GRAY));
+            }
         }
         lore.add(Component.text(zh
                 ? (type == SkillType.MAGIC_ARMOR
@@ -126,6 +156,9 @@ public final class SkillItemFactory {
             case ICE_BIND -> Material.BLUE_ICE;
             case MAGIC_ARMOR -> Material.NETHERITE_CHESTPLATE;
             case METEOR -> Material.STICK;
+            case CRUSHING_LEAP -> Material.MACE;
+            case ARROW_BARRAGE -> Material.CROSSBOW;
+            case MYRIAD_BEAM -> Material.AMETHYST_SHARD;
         };
     }
 

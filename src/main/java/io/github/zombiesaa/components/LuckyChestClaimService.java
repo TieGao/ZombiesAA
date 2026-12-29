@@ -618,14 +618,17 @@ final class LuckyChestClaimService {
                 if (type == null) {
                     return zh ? "一把不可用的武器" : "an unavailable weapon";
                 }
+                final WeaponType granted = gp.formForAcquisition(type);
                 final ItemStack oldMelee = player.getInventory().getItem(HotbarLayout.MELEE_SLOT);
-                player.getInventory().setItem(HotbarLayout.MELEE_SLOT, host.weaponItems.create(type, lang));
-                gp.getWeapon(type);
+                player.getInventory().setItem(HotbarLayout.MELEE_SLOT,
+                        host.weaponItems.create(granted, lang));
+                gp.getWeapon(granted);
+                gp.rememberWeaponForm(granted);
                 final WeaponType oldType = host.weaponItems.weaponOf(oldMelee);
                 return zh
-                        ? TextNames.weapon(type, lang)
+                        ? TextNames.weapon(granted, lang)
                                 + (oldType == null ? "" : "（替换了" + TextNames.weapon(oldType, lang) + "）")
-                        : type.getDisplayName()
+                        : granted.getDisplayName()
                                 + (oldType == null ? "" : " (replaced " + oldType.getDisplayName() + ")");
             }
             case CLAIM_EMPTY_SLOT, CLAIM_REPLACE_HELD -> {
@@ -633,19 +636,21 @@ final class LuckyChestClaimService {
                 if (type == null) {
                     return zh ? "一把不可用的武器" : "an unavailable weapon";
                 }
+                final WeaponType granted = gp.formForAcquisition(type);
                 final int slot = decision.targetSlot();
                 final WeaponType replaced = slot >= 0
                         ? host.weaponItems.weaponOf(player.getInventory().getItem(slot)) : null;
                 if (slot >= 0) {
-                    player.getInventory().setItem(slot, host.weaponItems.create(type, lang));
+                    player.getInventory().setItem(slot, host.weaponItems.create(granted, lang));
                 }
-                gp.getWeapon(type);
+                gp.getWeapon(granted);
+                gp.rememberWeaponForm(granted);
                 if (zh) {
-                    return TextNames.weapon(type, lang)
+                    return TextNames.weapon(granted, lang)
                             + (replaced != null ? "（在栏位 " + (slot + 1) + " 替换了"
                                     + TextNames.weapon(replaced, lang) + "）" : "");
                 }
-                return type.getDisplayName()
+                return granted.getDisplayName()
                         + (replaced != null ? " (replaced " + replaced.getDisplayName()
                                 + " in slot " + (slot + 1) + ")" : "");
             }
@@ -658,6 +663,9 @@ final class LuckyChestClaimService {
                 // untouched — no new lower form is created or swapped in.
                 final List<WeaponType> refilled = LuckyChestClaimRules.refillOwnedFamilyFirearms(
                         inventoryOf(player), family, gp);
+                for (final WeaponType owned : refilled) {
+                    gp.rememberWeaponForm(owned);
+                }
                 if (refilled.isEmpty() && rolled != null) {
                     // Defensive legacy fallback; decision and grant run in the
                     // same tick against the same gun slots.

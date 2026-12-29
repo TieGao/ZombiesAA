@@ -477,6 +477,7 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
         final String lang = LocalizedText.lang(player);
         target.getInventory().setItem(slot, weaponItems.create(type, LocalizedText.lang(target)));
         gp.getWeapon(type);
+        gp.rememberWeaponForm(type);
         player.playSound(player.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.55f, 1.45f);
         toast(player, NamedTextColor.GREEN,
                 "Gave " + TextNames.weapon(type, TextLang.EN) + " to " + target.getName()

@@ -178,12 +178,14 @@ public final class GameSession {
      *
      * @param outcome       what happened
      * @param weapon        the requested weapon (may be null on invalid input)
+     * @param granted       the form actually placed on {@code PURCHASED} after
+     *                      Ultimate-tier retention (else null)
      * @param cost          the fixed purchase price, echoed back (charged only
      *                      on {@code PURCHASED})
      * @param remainingGold payer's gold after the call, or 0 for unknown players
      */
-    public record WeaponPurchaseResult(PurchaseOutcome outcome, WeaponType weapon, long cost,
-                                       long remainingGold) {
+    public record WeaponPurchaseResult(PurchaseOutcome outcome, WeaponType weapon, WeaponType granted,
+                                       long cost, long remainingGold) {
     }
 
     public enum PowerSwitchOutcome {
@@ -1494,27 +1496,33 @@ public final class GameSession {
      * the player already owns the family, finding a free gun slot and placing
      * the item); this pure method validates the arguments, charges the payer
      * and creates the weapon state on success so the first shot starts from a
-     * full magazine/reserve. Refusals never deduct gold or create state.
+     * full magazine/reserve. If this player previously upgraded the family,
+     * {@link GamePlayer#formForAcquisition(WeaponType)} restores its remembered
+     * highest form instead of the base form. Refusals never deduct gold or
+     * create state.
      */
     public WeaponPurchaseResult tryBuyWeapon(final UUID playerUuid, final WeaponType weapon,
                                              final long cost) {
         final GamePlayer player = getPlayer(playerUuid);
         final long gold = player == null ? 0L : player.getGold();
         if (!WeaponShopRules.isShopWeapon(weapon) || cost < 0L) {
-            return new WeaponPurchaseResult(PurchaseOutcome.INVALID, weapon, cost, gold);
+            return new WeaponPurchaseResult(PurchaseOutcome.INVALID, weapon, null, cost, gold);
         }
         if (phase != GamePhase.RUNNING) {
-            return new WeaponPurchaseResult(PurchaseOutcome.NOT_RUNNING, weapon, cost, gold);
+            return new WeaponPurchaseResult(PurchaseOutcome.NOT_RUNNING, weapon, null, cost, gold);
         }
         if (player == null) {
-            return new WeaponPurchaseResult(PurchaseOutcome.UNKNOWN_PLAYER, weapon, cost, 0L);
+            return new WeaponPurchaseResult(PurchaseOutcome.UNKNOWN_PLAYER, weapon, null, cost, 0L);
         }
         if (!player.spendGold(cost)) {
-            return new WeaponPurchaseResult(PurchaseOutcome.INSUFFICIENT_GOLD, weapon, cost,
+            return new WeaponPurchaseResult(PurchaseOutcome.INSUFFICIENT_GOLD, weapon, null, cost,
                     player.getGold());
         }
-        player.getWeapon(weapon);
-        return new WeaponPurchaseResult(PurchaseOutcome.PURCHASED, weapon, cost, player.getGold());
+        final WeaponType granted = player.formForAcquisition(weapon);
+        player.getWeapon(granted);
+        player.rememberWeaponForm(granted);
+        return new WeaponPurchaseResult(PurchaseOutcome.PURCHASED, weapon, granted, cost,
+                player.getGold());
     }
 
     /**

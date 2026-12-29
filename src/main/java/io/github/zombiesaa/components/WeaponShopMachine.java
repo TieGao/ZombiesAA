@@ -30,8 +30,10 @@ import java.util.List;
  * between players):
  *
  * <ul>
- *   <li><b>Family not owned by this player</b> — buys the family's base gun
- *       for the configured price (500 G by default / in {@code maps/aa.yml}):
+ *   <li><b>Family not owned by this player</b> — buys the family's gun for the
+ *       configured price (500 G by default / in {@code maps/aa.yml}); when the
+ *       player previously upgraded this family, the remembered highest form is
+ *       restored (Ultimate-tier retention):
  *       checks for a free gun hotbar slot first (same predicate as
  *       {@code DebugCommands.debugGiveWeapon}), charges through
  *       {@link GameSession#tryBuyWeapon}, places the tagged item and creates
@@ -109,9 +111,10 @@ public final class WeaponShopMachine implements MachineHandler {
         switch (result.outcome()) {
             case PURCHASED -> {
                 final String lang = LocalizedText.lang(player);
-                player.getInventory().setItem(slot, host.weaponItems.create(base, lang));
+                final WeaponType granted = result.granted() == null ? base : result.granted();
+                player.getInventory().setItem(slot, host.weaponItems.create(granted, lang));
                 M4Runtime.message(player, l -> Component.text(GameFeedbackText.weaponPurchaseLine(
-                        TextNames.weapon(base, l), l), NamedTextColor.GREEN));
+                        TextNames.weapon(granted, l), l), NamedTextColor.GREEN));
                 M4Runtime.playPurchaseSound(player);
                 host.game.refreshHud();
             }

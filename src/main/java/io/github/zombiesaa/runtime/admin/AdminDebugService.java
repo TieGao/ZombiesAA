@@ -226,6 +226,7 @@ public final class AdminDebugService {
         }
         target.getInventory().setItem(slot, host.weaponItems().create(type, LocalizedText.lang(target)));
         gp.getWeapon(type);
+        gp.rememberWeaponForm(type);
         i18nFeedbackf(target, NamedTextColor.GREEN,
                 "Equipped {0} in slot {1}.", "已装备 {0} 到栏位 {1}。",
                 TextNames.weapon(type, LocalizedText.lang(target)), slot + 1);

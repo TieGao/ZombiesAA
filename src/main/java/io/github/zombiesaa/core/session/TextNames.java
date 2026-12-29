@@ -220,6 +220,9 @@ public final class TextNames {
             case "ice_bind" -> "冰封";
             case "magic_armor" -> "魔铠";
             case "meteor" -> "陨星";
+            case "crushing_leap" -> "倾注一击";
+            case "arrow_barrage" -> "万箭齐发";
+            case "myriad_beam" -> "万妙之法";
             default -> skill.getDisplayName();
         };
     }

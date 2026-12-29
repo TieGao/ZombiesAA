@@ -7,13 +7,22 @@ package io.github.zombiesaa.core.content;
  * {@link io.github.zombiesaa.core.session.SkillAccessRules}. Magic Armor's
  * effective cooldown is computed from the caster's armor tier at cast time,
  * so its enum value is the 100-second default (none / Leather).
+ *
+ * <p>Crushing Leap is the first Yuanliu tank-lane skill (Z1). It is appended
+ * after the original five enum values to keep their ordinals/ids stable.</p>
  */
 public enum SkillType {
     HEAL("heal", "Heal", 30_000L),
     LIGHTNING_ROD("lightning_rod", "Lightning Rod", 20_000L),
     ICE_BIND("ice_bind", "Ice Bind", 40_000L),
     MAGIC_ARMOR("magic_armor", "Magic Armor", 100_000L),
-    METEOR("meteor", "Meteor Strike", 45_000L);
+    METEOR("meteor", "Meteor Strike", 45_000L),
+    /** Z1 tank-lane Yuanliu ultimate: leap to a landing point and smash. */
+    CRUSHING_LEAP("crushing_leap", "Crushing Leap", 25_000L),
+    /** Z4 archer-lane Yuanliu ultimate: seven-wave targeted arrow rain. */
+    ARROW_BARRAGE("arrow_barrage", "Arrow Barrage", 25_000L),
+    /** Z3 mage-lane Yuanliu ultimate: four-second channeled beam. */
+    MYRIAD_BEAM("myriad_beam", "Myriad Beam", 30_000L);
 
     private final String id;
     private final String displayName;

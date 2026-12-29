@@ -212,6 +212,7 @@ final class GameSaveService {
                     }
                     final WeaponType weapon = state.weaponItems().weaponOf(item);
                     if (weapon != null) {
+                        gp.rememberWeaponForm(weapon);
                         cfg.set(pKey + ".hotbar.s" + slot, "weapon:" + weapon.getId());
                         continue;
                     }
@@ -220,6 +221,10 @@ final class GameSaveService {
                         cfg.set(pKey + ".hotbar.s" + slot, "skill:" + skill.getId());
                     }
                 }
+            }
+            // Save after the live hotbar scan has remembered every carried form.
+            for (final Map.Entry<WeaponFamily, WeaponType> entry : gp.getWeaponFormMemory().entrySet()) {
+                cfg.set(pKey + ".weaponForms." + entry.getKey().getId(), entry.getValue().getId());
             }
         }
 
@@ -577,6 +582,7 @@ final class GameSaveService {
                 sp.doorsOpened, sp.shotsFired, sp.shotsHit, sp.headshots);
         gp.setArmorTier(sp.armorTier);
         gp.restorePerks(sp.perks, sp.extraHealthTier, sp.ultimatePerkTier);
+        gp.restoreWeaponFormMemory(sp.weaponForms);
         gp.setSkill(sp.skill);
         if (sp.skill != null && sp.skillCooldownMillis > 0L) {
             gp.startSkillCooldown(now, sp.skillCooldownMillis);
@@ -617,6 +623,7 @@ final class GameSaveService {
                     final WeaponType wt = parseWeapon(spec.substring("weapon:".length()));
                     if (wt != null) {
                         gp.getWeapon(wt);
+                        gp.rememberWeaponForm(wt);
                         player.getInventory().setItem(slot, state.weaponItems().create(wt, lang));
                     }
                 } else if (spec.startsWith("skill:")) {
@@ -777,6 +784,7 @@ final class GameSaveService {
         float yaw, pitch;
         final Map<Integer, String> hotbar = new LinkedHashMap<>();
         final Map<WeaponType, int[]> weaponAmmo = new LinkedHashMap<>();
+        final Map<WeaponFamily, WeaponType> weaponForms = new LinkedHashMap<>();
 
         static SavedPlayer fromSection(final ConfigurationSection ps) {
             final SavedPlayer sp = new SavedPlayer();
@@ -858,6 +866,16 @@ final class GameSaveService {
                                 ws.getInt("mag", wt.getMagazineSize()),
                                 ws.getInt("reserve", wt.getReserveAmmo())
                         });
+                    }
+                }
+            }
+            final ConfigurationSection wfSec = ps.getConfigurationSection("weaponForms");
+            if (wfSec != null) {
+                for (final String fId : wfSec.getKeys(false)) {
+                    final WeaponFamily family = parseFamily(fId);
+                    final WeaponType wt = parseWeapon(wfSec.getString(fId, ""));
+                    if (family != null && wt != null && wt.getFamily() == family) {
+                        sp.weaponForms.put(family, wt);
                     }
                 }
             }
