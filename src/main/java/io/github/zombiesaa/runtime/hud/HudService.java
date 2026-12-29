@@ -199,6 +199,7 @@ public final class HudService {
             final boolean introPhase = session.getPhase() == GamePhase.COUNTDOWN;
             sidebar.updateSidebar(player, gp, hud, session, activeMap, players,
                     countdownLeft, roundTransitionPending, wavesSpawned, wavesTotal, now);
+            hud.updateBelowNameHealth(players);
             bossBars.updateIntroBar(player, introPhase);
             bossBars.updatePowerUpBar(player, session, now);
             playerStatus.updateXpBar(player, gp, now);
