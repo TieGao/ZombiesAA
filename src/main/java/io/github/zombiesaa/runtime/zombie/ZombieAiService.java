@@ -106,24 +106,9 @@ public final class ZombieAiService implements ZombieOperations.AiOperations {
         if (host.megaChainCubes().contains(id)) {
             return true;
         }
-        switch (kind) {
-            case GIANT, GIANT_IRON, GIANT_DIAMOND, RAINBOW_GIANT,
-                    MEGA_BLOB, MEGA_MAGMA, THE_OLD_ONE, WORLD_ENDER -> {
-                return true;
-            }
-            default -> {
-            }
-        }
-        final String profile = ZombieTags.profileIdFromTags(entity.getScoreboardTags());
-        if (profile != null) {
-            final String lower = profile.toLowerCase(java.util.Locale.ROOT);
-            if (lower.contains("bombie") || lower.contains("inferno") || lower.contains("broodmother")
-                    || lower.contains("king") || lower.contains("herobrine") || lower.contains("wither")
-                    || lower.contains("warden")) {
-                return !lower.contains("lil_bombie");
-            }
-        }
-        return false;
+        return kind == ZombieKind.WORLD_ENDER
+                || kind == ZombieKind.MEGA_BLOB
+                || kind == ZombieKind.MEGA_MAGMA;
     }
 
     private static Component buildBossHealthBar(final int redCount) {
