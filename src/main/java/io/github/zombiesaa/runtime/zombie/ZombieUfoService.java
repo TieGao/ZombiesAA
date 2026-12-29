@@ -24,6 +24,8 @@ import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.scheduler.BukkitTask;
+import org.bukkit.util.BoundingBox;
+import org.bukkit.util.Vector;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -431,8 +433,17 @@ public final class ZombieUfoService implements ZombieOperations.UfoOperations {
         }
         for (final TrackedZombie tracked : new ArrayList<>(host.zombies().values())) {
             final LivingEntity entity = tracked.entity();
-            if (entity == null || !entity.isValid() || entity.isDead()
-                    || !isUfoDropEntity(entity)) {
+            if (entity == null || !entity.isValid() || entity.isDead()) {
+                continue;
+            }
+            // Final safety-net fallback: if any airborne/UFO-zone mob's bounding box intersects
+            // a lime stained glass pane (e.g. wide Iron Golem or Wolf snagging on the dome),
+            // teleport it 1 block toward the UFO drop center (0.5, 100.0, 12.5) (`tp ^^^1`).
+            if (entity.getLocation().getY() >= 85.0 && nudgeOutOfUfoLimeGlassPane(entity)) {
+                entity.setFallDistance(0.0f);
+                continue;
+            }
+            if (!isUfoDropEntity(entity)) {
                 continue;
             }
             final boolean landed = entity.isOnGround()
@@ -443,6 +454,55 @@ public final class ZombieUfoService implements ZombieOperations.UfoOperations {
                 entity.setFallDistance(0.0f);
             }
         }
+    }
+
+    /**
+     * Checks whether the entity's bounding box (with a slight 0.08-block margin for panes
+     * underfoot) intersects any {@link Material#LIME_STAINED_GLASS_PANE}. If so, teleports
+     * the entity 1 block toward the UFO drop center {@code (0.5, 100.0, 12.5)} (equivalent
+     * to facing the UFO center and running {@code tp ^^^1}).
+     */
+    private boolean nudgeOutOfUfoLimeGlassPane(final LivingEntity entity) {
+        final org.bukkit.World world = entity.getWorld();
+        if (world == null) {
+            return false;
+        }
+        final BoundingBox box = entity.getBoundingBox().clone().expand(0.08, 0.08, 0.08);
+        final int minX = (int) Math.floor(box.getMinX());
+        final int maxX = (int) Math.floor(box.getMaxX());
+        final int minY = (int) Math.floor(box.getMinY());
+        final int maxY = (int) Math.floor(box.getMaxY());
+        final int minZ = (int) Math.floor(box.getMinZ());
+        final int maxZ = (int) Math.floor(box.getMaxZ());
+        boolean stuckInPane = false;
+        outer:
+        for (int bx = minX; bx <= maxX; bx++) {
+            for (int by = minY; by <= maxY; by++) {
+                for (int bz = minZ; bz <= maxZ; bz++) {
+                    if (world.getBlockAt(bx, by, bz).getType() == Material.LIME_STAINED_GLASS_PANE) {
+                        stuckInPane = true;
+                        break outer;
+                    }
+                }
+            }
+        }
+        if (!stuckInPane) {
+            return false;
+        }
+        final Location loc = entity.getLocation();
+        final double centerX = UfoVisualRules.CENTER_X + 0.5;
+        final double centerY = 100.0;
+        final double centerZ = UfoVisualRules.CENTER_Z + 0.5;
+        final Vector toCenter = new Vector(
+                centerX - loc.getX(),
+                centerY - loc.getY(),
+                centerZ - loc.getZ());
+        final Vector step = toCenter.lengthSquared() > 1.0e-4
+                ? toCenter.normalize()
+                : new Vector(0.0, -1.0, 0.0);
+        final Location dest = loc.clone().add(step);
+        entity.teleport(dest);
+        return true;
     }
 
     // ------------------------------------------ 2026-12-25 R10 opening animation
