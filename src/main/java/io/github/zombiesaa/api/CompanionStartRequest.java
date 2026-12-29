@@ -22,7 +22,8 @@ import java.util.UUID;
  */
 public record CompanionStartRequest(CommandSender sender, String mapId, int maxPlayers,
                                     Location spawn, List<Player> humanPlayers,
-                                    List<String> requestedCompanionNames) {
+                                    List<String> requestedCompanionNames,
+                                    boolean explicitCompanionRestore) {
     public CompanionStartRequest {
         Objects.requireNonNull(mapId, "mapId");
         Objects.requireNonNull(spawn, "spawn");
@@ -32,7 +33,13 @@ public record CompanionStartRequest(CommandSender sender, String mapId, int maxP
 
     public CompanionStartRequest(final CommandSender sender, final String mapId, final int maxPlayers,
                                  final Location spawn, final List<Player> humanPlayers) {
-        this(sender, mapId, maxPlayers, spawn, humanPlayers, List.of());
+        this(sender, mapId, maxPlayers, spawn, humanPlayers, List.of(), false);
+    }
+
+    public CompanionStartRequest(final CommandSender sender, final String mapId, final int maxPlayers,
+                                 final Location spawn, final List<Player> humanPlayers,
+                                 final List<String> requestedCompanionNames) {
+        this(sender, mapId, maxPlayers, spawn, humanPlayers, requestedCompanionNames, false);
     }
 
     /** UUIDs of the human participants, in their original order. */

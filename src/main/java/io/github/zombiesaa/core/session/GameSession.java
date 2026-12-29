@@ -1668,6 +1668,7 @@ public final class GameSession {
     public void restoreSavedState(final long savedStartedAtMillis, final long savedGoldMultiplierPercent,
                                   final boolean savedPowerOn, final boolean savedBonusGoldUsed,
                                   final int savedDragonsWrathUses, final Collection<String> savedOpenedDoors,
+                                  final Map<String, Integer> savedWindowBrokenBoards,
                                   final Map<String, Integer> savedLuckyChestUses,
                                   final Map<PowerUpType, Long> savedPowerUpRemainingMillis,
                                   final long now) {
@@ -1685,6 +1686,14 @@ public final class GameSession {
             for (final String doorId : savedOpenedDoors) {
                 if (doorId != null && !doorId.isBlank()) {
                     this.openedDoors.add(doorId);
+                }
+            }
+        }
+        this.windowBrokenBoards.clear();
+        if (savedWindowBrokenBoards != null) {
+            for (final Map.Entry<String, Integer> entry : savedWindowBrokenBoards.entrySet()) {
+                if (entry.getKey() != null && entry.getValue() != null && entry.getValue() > 0) {
+                    this.windowBrokenBoards.put(entry.getKey(), entry.getValue());
                 }
             }
         }
@@ -1710,6 +1719,11 @@ public final class GameSession {
     /** Returns an unmodifiable snapshot of lucky-chest use counts (for /zb pause persistence). */
     public Map<String, Integer> getLuckyChestUsesSnapshot() {
         return Collections.unmodifiableMap(new LinkedHashMap<>(luckyChestUses));
+    }
+
+    /** Returns an unmodifiable snapshot of broken window board counts (for /zb pause persistence). */
+    public Map<String, Integer> getWindowBrokenBoardsSnapshot() {
+        return Collections.unmodifiableMap(new LinkedHashMap<>(windowBrokenBoards));
     }
 
     private boolean hasDownedPlayer() {

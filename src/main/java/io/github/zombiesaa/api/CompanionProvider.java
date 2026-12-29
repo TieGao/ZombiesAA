@@ -30,4 +30,9 @@ public interface CompanionProvider {
     /** Called after the session has been dropped/cleaned up. */
     default void onSessionEnded(final java.util.UUID sessionId) {
     }
+
+    /** Returns true if {@code uuid} belongs to a companion managed by this provider. */
+    default boolean isCompanion(final java.util.UUID uuid) {
+        return false;
+    }
 }
