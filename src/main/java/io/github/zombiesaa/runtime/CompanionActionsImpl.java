@@ -1,5 +1,7 @@
 package io.github.zombiesaa.runtime;
 
+import io.github.arcadecore.api.LeaseAcquireResult;
+import io.github.arcadecore.api.LeaseState;
 import io.github.zombiesaa.api.CompanionActions;
 import io.github.zombiesaa.core.content.SkillType;
 import io.github.zombiesaa.core.content.WeaponType;
@@ -10,7 +12,6 @@ import io.github.zombiesaa.map.BlockPos;
 import io.github.zombiesaa.map.ComponentDefinition;
 import io.github.zombiesaa.map.DoorDefinition;
 import io.github.zombiesaa.core.content.ComponentType;
-import io.github.zombiesaa.platform.PlayerSnapshot;
 import org.bukkit.block.Block;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
@@ -159,11 +160,21 @@ public final class CompanionActionsImpl implements CompanionActions {
                 || session.getPlayer(player.getUniqueId()) != null) {
             return false;
         }
-        final GamePlayer gp = new GamePlayer(player.getUniqueId(), player.getName());
-        if (!session.addPlayer(gp)) {
+        final LeaseAcquireResult acquired = manager.arcadeLeases()
+                .acquireSolo(player.getUniqueId(), LeaseState.PREPARING);
+        if (!acquired.success()) {
             return false;
         }
-        manager.snapshots().put(player.getUniqueId(), PlayerSnapshot.capture(player));
+        final GamePlayer gp = new GamePlayer(player.getUniqueId(), player.getName());
+        if (!session.addPlayer(gp)) {
+            manager.arcadeLeases().releasePlayer(player.getUniqueId());
+            return false;
+        }
+        if (session.getPhase() == GamePhase.RUNNING && !manager.arcadeLeases().markPlaying()) {
+            session.removePlayer(player.getUniqueId());
+            manager.arcadeLeases().releasePlayer(player.getUniqueId());
+            return false;
+        }
         manager.preparePlayer(player, manager.activeSpawn());
         if (session.getPhase() == GamePhase.COUNTDOWN) {
             manager.applyPreGameLoadout(player, gp);
@@ -178,7 +189,11 @@ public final class CompanionActionsImpl implements CompanionActions {
         if (session == null || player == null || session.getPhase() != GamePhase.COUNTDOWN) {
             return false;
         }
-        return session.removePlayer(player.getUniqueId()) != null;
+        final boolean removed = session.removePlayer(player.getUniqueId()) != null;
+        if (removed) {
+            manager.arcadeLeases().releasePlayer(player.getUniqueId());
+        }
+        return removed;
     }
 
     @Override

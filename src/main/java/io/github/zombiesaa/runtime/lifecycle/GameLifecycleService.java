@@ -196,12 +196,13 @@ public final class GameLifecycleService {
     public boolean toggleGuideHidden(final Player player) { return joins.toggleGuideHidden(player); }
     public boolean tryUseLobbyBed(final PlayerInteractEvent event) { return joins.tryUseLobbyBed(event); }
     public void cancelLobbyReturnTask(final UUID id) { joins.cancelLobbyReturnTask(id); }
-    public boolean startGame(final CommandSender sender, final String rawKey, final List<UUID> requested) {
-        final boolean started = sessionService.startGame(sender, rawKey, requested);
-        if (started) {
+    public io.github.arcadecore.api.JoinResult startGame(final CommandSender sender, final String rawKey,
+                                                         final List<UUID> requested) {
+        final io.github.arcadecore.api.JoinResult result = sessionService.startGame(sender, rawKey, requested);
+        if (result != null && result.accepted()) {
             saveService.clearSavedSession();
         }
-        return started;
+        return result;
     }
     public void stopGame(final CommandSender sender) { sessionService.stopGame(sender); }
     public boolean pauseGame(final CommandSender sender) { return saveService.pauseGame(sender); }
@@ -215,6 +216,8 @@ public final class GameLifecycleService {
     public boolean extendCountdown(final Player actor, final int extraSeconds) { return rounds.extendCountdown(actor, extraSeconds); }
     public boolean rejoin(final CommandSender sender) { return joins.rejoin(sender); }
     public boolean forceJoin(final CommandSender sender, final String rawTarget) { return joins.forceJoin(sender, rawTarget); }
+    public boolean leaveGame(final CommandSender sender, final String rawTarget) { return joins.leaveGame(sender, rawTarget); }
+    public boolean enforceHumanPresence(final String reason) { return joins.enforceHumanPresence(reason); }
     public void saveRejoinState(final Player player, final GamePlayer gp) { joins.saveRejoinState(player, gp); }
     public void skipRound(final CommandSender sender, final Integer targetRound) { rounds.skipRound(sender, targetRound); }
     public void cancelGhastAndHeavyChaserTasks() { rounds.cancelGhastAndHeavyChaserTasks(); }
@@ -338,7 +341,8 @@ public final class GameLifecycleService {
                     + "/" + (rt == null ? 0 : rt.totalBoards()));
         }
         lines.add("GAME_RUNTIME zombies=" + state.zombies().size() + " block_changes=" + state.blockChanges().size()
-                + " snapped_players=" + state.snapshots().size() + " burning=" + state.burnUntil().size());
+                + " leased_players=" + host.arcadeLeases().leasedPlayerCount()
+                + " burning=" + state.burnUntil().size());
         return lines;
     }
 }

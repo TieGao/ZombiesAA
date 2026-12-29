@@ -4,7 +4,7 @@ English | [简体中文](README_CN.md)
 
 > This plugin is also a recreation of the **Zombies** minigame on Hypixel — an unofficial, modern-version reimplementation, purely for fun.
 
-A server-side plugin recreating Hypixel's **Zombies: Alien Arcadium** as a playable Paper/Purpur minigame — worlds, rounds, mobs, weapons, perks, shops, power-ups and parties — built with vanilla items, sounds and particles. No resource pack or client mod is required.
+A server-side plugin recreating Hypixel's **Zombies: Alien Arcadium** as a playable Paper/Purpur minigame — worlds, rounds, mobs, weapons, perks, shops and power-ups — built with vanilla items, sounds and particles. The shared lobby, party system, session leases and lobby snapshots are provided by **ArcadeCore**; ZombiesAA owns matchmaking and the game runtime. No resource pack or client mod is required.
 
 ---
 
@@ -16,6 +16,7 @@ A server-side plugin recreating Hypixel's **Zombies: Alien Arcadium** as a playa
 | Runtime Java | Java 25 |
 | Plugin bytecode | Java 25 (major 69) |
 | `api-version` | `26.1` |
+| Required dependency | **ArcadeCore 0.1.0+** (`depend: [ArcadeCore]`) |
 
 Minimum supported version is **26.1.1**; older servers reject the plugin with `Unsupported API version`. 26.1.x servers cannot read worlds saved by 26.2+, so use world data that the target server can load.
 
@@ -23,10 +24,10 @@ Minimum supported version is **26.1.1**; older servers reject the plugin with `U
 
 ## Installation
 
-1. Download `ZombiesAA-0.5.0.jar` from [Releases](https://github.com/TieGao/ZombiesAA/releases).
-2. Place it in the server's `plugins/` directory and restart.
-3. First start creates `plugins/ZombiesAA/config.yml`.
-4. Prepare your own worlds (no map data is bundled): set `level-name=ArcadeLobby` for the lobby world, and provide the `ZombiesAA` world and its map points — see [Maps & configuration](#maps--configuration).
+1. Install **ArcadeCore 0.1.0+** in `plugins/` first. ArcadeCore owns the shared lobby world(s), lobby protection/buffs/HUD/items, `/party` and `/pc`, global join/quit routing, player leases and lobby snapshots.
+2. Download `ZombiesAA-0.5.0.jar` (and optionally `ZombiesAACompanion-0.5.0.jar`) from [Releases](https://github.com/TieGao/ZombiesAA/releases) and place them in `plugins/`; restart the server.
+3. First start creates `plugins/ZombiesAA/config.yml`. Configure shared lobby spawns in `plugins/ArcadeCore/config.yml`.
+4. Prepare your own arena worlds (no map data is bundled): ZombiesAA only loads arena worlds such as `ZombiesAA` from its `worlds` section. A legacy `worlds.lobby` / `main: true` entry is ignored because ArcadeCore owns every lobby world — see [Maps & configuration](#maps--configuration).
 
 No data pack or resource pack is required: the plugin clears the vanilla hurt-invulnerability window before every weapon/skill hit, so same-tick Zapper bounces and burst hits all land in full.
 
@@ -34,13 +35,13 @@ No data pack or resource pack is required: the plugin clears the vanilla hurt-in
 
 ## Features
 
-- **Full Alien Arcadium loop**: lobby queue and party flow, COUNTDOWN → RUNNING → GAME OVER, 105 rounds on `aa`, block restoration, player snapshots and rejoin.
+- **Full Alien Arcadium loop**: shared ArcadeCore party/lobby flow, COUNTDOWN → RUNNING → GAME OVER, 105 rounds on `aa`, block restoration, Core-owned lobby snapshots and the in-game rejoin loadout.
 - **Mobs**: 31 kinds — regular zombies, Alien, Eye Hunter, ranged / charged / explosive specials, Iron Golem, Giants, cube mobs and the R102–105 finale — with per-round health, speed, armour, weapons and special rules.
 - **Weapons**: 10 AA families / 27 forms, plus map-only families (Sniper, Rocket Launcher, Elder Gun, Zombie Soaker, Blow Dart, Nail Gun, Rail Gun, Black Hole Gun, Bowler/Baller), with upgrades, crits, shared reload / ammo rules and the Ultimate Machine.
 - **Progression & economy**: gold drops, 7 armour tiers, 6 Bumper Cars perks including the Ultimate Perk, Lucky Chest, Power-Ups, Team Machine, Ammo Refill, Armour Shop, and their holograms.
 - **Game setup**: Official / Enhanced gameplay presets, map-scoped Enhanced switches (including the two independent Prison Black Hole Gun remake-only options: hit gold and straight trajectory), and EZ / Normal / RIP difficulty choice in the preparation phase (the leader and team-size rules apply).
 - **Bilingual**: English and Simplified Chinese text selected from the player's client locale.
-- **Live-game comfort**: `/rejoin`, `/forcejoin`, `/skipround`, `/party`, inventory guards, practice targets, the guide book, revive holograms and an admin `/zombies debug ...` toolkit.
+- **Live-game comfort**: `/rejoin`, `/forcejoin`, `/skipround`, inventory guards, practice targets, the guide book, revive holograms and an admin `/zombies debug ...` toolkit. Party commands are provided by ArcadeCore (`/party join zombies [map]`).
 
 ---
 
@@ -48,17 +49,19 @@ No data pack or resource pack is required: the plugin clears the vanilla hurt-in
 
 | Command | Description | Permission |
 |---|---|---|
-| `/zombies <worlds\|tp\|spawn\|start\|stop\|status\|reload\|gui\|forcejoin\|skip\|debug ...>` | Multi-world, map and game administration | `zombies.admin` |
+| `/zombies <worlds\|tp\|spawn\|start\|stop\|status\|reload\|gui\|forcejoin\|leave\|skip\|debug ...>` | Multi-world, map and game administration (`leave [player]` returns to lobby) | `zombies.admin` |
 | `/forcestart` (`/fs`) | Skip the countdown and start the current game | `zombies.admin` |
 | `/rejoin` | Rejoin the active game after disconnecting | `zombies.play` |
-| `/forcejoin [player]` | Join the active session mid-game / rejoin after quitting | `zombies.play` |
+| `/forcejoin [player]` | Join / rejoin: preparation replaces 1 AI per human; RUNNING ignores maxPlayers and never displaces AI | `zombies.play` |
+| `/zleave` | Leave to the lobby; a session with zero active humans automatically despawns all AI companions | `zombies.play` |
 | `/skipround [round]` | Skip the current round or jump to a round | `zombies.play` |
-| `/party <invite\|accept\|leave\|kick\|list\|disband\|join <map>>` (`/p`) | Party management | `zombies.play` |
 | `/zgui [player]` (`/zg`, `/zmenu`) | Admin quick item / perk / weapon container | `zombies.admin` |
 | `/hidetutorials` | Toggle the preparation-phase guide book | `zombies.play` |
 | `/zombiesmark <add\|block\|list\|remove\|tp\|clear\|reload>` (`/zm`, `/zmark`) | Mark map points while authoring a map | `zombies.admin` |
 
 Permissions: `zombies.admin` (default: op), `zombies.play` (default: true).
+
+`/party` (alias `/p`) and `/pc` are **ArcadeCore** commands. Players start Zombies through `/party join zombies [map]`, a lobby selector/NPC, or an admin `/zombies start <map> [player...]`. A party leader starts the whole party; a solo player starts alone. `requestJoin` validates permissions (`zombies.play` for every member), party leadership, map/world readiness, single-session state and capacity before atomically acquiring ArcadeCore leases.
 
 ---
 
@@ -66,15 +69,15 @@ Permissions: `zombies.admin` (default: op), `zombies.play` (default: true).
 
 The repository contains **no map data**. The bundled map definition `maps/aa.yml` (inside the jar) is calibrated for a specific Alien Arcadium capture: door, window, machine, spawn and round-table coordinates. Using another map requires recalibrating these points (or contributing a new map definition).
 
-- Main world: `level-name=ArcadeLobby`.
-- Game worlds are existing worlds loaded by the plugin; see the `worlds` section of `plugins/ZombiesAA/config.yml`. Set `enabled: false` for worlds you do not want to load.
-- The plugin only loads existing worlds; it never generates replacement maps.
+- Shared lobby world(s), spawns, protection, HUD/items and lobby snapshots: owned by **ArcadeCore** (`plugins/ArcadeCore/config.yml`). ZombiesAA no longer loads or modifies the lobby world, and it no longer gives lobby buffs or a lobby hotbar.
+- Arena worlds are existing worlds loaded by ZombiesAA; see the `worlds` section of `plugins/ZombiesAA/config.yml` (the default config contains `aa`, `prison`, `deadend`, `badblood` only). Set `enabled: false` for worlds you do not want to load. Legacy `lobby` / `main` entries are skipped with a log line.
+- The plugin only loads existing arena worlds; it never generates replacement maps.
 
 ---
 
 ## Build
 
-Requires **JDK 25**, Maven 3.9.x and Paper API `26.2.build.135-stable`:
+Requires **JDK 25**, Maven 3.9.x, Paper API `26.2.build.135-stable`, and the ArcadeCore API jar at `../ArcadeCore/dist/ArcadeCore-0.1.0.jar` (declared as a compile-time `system` dependency, never shaded):
 
 ```bash
 mvn -DskipTests package     # -> target/ZombiesAA-0.5.0.jar

@@ -6,7 +6,6 @@ import io.github.zombiesaa.core.session.GamePlayer;
 import io.github.zombiesaa.core.session.GameRules;
 import io.github.zombiesaa.core.session.GameSession;
 import io.github.zombiesaa.components.M4Runtime;
-import io.github.zombiesaa.platform.PlayerSnapshot;
 
 import io.github.zombiesaa.platform.WorldView;
 import org.bukkit.plugin.Plugin;
@@ -449,8 +448,6 @@ public final class RuntimeSupport implements GameContext, GameLifecycleState {
     protected World activeWorld;
 
     protected Location activeSpawn;
-
-    protected final Map<UUID, PlayerSnapshot> snapshots = new LinkedHashMap<>();
 
     protected final Map<UUID, PlayerHud> huds = new HashMap<>();
 
@@ -1646,11 +1643,6 @@ public final class RuntimeSupport implements GameContext, GameLifecycleState {
     @Override
     public void setActiveSpawn(final Location activeSpawn) {
         this.activeSpawn = activeSpawn;
-    }
-
-    @Override
-    public Map<UUID, PlayerSnapshot> snapshots() {
-        return snapshots;
     }
 
     @Override

@@ -1,15 +1,16 @@
 name: ZombiesAA
 version: '0.5.0'
 main: io.github.zombiesaa.bootstrap.ZombiesAAPlugin
+depend: [ArcadeCore]
 # Lowest API version of the supported range (26.1.1 / 26.1.2 – 26.4.1).
 # Higher servers accept a lower api-version; 26.1.x would reject '26.2'.
 api-version: '26.1'
 author: HypixelZombies Archive
-description: Alien Arcadium remake - multi-world loader, party system and M2 minimal game loop.
+description: Alien Arcadium remake - shared ArcadeCore lobby/party/lease layer and Zombies game runtime.
 commands:
   zombies:
     description: Zombies multi-world, map and game admin commands
-    usage: /zombies <worlds|tp <player> <key>|spawn <key>|start <map> [player...]  (no player list = your party)|stop|forcestart|rejoin|forcejoin [player]|skip [round]|status|gui [player]|companion ...|reload|debug ...>
+    usage: /zombies <worlds|tp <player> <key>|spawn <key>|start <map> [player...]  (no player list = your party)|stop|forcestart|rejoin|forcejoin [player]|leave [player]|skip [round]|status|gui [player]|companion ...|reload|debug ...>
     aliases: [zb]
     permission: zombies.admin
   forcestart:
@@ -25,6 +26,10 @@ commands:
     description: Join the active Zombies game mid-session, or rejoin after quitting
     usage: /forcejoin [player]
     permission: zombies.play
+  zleave:
+    description: Leave the active Zombies game and return to the lobby
+    usage: /zleave
+    permission: zombies.play
   skipround:
     description: Skip the current Zombies round, or jump to a specific round
     usage: /skipround [round]
@@ -38,11 +43,6 @@ commands:
     description: Toggle the preparation-phase Guide book
     usage: /hidetutorials
     permission: zombies.play
-  party:
-    description: Manage a Zombies party
-    usage: /party <invite|accept|leave|kick|list|disband|join <map>>
-    aliases: [p]
-    permission: zombies.play
   zombiesmark:
     description: Mark buildings / points / unlock points while authoring the AA map
     usage: /zombiesmark <add|block|list|remove|tp|clear|reload> [category] [label...]
@@ -53,5 +53,5 @@ permissions:
     description: Allows Zombies admin commands
     default: op
   zombies.play:
-    description: Allows using /party and the player Zombies commands (/rejoin, /forcejoin, /skipround)
+    description: Allows playing Zombies through ArcadeCore (/party join zombies) and the player commands (/rejoin, /forcejoin, /skipround)
     default: true

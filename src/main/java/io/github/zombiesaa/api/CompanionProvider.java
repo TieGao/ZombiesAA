@@ -35,4 +35,16 @@ public interface CompanionProvider {
     default boolean isCompanion(final java.util.UUID uuid) {
         return false;
     }
+
+    /**
+     * Despawns one managed companion without ending the session (for example a
+     * bot displaced by a joining human during preparation).
+     *
+     * <p>The main plugin removes the participant from its session and releases
+     * the companion's Core lease before calling this hook; the provider only
+     * owns its handle/container cleanup.</p>
+     */
+    default boolean despawnCompanion(final java.util.UUID uuid) {
+        return false;
+    }
 }

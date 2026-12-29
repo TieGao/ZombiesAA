@@ -1,4 +1,6 @@
 package io.github.zombiesaa.runtime.lifecycle;
+import io.github.arcadecore.api.LeaseAcquireResult;
+import io.github.arcadecore.api.LeaseState;
 
 import io.github.zombiesaa.api.CompanionStartRequest;
 import io.github.zombiesaa.core.content.ArmorTier;
@@ -24,7 +26,6 @@ import io.github.zombiesaa.map.DoorDefinition;
 import io.github.zombiesaa.map.MapDefinition;
 import io.github.zombiesaa.map.SpawnPointDefinition;
 import io.github.zombiesaa.map.SpawnPos;
-import io.github.zombiesaa.platform.PlayerSnapshot;
 import io.github.zombiesaa.runtime.GameManager;
 import io.github.zombiesaa.runtime.GameViewImpl;
 import net.kyori.adventure.text.Component;
@@ -423,8 +424,16 @@ final class GameSaveService {
             for (final SpawnPointDefinition point : definition.spawnPoints()) {
                 world.getChunkAt(new Location(world, point.x(), point.y(), point.z()));
             }
-            for (final Player player : players) {
-                state.snapshots().put(player.getUniqueId(), PlayerSnapshot.capture(player));
+            host.arcadeLeases().beginNewTicket();
+            final LeaseAcquireResult acquired = host.arcadeLeases().acquireParticipants(
+                    players.stream().map(Player::getUniqueId).toList(), LeaseState.PREPARING);
+            if (!acquired.success()) {
+                final String message = host.arcadeLeases()
+                        .describeFailure(acquired, LocalizedText.lang(sender));
+                host.arcadeLeases().releaseAll();
+                host.companionBridge().notifySessionEnded(null);
+                sender.sendMessage(Component.text(message, NamedTextColor.RED));
+                return false;
             }
             final List<GamePlayer> corePlayers = new ArrayList<>();
             for (final Player player : players) {
@@ -512,6 +521,13 @@ final class GameSaveService {
                         "Saved round {0} is not valid for map '{1}' ({2}); resume aborted (save preserved).",
                         "存档回合 {0} 在地图“{1}”（{2}）中无效，已取消恢复（存档已保留）。",
                         savedRound, mapId, difficulty.getId());
+                return false;
+            }
+            if (!host.arcadeLeases().markPlaying()) {
+                sessionService.abortSetup();
+                reply(sender, NamedTextColor.RED,
+                        "Could not restore the ArcadeCore session lease; resume aborted (save preserved).",
+                        "无法恢复 ArcadeCore 会话租约，已取消继续（存档已保留）。");
                 return false;
             }
             host.updateHud();

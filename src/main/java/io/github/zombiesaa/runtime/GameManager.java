@@ -1,5 +1,9 @@
 package io.github.zombiesaa.runtime;
 
+import io.github.arcadecore.api.ArcadeApi;
+import io.github.arcadecore.api.JoinResult;
+import io.github.arcadecore.api.PlayerLease;
+import io.github.zombiesaa.arcade.ArcadeLeaseService;
 import io.github.zombiesaa.compat.CubeMobCompat;
 import io.github.zombiesaa.core.session.GamePlayer;
 import io.github.zombiesaa.core.session.GameSession;
@@ -8,7 +12,6 @@ import io.github.zombiesaa.runtime.admin.AdminDebugHost;
 import io.github.zombiesaa.runtime.admin.AdminDebugService;
 import io.github.zombiesaa.runtime.lifecycle.GameLifecycleService;
 import io.github.zombiesaa.runtime.combat.PlayerCombatService;
-import io.github.zombiesaa.platform.PlayerSnapshot;
 import io.github.zombiesaa.core.session.GameDifficulty;
 
 import io.github.zombiesaa.platform.WorldView;
@@ -157,6 +160,9 @@ import static io.github.zombiesaa.hud.HudManager.lockHunger;
  */
 public final class GameManager implements GameContext, AdminDebugHost, HudHost, MapHost, WeaponHost, M4Host {
 
+    private final ArcadeApi arcadeApi;
+    private final ArcadeLeaseService arcadeLeases;
+
     /**
      * R4-07: the former superclass is now a plain composition object. It owns
      * the single runtime state container and low-level helpers; this facade
@@ -213,12 +219,10 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
     /** Pig Zombie UUID -> CSV base MOVEMENT_SPEED chosen at spawn (before the RIP-only half-health +0.05 base bump). */
     private final Map<UUID, Double> pigZombieBaseSpeed = new HashMap<>();
 
-    public GameManager(final Plugin plugin, final WorldView worldManager) {
-        this(plugin, worldManager, new CompanionBridge(plugin));
-    }
-
     public GameManager(final Plugin plugin, final WorldView worldManager,
-                       final CompanionBridge companionBridge) {
+                       final CompanionBridge companionBridge, final ArcadeApi arcadeApi) {
+        this.arcadeApi = java.util.Objects.requireNonNull(arcadeApi, "arcadeApi");
+        this.arcadeLeases = new ArcadeLeaseService(arcadeApi);
         this.support = new RuntimeSupport(plugin, worldManager, this);
         this.companionBridge = companionBridge;
         // R4-03e: the former ZombieManager constructor created the Blaze fireball
@@ -297,7 +301,27 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
     }
 
     public void handlePlayerQuit(final Player player) {
-        combatService.handlePlayerQuit(player);
+        if (player != null) {
+            combatService.handlePlayerQuit(player.getUniqueId(), player);
+            arcadeLeases.releasePlayer(player.getUniqueId());
+            lifecycleService.enforceHumanPresence("last human player quit");
+        }
+    }
+
+    /**
+     * ArcadeCore's single leased-player quit callback. Core has already marked
+     * the player as leaving and keeps the lease/snapshot until ZombiesAA
+     * releases it here. ZombiesAA releases immediately: the existing /rejoin
+     * flow restores the lobby baseline through Core on the next join and then
+     * re-acquires a lease when the player chooses /rejoin.
+     */
+    public void handleArcadePlayerQuit(final UUID playerId, final PlayerLease lease) {
+        final Player online = Bukkit.getPlayer(playerId);
+        if (support.session != null && support.session.getPlayer(playerId) != null) {
+            combatService.handlePlayerQuit(playerId, online);
+        }
+        arcadeLeases.releasePlayer(playerId);
+        lifecycleService.enforceHumanPresence("last human player quit");
     }
 
     public void preparePlayer(final Player player, final Location spawn) {
@@ -774,6 +798,19 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
 
     public boolean isGameMap(final String rawKey) {
         return rawKey != null && support.maps.containsKey(rawKey.trim().toLowerCase(Locale.ROOT));
+    }
+
+    public boolean isArcadeAvailable() {
+        final MapDefinition definition = support.maps.get("aa");
+        return definition != null && Bukkit.getWorld(definition.world()) != null;
+    }
+
+    public ArcadeApi arcadeApi() {
+        return arcadeApi;
+    }
+
+    public ArcadeLeaseService arcadeLeases() {
+        return arcadeLeases;
     }
 
     public boolean hasActiveSession() {
@@ -1498,10 +1535,6 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
         return support.huds;
     }
 
-    public Map<UUID, PlayerSnapshot> snapshots() {
-        return support.snapshots;
-    }
-
     public Map<UUID, Long> sneakRepairNextAt() {
         return support.sneakRepairNextAt;
     }
@@ -1923,7 +1956,7 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
         return lifecycleService.toggleGuideHidden(player);
     }
 
-    public boolean startGame(final CommandSender sender, final String rawKey, final List<UUID> requested) {
+    public JoinResult startGame(final CommandSender sender, final String rawKey, final List<UUID> requested) {
         return lifecycleService.startGame(sender, rawKey, requested);
     }
 
@@ -1981,6 +2014,14 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
 
     public boolean forceJoin(final CommandSender sender, final String rawTarget) {
         return lifecycleService.forceJoin(sender, rawTarget);
+    }
+
+    public boolean leaveGame(final CommandSender sender, final String rawTarget) {
+        return lifecycleService.leaveGame(sender, rawTarget);
+    }
+
+    public boolean enforceHumanPresence(final String reason) {
+        return lifecycleService.enforceHumanPresence(reason);
     }
 
     public void skipRound(final CommandSender sender, final Integer targetRound) {

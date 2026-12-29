@@ -1,5 +1,8 @@
 package io.github.zombiesaa.command;
 
+import io.github.arcadecore.api.ArcadeApi;
+import io.github.arcadecore.api.JoinResult;
+import io.github.arcadecore.api.PartySnapshot;
 import org.bukkit.plugin.Plugin;
 import io.github.zombiesaa.platform.WorldView;
 import io.github.zombiesaa.runtime.GameManager;
@@ -31,16 +34,16 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
     private final WorldView worldManager;
     private final GameManager gameManager;
     private final QuickMenu quickMenu;
-    private final io.github.zombiesaa.party.PartyManager partyManager;
+    private final ArcadeApi arcadeApi;
 
     public ZombiesCommand(final Plugin plugin, final WorldView worldManager,
                           final GameManager gameManager, final QuickMenu quickMenu,
-                          final io.github.zombiesaa.party.PartyManager partyManager) {
+                          final ArcadeApi arcadeApi) {
         this.plugin = plugin;
         this.worldManager = worldManager;
         this.gameManager = gameManager;
         this.quickMenu = quickMenu;
-        this.partyManager = partyManager;
+        this.arcadeApi = arcadeApi;
     }
 
     @Override
@@ -62,6 +65,7 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
             case "forcestart" -> gameManager.forceStart(sender);
             case "rejoin" -> gameManager.rejoin(sender);
             case "forcejoin" -> gameManager.forceJoin(sender, args.length > 1 ? args[1] : null);
+            case "leave" -> leave(sender, java.util.Arrays.copyOfRange(args, 1, args.length));
             case "skip" -> skip(sender, args);
             case "status" -> gameManager.sendStatus(sender);
             case "gui" -> gui(sender, args);
@@ -176,34 +180,40 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
             // 2026-12-19 feedback ("组队了也没进入游戏"): `/zombies start aa`
             // used to start a solo game even when the player was in a party.
             // Now the whole party is included (all members must be online).
-            final List<UUID> party = partyManager == null
-                    ? List.of() : partyManager.getPartyMembers(player.getUniqueId());
-            if (party.isEmpty()) {
-                targets.add(player.getUniqueId());
-            } else {
-                for (final UUID member : party) {
-                    final Player online = Bukkit.getPlayer(member);
-                    if (online == null || !online.isOnline()) {
-                        replyf(sender, NamedTextColor.RED,
-                                "A party member is offline: {0} — party start cancelled.",
-                                "队伍成员不在线：{0} — 已取消组队开局。", member);
-                        return;
-                    }
-                    targets.add(member);
-                }
+            final PartySnapshot party = arcadeApi.parties().partyOf(player.getUniqueId());
+            if (party.inParty() && !party.leaderId().equals(player.getUniqueId())) {
+                reply(sender, NamedTextColor.RED,
+                        "Only the party leader can start Zombies.",
+                        "只有队长可以开始 Zombies 对局。");
+                return;
             }
+            targets.addAll(party.members());
         } else {
             for (final Player online : Bukkit.getOnlinePlayers()) {
                 targets.add(online.getUniqueId());
             }
         }
-        gameManager.startGame(sender, key, new ArrayList<>(targets));
+        final JoinResult result = gameManager.startGame(sender, key, new ArrayList<>(targets));
+        if (result != null && result.message() != null && !result.message().equals(Component.empty())) {
+            sender.sendMessage(result.message());
+        }
+    }
+
+    /** {@code /zleave} and {@code /zb leave [player]}: leave to the shared lobby. */
+    public void leave(final CommandSender sender, final String[] args) {
+        if (args.length > 1) {
+            reply(sender, NamedTextColor.YELLOW,
+                    "Usage: /zleave or /zombies leave <player>",
+                    "用法：/zleave 或 /zombies leave <玩家>");
+            return;
+        }
+        gameManager.leaveGame(sender, args.length == 1 ? args[0] : null);
     }
 
     private static void sendUsage(final CommandSender sender) {
         reply(sender, NamedTextColor.YELLOW,
-                "Usage: /zombies <worlds|tp <player> <key>|spawn <key>|start <map> [player...]  (empty = your party)|stop|pause|continue|forcestart|rejoin|forcejoin [player]|skip [round]|status|gui [player]|companion ...|reload|debug ...>",
-                "用法：/zombies <worlds|tp <玩家> <世界key>|spawn <世界key>|start <地图> [玩家…]（留空 = 你的队伍）|stop|pause|continue|forcestart|rejoin|forcejoin [玩家]|skip [回合]|status|gui [玩家]|companion ...|reload|debug ...>");
+                "Usage: /zombies <worlds|tp <player> <key>|spawn <key>|start <map> [player...]  (empty = your party)|stop|pause|continue|forcestart|rejoin|forcejoin [player]|leave [player]|skip [round]|status|gui [player]|companion ...|reload|debug ...>",
+                "用法：/zombies <worlds|tp <玩家> <世界key>|spawn <世界key>|start <地图> [玩家…]（留空 = 你的队伍）|stop|pause|continue|forcestart|rejoin|forcejoin [玩家]|leave [玩家]|skip [回合]|status|gui [玩家]|companion ...|reload|debug ...>");
     }
 
     /** {@code /zombies skip [round]}: same semantics as {@code /skipround [round]}. */
@@ -412,9 +422,9 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
                                       final String alias, final String[] args) {
         if (args.length == 1) {
             return filter(List.of("worlds", "spawn", "tp", "start", "stop", "pause", "continue", "forcestart",
-                    "status", "gui", "companion", "rejoin", "forcejoin", "skip", "reload", "debug"), args[0]);
+                    "status", "gui", "companion", "rejoin", "forcejoin", "leave", "skip", "reload", "debug"), args[0]);
         }
-        if (args.length == 2 && args[0].equalsIgnoreCase("forcejoin")) {
+        if (args.length == 2 && (args[0].equalsIgnoreCase("forcejoin") || args[0].equalsIgnoreCase("leave"))) {
             return filter(Bukkit.getOnlinePlayers().stream().map(Player::getName).toList(), args[1]);
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("skip")) {
