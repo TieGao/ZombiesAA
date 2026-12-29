@@ -738,6 +738,45 @@ public final class GamePlayer {
         skillReadyAtMillis = 0L;
     }
 
+    /** Restores saved counters and progression state (used by /zb continue). */
+    public void restoreSavedStats(final long savedGold, final int savedKills,
+                                  final int savedKnockedDown, final int savedDeaths,
+                                  final int savedRevived, final int savedDoorsOpened,
+                                  final int savedShotsFired, final int savedShotsHit,
+                                  final int savedHeadshots) {
+        this.gold = Math.max(0L, savedGold);
+        this.kills = Math.max(0, savedKills);
+        this.knockedDownCount = Math.max(0, savedKnockedDown);
+        this.deathCount = Math.max(0, savedDeaths);
+        this.revivedPlayersCount = Math.max(0, savedRevived);
+        this.doorsOpenedCount = Math.max(0, savedDoorsOpened);
+        this.shotsFiredCount = Math.max(0, savedShotsFired);
+        this.shotsHitCount = Math.max(0, savedShotsHit);
+        this.headshotCount = Math.max(0, savedHeadshots);
+    }
+
+    /** Restores saved perks & tiered perk levels directly (used by /zb continue). */
+    public void restorePerks(final Collection<PerkType> savedPerks,
+                             final int savedExtraHealthTier,
+                             final int savedUltimatePerkTier) {
+        this.perks.clear();
+        if (savedPerks != null) {
+            for (final PerkType p : savedPerks) {
+                if (p != null) {
+                    this.perks.add(p);
+                }
+            }
+        }
+        this.extraHealthTier = Math.max(0, Math.min(PerkType.EXTRA_HEALTH.maxTier(), savedExtraHealthTier));
+        this.ultimatePerkTier = Math.max(0, Math.min(PerkType.ULTIMATE.maxTier(), savedUltimatePerkTier));
+        if (this.extraHealthTier > 0) {
+            this.perks.add(PerkType.EXTRA_HEALTH);
+        }
+        if (this.ultimatePerkTier > 0) {
+            this.perks.add(PerkType.ULTIMATE);
+        }
+    }
+
     /**
      * Whether a weapon family's special action (The Puncher's multi-target
      * knockback) is ready at {@code now}. Families without a special action

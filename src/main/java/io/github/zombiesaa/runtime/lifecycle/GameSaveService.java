@@ -1,0 +1,722 @@
+package io.github.zombiesaa.runtime.lifecycle;
+
+import io.github.zombiesaa.api.CompanionStartRequest;
+import io.github.zombiesaa.core.content.ArmorTier;
+import io.github.zombiesaa.core.content.PerkType;
+import io.github.zombiesaa.core.content.PowerUpType;
+import io.github.zombiesaa.core.content.SkillType;
+import io.github.zombiesaa.core.content.WeaponType;
+import io.github.zombiesaa.core.session.GameDifficulty;
+import io.github.zombiesaa.core.session.GamePhase;
+import io.github.zombiesaa.core.session.GamePlayer;
+import io.github.zombiesaa.core.session.GameRuleSet;
+import io.github.zombiesaa.core.session.GameSession;
+import io.github.zombiesaa.core.session.GameplayOption;
+import io.github.zombiesaa.core.session.GameplayOptions;
+import io.github.zombiesaa.core.session.HotbarLayout;
+import io.github.zombiesaa.core.session.WeaponState;
+import io.github.zombiesaa.hud.HotbarPlaceholders;
+import io.github.zombiesaa.i18n.LocalizedText;
+import io.github.zombiesaa.i18n.TextLang;
+import io.github.zombiesaa.map.BlockPos;
+import io.github.zombiesaa.map.DoorDefinition;
+import io.github.zombiesaa.map.MapDefinition;
+import io.github.zombiesaa.map.SpawnPointDefinition;
+import io.github.zombiesaa.map.SpawnPos;
+import io.github.zombiesaa.platform.PlayerSnapshot;
+import io.github.zombiesaa.runtime.GameManager;
+import io.github.zombiesaa.runtime.GameViewImpl;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import org.bukkit.Bukkit;
+import org.bukkit.Difficulty;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.World;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.attribute.AttributeInstance;
+import org.bukkit.command.CommandSender;
+import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
+
+import java.io.File;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.logging.Level;
+
+import static io.github.zombiesaa.runtime.GameManager.reply;
+import static io.github.zombiesaa.runtime.GameManager.replyf;
+
+/**
+ * Persistent pause/continue save manager ({@code /zb pause} &amp; {@code /zb continue}).
+ *
+ * <p>Serializes the entire active {@link GameSession} (map, round, elapsed time,
+ * difficulty, gameplay options, opened doors, power switch, lucky-chest uses,
+ * active timed power-ups, and every participant's gold, kills, stats, armor,
+ * perks, skills, weapon ammo, hotbar loadout, HP, and position) to
+ * {@code plugins/ZombiesAA/paused-session.yml} so the game can be resumed cleanly
+ * even after a full server restart.</p>
+ */
+final class GameSaveService {
+    private static final String SAVE_FILE_NAME = "paused-session.yml";
+
+    private final GameManager host;
+    private final GameLifecycleState state;
+    private final GameJoinService joins;
+    private final GameRoundService rounds;
+    private final GameSessionService sessionService;
+
+    GameSaveService(final GameManager host, final GameLifecycleState state,
+                    final GameJoinService joins, final GameRoundService rounds,
+                    final GameSessionService sessionService) {
+        this.host = java.util.Objects.requireNonNull(host, "host");
+        this.state = java.util.Objects.requireNonNull(state, "state");
+        this.joins = java.util.Objects.requireNonNull(joins, "joins");
+        this.rounds = java.util.Objects.requireNonNull(rounds, "rounds");
+        this.sessionService = java.util.Objects.requireNonNull(sessionService, "sessionService");
+    }
+
+    private File saveFile() {
+        return new File(state.plugin().getDataFolder(), SAVE_FILE_NAME);
+    }
+
+    boolean hasSavedSession() {
+        return saveFile().isFile();
+    }
+
+    boolean pauseGame(final CommandSender sender) {
+        final GameSession session = state.session();
+        if (session == null || session.getPhase() != GamePhase.RUNNING) {
+            reply(sender, NamedTextColor.RED,
+                    "No running game to pause.", "当前没有进行中的对局可暂停。");
+            return false;
+        }
+        final long now = System.currentTimeMillis();
+        final YamlConfiguration cfg = new YamlConfiguration();
+        cfg.set("version", 1);
+        cfg.set("savedAtMillis", now);
+        cfg.set("mapId", session.getMapId());
+        cfg.set("round", session.getRound());
+        cfg.set("displayRound", session.getDisplayRound());
+        final long elapsed = session.getStartedAtMillis() > 0L
+                ? Math.max(0L, now - session.getStartedAtMillis()) : 0L;
+        cfg.set("elapsedMillis", elapsed);
+        cfg.set("difficulty", session.getDifficulty().getId());
+        cfg.set("goldMultiplierPercent", session.getGoldMultiplierPercent());
+        cfg.set("powerOn", session.isPowerOn());
+        cfg.set("bonusGoldUsed", session.hasUsedBonusGold());
+        cfg.set("dragonsWrathUses", session.getDragonsWrathUses());
+        cfg.set("openedDoors", new ArrayList<>(session.getOpenedDoors()));
+
+        for (final GameplayOption opt : GameplayOption.values()) {
+            cfg.set("gameplayOptions." + opt.getId(), session.getGameplayOptions().isEnabled(opt));
+        }
+        for (final Map.Entry<String, Integer> entry : session.getLuckyChestUsesSnapshot().entrySet()) {
+            cfg.set("luckyChestUses." + entry.getKey(), entry.getValue());
+        }
+        for (final PowerUpType type : PowerUpType.values()) {
+            if (!type.isTimed()) {
+                continue;
+            }
+            final long rem = session.getPowerUpRemainingMillis(type, now);
+            if (rem > 0L) {
+                cfg.set("activePowerUps." + type.getId(), rem);
+            }
+        }
+
+        int idx = 0;
+        for (final GamePlayer gp : session.getPlayers()) {
+            final String pKey = "players.p" + (idx++);
+            cfg.set(pKey + ".uuid", gp.getUuid().toString());
+            cfg.set(pKey + ".name", gp.getName());
+            cfg.set(pKey + ".gold", gp.getGold());
+            cfg.set(pKey + ".kills", gp.getKills());
+            cfg.set(pKey + ".knockedDown", gp.getKnockedDownCount());
+            cfg.set(pKey + ".deaths", gp.getDeathCount());
+            cfg.set(pKey + ".revived", gp.getRevivedPlayersCount());
+            cfg.set(pKey + ".doorsOpened", gp.getDoorsOpenedCount());
+            cfg.set(pKey + ".shotsFired", gp.getShotsFiredCount());
+            cfg.set(pKey + ".shotsHit", gp.getShotsHitCount());
+            cfg.set(pKey + ".headshots", gp.getHeadshotCount());
+            cfg.set(pKey + ".armorTier", gp.getArmorTier() == null ? "" : gp.getArmorTier().getId());
+            final List<String> perkIds = new ArrayList<>();
+            for (final PerkType perk : gp.getPerks()) {
+                perkIds.add(perk.getId());
+            }
+            cfg.set(pKey + ".perks", perkIds);
+            cfg.set(pKey + ".extraHealthTier", gp.getExtraHealthTier());
+            cfg.set(pKey + ".ultimatePerkTier", gp.getUltimatePerkTier());
+            cfg.set(pKey + ".skill", gp.getSkill() == null ? "" : gp.getSkill().getId());
+            cfg.set(pKey + ".skillCooldownMillis", gp.getSkillCooldownRemainingMillis(now));
+            cfg.set(pKey + ".infiniteAmmo", gp.isInfiniteAmmoMode());
+            cfg.set(pKey + ".firearmNoCooldown", gp.isFirearmNoCooldownMode());
+            cfg.set(pKey + ".skillNoCooldown", gp.isSkillNoCooldownMode());
+
+            for (final WeaponState ws : gp.getOwnedWeaponStates()) {
+                if (ws.getType().isMelee()) {
+                    continue;
+                }
+                final String wKey = pKey + ".weapons." + ws.getType().getId();
+                cfg.set(wKey + ".mag", ws.getAmmoInMagazine());
+                cfg.set(wKey + ".reserve", ws.getReserveAmmo());
+            }
+
+            final Player online = Bukkit.getPlayer(gp.getUuid());
+            if (online != null && online.isOnline()) {
+                cfg.set(pKey + ".health", online.getHealth());
+                cfg.set(pKey + ".heldSlot", online.getInventory().getHeldItemSlot());
+                final Location loc = online.getLocation();
+                if (loc.getWorld() != null && loc.getWorld().equals(state.activeWorld())) {
+                    cfg.set(pKey + ".location.x", loc.getX());
+                    cfg.set(pKey + ".location.y", loc.getY());
+                    cfg.set(pKey + ".location.z", loc.getZ());
+                    cfg.set(pKey + ".location.yaw", loc.getYaw());
+                    cfg.set(pKey + ".location.pitch", loc.getPitch());
+                }
+                for (int slot = 0; slot < 9; slot++) {
+                    final ItemStack item = online.getInventory().getItem(slot);
+                    if (item == null || item.getType().isAir()) {
+                        continue;
+                    }
+                    final WeaponType weapon = state.weaponItems().weaponOf(item);
+                    if (weapon != null) {
+                        cfg.set(pKey + ".hotbar.s" + slot, "weapon:" + weapon.getId());
+                        continue;
+                    }
+                    final SkillType skill = state.skillItems().skillOf(item);
+                    if (skill != null) {
+                        cfg.set(pKey + ".hotbar.s" + slot, "skill:" + skill.getId());
+                    }
+                }
+            }
+        }
+
+        final File file = saveFile();
+        if (file.getParentFile() != null && !file.getParentFile().exists()) {
+            file.getParentFile().mkdirs();
+        }
+        try {
+            cfg.save(file);
+        } catch (final IOException ex) {
+            state.plugin().getLogger().log(Level.SEVERE, "Failed to save paused ZombiesAA session", ex);
+            reply(sender, NamedTextColor.RED,
+                    "Failed to save paused game (see server log).",
+                    "保存暂停对局失败（请查看服务器日志）。");
+            return false;
+        }
+
+        final int savedDisplayRound = session.getDisplayRound();
+        final String savedMap = session.getMapId();
+        host.broadcast(lang -> Component.text(TextLang.fmt(lang,
+                "Game paused and saved (map {0}, round {1}). Use /zb continue to resume, even after restart!",
+                "对局已暂停并保存（地图 {0}，第 {1} 回合）。重启后也可使用 /zb continue 恢复！",
+                savedMap, savedDisplayRound), NamedTextColor.GOLD));
+        replyf(sender, NamedTextColor.GREEN,
+                "Saved paused session to {0} (round {1}).",
+                "已将暂停对局保存至 {0}（第 {1} 回合）。",
+                SAVE_FILE_NAME, savedDisplayRound);
+        sessionService.cleanupSession("paused");
+        return true;
+    }
+
+    boolean continueGame(final CommandSender sender) {
+        if (state.session() != null) {
+            replyf(sender, NamedTextColor.RED,
+                    "A game is already running ({0}, round {1}). Use /zb stop or /zb pause first.",
+                    "已有对局正在进行（{0}，第 {1} 回合）。请先使用 /zb stop 或 /zb pause。",
+                    state.session().getMapId(), state.session().getDisplayRound());
+            return false;
+        }
+        final File file = saveFile();
+        if (!file.isFile()) {
+            reply(sender, NamedTextColor.RED,
+                    "No paused game save found. Use /zb pause during a game first.",
+                    "未找到暂停的对局存档。请先在对局中使用 /zb pause。");
+            return false;
+        }
+        final YamlConfiguration cfg = YamlConfiguration.loadConfiguration(file);
+        final String mapId = cfg.getString("mapId", "").trim().toLowerCase(Locale.ROOT);
+        final MapDefinition definition = state.maps().get(mapId);
+        if (definition == null) {
+            replyf(sender, NamedTextColor.RED,
+                    "Saved map '{0}' is not loaded.", "存档地图“{0}”未加载。", mapId);
+            return false;
+        }
+        final World world = Bukkit.getWorld(definition.world());
+        if (world == null) {
+            replyf(sender, NamedTextColor.RED,
+                    "Saved map world '{0}' is not loaded.", "存档地图世界“{0}”未加载。", definition.world());
+            return false;
+        }
+
+        // Parse saved player entries
+        final List<SavedPlayer> savedPlayers = new ArrayList<>();
+        final ConfigurationSection playersSec = cfg.getConfigurationSection("players");
+        if (playersSec != null) {
+            for (final String key : playersSec.getKeys(false)) {
+                final ConfigurationSection ps = playersSec.getConfigurationSection(key);
+                if (ps != null) {
+                    savedPlayers.add(SavedPlayer.fromSection(ps));
+                }
+            }
+        }
+
+        // Gather online human participants (preferring saved UUIDs/names, plus sender)
+        final List<Player> players = new ArrayList<>();
+        final Set<UUID> seen = new LinkedHashSet<>();
+        for (final SavedPlayer sp : savedPlayers) {
+            Player online = sp.uuid != null ? Bukkit.getPlayer(sp.uuid) : null;
+            if (online == null && sp.name != null && !sp.name.isBlank()) {
+                online = Bukkit.getPlayerExact(sp.name);
+            }
+            if (online != null && online.isOnline() && seen.add(online.getUniqueId())) {
+                players.add(online);
+            }
+        }
+        if (sender instanceof final Player senderPlayer && senderPlayer.isOnline()
+                && seen.add(senderPlayer.getUniqueId())) {
+            players.add(senderPlayer);
+        }
+        if (players.isEmpty()) {
+            for (final Player online : Bukkit.getOnlinePlayers()) {
+                if (players.size() >= definition.maxPlayers()) {
+                    break;
+                }
+                if (seen.add(online.getUniqueId())) {
+                    players.add(online);
+                }
+            }
+        }
+        if (players.isEmpty()) {
+            reply(sender, NamedTextColor.RED,
+                    "No online players available to resume the game.",
+                    "当前没有在线玩家可用于恢复对局。");
+            return false;
+        }
+
+        final Difficulty previousWorldDifficulty = world.getDifficulty();
+        final SpawnPos spawnPos = definition.spawn();
+        final Location spawn = new Location(world, spawnPos.x(), spawnPos.y(), spawnPos.z(),
+                spawnPos.yaw(), spawnPos.pitch());
+
+        // Spawn enabled AI companions before freezing session participants
+        final List<Player> companions = host.companionBridge().provideCompanions(
+                new CompanionStartRequest(sender, mapId, definition.maxPlayers(), spawn.clone(),
+                        List.copyOf(players)));
+        for (final Player companion : companions) {
+            if (seen.add(companion.getUniqueId())) {
+                players.add(companion);
+            }
+        }
+        if (players.size() > definition.maxPlayers()) {
+            replyf(sender, NamedTextColor.RED,
+                    "Too many players (including companions): {0} > max {1}.",
+                    "玩家过多（含陪玩）：{0} > 上限 {1}。", players.size(), definition.maxPlayers());
+            host.companionBridge().notifySessionEnded(null);
+            return false;
+        }
+
+        // Parse difficulty & gameplay options
+        final GameDifficulty difficulty = parseDifficulty(cfg.getString("difficulty", "normal"));
+        GameplayOptions options = GameRuleSet.defaults().options();
+        final ConfigurationSection optSec = cfg.getConfigurationSection("gameplayOptions");
+        if (optSec != null) {
+            for (final GameplayOption opt : GameplayOption.values()) {
+                if (optSec.contains(opt.getId())) {
+                    options = options.with(opt, optSec.getBoolean(opt.getId()));
+                }
+            }
+        }
+        final GameRuleSet ruleSet = new GameRuleSet(difficulty, options);
+
+        final int savedRound = Math.max(1, cfg.getInt("round", 1));
+        final long elapsedMillis = Math.max(0L, cfg.getLong("elapsedMillis", 0L));
+        final long goldMultiplier = cfg.getLong("goldMultiplierPercent", 100L);
+        final boolean powerOn = cfg.getBoolean("powerOn", false);
+        final boolean bonusGoldUsed = cfg.getBoolean("bonusGoldUsed", false);
+        final int dragonsWrathUses = cfg.getInt("dragonsWrathUses", 0);
+        final List<String> openedDoors = cfg.getStringList("openedDoors");
+
+        final Map<String, Integer> luckyUses = new LinkedHashMap<>();
+        final ConfigurationSection luckySec = cfg.getConfigurationSection("luckyChestUses");
+        if (luckySec != null) {
+            for (final String k : luckySec.getKeys(false)) {
+                luckyUses.put(k, luckySec.getInt(k, 0));
+            }
+        }
+        final Map<PowerUpType, Long> powerUpRem = new LinkedHashMap<>();
+        final ConfigurationSection puSec = cfg.getConfigurationSection("activePowerUps");
+        if (puSec != null) {
+            for (final String k : puSec.getKeys(false)) {
+                final PowerUpType type = parsePowerUp(k);
+                final long rem = puSec.getLong(k, 0L);
+                if (type != null && type.isTimed() && rem > 0L) {
+                    powerUpRem.put(type, rem);
+                }
+            }
+        }
+
+        joins.setParty(sender instanceof Player hostPlayer
+                && players.stream().anyMatch(c -> c.getUniqueId().equals(hostPlayer.getUniqueId()))
+                ? hostPlayer.getUniqueId() : null, players.size());
+        sessionService.readTimingConfig();
+        joins.clearRejoinInventories();
+
+        try {
+            world.getChunkAt(spawn);
+            for (final SpawnPointDefinition point : definition.spawnPoints()) {
+                world.getChunkAt(new Location(world, point.x(), point.y(), point.z()));
+            }
+            for (final Player player : players) {
+                state.snapshots().put(player.getUniqueId(), PlayerSnapshot.capture(player));
+            }
+            final List<GamePlayer> corePlayers = new ArrayList<>();
+            for (final Player player : players) {
+                host.preparePlayer(player, spawn);
+                corePlayers.add(new GamePlayer(player.getUniqueId(), player.getName()));
+            }
+
+            state.setActiveMap(definition);
+            state.setActiveWorld(world);
+            host.restoreDoorBlocks();
+            state.setActiveSpawn(spawn.clone());
+
+            final GameSession session = new GameSession(mapId, corePlayers, ruleSet);
+            final long now = System.currentTimeMillis();
+            session.markRunning();
+            session.restoreSavedState(now - elapsedMillis, goldMultiplier, powerOn, bonusGoldUsed,
+                    dragonsWrathUses, openedDoors, luckyUses, powerUpRem, now);
+            state.setSession(session);
+            sessionService.setWorldDifficultyBeforeSession(previousWorldDifficulty);
+            sessionService.applySessionWorldDifficulty();
+
+            // Physically open all saved doors so world blocks & holograms match saved state
+            for (final DoorDefinition door : definition.doors()) {
+                if (session.isDoorOpen(door.id()) && door.blocks() != null) {
+                    for (final BlockPos pos : door.blocks()) {
+                        host.setSessionBlock(world.getBlockAt(pos.x(), pos.y(), pos.z()),
+                                Material.AIR.createBlockData());
+                    }
+                }
+            }
+
+            state.liveWindowRuntimes().clear();
+            state.nextWindowBreak().clear();
+            state.burnUntil().clear();
+            state.internalDamageVictims().clear();
+            state.pendingArmorBypass().clear();
+            state.actionBarUntil().clear();
+            state.setRoundTransitionPending(false);
+            host.initWindowRuntimes();
+            host.cleanupArenaDecor();
+
+            // Restore every player's loadout, stats, armor, perks, skills, ammo, HP & position
+            final Set<SavedPlayer> consumed = new LinkedHashSet<>();
+            for (final Player player : players) {
+                final GamePlayer gp = session.getPlayer(player.getUniqueId());
+                if (gp == null) {
+                    continue;
+                }
+                final SavedPlayer matched = matchSavedPlayer(player, savedPlayers, consumed);
+                if (matched != null) {
+                    consumed.add(matched);
+                    applySavedPlayer(player, gp, matched, world, spawn, now);
+                } else {
+                    host.applyInGameLoadout(player);
+                }
+            }
+
+            rounds.startHudTask();
+            host.companionBridge().notifySessionStarted(new GameViewImpl(host));
+            host.jumpToRound(savedRound);
+            host.updateHud();
+
+            host.broadcast(players, lang -> Component.text(TextLang.fmt(lang,
+                    "Resumed paused game (map {0}, round {1})!",
+                    "已恢复暂停的对局（地图 {0}，第 {1} 回合）！",
+                    mapId, session.getDisplayRound()), NamedTextColor.GREEN));
+            return true;
+        } catch (final RuntimeException ex) {
+            state.plugin().getLogger().log(Level.SEVERE, "Failed to continue paused ZombiesAA session; rolling back", ex);
+            sessionService.abortSetup();
+            reply(sender, NamedTextColor.RED,
+                    "Failed to resume paused game (see server log).",
+                    "恢复暂停对局失败（请查看服务器日志）。");
+            return false;
+        }
+    }
+
+    private SavedPlayer matchSavedPlayer(final Player player, final List<SavedPlayer> savedPlayers,
+                                         final Set<SavedPlayer> consumed) {
+        for (final SavedPlayer sp : savedPlayers) {
+            if (!consumed.contains(sp) && sp.uuid != null && sp.uuid.equals(player.getUniqueId())) {
+                return sp;
+            }
+        }
+        for (final SavedPlayer sp : savedPlayers) {
+            if (!consumed.contains(sp) && sp.name != null && sp.name.equalsIgnoreCase(player.getName())) {
+                return sp;
+            }
+        }
+        return null;
+    }
+
+    private void applySavedPlayer(final Player player, final GamePlayer gp, final SavedPlayer sp,
+                                  final World world, final Location fallbackSpawn, final long now) {
+        gp.restoreSavedStats(sp.gold, sp.kills, sp.knockedDown, sp.deaths, sp.revived,
+                sp.doorsOpened, sp.shotsFired, sp.shotsHit, sp.headshots);
+        gp.setArmorTier(sp.armorTier);
+        gp.restorePerks(sp.perks, sp.extraHealthTier, sp.ultimatePerkTier);
+        gp.setSkill(sp.skill);
+        if (sp.skill != null && sp.skillCooldownMillis > 0L) {
+            gp.startSkillCooldown(now, sp.skillCooldownMillis);
+        }
+        gp.setInfiniteAmmoMode(sp.infiniteAmmo);
+        gp.setFirearmNoCooldownMode(sp.firearmNoCooldown);
+        gp.setSkillNoCooldownMode(sp.skillNoCooldown);
+
+        // Restore exact ammo for every saved weapon
+        for (final Map.Entry<WeaponType, int[]> entry : sp.weaponAmmo.entrySet()) {
+            final WeaponState ws = gp.getWeapon(entry.getKey());
+            if (ws != null) {
+                ws.restoreAmmo(entry.getValue()[0], entry.getValue()[1]);
+            }
+        }
+
+        // Rebuild hotbar loadout cleanly
+        final String lang = LocalizedText.lang(player);
+        player.getInventory().clear();
+        if (sp.hotbar.isEmpty()) {
+            host.applyInGameLoadout(player);
+        } else {
+            for (int slot = HotbarLayout.FIRST_GUN_SLOT; slot < HotbarLayout.FIRST_GUN_SLOT + 3; slot++) {
+                player.getInventory().setItem(slot, HotbarPlaceholders.gunSlot(slot, lang));
+            }
+            player.getInventory().setItem(HotbarLayout.SKILL_SLOT, HotbarPlaceholders.skillSlot(lang));
+            for (final Map.Entry<Integer, String> entry : sp.hotbar.entrySet()) {
+                final int slot = entry.getKey();
+                final String spec = entry.getValue();
+                if (slot < 0 || slot > 8 || spec == null) {
+                    continue;
+                }
+                if (spec.startsWith("weapon:")) {
+                    final WeaponType wt = parseWeapon(spec.substring("weapon:".length()));
+                    if (wt != null) {
+                        gp.getWeapon(wt);
+                        player.getInventory().setItem(slot, state.weaponItems().create(wt, lang));
+                    }
+                } else if (spec.startsWith("skill:")) {
+                    final SkillType st = parseSkill(spec.substring("skill:".length()));
+                    if (st != null) {
+                        gp.setSkill(st);
+                        player.getInventory().setItem(HotbarLayout.SKILL_SLOT, state.skillItems().create(st, lang));
+                    }
+                }
+            }
+        }
+        if (sp.heldSlot >= 0 && sp.heldSlot <= 8) {
+            player.getInventory().setHeldItemSlot(sp.heldSlot);
+        }
+
+        // Apply armor, perks, HP, and teleport to saved position
+        if (gp.getArmorTier() != null) {
+            state.m4Runtime().applyArmor(player, gp);
+        }
+        host.syncPerkEffects(player, gp);
+        final AttributeInstance maxHpAttr = player.getAttribute(Attribute.MAX_HEALTH);
+        final double maxHp = maxHpAttr != null ? maxHpAttr.getValue() : gp.getMaxHealth();
+        if (sp.health > 0.0) {
+            player.setHealth(Math.max(1.0, Math.min(maxHp, sp.health)));
+        } else {
+            player.setHealth(maxHp);
+        }
+        if (sp.hasLocation) {
+            player.teleport(new Location(world, sp.x, sp.y, sp.z, sp.yaw, sp.pitch));
+        } else {
+            player.teleport(fallbackSpawn);
+        }
+    }
+
+    private static GameDifficulty parseDifficulty(final String raw) {
+        if (raw == null) {
+            return GameDifficulty.NORMAL;
+        }
+        for (final GameDifficulty d : GameDifficulty.values()) {
+            if (d.getId().equalsIgnoreCase(raw) || d.name().equalsIgnoreCase(raw)) {
+                return d;
+            }
+        }
+        return GameDifficulty.NORMAL;
+    }
+
+    private static ArmorTier parseArmor(final String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        for (final ArmorTier a : ArmorTier.values()) {
+            if (a.getId().equalsIgnoreCase(raw) || a.name().equalsIgnoreCase(raw)) {
+                return a;
+            }
+        }
+        return null;
+    }
+
+    private static PerkType parsePerk(final String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        for (final PerkType p : PerkType.values()) {
+            if (p.getId().equalsIgnoreCase(raw) || p.name().equalsIgnoreCase(raw)) {
+                return p;
+            }
+        }
+        return null;
+    }
+
+    private static SkillType parseSkill(final String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        for (final SkillType s : SkillType.values()) {
+            if (s.getId().equalsIgnoreCase(raw) || s.name().equalsIgnoreCase(raw)) {
+                return s;
+            }
+        }
+        return null;
+    }
+
+    private static WeaponType parseWeapon(final String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        for (final WeaponType w : WeaponType.values()) {
+            if (w.getId().equalsIgnoreCase(raw) || w.name().equalsIgnoreCase(raw)) {
+                return w;
+            }
+        }
+        return null;
+    }
+
+    private static PowerUpType parsePowerUp(final String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        for (final PowerUpType p : PowerUpType.values()) {
+            if (p.getId().equalsIgnoreCase(raw) || p.name().equalsIgnoreCase(raw)) {
+                return p;
+            }
+        }
+        return null;
+    }
+
+    private static final class SavedPlayer {
+        UUID uuid;
+        String name;
+        long gold;
+        int kills;
+        int knockedDown;
+        int deaths;
+        int revived;
+        int doorsOpened;
+        int shotsFired;
+        int shotsHit;
+        int headshots;
+        ArmorTier armorTier;
+        final List<PerkType> perks = new ArrayList<>();
+        int extraHealthTier;
+        int ultimatePerkTier;
+        SkillType skill;
+        long skillCooldownMillis;
+        boolean infiniteAmmo;
+        boolean firearmNoCooldown;
+        boolean skillNoCooldown;
+        double health;
+        int heldSlot;
+        boolean hasLocation;
+        double x, y, z;
+        float yaw, pitch;
+        final Map<Integer, String> hotbar = new LinkedHashMap<>();
+        final Map<WeaponType, int[]> weaponAmmo = new LinkedHashMap<>();
+
+        static SavedPlayer fromSection(final ConfigurationSection ps) {
+            final SavedPlayer sp = new SavedPlayer();
+            final String uuidStr = ps.getString("uuid", "");
+            if (!uuidStr.isBlank()) {
+                try {
+                    sp.uuid = UUID.fromString(uuidStr);
+                } catch (final IllegalArgumentException ignored) {
+                }
+            }
+            sp.name = ps.getString("name", "");
+            sp.gold = ps.getLong("gold", 0L);
+            sp.kills = ps.getInt("kills", 0);
+            sp.knockedDown = ps.getInt("knockedDown", 0);
+            sp.deaths = ps.getInt("deaths", 0);
+            sp.revived = ps.getInt("revived", 0);
+            sp.doorsOpened = ps.getInt("doorsOpened", 0);
+            sp.shotsFired = ps.getInt("shotsFired", 0);
+            sp.shotsHit = ps.getInt("shotsHit", 0);
+            sp.headshots = ps.getInt("headshots", 0);
+            sp.armorTier = parseArmor(ps.getString("armorTier", ""));
+            for (final String pId : ps.getStringList("perks")) {
+                final PerkType pt = parsePerk(pId);
+                if (pt != null) {
+                    sp.perks.add(pt);
+                }
+            }
+            sp.extraHealthTier = ps.getInt("extraHealthTier", 0);
+            sp.ultimatePerkTier = ps.getInt("ultimatePerkTier", 0);
+            sp.skill = parseSkill(ps.getString("skill", ""));
+            sp.skillCooldownMillis = ps.getLong("skillCooldownMillis", 0L);
+            sp.infiniteAmmo = ps.getBoolean("infiniteAmmo", false);
+            sp.firearmNoCooldown = ps.getBoolean("firearmNoCooldown", false);
+            sp.skillNoCooldown = ps.getBoolean("skillNoCooldown", false);
+            sp.health = ps.getDouble("health", 0.0);
+            sp.heldSlot = ps.getInt("heldSlot", 0);
+            final ConfigurationSection locSec = ps.getConfigurationSection("location");
+            if (locSec != null) {
+                sp.hasLocation = true;
+                sp.x = locSec.getDouble("x");
+                sp.y = locSec.getDouble("y");
+                sp.z = locSec.getDouble("z");
+                sp.yaw = (float) locSec.getDouble("yaw");
+                sp.pitch = (float) locSec.getDouble("pitch");
+            }
+            final ConfigurationSection hbSec = ps.getConfigurationSection("hotbar");
+            if (hbSec != null) {
+                for (final String sKey : hbSec.getKeys(false)) {
+                    if (sKey.startsWith("s")) {
+                        try {
+                            final int slot = Integer.parseInt(sKey.substring(1));
+                            sp.hotbar.put(slot, hbSec.getString(sKey, ""));
+                        } catch (final NumberFormatException ignored) {
+                        }
+                    }
+                }
+            }
+            final ConfigurationSection wSec = ps.getConfigurationSection("weapons");
+            if (wSec != null) {
+                for (final String wId : wSec.getKeys(false)) {
+                    final WeaponType wt = parseWeapon(wId);
+                    final ConfigurationSection ws = wSec.getConfigurationSection(wId);
+                    if (wt != null && ws != null) {
+                        sp.weaponAmmo.put(wt, new int[]{
+                                ws.getInt("mag", wt.getMagazineSize()),
+                                ws.getInt("reserve", wt.getReserveAmmo())
+                        });
+                    }
+                }
+            }
+            return sp;
+        }
+    }
+}

@@ -1931,6 +1931,14 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
         lifecycleService.stopGame(sender);
     }
 
+    public boolean pauseGame(final CommandSender sender) {
+        return lifecycleService.pauseGame(sender);
+    }
+
+    public boolean continueGame(final CommandSender sender) {
+        return lifecycleService.continueGame(sender);
+    }
+
     public void shutdown() {
         lifecycleService.shutdown();
     }

@@ -57,6 +57,8 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
             case "tp" -> teleport(sender, args);
             case "start" -> start(sender, args);
             case "stop" -> gameManager.stopGame(sender);
+            case "pause" -> gameManager.pauseGame(sender);
+            case "continue", "resume" -> gameManager.continueGame(sender);
             case "forcestart" -> gameManager.forceStart(sender);
             case "rejoin" -> gameManager.rejoin(sender);
             case "forcejoin" -> gameManager.forceJoin(sender, args.length > 1 ? args[1] : null);
@@ -200,8 +202,8 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
 
     private static void sendUsage(final CommandSender sender) {
         reply(sender, NamedTextColor.YELLOW,
-                "Usage: /zombies <worlds|tp <player> <key>|spawn <key>|start <map> [player...]  (empty = your party)|stop|forcestart|rejoin|forcejoin [player]|skip [round]|status|gui [target]|companion ...|reload|debug ...>",
-                "用法：/zombies <worlds|tp <玩家> <世界key>|spawn <世界key>|start <地图> [玩家…]（留空 = 你的队伍）|stop|forcestart|rejoin|forcejoin [玩家]|skip [回合]|status|gui [目标]|companion ...|reload|debug ...>");
+                "Usage: /zombies <worlds|tp <player> <key>|spawn <key>|start <map> [player...]  (empty = your party)|stop|pause|continue|forcestart|rejoin|forcejoin [player]|skip [round]|status|gui [player]|companion ...|reload|debug ...>",
+                "用法：/zombies <worlds|tp <玩家> <世界key>|spawn <世界key>|start <地图> [玩家…]（留空 = 你的队伍）|stop|pause|continue|forcestart|rejoin|forcejoin [玩家]|skip [回合]|status|gui [玩家]|companion ...|reload|debug ...>");
     }
 
     /** {@code /zombies skip [round]}: same semantics as {@code /skipround [round]}. */
@@ -227,8 +229,7 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
     private void gui(final CommandSender sender, final String[] args) {
         if (args.length > 2) {
             reply(sender, NamedTextColor.YELLOW,
-                    "Usage: /zombies gui [target] (the panel opens for you)",
-                    "用法：/zombies gui [目标]（面板开给自己）");
+                    "Usage: /zombies gui [player]", "用法：/zombies gui [玩家]");
             return;
         }
         quickMenu.open(sender, args.length == 2 ? args[1] : null);
@@ -410,8 +411,8 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
     public List<String> onTabComplete(final CommandSender sender, final Command command,
                                       final String alias, final String[] args) {
         if (args.length == 1) {
-            return filter(List.of("worlds", "spawn", "tp", "start", "stop", "forcestart", "status", "gui",
-                    "companion", "rejoin", "forcejoin", "skip", "reload", "debug"), args[0]);
+            return filter(List.of("worlds", "spawn", "tp", "start", "stop", "pause", "continue", "forcestart",
+                    "status", "gui", "companion", "rejoin", "forcejoin", "skip", "reload", "debug"), args[0]);
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("forcejoin")) {
             return filter(Bukkit.getOnlinePlayers().stream().map(Player::getName).toList(), args[1]);

@@ -170,6 +170,7 @@ public final class GameLifecycleService {
     private final GameJoinService joins;
     private final GameRoundService rounds;
     private final GameSessionService sessionService;
+    private final GameSaveService saveService;
 
     public GameLifecycleService(final GameManager host, final GameLifecycleState state) {
         this.host = java.util.Objects.requireNonNull(host, "host");
@@ -181,6 +182,7 @@ public final class GameLifecycleService {
         this.rounds = new GameRoundService(host, state, settingsMenu, practiceDummies,
                 joins::cancelLobbyReturnTasks, host::applySessionWorldDifficulty);
         this.sessionService = new GameSessionService(host, state, settingsMenu, practiceDummies, joins, rounds);
+        this.saveService = new GameSaveService(host, state, joins, rounds, sessionService);
     }
 
     public GameSettingsMenu settingsMenu() { return settingsMenu; }
@@ -196,6 +198,8 @@ public final class GameLifecycleService {
     public void cancelLobbyReturnTask(final UUID id) { joins.cancelLobbyReturnTask(id); }
     public boolean startGame(final CommandSender sender, final String rawKey, final List<UUID> requested) { return sessionService.startGame(sender, rawKey, requested); }
     public void stopGame(final CommandSender sender) { sessionService.stopGame(sender); }
+    public boolean pauseGame(final CommandSender sender) { return saveService.pauseGame(sender); }
+    public boolean continueGame(final CommandSender sender) { return saveService.continueGame(sender); }
     public void shutdown() { sessionService.shutdown(); }
     public void cleanupSession(final String reason) { sessionService.cleanupSession(reason); }
     public void abortSetup() { sessionService.abortSetup(); }

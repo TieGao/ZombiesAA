@@ -122,6 +122,20 @@ public final class WeaponState {
         nextFireAtMillis = NOT_FIRED_YET;
     }
 
+    /** Restores exact saved magazine and reserve counts (used by /zb continue). */
+    public void restoreAmmo(final int magazine, final int reserve) {
+        if (type.isInfiniteAmmo()) {
+            this.ammoInMagazine = 0;
+            this.reserveAmmo = 0;
+        } else {
+            this.ammoInMagazine = Math.max(0, Math.min(type.getMagazineSize(), magazine));
+            this.reserveAmmo = Math.max(0, Math.min(type.getReserveAmmo(), reserve));
+        }
+        this.reloading = false;
+        this.reloadCompleteAtMillis = 0L;
+        this.nextFireAtMillis = NOT_FIRED_YET;
+    }
+
     /**
      * Attempts to fire at caller time {@code now}.
      *
