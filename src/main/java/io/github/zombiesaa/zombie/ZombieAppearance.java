@@ -292,7 +292,9 @@ public final class ZombieAppearance {
                 .note("§2 Clown = Scary Clown head + fixed dyed leather armour matching the Scary Clown skin's outfit: teal (#00AFAF) chest, purple (#463AA5) leggings, dark-grey (#3F3F3F) boots, no helmet [remake colours pending confirmation]; holds the Coffee TNT player head (same head as the thrown item, 2026-12-24 user)").build());
         register(new Builder("guardian_zombie", "Guardian Zombie", EntityType.ZOMBIE)
                 .head(ZombieHead.GUARDIAN)
-                .note("§4 Guardian head (old SEA_LANTERN fallback not used); laser attack stays").build(),
+                .chestplate(Material.LEATHER_CHESTPLATE).leggings(Material.LEATHER_LEGGINGS)
+                .boots(Material.LEATHER_BOOTS).leatherColor(0x00AFAF)
+                .note("§4 Guardian head + 3/4 teal leather armour (#00AFAF, matching Clown chestplate); laser attack stays").build(),
                 "guardian");
 
         // --- vanilla mobs (table §3) ---
