@@ -294,7 +294,11 @@ public final class ZombieAiService implements ZombieOperations.AiOperations {
             // acquisition is suppressed in handleEntityTarget and never set
             // here, so only the plugin()'s Pathfinder performs the chase.
             final ZombieKind engagementKind = entry.getValue().kind();
-            if (entity instanceof org.bukkit.entity.Mob engagementMob
+            final WindowRuntime rangedNearWin = host.nearestWindowTo(entity.getLocation(), 16.0);
+            final boolean rangedStillInWindow = rangedNearWin != null
+                    && isInOrOnWindowSill(rangedNearWin, entity.getLocation());
+            if (!rangedStillInWindow
+                    && entity instanceof org.bukkit.entity.Mob engagementMob
                     && RangedCombatRules.isRangedShooter(engagementKind)) {
                 final Player shootTarget = host.nearestVolleyTarget(entity,
                         RangedCombatRules.attackRange(engagementKind));
@@ -463,7 +467,11 @@ public final class ZombieAiService implements ZombieOperations.AiOperations {
                 final WindowRuntime nearWin = host.nearestWindowTo(navLoc,
                         entry.getValue().kind() == ZombieKind.BLAZE
                                 ? ZombieManager.BLAZE_WINDOW_EXIT_SEARCH_RADIUS : 16.0);
-                if (nearWin != null && !host.isInteriorSide(nearWin, navLoc)) {
+                final boolean outsideOrSillForRanged = nearWin != null
+                        && (!host.isInteriorSide(nearWin, navLoc)
+                        || (RangedCombatRules.isRangedShooter(entry.getValue().kind())
+                        && isInOrOnWindowSill(nearWin, navLoc)));
+                if (outsideOrSillForRanged) {
                     if (enhancedRipAssault) {
                         applyWindowSpeedBuff(navigator);
                         if (navigator != entity) {
@@ -514,6 +522,45 @@ public final class ZombieAiService implements ZombieOperations.AiOperations {
         if (removed && host.session() != null && host.session().getPhase() == GamePhase.RUNNING && host.session().isRoundClear()) {
             host.onRoundCleared();
         }
+    }
+
+    /**
+     * True when {@code loc} is either outside {@code runtime} OR still perched on its window sill
+     * (less than 0.95 blocks inward past the board plane while within 2.6 blocks of the window).
+     * Forces ranged mobs (Rainbow Zombie / Clown / Eye Hunter / Space Blaster) to actually step
+     * off the window sill onto the arena floor before holding ground to shoot.
+     */
+    private boolean isInOrOnWindowSill(final WindowRuntime runtime, final Location loc) {
+        if (runtime == null || loc == null) {
+            return false;
+        }
+        if (!host.isInteriorSide(runtime, loc)) {
+            return true;
+        }
+        if (runtime.positions.isEmpty()) {
+            return false;
+        }
+        double cx = 0.0;
+        double cz = 0.0;
+        for (final BlockPos p : runtime.positions) {
+            cx += p.centerX();
+            cz += p.centerZ();
+        }
+        cx /= runtime.positions.size();
+        cz /= runtime.positions.size();
+        final double dx = loc.getX() - cx;
+        final double dz = loc.getZ() - cz;
+        if (dx * dx + dz * dz > 2.6 * 2.6) {
+            return false;
+        }
+        final BlockPos t = runtime.definition.trigger();
+        double nx = t.centerX() - cx;
+        double nz = t.centerZ() - cz;
+        final double len = Math.hypot(nx, nz);
+        if (len < 1.0e-6) {
+            return false;
+        }
+        return (dx * (nx / len) + dz * (nz / len)) < 0.95;
     }
 
     private static final int WINDOW_SPEED_TICKS = 35;

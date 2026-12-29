@@ -375,6 +375,17 @@ public final class ZombieRangedService implements ZombieOperations.RangedOperati
                 continue;
             }
             final UUID id = shooter.getUniqueId();
+            // Must break & exit the window before rooting/shooting in the arena (prevents camping inside windows!)
+            if (isOutsideWindow(shooter.getLocation())) {
+                removeEyeHunterSpeedLock(shooter);
+                eyeHunterSeeTicks.put(id, 0);
+                eyeHunterNextShotAt.remove(id);
+                if (shooter instanceof Mob mob && !mob.hasAI()) {
+                    mob.setAI(true);
+                    mob.setAware(true);
+                }
+                continue;
+            }
             final Player target = host.nearestAlivePlayer(shooter.getLocation());
             final double distanceSq = target == null ? Double.MAX_VALUE
                     : shooter.getLocation().distanceSquared(target.getLocation());
@@ -461,6 +472,11 @@ public final class ZombieRangedService implements ZombieOperations.RangedOperati
             return;
         }
         if (host.session() == null || host.session().getPhase() != GamePhase.RUNNING) {
+            return;
+        }
+        // Ranged shooters (Rainbow Zombie / Space Blaster / Mini Space Blaster) must break & exit
+        // the window room first before firing volleys!
+        if (isOutsideWindow(entity.getLocation())) {
             return;
         }
         final UUID id = entity.getUniqueId();
@@ -698,7 +714,38 @@ public final class ZombieRangedService implements ZombieOperations.RangedOperati
             return false;
         }
         final WindowRuntime window = host.nearestWindowTo(where, BLAZE_WINDOW_EXIT_SEARCH_RADIUS);
-        return window != null && !host.isInteriorSide(window, where);
+        if (window == null) {
+            return false;
+        }
+        if (!host.isInteriorSide(window, where)) {
+            return true;
+        }
+        // Also treat mobs still perched on the window sill (within 0.9 blocks inward of the board
+        // plane and within 2.5 blocks laterally of the window) as not yet exited into the arena!
+        if (window.positions.isEmpty()) {
+            return false;
+        }
+        double cx = 0.0;
+        double cz = 0.0;
+        for (final BlockPos p : window.positions) {
+            cx += p.centerX();
+            cz += p.centerZ();
+        }
+        cx /= window.positions.size();
+        cz /= window.positions.size();
+        final double dx = where.getX() - cx;
+        final double dz = where.getZ() - cz;
+        if (dx * dx + dz * dz > 2.6 * 2.6) {
+            return false;
+        }
+        final BlockPos t = window.definition.trigger();
+        double nx = t.centerX() - cx;
+        double nz = t.centerZ() - cz;
+        final double len = Math.hypot(nx, nz);
+        if (len < 1.0e-6) {
+            return false;
+        }
+        return (dx * (nx / len) + dz * (nz / len)) < 0.95;
     }
 
     /**
@@ -812,6 +859,10 @@ public final class ZombieRangedService implements ZombieOperations.RangedOperati
                 continue;
             }
             final UUID id = clown.getUniqueId();
+            if (isOutsideWindow(clown.getLocation())) {
+                clownWindupEnds.remove(id);
+                continue;
+            }
             final Long windupEnd = clownWindupEnds.get(id);
             if (windupEnd != null) {
                 if (now < windupEnd) {
