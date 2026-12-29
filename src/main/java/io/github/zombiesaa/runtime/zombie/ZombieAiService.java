@@ -4,9 +4,12 @@ import io.github.zombiesaa.runtime.GameManager;
 import io.github.zombiesaa.runtime.RuntimeSupport.WindowRuntime;
 import io.github.zombiesaa.compat.CubeMobCompat;
 import io.github.zombiesaa.core.session.DifficultyRules;
+import io.github.zombiesaa.core.session.GameDifficulty;
 import io.github.zombiesaa.core.session.GamePhase;
 import io.github.zombiesaa.core.session.GamePlayer;
 import io.github.zombiesaa.core.session.GameSession;
+import io.github.zombiesaa.core.session.GameplayOptions;
+import io.github.zombiesaa.core.session.GameplayPreset;
 import io.github.zombiesaa.map.BlockPos;
 import io.github.zombiesaa.map.WindowRepairRules;
 import io.github.zombiesaa.core.content.ZombieKind;
@@ -32,6 +35,7 @@ import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.event.entity.EntityMountEvent;
 import org.bukkit.event.entity.EntityTargetEvent;
 import org.bukkit.event.entity.EntityTransformEvent;
+import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.util.RayTraceResult;
 import org.bukkit.util.Vector;
@@ -290,7 +294,11 @@ public final class ZombieAiService implements ZombieOperations.AiOperations {
             // acquisition is suppressed in handleEntityTarget and never set
             // here, so only the plugin()'s Pathfinder performs the chase.
             final ZombieKind engagementKind = entry.getValue().kind();
-            if (entity instanceof org.bukkit.entity.Mob engagementMob
+            final WindowRuntime rangedNearWin = host.nearestWindowTo(entity.getLocation(), 16.0);
+            final boolean rangedStillInWindow = rangedNearWin != null
+                    && isInOrOnWindowSill(rangedNearWin, entity.getLocation());
+            if (!rangedStillInWindow
+                    && entity instanceof org.bukkit.entity.Mob engagementMob
                     && RangedCombatRules.isRangedShooter(engagementKind)) {
                 final Player shootTarget = host.nearestVolleyTarget(entity,
                         RangedCombatRules.attackRange(engagementKind));
@@ -366,44 +374,61 @@ public final class ZombieAiService implements ZombieOperations.AiOperations {
                 }
                 continue;
             }
-            if (now < host.nextWindowBreak().getOrDefault(id, 0L)) {
+            final boolean enhancedRipAssault = isEnhancedRipWindowAssault(host.session());
+            if (!enhancedRipAssault && now < host.nextWindowBreak().getOrDefault(id, 0L)) {
                 continue;
             }
             final Location zombieLoc = entity.getLocation();
-            WindowRuntime nearest = null;
-            double bestDistance = host.windowBreakRadius() * host.windowBreakRadius();
-            for (final WindowRuntime runtime : host.windowRuntimes().values()) {
-                if (runtime.remainingIntact() == 0) {
-                    continue;
+            final double effectiveBreakRadius = enhancedRipAssault
+                    ? Math.max(host.windowBreakRadius(), 3.2)
+                    : host.windowBreakRadius();
+            final boolean canFitTwoBlockGap = entity.getWidth() <= 0.95 && entity.getHeight() <= 2.05;
+            final boolean prefersSlipThroughGap = enhancedRipAssault
+                    && canFitTwoBlockGap && ((id.hashCode() & 0x7FFFFFFF) % 10) < 7;
+
+            boolean brokeBoardNow = false;
+            if (now >= host.nextWindowBreak().getOrDefault(id, 0L)) {
+                WindowRuntime nearest = null;
+                int chosenIndex = -1;
+                double bestDistance = effectiveBreakRadius * effectiveBreakRadius;
+                for (final WindowRuntime runtime : host.windowRuntimes().values()) {
+                    if (runtime.remainingIntact() == 0) {
+                        continue;
+                    }
+                    if (prefersSlipThroughGap && findPassableGapSpot(runtime, zombieLoc) != null) {
+                        continue;
+                    }
+                    final int index = enhancedRipAssault
+                            ? pickBoardToBreak(runtime, zombieLoc)
+                            : runtime.nearestIntact(zombieLoc);
+                    if (index < 0) {
+                        continue;
+                    }
+                    final BlockPos pos = runtime.positions.get(index);
+                    // 2026-12-20 NamuWiki rule, shared with the repair blocker
+                    // (MapRuntime.windowUnderAttack / WindowRepairRules): "can break
+                    // this window" = zombie NOT on the interior side and within
+                    // windowBreakRadius of an intact board. Interior zombies() chase
+                    // players and no longer break (or block) the window.
+                    if (!WindowRepairRules.canBreakBoard(host.isInteriorSide(runtime, zombieLoc),
+                            zombieLoc.getX(), zombieLoc.getY(), zombieLoc.getZ(), pos, effectiveBreakRadius)) {
+                        continue;
+                    }
+                    final double distance = WindowRepairRules.distanceSqToBoard(
+                            zombieLoc.getX(), zombieLoc.getY(), zombieLoc.getZ(), pos);
+                    if (distance <= bestDistance) {
+                        bestDistance = distance;
+                        nearest = runtime;
+                        chosenIndex = index;
+                    }
                 }
-                final int index = runtime.nearestIntact(zombieLoc);
-                if (index < 0) {
-                    continue;
-                }
-                final BlockPos pos = runtime.positions.get(index);
-                // 2026-12-20 NamuWiki rule, shared with the repair blocker
-                // (MapRuntime.windowUnderAttack / WindowRepairRules): "can break
-                // this window" = zombie NOT on the interior side and within
-        // windowBreakRadius of an intact board. Interior zombies() chase
-                // players and no longer break (or block) the window.
-                if (!WindowRepairRules.canBreakBoard(host.isInteriorSide(runtime, zombieLoc),
-                        zombieLoc.getX(), zombieLoc.getY(), zombieLoc.getZ(), pos, host.windowBreakRadius())) {
-                    continue;
-                }
-                final double distance = WindowRepairRules.distanceSqToBoard(
-                        zombieLoc.getX(), zombieLoc.getY(), zombieLoc.getZ(), pos);
-                if (distance <= bestDistance) {
-                    bestDistance = distance;
-                    nearest = runtime;
-                }
-            }
-            if (nearest != null) {
-                final int index = nearest.nearestIntact(entity.getLocation());
-                if (index >= 0 && host.breakWindowBoardAt(nearest, index)) {
+                if (nearest != null && chosenIndex >= 0 && host.breakWindowBoardAt(nearest, chosenIndex)) {
                     host.nextWindowBreak().put(id, now + host.windowBreakIntervalMillis());
                     removed = true;
+                    brokeBoardNow = true;
                 }
-            } else if (entity instanceof org.bukkit.entity.Mob mob) {
+            }
+            if (!brokeBoardNow && entity instanceof org.bukkit.entity.Mob mob) {
                 // 2026-12-22: Slime / MagmaCube kinds now use the ordinary
                 // ground MoveControl + PathNavigation (see CubeGroundMovement),
                 // so they take exactly the same window-approach / chase lane as
@@ -434,32 +459,60 @@ public final class ZombieAiService implements ZombieOperations.AiOperations {
                 // Not touching an intact board right now. Decide by which side of
                 // the nearest window the monster is on:
                 //  * outside  -> walk to the nearest intact board to break it; once
-                //               the window is fully broken, walk through the opening
+                //               the window is fully broken (or has a 2-block gap in
+                //               Enhanced/Enhanced+ RIP), walk through the opening
                 //               to the interior trigger (pathfinding only -- never
                 //               teleport the monster into the doorway);
                 //  * inside   -> hunt the nearest player.
                 final WindowRuntime nearWin = host.nearestWindowTo(navLoc,
                         entry.getValue().kind() == ZombieKind.BLAZE
                                 ? ZombieManager.BLAZE_WINDOW_EXIT_SEARCH_RADIUS : 16.0);
-                if (nearWin != null && !host.isInteriorSide(nearWin, navLoc)) {
+                final boolean outsideOrSillForRanged = nearWin != null
+                        && (!host.isInteriorSide(nearWin, navLoc)
+                        || ((RangedCombatRules.isRangedShooter(entry.getValue().kind())
+                        || entry.getValue().kind() == ZombieKind.EYE_HUNTER)
+                        && isInOrOnWindowSill(nearWin, navLoc)));
+                if (outsideOrSillForRanged) {
+                    if (enhancedRipAssault) {
+                        applyWindowSpeedBuff(navigator);
+                        if (navigator != entity) {
+                            applyWindowSpeedBuff(entity);
+                        }
+                    }
                     if (now >= host.zombieNavNext().getOrDefault(id, 0L)) {
+                        final Location gapExit = (enhancedRipAssault && canFitTwoBlockGap)
+                                ? findPassableGapSpot(nearWin, navLoc) : null;
                         if (nearWin.remainingIntact() == 0) {
                             final Location inside = host.interiorWindowSpot(nearWin);
                             if (inside != null) {
-                                navigator.getPathfinder().moveTo(inside, 1.0);
-                                host.zombieNavNext().put(id, now + 500L);
+                                navigator.getPathfinder().moveTo(inside, enhancedRipAssault ? 1.15 : 1.0);
+                                host.zombieNavNext().put(id, now + (enhancedRipAssault ? 350L : 500L));
                             }
+                        } else if (gapExit != null && prefersSlipThroughGap) {
+                            navigator.getPathfinder().moveTo(gapExit, 1.15);
+                            host.zombieNavNext().put(id, now + 350L);
                         } else {
-                            final int idx = nearWin.nearestIntact(navLoc);
+                            final int idx = enhancedRipAssault
+                                    ? pickBoardToBreak(nearWin, navLoc)
+                                    : nearWin.nearestIntact(navLoc);
                             if (idx >= 0) {
                                 final BlockPos bp = nearWin.positions.get(idx);
-                                navigator.getPathfinder().moveTo(
-                                        new Location(host.activeWorld(), bp.centerX(), bp.y(), bp.centerZ()), 1.0);
-                                host.zombieNavNext().put(id, now + 500L);
+                                final Location approach = exteriorBoardApproachSpot(nearWin, bp, navLoc);
+                                final Location dest = approach != null
+                                        ? approach
+                                        : new Location(host.activeWorld(), bp.centerX(), bp.y() - 1.0, bp.centerZ());
+                                navigator.getPathfinder().moveTo(dest, enhancedRipAssault ? 1.15 : 1.0);
+                                host.zombieNavNext().put(id, now + (enhancedRipAssault ? 400L : 500L));
                             }
                         }
                     }
                 } else {
+                    if (enhancedRipAssault) {
+                        clearWindowSpeedBuff(navigator);
+                        if (navigator != entity) {
+                            clearWindowSpeedBuff(entity);
+                        }
+                    }
                     retargetToPlayer(navigator, navLoc);
                     final Player chase = host.nearestAlivePlayer(navLoc);
                     if (chase != null && now >= host.zombieNavNext().getOrDefault(id, 0L)) {
@@ -472,6 +525,211 @@ public final class ZombieAiService implements ZombieOperations.AiOperations {
         if (removed && host.session() != null && host.session().getPhase() == GamePhase.RUNNING && host.session().isRoundClear()) {
             host.onRoundCleared();
         }
+    }
+
+    private Location exteriorBoardApproachSpot(final WindowRuntime runtime, final BlockPos bp,
+                                               final Location navLoc) {
+        if (runtime == null || bp == null || host.activeWorld() == null || runtime.positions.isEmpty()) {
+            return null;
+        }
+        double cx = 0.0;
+        double cz = 0.0;
+        for (final BlockPos p : runtime.positions) {
+            cx += p.centerX();
+            cz += p.centerZ();
+        }
+        cx /= runtime.positions.size();
+        cz /= runtime.positions.size();
+        final BlockPos trigger = runtime.definition.trigger();
+        double nx = trigger.centerX() - cx;
+        double nz = trigger.centerZ() - cz;
+        final double len = Math.hypot(nx, nz);
+        if (len > 1.0e-6) {
+            nx /= len;
+            nz /= len;
+        } else {
+            nx = 0.0;
+            nz = 0.0;
+        }
+        final double floorY = navLoc != null ? navLoc.getY() : (bp.y() - 1.0);
+        return new Location(host.activeWorld(),
+                bp.centerX() - nx * 1.15,
+                floorY,
+                bp.centerZ() - nz * 1.15);
+    }
+
+    /**
+     * True when {@code loc} is either outside {@code runtime} OR still perched on its window sill
+     * (less than 0.95 blocks inward past the board plane while within 2.6 blocks of the window).
+     * Forces ranged mobs (Rainbow Zombie / Clown / Eye Hunter / Space Blaster) to actually step
+     * off the window sill onto the arena floor before holding ground to shoot.
+     */
+    private boolean isInOrOnWindowSill(final WindowRuntime runtime, final Location loc) {
+        if (runtime == null || loc == null) {
+            return false;
+        }
+        if (!host.isInteriorSide(runtime, loc)) {
+            return true;
+        }
+        if (runtime.positions.isEmpty()) {
+            return false;
+        }
+        double cx = 0.0;
+        double cz = 0.0;
+        for (final BlockPos p : runtime.positions) {
+            cx += p.centerX();
+            cz += p.centerZ();
+        }
+        cx /= runtime.positions.size();
+        cz /= runtime.positions.size();
+        final double dx = loc.getX() - cx;
+        final double dz = loc.getZ() - cz;
+        if (dx * dx + dz * dz > 2.6 * 2.6) {
+            return false;
+        }
+        final BlockPos t = runtime.definition.trigger();
+        double nx = t.centerX() - cx;
+        double nz = t.centerZ() - cz;
+        final double len = Math.hypot(nx, nz);
+        if (len < 1.0e-6) {
+            return false;
+        }
+        return (dx * (nx / len) + dz * (nz / len)) < 0.95;
+    }
+
+    private static final int WINDOW_SPEED_TICKS = 35;
+
+    /**
+     * Enhanced / Enhanced+ AND RIP-only aggressive window assault:
+     * multi-zombie concurrent breaking, Speed III inside windows, and smart 2-block gap exit.
+     */
+    private static boolean isEnhancedRipWindowAssault(final GameSession session) {
+        if (session == null || session.getDifficulty() != GameDifficulty.RIP) {
+            return false;
+        }
+        final GameplayOptions opts = session.getGameplayOptions();
+        if (opts == null) {
+            return false;
+        }
+        final GameplayPreset preset = opts.matchingPreset();
+        if (preset == GameplayPreset.ENHANCED || preset == GameplayPreset.ENHANCED_PLUS) {
+            return true;
+        }
+        return preset != GameplayPreset.OFFICIAL && !opts.equals(GameplayOptions.OFFICIAL);
+    }
+
+    private static void applyWindowSpeedBuff(final LivingEntity mob) {
+        if (mob == null || !mob.isValid() || mob.isDead()) {
+            return;
+        }
+        final PotionEffect existing = mob.getPotionEffect(PotionEffectType.SPEED);
+        if (existing != null && (existing.getAmplifier() > 2 || existing.getDuration() > WINDOW_SPEED_TICKS + 10)) {
+            return;
+        }
+        mob.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, WINDOW_SPEED_TICKS, 2, false, false, false));
+    }
+
+    private static void clearWindowSpeedBuff(final LivingEntity mob) {
+        if (mob == null || !mob.isValid() || mob.isDead()) {
+            return;
+        }
+        final PotionEffect existing = mob.getPotionEffect(PotionEffectType.SPEED);
+        if (existing != null && existing.getAmplifier() == 2 && existing.getDuration() <= WINDOW_SPEED_TICKS) {
+            mob.removePotionEffect(PotionEffectType.SPEED);
+        }
+    }
+
+    private static int pickBoardToBreak(final WindowRuntime runtime, final Location loc) {
+        if (runtime == null || runtime.positions.isEmpty()) {
+            return -1;
+        }
+        int bestPartialIdx = -1;
+        double bestPartialDist = Double.MAX_VALUE;
+        for (int i = 0; i < runtime.positions.size(); i++) {
+            if (runtime.broken[i]) {
+                continue;
+            }
+            final BlockPos p = runtime.positions.get(i);
+            boolean columnHasBroken = false;
+            for (int j = 0; j < runtime.positions.size(); j++) {
+                if (runtime.broken[j]) {
+                    final BlockPos q = runtime.positions.get(j);
+                    if (q.x() == p.x() && q.z() == p.z()) {
+                        columnHasBroken = true;
+                        break;
+                    }
+                }
+            }
+            if (columnHasBroken) {
+                final double d = WindowRepairRules.distanceSqToBoard(loc.getX(), loc.getY(), loc.getZ(), p);
+                if (d < bestPartialDist) {
+                    bestPartialDist = d;
+                    bestPartialIdx = i;
+                }
+            }
+        }
+        return bestPartialIdx >= 0 ? bestPartialIdx : runtime.nearestIntact(loc);
+    }
+
+    private Location findPassableGapSpot(final WindowRuntime runtime, final Location zombieLoc) {
+        if (runtime == null || host.activeWorld() == null || runtime.positions.isEmpty()) {
+            return null;
+        }
+        double cx = 0.0;
+        double cz = 0.0;
+        for (final BlockPos p : runtime.positions) {
+            cx += p.centerX();
+            cz += p.centerZ();
+        }
+        cx /= runtime.positions.size();
+        cz /= runtime.positions.size();
+        final BlockPos trigger = runtime.definition.trigger();
+        double nx = trigger.centerX() - cx;
+        double nz = trigger.centerZ() - cz;
+        final double len = Math.hypot(nx, nz);
+        if (len > 1.0e-6) {
+            nx /= len;
+            nz /= len;
+        } else {
+            nx = 0.0;
+            nz = 0.0;
+        }
+
+        BlockPos bestCol = null;
+        double bestDistSq = Double.MAX_VALUE;
+        for (int i = 0; i < runtime.positions.size(); i++) {
+            if (!runtime.broken[i]) {
+                continue;
+            }
+            final BlockPos col = runtime.positions.get(i);
+            int colTotal = 0;
+            int colBroken = 0;
+            for (int j = 0; j < runtime.positions.size(); j++) {
+                final BlockPos q = runtime.positions.get(j);
+                if (q.x() == col.x() && q.z() == col.z()) {
+                    colTotal++;
+                    if (runtime.broken[j]) {
+                        colBroken++;
+                    }
+                }
+            }
+            if (colTotal >= 2 && colBroken == colTotal) {
+                final double dx = zombieLoc.getX() - col.centerX();
+                final double dz = zombieLoc.getZ() - col.centerZ();
+                final double dSq = dx * dx + dz * dz;
+                if (dSq < bestDistSq) {
+                    bestDistSq = dSq;
+                    bestCol = col;
+                }
+            }
+        }
+        if (bestCol == null) {
+            return null;
+        }
+        return new Location(host.activeWorld(),
+                bestCol.centerX() + nx * 1.4,
+                trigger.y(),
+                bestCol.centerZ() + nz * 1.4);
     }
 
     /**
@@ -888,10 +1146,11 @@ public final class ZombieAiService implements ZombieOperations.AiOperations {
             }
             return;
         }
-        if (kind == ZombieKind.BLAZE && host.isOutsideWindow(event.getEntity().getLocation())) {
-            // While still outside an intact/broken window, a Blaze may only
-            // finish breaking the board and walk out. No target/attack until
-            // it is on the interior side.
+        if ((kind == ZombieKind.BLAZE || kind == ZombieKind.EYE_HUNTER)
+                && host.isOutsideWindow(event.getEntity().getLocation())) {
+            // While still outside an intact/broken window (or perched on its sill),
+            // Blaze & Eye Hunter may only break boards and walk out — never lock
+            // onto a player through the wall!
             if (event.getTarget() != null) {
                 event.setCancelled(true);
             }

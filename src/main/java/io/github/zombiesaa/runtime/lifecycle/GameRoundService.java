@@ -490,7 +490,9 @@ final class GameRoundService {
         // precision; the 10-tick HUD task above alone would only update it every 0.5 s.
         host.startPowerUpBarTask();
         cancelTask(state.windowRepairTask());
-        state.setWindowRepairTask(Bukkit.getScheduler().runTaskTimer(state.plugin(), host::tickSneakRepairs, 10L, 10L));
+        // Poll sneak-repairs every server tick (1L = 50ms) instead of 10L (500ms) so pressing Shift
+        // responds immediately and every board repairs at a rock-solid 1.0s cadence (never 1.5s-2.0s).
+        state.setWindowRepairTask(Bukkit.getScheduler().runTaskTimer(state.plugin(), host::tickSneakRepairs, 1L, 1L));
         // 2026-12-22: Slime / MagmaCube walking is the ordinary ground
         // MoveControl + PathNavigation lane (installed at spawn by
         // CubeGroundMovement, driven from maintainZombies every 500 ms). This
