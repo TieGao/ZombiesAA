@@ -95,7 +95,9 @@ public final class GameSettingsMenu implements Listener {
     private static final List<GameplayOption> ECONOMY_OPTIONS = List.of(
             GameplayOption.REPEAT_ROUND_POWER_UPS,
             GameplayOption.LUCKY_CHEST_USES_HINT,
-            GameplayOption.ULTIMATE_PERK
+            GameplayOption.LUCKY_CHEST_SNEAK_DISCARD,
+            GameplayOption.ULTIMATE_PERK,
+            GameplayOption.SIDEBAR_COMPANION_TIER_HIGHLIGHT
     );
 
     private static final List<GameplayOption> SKILL_OPTIONS = List.of(
@@ -131,9 +133,11 @@ public final class GameSettingsMenu implements Listener {
     public void giveHotbarItem(final Player player) {
         final GameSession session = game.currentSession();
         if (player == null || session == null || session.getPhase() != GamePhase.COUNTDOWN
-                || session.getPlayer(player.getUniqueId()) == null) {
+                || session.getPlayer(player.getUniqueId()) == null
+                || game.companionBridge().isCompanion(player.getUniqueId())) {
             return;
         }
+        removeHotbarItem(player);
         final String lang = LocalizedText.lang(player);
         player.getInventory().setItem(HotbarLayout.CENTER_SLOT, settingsItem(lang));
     }
@@ -165,9 +169,11 @@ public final class GameSettingsMenu implements Listener {
                                 "全队共享；第 1 回合开始后自动锁定。"), NamedTextColor.DARK_GRAY)));
         final ItemMeta meta = item.getItemMeta();
         if (meta != null) {
+            meta.setMaxStackSize(1);
             meta.getPersistentDataContainer().set(settingsItemKey, PersistentDataType.BYTE, (byte) 1);
             item.setItemMeta(meta);
         }
+        disableTooltipLineWrap(item);
         return item;
     }
 
@@ -450,7 +456,7 @@ public final class GameSettingsMenu implements Listener {
                 lore.add(line(TextLang.pick(lang, "• 1.5x mob damage", "• 怪物造成 1.5 倍伤害"), NamedTextColor.RED));
                 lore.add(line(TextLang.pick(lang, "• Enraged Pig Zombies & strafing Eye Hunters", "• 猪人半血激怒 / 眼球怪走射"), NamedTextColor.GRAY));
                 lore.add(line(TextLang.pick(lang, "• Lethal Charged Creepers & Axe Old One", "• 高压苦力怕中心秒杀 / 钻斧长者"), NamedTextColor.GRAY));
-                lore.add(line(TextLang.pick(lang, "• Enhanced+: multi-mob window assault", "• Enhanced+ 独占：多怪破窗与钻窗"), NamedTextColor.GOLD));
+                lore.add(line(TextLang.pick(lang, "• Enhanced & Enhanced+: multi-mob window assault & Speed I", "• 增强模式独占：多怪破窗、钻窗与窗内速度 I"), NamedTextColor.GOLD));
             }
         }
         final NamedTextColor titleColor = switch (target) {
@@ -503,6 +509,8 @@ public final class GameSettingsMenu implements Listener {
             case ENHANCED_CRIT_DAMAGE -> TextLang.pick(lang, "Critical Damage 2.0x", "暴击伤害 2.0x");
             case CRIT_ARMOR_BYPASS -> TextLang.pick(lang, "Critical Armor Bypass", "暴击无视护甲");
             case LUCKY_CHEST_USES_HINT -> TextLang.pick(lang, "Show Lucky Chest Draws Left", "显示幸运箱剩余次数");
+            case LUCKY_CHEST_SNEAK_DISCARD -> TextLang.pick(lang, "Lucky Chest Shift-Discard", "幸运箱潜行销毁");
+            case SIDEBAR_COMPANION_TIER_HIGHLIGHT -> TextLang.pick(lang, "Sidebar Companion Tier Highlight", "计分板陪玩档位高亮");
             case BLACK_HOLE_HIT_GOLD -> TextLang.pick(lang, "Black Hole Hit Gold", "黑洞枪命中金币");
             case BLACK_HOLE_STRAIGHT_TRAJECTORY -> TextLang.pick(lang, "Black Hole Straight Shot", "黑洞枪直线弹道");
             case SPACE_BLASTER_TIMER_JITTER -> TextLang.pick(lang, "Space Blaster Timer Jitter", "太空射手 Timer 浮动");
@@ -542,6 +550,12 @@ public final class GameSettingsMenu implements Listener {
             case LUCKY_CHEST_USES_HINT -> enabled
                     ? TextLang.pick(lang, "Show remaining draws for finite Lucky Chests.", "提示有限次数幸运箱的剩余可抽取次数。")
                     : TextLang.pick(lang, "Official: no remaining-draw hint.", "官方：不提示剩余抽取次数。");
+            case LUCKY_CHEST_SNEAK_DISCARD -> enabled
+                    ? TextLang.pick(lang, "Shift + Right-click Lucky Chest/reward to discard immediately.", "潜行右键幸运箱或开出的奖励即可立刻销毁，无需等 10 秒。")
+                    : TextLang.pick(lang, "Official: unwanted rolls must wait 10s to expire.", "官方：不想要的物品需等待 10 秒自动消失。");
+            case SIDEBAR_COMPANION_TIER_HIGHLIGHT -> enabled
+                    ? TextLang.pick(lang, "Highlight AI companions on the right sidebar with [IV]/[III]/[II]/[I] colors.", "在右侧计分板用 [Ⅳ]/[Ⅲ]/[Ⅱ]/[Ⅰ] 与颜色高亮 AI 陪玩。")
+                    : TextLang.pick(lang, "Default: show AI companions in plain white on the right sidebar.", "默认关闭：右侧计分板按普通白色显示陪玩名字。");
             case BLACK_HOLE_HIT_GOLD -> enabled
                     ? TextLang.pick(lang, "Prison: +20 gold per enemy hit by explosion.", "Prison：黑洞爆炸每命中 1 名敌人额外给 20 金币。")
                     : TextLang.pick(lang, "Official: no hit gold.", "官方：黑洞枪不给命中金币。");
@@ -764,12 +778,44 @@ public final class GameSettingsMenu implements Listener {
         }
     }
 
+    private static final java.lang.reflect.Method TOOLTIP_SPLIT_LINES = findTooltipSplitLinesMethod();
+
+    private static java.lang.reflect.Method findTooltipSplitLinesMethod() {
+        try {
+            return io.papermc.paper.datacomponent.item.TooltipDisplay.Builder.class
+                    .getMethod("splitLines", boolean.class);
+        } catch (final Throwable ignored) {
+            return null;
+        }
+    }
+
+    /** Sets {@code minecraft:tooltip_display{split_lines:false}} on Paper 26.4.1+ to prevent ugly tooltip wrapping. */
+    public static void disableTooltipLineWrap(final ItemStack stack) {
+        if (stack == null || TOOLTIP_SPLIT_LINES == null) {
+            return;
+        }
+        try {
+            final io.papermc.paper.datacomponent.item.TooltipDisplay existing =
+                    stack.getData(io.papermc.paper.datacomponent.DataComponentTypes.TOOLTIP_DISPLAY);
+            final io.papermc.paper.datacomponent.item.TooltipDisplay.Builder builder =
+                    io.papermc.paper.datacomponent.item.TooltipDisplay.tooltipDisplay();
+            if (existing != null) {
+                builder.hideTooltip(existing.hideTooltip());
+                builder.hiddenComponents(existing.hiddenComponents());
+            }
+            TOOLTIP_SPLIT_LINES.invoke(builder, Boolean.FALSE);
+            stack.setData(io.papermc.paper.datacomponent.DataComponentTypes.TOOLTIP_DISPLAY, builder.build());
+        } catch (final Throwable ignored) {
+        }
+    }
+
     private static void addGlint(final ItemStack stack) {
         final ItemMeta meta = stack.getItemMeta();
         if (meta != null) {
             meta.setEnchantmentGlintOverride(Boolean.TRUE);
             stack.setItemMeta(meta);
         }
+        disableTooltipLineWrap(stack);
     }
 
     private static ItemStack menuItem(final Material material, final String name,
@@ -784,6 +830,7 @@ public final class GameSettingsMenu implements Listener {
             meta.addItemFlags(ItemFlag.values());
             stack.setItemMeta(meta);
         }
+        disableTooltipLineWrap(stack);
         return stack;
     }
 }

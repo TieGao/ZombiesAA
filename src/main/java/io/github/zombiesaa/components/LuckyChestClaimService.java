@@ -555,6 +555,20 @@ final class LuckyChestClaimService {
         if (player == null || !player.isOnline() || gp == null || gp.isDowned()) {
             return;
         }
+        // Enhanced QoL (toggleable in Official): Shift + Right-Click immediately
+        // discards the revealed reward so unwanted rolls don't waste the 10 s wait.
+        if (player.isSneaking()
+                && session.getGameplayOptions().isEnabled(GameplayOption.LUCKY_CHEST_SNEAK_DISCARD)) {
+            playAt(player, pending.soundOrigin, Sound.BLOCK_CHEST_CLOSE,
+                    LuckyChestDisplayRules.EXPIRY_CLOSE_VOLUME, LuckyChestDisplayRules.EXPIRY_CLOSE_PITCH);
+            player.playSound(player.getLocation(), Sound.ENTITY_ITEM_BREAK, 0.7f, 1.15f);
+            discard(pending);
+            M4Runtime.message(player, lang -> Component.text(TextLang.fmt(lang,
+                    "Discarded {0} from the Lucky Chest.",
+                    "已销毁幸运箱开出的 {0}。",
+                    rewardName(pending.reward, lang)), NamedTextColor.GRAY));
+            return;
+        }
         final long now = System.currentTimeMillis();
         final LuckyChestClaimRules.ClaimDecision decision = LuckyChestClaimRules.decide(
                 pending.reward, inventoryOf(player), pending.expiresAtMillis, now);
@@ -814,10 +828,32 @@ final class LuckyChestClaimService {
                 LuckyChestClaimRules.rollDisplayIndex(0, pending.rollPool.size()));
         spawnItemEntity(pending, world, LuckyChestDisplayRules.rollingItemY(pending.chestBlockY),
                 first, pending.rollEntityIds);
+        pending.lineTitleId = spawnTextLine(pending, world,
+                LuckyChestDisplayRules.staticNameY(pending.chestBlockY),
+                rollLineTitle(pending.lang), pending.rollEntityIds);
+        pending.lineRollingId = spawnTextLine(pending, world,
+                LuckyChestDisplayRules.staticPriceY(pending.chestBlockY),
+                rollLineRolling(pending.openerName, pending.lang), pending.rollEntityIds);
         pending.lineItemId = spawnTextLine(pending, world,
                 LuckyChestDisplayRules.rollItemLineY(pending.chestBlockY),
                 rollLineItem(rewardName(first, pending.lang)), pending.rollEntityIds);
-        reuseStaticComponentLabel(pending);
+        // Hide any currently visible per-viewer static label stands at this chest immediately;
+        // ComponentDisplayService also suppresses spawning new ones while m4_lucky_reward roll
+        // stands are active, so every player (near or far) reliably sees "<opener> is rolling...".
+        suppressStaticLabelsDuringRoll(pending, world);
+    }
+
+    private void suppressStaticLabelsDuringRoll(final Pending pending, final World world) {
+        final double priceY = LuckyChestDisplayRules.staticPriceY(pending.chestBlockY);
+        final Location anchor = new Location(world, pending.centerX, priceY, pending.centerZ);
+        final NamespacedKey staticLabelKey = new NamespacedKey(host.plugin, "component_label");
+        for (final Entity entity : world.getNearbyEntities(anchor, 2.0, 2.0, 2.0)) {
+            if (entity instanceof ArmorStand stand && stand.isMarker()
+                    && !isRollEntity(stand.getUniqueId())
+                    && stand.getPersistentDataContainer().has(staticLabelKey, PersistentDataType.BYTE)) {
+                stand.setCustomNameVisible(false);
+            }
+        }
     }
 
     /**

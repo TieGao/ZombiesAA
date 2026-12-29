@@ -37,6 +37,14 @@ public enum GameplayOption {
      */
     LUCKY_CHEST_USES_HINT("lucky_chest_uses_hint", false, true),
     /**
+     * Enhanced QoL: Shift + right-clicking a revealed Lucky Chest reward (or the
+     * chest itself) immediately discards it so unwanted rolls don't waste the 10 s
+     * expiry wait. On by default in Enhanced / Enhanced+, and toggleable in Official.
+     */
+    LUCKY_CHEST_SNEAK_DISCARD("lucky_chest_sneak_discard", false, true),
+    /** Optional HUD toggle: highlight AI companion tiers ([IV]/[III]/[II]/[I]) on the right sidebar. Off by default. */
+    SIDEBAR_COMPANION_TIER_HIGHLIGHT("sidebar_companion_tier_highlight", false, false, false),
+    /**
      * <b>REMAKE-ONLY</b> Prison option: the Black Hole Gun's explosion awards
      * {@link io.github.zombiesaa.core.content.BlackHoleRules#REMAKE_HIT_GOLD_PER_TARGET}
      * gold per affected enemy. The original weapon has no hit gold; Official
@@ -139,7 +147,8 @@ public enum GameplayOption {
     public GameplayOptionCategory category() {
         return switch (this) {
             case REPEAT_ROUND_POWER_UPS, ENHANCED_CRIT_DAMAGE, CRIT_ARMOR_BYPASS,
-                    LUCKY_CHEST_USES_HINT -> GameplayOptionCategory.GAMEPLAY;
+                    LUCKY_CHEST_USES_HINT, LUCKY_CHEST_SNEAK_DISCARD,
+                    SIDEBAR_COMPANION_TIER_HIGHLIGHT -> GameplayOptionCategory.GAMEPLAY;
             case ENHANCED_SWORD_BLOCK, ZAPPER_REPEAT_HITS, SHOTGUN_AUTO_AIM,
                     ZAPPER_AUTO_AIM, BLACK_HOLE_HIT_GOLD, BLACK_HOLE_STRAIGHT_TRAJECTORY,
                     SPACE_BLASTER_TIMER_JITTER -> GameplayOptionCategory.WEAPON;

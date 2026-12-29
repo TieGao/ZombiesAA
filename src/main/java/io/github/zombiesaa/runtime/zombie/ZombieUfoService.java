@@ -24,6 +24,8 @@ import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.scheduler.BukkitTask;
+import org.bukkit.util.BoundingBox;
+import org.bukkit.util.Vector;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -111,11 +113,10 @@ public final class ZombieUfoService implements ZombieOperations.UfoOperations {
                 return;
             }
         }
-        final ThreadLocalRandom random = ThreadLocalRandom.current();
         final Location location = new Location(host.activeWorld(),
-                spot[0] + 0.5 + (random.nextDouble() - 0.5) * 0.3,
+                spot[0] + 0.5,
                 UFO_DROP_Y,
-                spot[1] + 0.5 + (random.nextDouble() - 0.5) * 0.3);
+                spot[1] + 0.5);
         final LivingEntity living = host.spawnWaveZombieAt(kind, location);
         if (living == null) {
             host.session().discardRemainingZombie();
@@ -178,7 +179,17 @@ public final class ZombieUfoService implements ZombieOperations.UfoOperations {
         if (spots.isEmpty()) {
             return null;
         }
-        return spots.get(ThreadLocalRandom.current().nextInt(spots.size()));
+        // Prefer spots tight around the UFO center (within 1 block) so mobs drop straight down
+        // the middle of the shaft and never drift onto hanging glass panes along the rim.
+        final List<int[]> inner = new ArrayList<>();
+        for (final int[] s : spots) {
+            if (Math.abs(s[0] - UfoVisualRules.CENTER_X) <= 1
+                    && Math.abs(s[1] - UfoVisualRules.CENTER_Z) <= 1) {
+                inner.add(s);
+            }
+        }
+        final List<int[]> pool = inner.isEmpty() ? spots : inner;
+        return pool.get(ThreadLocalRandom.current().nextInt(pool.size()));
     }
 
     /** True when every block from y=72 through the y=104 ring layer is air. */
@@ -197,20 +208,20 @@ public final class ZombieUfoService implements ZombieOperations.UfoOperations {
 
     /**
      * True when the 3x3 columns around the landing column are all air across
-     * the dome band (y=97..104). A 2.9-wide body can be dropped at the centre
-     * of this footprint without overlapping ring panes or y=104 ring blocks.
+     * the entire UFO dome + hanging glass curtain band (y=85..104), so neither wide bodies
+     * nor drifting wolves can snag on hanging lime stained glass panes below y=97.
      */
     private boolean isClearUfoDropFootprint(final int x, final int z) {
         if (host.activeWorld() == null) {
             return false;
         }
+        final int minY = Math.min(85, UfoOpeningAnimation.DOME_MIN_WORLD_Y);
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
                 if (dx == 0 && dz == 0) {
                     continue;
                 }
-                for (int y = UfoOpeningAnimation.DOME_MIN_WORLD_Y;
-                     y <= UfoVisualRules.SMOOTH_STONE_Y; y++) {
+                for (int y = minY; y <= UfoVisualRules.SMOOTH_STONE_Y; y++) {
                     if (!host.activeWorld().getBlockAt(x + dx, y, z + dz).getType().isAir()) {
                         return false;
                     }
@@ -422,8 +433,17 @@ public final class ZombieUfoService implements ZombieOperations.UfoOperations {
         }
         for (final TrackedZombie tracked : new ArrayList<>(host.zombies().values())) {
             final LivingEntity entity = tracked.entity();
-            if (entity == null || !entity.isValid() || entity.isDead()
-                    || !isUfoDropEntity(entity)) {
+            if (entity == null || !entity.isValid() || entity.isDead()) {
+                continue;
+            }
+            // Final safety-net fallback: if any airborne/UFO-zone mob's bounding box intersects
+            // a lime stained glass pane (e.g. wide Iron Golem or Wolf snagging on the dome),
+            // teleport it 1 block toward the UFO drop center (0.5, 100.0, 12.5) (`tp ^^^1`).
+            if (entity.getLocation().getY() >= 85.0 && nudgeOutOfUfoLimeGlassPane(entity)) {
+                entity.setFallDistance(0.0f);
+                continue;
+            }
+            if (!isUfoDropEntity(entity)) {
                 continue;
             }
             final boolean landed = entity.isOnGround()
@@ -434,6 +454,55 @@ public final class ZombieUfoService implements ZombieOperations.UfoOperations {
                 entity.setFallDistance(0.0f);
             }
         }
+    }
+
+    /**
+     * Checks whether the entity's bounding box (with a slight 0.08-block margin for panes
+     * underfoot) intersects any {@link Material#LIME_STAINED_GLASS_PANE}. If so, teleports
+     * the entity 1 block toward the UFO drop center {@code (0.5, 100.0, 12.5)} (equivalent
+     * to facing the UFO center and running {@code tp ^^^1}).
+     */
+    private boolean nudgeOutOfUfoLimeGlassPane(final LivingEntity entity) {
+        final org.bukkit.World world = entity.getWorld();
+        if (world == null) {
+            return false;
+        }
+        final BoundingBox box = entity.getBoundingBox().clone().expand(0.08, 0.08, 0.08);
+        final int minX = (int) Math.floor(box.getMinX());
+        final int maxX = (int) Math.floor(box.getMaxX());
+        final int minY = (int) Math.floor(box.getMinY());
+        final int maxY = (int) Math.floor(box.getMaxY());
+        final int minZ = (int) Math.floor(box.getMinZ());
+        final int maxZ = (int) Math.floor(box.getMaxZ());
+        boolean stuckInPane = false;
+        outer:
+        for (int bx = minX; bx <= maxX; bx++) {
+            for (int by = minY; by <= maxY; by++) {
+                for (int bz = minZ; bz <= maxZ; bz++) {
+                    if (world.getBlockAt(bx, by, bz).getType() == Material.LIME_STAINED_GLASS_PANE) {
+                        stuckInPane = true;
+                        break outer;
+                    }
+                }
+            }
+        }
+        if (!stuckInPane) {
+            return false;
+        }
+        final Location loc = entity.getLocation();
+        final double centerX = UfoVisualRules.CENTER_X + 0.5;
+        final double centerY = 100.0;
+        final double centerZ = UfoVisualRules.CENTER_Z + 0.5;
+        final Vector toCenter = new Vector(
+                centerX - loc.getX(),
+                centerY - loc.getY(),
+                centerZ - loc.getZ());
+        final Vector step = toCenter.lengthSquared() > 1.0e-4
+                ? toCenter.normalize()
+                : new Vector(0.0, -1.0, 0.0);
+        final Location dest = loc.clone().add(step);
+        entity.teleport(dest);
+        return true;
     }
 
     // ------------------------------------------ 2026-12-25 R10 opening animation
