@@ -55,6 +55,19 @@ public final class CompanionBridge {
         return menu != null && menu.isAvailable();
     }
 
+    /** True if {@code uuid} is currently managed by the registered companion provider. */
+    public boolean isCompanion(final UUID uuid) {
+        final CompanionProvider current = provider;
+        if (current == null || uuid == null) {
+            return false;
+        }
+        try {
+            return current.isCompanion(uuid);
+        } catch (final Throwable ignored) {
+            return false;
+        }
+    }
+
     /**
      * Asks the companion provider for extra players. Any malformed return
      * value is ignored rather than preventing a normal human game from

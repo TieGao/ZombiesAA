@@ -196,7 +196,13 @@ public final class GameLifecycleService {
     public boolean toggleGuideHidden(final Player player) { return joins.toggleGuideHidden(player); }
     public boolean tryUseLobbyBed(final PlayerInteractEvent event) { return joins.tryUseLobbyBed(event); }
     public void cancelLobbyReturnTask(final UUID id) { joins.cancelLobbyReturnTask(id); }
-    public boolean startGame(final CommandSender sender, final String rawKey, final List<UUID> requested) { return sessionService.startGame(sender, rawKey, requested); }
+    public boolean startGame(final CommandSender sender, final String rawKey, final List<UUID> requested) {
+        final boolean started = sessionService.startGame(sender, rawKey, requested);
+        if (started) {
+            saveService.clearSavedSession();
+        }
+        return started;
+    }
     public void stopGame(final CommandSender sender) { sessionService.stopGame(sender); }
     public boolean pauseGame(final CommandSender sender) { return saveService.pauseGame(sender); }
     public boolean continueGame(final CommandSender sender) { return saveService.continueGame(sender); }

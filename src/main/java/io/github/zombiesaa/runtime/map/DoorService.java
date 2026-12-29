@@ -235,6 +235,9 @@ public final class DoorService {
             return;
         }
         for (final DoorDefinition door : host.activeMap().doors()) {
+            if (host.session() != null && host.session().isDoorOpen(door.id())) {
+                continue;
+            }
             final BlockPos t = door.trigger();
             final Location loc = new Location(host.activeWorld(), t.centerX(), t.y() + 2.2, t.centerZ());
             final String lang = ComponentDisplayService.nearestParticipantLanguage(host, loc);

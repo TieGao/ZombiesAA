@@ -89,8 +89,11 @@ final class GameSaveService {
         return new File(state.plugin().getDataFolder(), SAVE_FILE_NAME);
     }
 
-    boolean hasSavedSession() {
-        return saveFile().isFile();
+    void clearSavedSession() {
+        final File file = saveFile();
+        if (file.isFile() && !file.delete()) {
+            state.plugin().getLogger().warning("Could not delete stale paused-session.yml");
+        }
     }
 
     boolean pauseGame(final CommandSender sender) {
@@ -106,7 +109,6 @@ final class GameSaveService {
         cfg.set("savedAtMillis", now);
         cfg.set("mapId", session.getMapId());
         cfg.set("round", session.getRound());
-        cfg.set("displayRound", session.getDisplayRound());
         final long elapsed = session.getStartedAtMillis() > 0L
                 ? Math.max(0L, now - session.getStartedAtMillis()) : 0L;
         cfg.set("elapsedMillis", elapsed);
@@ -117,6 +119,11 @@ final class GameSaveService {
         cfg.set("dragonsWrathUses", session.getDragonsWrathUses());
         cfg.set("openedDoors", new ArrayList<>(session.getOpenedDoors()));
 
+        for (final Map.Entry<String, Integer> entry : session.getWindowBrokenBoardsSnapshot().entrySet()) {
+            if (entry.getValue() != null && entry.getValue() > 0) {
+                cfg.set("windowBrokenBoards." + entry.getKey(), entry.getValue());
+            }
+        }
         for (final GameplayOption opt : GameplayOption.values()) {
             cfg.set("gameplayOptions." + opt.getId(), session.getGameplayOptions().isEnabled(opt));
         }
@@ -138,6 +145,10 @@ final class GameSaveService {
             final String pKey = "players.p" + (idx++);
             cfg.set(pKey + ".uuid", gp.getUuid().toString());
             cfg.set(pKey + ".name", gp.getName());
+            cfg.set(pKey + ".companion", host.companionBridge().isCompanion(gp.getUuid()));
+            cfg.set(pKey + ".downed", gp.isDowned());
+            cfg.set(pKey + ".dead", gp.isDead());
+            cfg.set(pKey + ".quit", gp.isQuit());
             cfg.set(pKey + ".gold", gp.getGold());
             cfg.set(pKey + ".kills", gp.getKills());
             cfg.set(pKey + ".knockedDown", gp.getKnockedDownCount());
@@ -270,23 +281,28 @@ final class GameSaveService {
             }
         }
 
-        // Gather online human participants (preferring saved UUIDs/names, plus sender)
-        // and collect any saved non-online entries as companion names to re-spawn!
+        // Gather online saved human participants and ONLY explicitly saved companions!
+        // Offline humans are NEVER misclassified as companions; unrelated spectator admins are
+        // NOT forcibly pulled in unless no saved human participant is online.
         final List<Player> players = new ArrayList<>();
         final Set<UUID> seen = new LinkedHashSet<>();
         final List<String> savedCompanionNames = new ArrayList<>();
         for (final SavedPlayer sp : savedPlayers) {
+            if (sp.companion) {
+                if (sp.name != null && !sp.name.isBlank()) {
+                    savedCompanionNames.add(sp.name);
+                }
+                continue;
+            }
             Player online = sp.uuid != null ? Bukkit.getPlayer(sp.uuid) : null;
             if (online == null && sp.name != null && !sp.name.isBlank()) {
                 online = Bukkit.getPlayerExact(sp.name);
             }
             if (online != null && online.isOnline() && seen.add(online.getUniqueId())) {
                 players.add(online);
-            } else if (sp.name != null && !sp.name.isBlank()) {
-                savedCompanionNames.add(sp.name);
             }
         }
-        if (sender instanceof final Player senderPlayer && senderPlayer.isOnline()
+        if (players.isEmpty() && sender instanceof final Player senderPlayer && senderPlayer.isOnline()
                 && seen.add(senderPlayer.getUniqueId())) {
             players.add(senderPlayer);
         }
@@ -312,10 +328,11 @@ final class GameSaveService {
         final Location spawn = new Location(world, spawnPos.x(), spawnPos.y(), spawnPos.z(),
                 spawnPos.yaw(), spawnPos.pitch());
 
-        // Spawn all saved AI companions (even if slots 2/3 were enabled in-game rather than config.yml!)
+        // Spawn ONLY the explicitly saved AI companions (explicitCompanionRestore=true guarantees
+        // 0-companion saves never inject extra companions from config.yml!).
         final List<Player> companions = host.companionBridge().provideCompanions(
                 new CompanionStartRequest(sender, mapId, definition.maxPlayers(), spawn.clone(),
-                        List.copyOf(players), savedCompanionNames));
+                        List.copyOf(players), savedCompanionNames, true));
         for (final Player companion : companions) {
             if (seen.add(companion.getUniqueId())) {
                 players.add(companion);
@@ -349,6 +366,17 @@ final class GameSaveService {
         final boolean bonusGoldUsed = cfg.getBoolean("bonusGoldUsed", false);
         final int dragonsWrathUses = cfg.getInt("dragonsWrathUses", 0);
         final List<String> openedDoors = cfg.getStringList("openedDoors");
+
+        final Map<String, Integer> windowBroken = new LinkedHashMap<>();
+        final ConfigurationSection winSec = cfg.getConfigurationSection("windowBrokenBoards");
+        if (winSec != null) {
+            for (final String wId : winSec.getKeys(false)) {
+                final int count = winSec.getInt(wId, 0);
+                if (count > 0) {
+                    windowBroken.put(wId, count);
+                }
+            }
+        }
 
         final Map<String, Integer> luckyUses = new LinkedHashMap<>();
         final ConfigurationSection luckySec = cfg.getConfigurationSection("luckyChestUses");
@@ -398,7 +426,7 @@ final class GameSaveService {
             final long now = System.currentTimeMillis();
             session.markRunning();
             session.restoreSavedState(now - elapsedMillis, goldMultiplier, powerOn, bonusGoldUsed,
-                    dragonsWrathUses, openedDoors, luckyUses, powerUpRem, now);
+                    dragonsWrathUses, openedDoors, windowBroken, luckyUses, powerUpRem, now);
             state.setSession(session);
             sessionService.setWorldDifficultyBeforeSession(previousWorldDifficulty);
             sessionService.applySessionWorldDifficulty();
@@ -421,6 +449,21 @@ final class GameSaveService {
             state.actionBarUntil().clear();
             state.setRoundTransitionPending(false);
             host.initWindowRuntimes();
+            // Restore physical broken window boards to match saved GameSession window damage
+            for (final Map.Entry<String, Integer> entry : windowBroken.entrySet()) {
+                final io.github.zombiesaa.runtime.RuntimeSupport.WindowRuntime rt =
+                        state.liveWindowRuntimes().get(entry.getKey());
+                if (rt == null) {
+                    continue;
+                }
+                final int toBreak = Math.min(entry.getValue(), rt.positions.size());
+                for (int i = 0; i < toBreak; i++) {
+                    rt.broken[i] = true;
+                    final BlockPos bp = rt.positions.get(i);
+                    host.setSessionBlock(world.getBlockAt(bp.x(), bp.y(), bp.z()),
+                            Material.AIR.createBlockData());
+                }
+            }
             host.cleanupArenaDecor();
 
             // Notify companion plugin BEFORE restoring player positions so onSessionStarted's
@@ -444,8 +487,18 @@ final class GameSaveService {
                 }
             }
 
-            host.jumpToRound(savedRound);
+            if (!host.jumpToRound(savedRound)) {
+                sessionService.abortSetup();
+                replyf(sender, NamedTextColor.RED,
+                        "Saved round {0} is not valid for map '{1}' ({2}); resume aborted (save preserved).",
+                        "存档回合 {0} 在地图“{1}”（{2}）中无效，已取消恢复（存档已保留）。",
+                        savedRound, mapId, difficulty.getId());
+                return false;
+            }
             host.updateHud();
+
+            // Delete the consumed save file only after the session & round are verified running
+            clearSavedSession();
 
             host.broadcast(players, lang -> Component.text(TextLang.fmt(lang,
                     "Resumed paused game (map {0}, round {1})!",
@@ -499,13 +552,14 @@ final class GameSaveService {
             }
         }
 
-        // Rebuild hotbar loadout cleanly
+        // Rebuild hotbar loadout cleanly using the active map's gun slot count
         final String lang = LocalizedText.lang(player);
+        final int gunSlots = HotbarLayout.gunSlotCount(host.currentMapRules(), gp.hasPerk(PerkType.EXTRA_WEAPON));
         player.getInventory().clear();
         if (sp.hotbar.isEmpty()) {
             host.applyInGameLoadout(player);
         } else {
-            for (int slot = HotbarLayout.FIRST_GUN_SLOT; slot < HotbarLayout.FIRST_GUN_SLOT + 3; slot++) {
+            for (int slot = HotbarLayout.FIRST_GUN_SLOT; slot < HotbarLayout.FIRST_GUN_SLOT + gunSlots; slot++) {
                 player.getInventory().setItem(slot, HotbarPlaceholders.gunSlot(slot, lang));
             }
             player.getInventory().setItem(HotbarLayout.SKILL_SLOT, HotbarPlaceholders.skillSlot(lang));
@@ -534,11 +588,20 @@ final class GameSaveService {
             player.getInventory().setHeldItemSlot(sp.heldSlot);
         }
 
-        // Apply armor, perks, HP, and teleport to saved position
+        // Apply armor, perks, HP, and teleport to saved position (or keep dead/spectator if downed/dead at pause)
         if (gp.getArmorTier() != null) {
             state.m4Runtime().applyArmor(player, gp);
         }
         host.syncPerkEffects(player, gp);
+        if (sp.dead || sp.downed || sp.quit) {
+            // Prevent free full-HP revives via /zb pause -> /zb continue: keep DEAD until next round!
+            gp.markRejoinedDead();
+            player.setGameMode(org.bukkit.GameMode.SPECTATOR);
+            player.teleport(sp.hasLocation
+                    ? new Location(world, sp.x, sp.y, sp.z, sp.yaw, sp.pitch)
+                    : fallbackSpawn);
+            return;
+        }
         final AttributeInstance maxHpAttr = player.getAttribute(Attribute.MAX_HEALTH);
         final double maxHp = maxHpAttr != null ? maxHpAttr.getValue() : gp.getMaxHealth();
         if (sp.health > 0.0) {
@@ -628,6 +691,10 @@ final class GameSaveService {
     private static final class SavedPlayer {
         UUID uuid;
         String name;
+        boolean companion;
+        boolean downed;
+        boolean dead;
+        boolean quit;
         long gold;
         int kills;
         int knockedDown;
@@ -664,6 +731,10 @@ final class GameSaveService {
                 }
             }
             sp.name = ps.getString("name", "");
+            sp.companion = ps.getBoolean("companion", false);
+            sp.downed = ps.getBoolean("downed", false);
+            sp.dead = ps.getBoolean("dead", false);
+            sp.quit = ps.getBoolean("quit", false);
             sp.gold = ps.getLong("gold", 0L);
             sp.kills = ps.getInt("kills", 0);
             sp.knockedDown = ps.getInt("knockedDown", 0);
