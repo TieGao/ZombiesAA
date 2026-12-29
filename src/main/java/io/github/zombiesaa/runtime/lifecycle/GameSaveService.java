@@ -5,6 +5,7 @@ import io.github.zombiesaa.core.content.ArmorTier;
 import io.github.zombiesaa.core.content.PerkType;
 import io.github.zombiesaa.core.content.PowerUpType;
 import io.github.zombiesaa.core.content.SkillType;
+import io.github.zombiesaa.core.content.WeaponFamily;
 import io.github.zombiesaa.core.content.WeaponType;
 import io.github.zombiesaa.core.session.GameDifficulty;
 import io.github.zombiesaa.core.session.GamePhase;
@@ -112,6 +113,10 @@ final class GameSaveService {
         final long elapsed = session.getStartedAtMillis() > 0L
                 ? Math.max(0L, now - session.getStartedAtMillis()) : 0L;
         cfg.set("elapsedMillis", elapsed);
+        final long roundsStartedAt = state.roundsClockStartedAtMillis();
+        if (roundsStartedAt > 0L) {
+            cfg.set("roundsElapsedMillis", Math.max(0L, now - roundsStartedAt));
+        }
         cfg.set("difficulty", session.getDifficulty().getId());
         cfg.set("goldMultiplierPercent", session.getGoldMultiplierPercent());
         cfg.set("powerOn", session.isPowerOn());
@@ -168,6 +173,12 @@ final class GameSaveService {
             cfg.set(pKey + ".ultimatePerkTier", gp.getUltimatePerkTier());
             cfg.set(pKey + ".skill", gp.getSkill() == null ? "" : gp.getSkill().getId());
             cfg.set(pKey + ".skillCooldownMillis", gp.getSkillCooldownRemainingMillis(now));
+            for (final WeaponFamily family : WeaponFamily.values()) {
+                final long remaining = gp.getSpecialCooldownRemainingMillis(family, now);
+                if (remaining > 0L) {
+                    cfg.set(pKey + ".specialCooldowns." + family.getId(), remaining);
+                }
+            }
             cfg.set(pKey + ".infiniteAmmo", gp.isInfiniteAmmoMode());
             cfg.set(pKey + ".firearmNoCooldown", gp.isFirearmNoCooldownMode());
             cfg.set(pKey + ".skillNoCooldown", gp.isSkillNoCooldownMode());
@@ -287,6 +298,7 @@ final class GameSaveService {
         final List<Player> players = new ArrayList<>();
         final Set<UUID> seen = new LinkedHashSet<>();
         final List<String> savedCompanionNames = new ArrayList<>();
+        final List<String> skippedOfflineHumans = new ArrayList<>();
         for (final SavedPlayer sp : savedPlayers) {
             if (sp.companion) {
                 if (sp.name != null && !sp.name.isBlank()) {
@@ -300,6 +312,8 @@ final class GameSaveService {
             }
             if (online != null && online.isOnline() && seen.add(online.getUniqueId())) {
                 players.add(online);
+            } else if (sp.name != null && !sp.name.isBlank()) {
+                skippedOfflineHumans.add(sp.name);
             }
         }
         if (players.isEmpty() && sender instanceof final Player senderPlayer && senderPlayer.isOnline()
@@ -361,6 +375,7 @@ final class GameSaveService {
 
         final int savedRound = Math.max(1, cfg.getInt("round", 1));
         final long elapsedMillis = Math.max(0L, cfg.getLong("elapsedMillis", 0L));
+        final long roundsElapsedMillis = Math.max(0L, cfg.getLong("roundsElapsedMillis", 0L));
         final long goldMultiplier = cfg.getLong("goldMultiplierPercent", 100L);
         final boolean powerOn = cfg.getBoolean("powerOn", false);
         final boolean bonusGoldUsed = cfg.getBoolean("bonusGoldUsed", false);
@@ -487,6 +502,10 @@ final class GameSaveService {
                 }
             }
 
+            // Keep the cumulative rounds clock across pause/continue, excluding the pause downtime.
+            if (roundsElapsedMillis > 0L) {
+                state.setRoundsClockStartedAtMillis(Math.max(1L, now - roundsElapsedMillis));
+            }
             if (!host.jumpToRound(savedRound)) {
                 sessionService.abortSetup();
                 replyf(sender, NamedTextColor.RED,
@@ -497,13 +516,19 @@ final class GameSaveService {
             }
             host.updateHud();
 
-            // Delete the consumed save file only after the session & round are verified running
-            clearSavedSession();
+            // Per user rule: /zb continue KEEPS paused-session.yml as a reusable checkpoint.
+            // It is only overwritten by a later /zb pause or cleared when a brand-new game starts.
 
             host.broadcast(players, lang -> Component.text(TextLang.fmt(lang,
                     "Resumed paused game (map {0}, round {1})!",
                     "已恢复暂停的对局（地图 {0}，第 {1} 回合）！",
                     mapId, session.getDisplayRound()), NamedTextColor.GREEN));
+            if (!skippedOfflineHumans.isEmpty()) {
+                replyf(sender, NamedTextColor.YELLOW,
+                        "Offline players skipped: {0}. The save was kept; use /zb stop then /zb continue once they are online to include them.",
+                        "以下离线玩家已跳过：{0}。存档已保留，待其上线后 /zb stop 再 /zb continue 可一并恢复。",
+                        String.join(", ", skippedOfflineHumans));
+            }
             return true;
         } catch (final RuntimeException ex) {
             state.plugin().getLogger().log(Level.SEVERE, "Failed to continue paused ZombiesAA session; rolling back", ex);
@@ -539,6 +564,9 @@ final class GameSaveService {
         gp.setSkill(sp.skill);
         if (sp.skill != null && sp.skillCooldownMillis > 0L) {
             gp.startSkillCooldown(now, sp.skillCooldownMillis);
+        }
+        for (final Map.Entry<WeaponFamily, Long> entry : sp.specialCooldowns.entrySet()) {
+            gp.restoreSpecialCooldown(entry.getKey(), entry.getValue(), now);
         }
         gp.setInfiniteAmmoMode(sp.infiniteAmmo);
         gp.setFirearmNoCooldownMode(sp.firearmNoCooldown);
@@ -676,6 +704,18 @@ final class GameSaveService {
         return null;
     }
 
+    private static WeaponFamily parseFamily(final String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        for (final WeaponFamily f : WeaponFamily.values()) {
+            if (f.getId().equalsIgnoreCase(raw) || f.name().equalsIgnoreCase(raw)) {
+                return f;
+            }
+        }
+        return null;
+    }
+
     private static PowerUpType parsePowerUp(final String raw) {
         if (raw == null || raw.isBlank()) {
             return null;
@@ -710,6 +750,7 @@ final class GameSaveService {
         int ultimatePerkTier;
         SkillType skill;
         long skillCooldownMillis;
+        final Map<WeaponFamily, Long> specialCooldowns = new LinkedHashMap<>();
         boolean infiniteAmmo;
         boolean firearmNoCooldown;
         boolean skillNoCooldown;
@@ -755,6 +796,16 @@ final class GameSaveService {
             sp.ultimatePerkTier = ps.getInt("ultimatePerkTier", 0);
             sp.skill = parseSkill(ps.getString("skill", ""));
             sp.skillCooldownMillis = ps.getLong("skillCooldownMillis", 0L);
+            final ConfigurationSection scSec = ps.getConfigurationSection("specialCooldowns");
+            if (scSec != null) {
+                for (final String fId : scSec.getKeys(false)) {
+                    final WeaponFamily family = parseFamily(fId);
+                    final long remaining = scSec.getLong(fId, 0L);
+                    if (family != null && remaining > 0L) {
+                        sp.specialCooldowns.put(family, remaining);
+                    }
+                }
+            }
             sp.infiniteAmmo = ps.getBoolean("infiniteAmmo", false);
             sp.firearmNoCooldown = ps.getBoolean("firearmNoCooldown", false);
             sp.skillNoCooldown = ps.getBoolean("skillNoCooldown", false);

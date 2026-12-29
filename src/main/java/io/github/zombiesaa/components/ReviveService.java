@@ -913,7 +913,7 @@ public final class ReviveService {
             final GamePlayer gp = session.getPlayer(id);
             final Player target = Bukkit.getPlayer(id);
             if (gp != null) {
-                reviveRuntime(target, gp, destination);
+                reviveRuntimeAtRoundStart(target, gp, destination);
                 if (names.length() > 0) {
                     names.append(", ");
                 }
@@ -943,8 +943,26 @@ public final class ReviveService {
         return io.github.zombiesaa.core.session.ReviveRules.reviveHealth(maxHealth);
     }
 
+    /**
+     * Hypixel parity: the next-round auto revive restores the participant to
+     * FULL health (never below 1.0 HP), unlike the half-health rescue paths.
+     */
+    public static double roundStartHealth(final double maxHealth) {
+        return io.github.zombiesaa.core.session.ReviveRules.roundStartHealth(maxHealth);
+    }
+
     /** Restores a downed player at {@code location} (also used by Team Machine Full Revive). */
     void reviveRuntime(final Player target, final GamePlayer gp, final Location location) {
+        reviveRuntime(target, gp, location, reviveHealth(gp.getMaxHealth()));
+    }
+
+    /** Next-round auto revive: Hypixel restores FULL health (not the half-health rescue value). */
+    void reviveRuntimeAtRoundStart(final Player target, final GamePlayer gp, final Location location) {
+        reviveRuntime(target, gp, location, roundStartHealth(gp.getMaxHealth()));
+    }
+
+    private void reviveRuntime(final Player target, final GamePlayer gp, final Location location,
+                               final double health) {
         // A revived player must never keep a pending DEAD deadline or an
         // in-progress hold-Shift revive aimed at them, whichever path revived
         // them (Shift, Team Machine Full Revive, next-round resurrection).
@@ -962,11 +980,12 @@ public final class ReviveService {
         if (maxHealth != null) {
             maxHealth.setBaseValue(gp.getMaxHealth());
         }
-        // task-34: every revive path comes back at half health (50% of max,
-        // at least 1.0 HP). MAX_HEALTH stays at the full value. The base value
-        // is written BEFORE syncPerkEffects() below, so its "attribute changed"
-        // branch sees oldBase == target and does not bump health back to full.
-        target.setHealth(reviveHealth(gp.getMaxHealth()));
+        // Rescue / Team Machine Full Revive come back at half health (task-34),
+        // while the next-round auto revive is FULL health (Hypixel parity).
+        // MAX_HEALTH stays at the full value. The base value is written BEFORE
+        // syncPerkEffects() below, so its "attribute changed" branch sees
+        // oldBase == target and does not overwrite the restored health.
+        target.setHealth(Math.max(1.0, Math.min(gp.getMaxHealth(), health)));
         target.setFireTicks(0);
         target.setFallDistance(0.0f);
         // task-43: every revive path (Shift rescue, Team Machine Full Revive,

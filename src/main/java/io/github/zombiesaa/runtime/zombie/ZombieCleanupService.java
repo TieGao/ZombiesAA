@@ -246,6 +246,7 @@ public final class ZombieCleanupService implements ZombieOperations.CleanupOpera
             case "last player quit" -> "最后一名玩家退出";
             case "game over" -> "游戏结束";
             case "player quit" -> "玩家退出";
+            case "paused" -> "已暂停";
             default -> reason;
         };
     }

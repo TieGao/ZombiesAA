@@ -815,6 +815,14 @@ public final class GamePlayer {
         return Math.max(0L, specialReadyAtMillis.getOrDefault(family, 0L) - now);
     }
 
+    /** Restores a saved special-action cooldown deadline (used by /zb continue). */
+    public void restoreSpecialCooldown(final WeaponFamily family, final long remainingMillis, final long now) {
+        if (family == null || remainingMillis <= 0L) {
+            return;
+        }
+        specialReadyAtMillis.put(family, now + remainingMillis);
+    }
+
     /**
      * Returns the live weapon state for a weapon form. The original four base
      * forms are created at construction time; every other form in the
