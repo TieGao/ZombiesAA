@@ -26,6 +26,7 @@ import org.bukkit.Sound;
 import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
+import org.bukkit.block.Block;
 import org.bukkit.entity.Display;
 import org.bukkit.entity.Mannequin;
 import org.bukkit.entity.Player;
@@ -36,6 +37,7 @@ import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.scheduler.BukkitTask;
+import org.bukkit.util.BoundingBox;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -211,14 +213,15 @@ public final class ReviveService {
         removeMarker(targetId);
         cancelDeadline(targetId);
         cancelProgressForTarget(targetId);
-        spawnCorpse(player);
+        final Location deathSpot = resolveGroundedDeathSpot(session, player.getLocation());
+        spawnCorpse(player, deathSpot);
         if (phase == GamePhase.RUNNING) {
-            final Location anchor = player.getLocation().clone();
+            final Location anchor = deathSpot.clone();
             anchor.setY(anchor.getY() - 1.0);
             downedAnchors.put(targetId, anchor);
             player.teleport(anchor);
             final long expiresAtTick = Bukkit.getCurrentTick() + REVIVE_WINDOW_TICKS;
-            spawnHologram(player.getLocation().clone().add(0.0, 1.0, 0.0), targetId, LocalizedText.lang(player),
+            spawnHologram(deathSpot.clone(), targetId, LocalizedText.lang(player),
                     expiresAtTick, REVIVE_WINDOW_MILLIS);
             scheduleDeadline(targetId);
             ensureTickTask();
@@ -326,9 +329,108 @@ public final class ReviveService {
                 .append(Component.text(" to revive them!", NamedTextColor.YELLOW));
     }
 
-    /** Spawns the lying Mannequin corpse at the player's current (death) spot. */
-    private void spawnCorpse(final Player player) {
-        final Location deathSpot = player.getLocation().clone();
+    /**
+     * Resolves a reachable, grounded corpse position when a player is downed (preventing
+     * mid-air / awning-roof corpses when knocked upward by Giants or explosions).
+     * Preserves exact walkable surface heights from block collision boxes (e.g. AA's
+     * y=71.0, 71.5, 71.875, 72.0, 72.0625, 72.1875, 73.0).
+     */
+    private static Location resolveGroundedDeathSpot(final GameSession session, final Location raw) {
+        if (raw == null || raw.getWorld() == null) {
+            return raw;
+        }
+        final World world = raw.getWorld();
+        final boolean isAa = session != null && "aa".equalsIgnoreCase(session.getMapId());
+        final double maxAllowedY = isAa ? 73.25 : raw.getY() + 0.35;
+        final double scanStartY = Math.min(raw.getY(), maxAllowedY);
+        final double minScanY = isAa ? 70.0 : Math.max(world.getMinHeight(), raw.getY() - 12.0);
+        final int bx = raw.getBlockX();
+        final int bz = raw.getBlockZ();
+
+        final double directY = findWalkableSurfaceY(world, bx, bz, scanStartY, minScanY);
+        if (!Double.isNaN(directY)) {
+            final Location grounded = raw.clone();
+            grounded.setY(directY);
+            return grounded;
+        }
+
+        // If downed directly above a solid wall/stall/pillar, search expanding rings (1..3 blocks)
+        // for the closest valid open floor so teammates can always reach and revive the corpse.
+        double bestDistSq = Double.MAX_VALUE;
+        Location bestLoc = null;
+        for (int radius = 1; radius <= 3; radius++) {
+            for (int dx = -radius; dx <= radius; dx++) {
+                for (int dz = -radius; dz <= radius; dz++) {
+                    if (Math.max(Math.abs(dx), Math.abs(dz)) != radius) {
+                        continue;
+                    }
+                    final int nx = bx + dx;
+                    final int nz = bz + dz;
+                    final double surfY = findWalkableSurfaceY(world, nx, nz, maxAllowedY, minScanY);
+                    if (Double.isNaN(surfY)) {
+                        continue;
+                    }
+                    final double cx = nx + 0.5;
+                    final double cz = nz + 0.5;
+                    final double distSq = (cx - raw.getX()) * (cx - raw.getX())
+                            + (cz - raw.getZ()) * (cz - raw.getZ());
+                    if (distSq < bestDistSq) {
+                        bestDistSq = distSq;
+                        bestLoc = new Location(world, cx, surfY, cz, raw.getYaw(), raw.getPitch());
+                    }
+                }
+            }
+            if (bestLoc != null) {
+                return bestLoc;
+            }
+        }
+        final Location fallback = raw.clone();
+        if (isAa && fallback.getY() > maxAllowedY) {
+            fallback.setY(71.0);
+        }
+        return fallback;
+    }
+
+    private static double findWalkableSurfaceY(final World world, final int bx, final int bz,
+                                               final double startY, final double minY) {
+        final int topBy = (int) Math.floor(startY);
+        final int bottomBy = (int) Math.floor(minY);
+        for (int by = topBy; by >= bottomBy; by--) {
+            final Block block = world.getBlockAt(bx, by, bz);
+            if (block.isEmpty() || block.isLiquid()) {
+                continue;
+            }
+            double topOffset = -1.0;
+            final String typeName = block.getType().name();
+            if (typeName.endsWith("_CARPET")) {
+                topOffset = 0.0625;
+            } else {
+                for (final BoundingBox bb : block.getCollisionShape().getBoundingBoxes()) {
+                    if (bb.getMaxY() > topOffset) {
+                        topOffset = bb.getMaxY();
+                    }
+                }
+            }
+            if (topOffset <= 0.0) {
+                continue;
+            }
+            final double surfaceY = by + topOffset;
+            if (surfaceY > startY + 0.35) {
+                continue;
+            }
+            // Ensure the space immediately above the surface is open (not buried inside a solid wall/pillar)
+            final Block aboveFeet = world.getBlockAt(bx, (int) Math.floor(surfaceY + 0.15), bz);
+            final Block aboveHead = world.getBlockAt(bx, (int) Math.floor(surfaceY + 1.15), bz);
+            if (aboveFeet.getType().isOccluding() || aboveHead.getType().isOccluding()) {
+                continue;
+            }
+            return surfaceY;
+        }
+        return Double.NaN;
+    }
+
+    /** Spawns the lying Mannequin corpse at the resolved grounded death spot. */
+    private void spawnCorpse(final Player player, final Location deathSpot) {
         final Mannequin corpse;
         try {
             corpse = player.getWorld().spawn(deathSpot, Mannequin.class, m -> {
