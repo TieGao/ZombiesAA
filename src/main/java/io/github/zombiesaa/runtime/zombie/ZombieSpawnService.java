@@ -78,6 +78,9 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
     private int roundSpawnIndex;
     private int spawningWaveIndex = -1;
     private int spawningWaveAtSeconds = -1;
+    /** Shuffled Giant spawn points for the currently releasing wave (prevents stacking 2+ Giants on one spot). */
+    private List<io.github.zombiesaa.map.SpawnPos> waveGiantSpawnDeck = List.of();
+    private int waveGiantSpawnCursor;
     private final List<org.bukkit.scheduler.BukkitTask> giantWarningTasks = new ArrayList<>();
 
 
@@ -212,8 +215,13 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
         if (pts == null || pts.isEmpty()) {
             return null;
         }
-        final io.github.zombiesaa.map.SpawnPos g =
-                pts.get(ThreadLocalRandom.current().nextInt(pts.size()));
+        final io.github.zombiesaa.map.SpawnPos g;
+        if (!waveGiantSpawnDeck.isEmpty()) {
+            g = waveGiantSpawnDeck.get(waveGiantSpawnCursor % waveGiantSpawnDeck.size());
+            waveGiantSpawnCursor++;
+        } else {
+            g = pts.get(ThreadLocalRandom.current().nextInt(pts.size()));
+        }
         return new Location(host.activeWorld(),
                 (int) Math.floor(g.x()) + 0.5,
                 (int) Math.floor(g.y()),
@@ -319,9 +327,20 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
         // spawnWave the fields stay -1 = Wave 1).
         final int previousWaveIndex = spawningWaveIndex;
         final int previousWaveAtSeconds = spawningWaveAtSeconds;
+        final List<io.github.zombiesaa.map.SpawnPos> previousGiantDeck = waveGiantSpawnDeck;
+        final int previousGiantCursor = waveGiantSpawnCursor;
         final boolean ufoEnabled = host.currentMapRules().ufoEnabled();
         spawningWaveIndex = waveIndex;
         spawningWaveAtSeconds = wave.atSeconds();
+        final List<io.github.zombiesaa.map.SpawnPos> configuredGiants = host.activeMap().giantSpawnPoints();
+        if (configuredGiants != null && !configuredGiants.isEmpty()) {
+            final List<io.github.zombiesaa.map.SpawnPos> shuffled = new ArrayList<>(configuredGiants);
+            java.util.Collections.shuffle(shuffled, ThreadLocalRandom.current());
+            waveGiantSpawnDeck = shuffled;
+        } else {
+            waveGiantSpawnDeck = List.of();
+        }
+        waveGiantSpawnCursor = 0;
         try {
             for (final ZombieKind kind : ZombieKind.values()) {
                 final int count = wave.zombies().getOrDefault(kind, 0);
@@ -336,6 +355,8 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
         } finally {
             spawningWaveIndex = previousWaveIndex;
             spawningWaveAtSeconds = previousWaveAtSeconds;
+            waveGiantSpawnDeck = previousGiantDeck;
+            waveGiantSpawnCursor = previousGiantCursor;
         }
         // ETA of the next pending wave, measured from the moment this wave
         // actually fired (tracks tick lag better than start + at).
