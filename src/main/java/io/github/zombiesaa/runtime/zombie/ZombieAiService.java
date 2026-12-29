@@ -55,6 +55,9 @@ import io.github.zombiesaa.zombie.VanillaMobVariants;
 import io.github.zombiesaa.zombie.ZombieAppearance;
 import io.github.zombiesaa.zombie.ZombieCollisionTeams;
 import io.github.zombiesaa.zombie.ZombieRoundStats;
+import io.github.zombiesaa.zombie.ZombieTags;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
 import io.github.zombiesaa.runtime.RuntimeSupport.TrackedZombie;
 import io.github.zombiesaa.runtime.zombie.ZombieOperations.WaveContext;
 
@@ -68,6 +71,8 @@ public final class ZombieAiService implements ZombieOperations.AiOperations {
 
     private final GameManager host;
     private final NamespacedKey pigZombieSpeedCompensationKey;
+    private final Map<UUID, Integer> lastBossBarSegments = new java.util.HashMap<>();
+    private static final int BOSS_BAR_SEGMENTS = 20;
     private static final double GIANT_ATTACK_RANGE = 4.5;
     private static final long GIANT_ATTACK_COOLDOWN_MILLIS = 1_000L;
     private static final double GIANT_STOP_DISTANCE = 3.0;
@@ -75,6 +80,68 @@ public final class ZombieAiService implements ZombieOperations.AiOperations {
     private static final double IRON_GOLEM_ATTACK_RANGE = 2.0;
     private static final long IRON_GOLEM_ATTACK_COOLDOWN_MILLIS = 1_500L;
     private static final double IRON_GOLEM_TARGET_MAX_Y_DELTA = 4.0;
+
+    private void updateOverheadBossBar(final UUID id, final ZombieKind kind, final LivingEntity entity) {
+        if (!shouldShowBossHealthBar(id, kind, entity)) {
+            return;
+        }
+        final AttributeInstance maxAttr = entity.getAttribute(Attribute.MAX_HEALTH);
+        final double maxHp = maxAttr != null && maxAttr.getValue() > 0.0 ? maxAttr.getValue() : 1.0;
+        final double hp = Math.max(0.0, entity.getHealth());
+        final int redSegments = hp <= 0.0 ? 0
+                : Math.min(BOSS_BAR_SEGMENTS, Math.max(1, (int) Math.ceil((hp / maxHp) * BOSS_BAR_SEGMENTS)));
+        final Integer prev = lastBossBarSegments.get(id);
+        if (prev != null && prev == redSegments && entity.isCustomNameVisible()) {
+            return;
+        }
+        lastBossBarSegments.put(id, redSegments);
+        entity.customName(buildBossHealthBar(redSegments));
+        entity.setCustomNameVisible(true);
+    }
+
+    private boolean shouldShowBossHealthBar(final UUID id, final ZombieKind kind, final LivingEntity entity) {
+        if (kind == null || entity == null) {
+            return false;
+        }
+        if (host.megaChainCubes().contains(id)) {
+            return true;
+        }
+        switch (kind) {
+            case GIANT, GIANT_IRON, GIANT_DIAMOND, RAINBOW_GIANT,
+                    MEGA_BLOB, MEGA_MAGMA, THE_OLD_ONE, WORLD_ENDER -> {
+                return true;
+            }
+            default -> {
+            }
+        }
+        final String profile = ZombieTags.profileIdFromTags(entity.getScoreboardTags());
+        if (profile != null) {
+            final String lower = profile.toLowerCase(java.util.Locale.ROOT);
+            if (lower.contains("bombie") || lower.contains("inferno") || lower.contains("broodmother")
+                    || lower.contains("king") || lower.contains("herobrine") || lower.contains("wither")
+                    || lower.contains("warden")) {
+                return !lower.contains("lil_bombie");
+            }
+        }
+        return false;
+    }
+
+    private static Component buildBossHealthBar(final int redCount) {
+        final int clamped = Math.max(0, Math.min(BOSS_BAR_SEGMENTS, redCount));
+        final int grayCount = BOSS_BAR_SEGMENTS - clamped;
+        final StringBuilder red = new StringBuilder(clamped);
+        for (int i = 0; i < clamped; i++) {
+            red.append(':');
+        }
+        final StringBuilder gray = new StringBuilder(grayCount);
+        for (int i = 0; i < grayCount; i++) {
+            gray.append(':');
+        }
+        return Component.text("[", NamedTextColor.DARK_GRAY)
+                .append(Component.text(red.toString(), NamedTextColor.RED))
+                .append(Component.text(gray.toString(), NamedTextColor.GRAY))
+                .append(Component.text("]", NamedTextColor.DARK_GRAY));
+    }
 
     public ZombieAiService(final GameManager host) {
         if (host == null) {
@@ -138,11 +205,13 @@ public final class ZombieAiService implements ZombieOperations.AiOperations {
                 host.chainLineageRoot().remove(id);
                 host.clearRainbowVolleyState(id);
                 host.clearMobRangedState(id, entry.getValue().kind());
+                lastBossBarSegments.remove(id);
                 if (host.session().getPhase() == GamePhase.RUNNING && host.session().discardRemainingZombie()) {
                     removed = true;
                 }
                 continue;
             }
+            updateOverheadBossBar(id, entry.getValue().kind(), entity);
             // 2026-12-20 task-25: self-heal a separated pair. If the squid ever
             // got dismounted while its carrier is still alive it would float in
             // place again ("lying flat"), so re-seat it on the carrier's head.
