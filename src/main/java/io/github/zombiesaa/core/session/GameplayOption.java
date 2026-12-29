@@ -42,6 +42,8 @@ public enum GameplayOption {
      * expiry wait. On by default in Enhanced / Enhanced+, and toggleable in Official.
      */
     LUCKY_CHEST_SNEAK_DISCARD("lucky_chest_sneak_discard", false, true),
+    /** Optional HUD toggle: highlight AI companion tiers ([IV]/[III]/[II]/[I]) on the right sidebar. Off by default. */
+    SIDEBAR_COMPANION_TIER_HIGHLIGHT("sidebar_companion_tier_highlight", false, false, false),
     /**
      * <b>REMAKE-ONLY</b> Prison option: the Black Hole Gun's explosion awards
      * {@link io.github.zombiesaa.core.content.BlackHoleRules#REMAKE_HIT_GOLD_PER_TARGET}

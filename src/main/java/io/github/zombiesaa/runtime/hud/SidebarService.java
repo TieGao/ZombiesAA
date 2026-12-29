@@ -248,7 +248,11 @@ if (introPhase) {
         // "DEAD" / "已死亡"; alive = the gold amount row.
         final String status = SidebarPlayerStatus.label(zh, row.isDead(), row.isDowned(),
                 row.isQuit());
-        final String rowLabel = formatSidebarPlayerLabel(hud.board(), row.getName());
+        final boolean highlightCompanionTiers = session.getGameplayOptions()
+                .isEnabled(io.github.zombiesaa.core.session.GameplayOption.SIDEBAR_COMPANION_TIER_HIGHLIGHT);
+        final String rowLabel = highlightCompanionTiers
+                ? formatSidebarPlayerLabel(hud.board(), row.getName())
+                : "\u00a7f" + row.getName();
         if (status != null) {
             lines.add(rowLabel + ": " + status);
         } else {
