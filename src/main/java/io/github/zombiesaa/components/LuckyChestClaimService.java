@@ -555,6 +555,20 @@ final class LuckyChestClaimService {
         if (player == null || !player.isOnline() || gp == null || gp.isDowned()) {
             return;
         }
+        // Enhanced QoL (toggleable in Official): Shift + Right-Click immediately
+        // discards the revealed reward so unwanted rolls don't waste the 10 s wait.
+        if (player.isSneaking()
+                && session.getGameplayOptions().isEnabled(GameplayOption.LUCKY_CHEST_SNEAK_DISCARD)) {
+            playAt(player, pending.soundOrigin, Sound.BLOCK_CHEST_CLOSE,
+                    LuckyChestDisplayRules.EXPIRY_CLOSE_VOLUME, LuckyChestDisplayRules.EXPIRY_CLOSE_PITCH);
+            player.playSound(player.getLocation(), Sound.ENTITY_ITEM_BREAK, 0.7f, 1.15f);
+            discard(pending);
+            M4Runtime.message(player, lang -> Component.text(TextLang.fmt(lang,
+                    "Discarded {0} from the Lucky Chest.",
+                    "已销毁幸运箱开出的 {0}。",
+                    rewardName(pending.reward, lang)), NamedTextColor.GRAY));
+            return;
+        }
         final long now = System.currentTimeMillis();
         final LuckyChestClaimRules.ClaimDecision decision = LuckyChestClaimRules.decide(
                 pending.reward, inventoryOf(player), pending.expiresAtMillis, now);

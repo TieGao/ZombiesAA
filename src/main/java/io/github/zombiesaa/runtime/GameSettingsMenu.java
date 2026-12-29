@@ -95,6 +95,7 @@ public final class GameSettingsMenu implements Listener {
     private static final List<GameplayOption> ECONOMY_OPTIONS = List.of(
             GameplayOption.REPEAT_ROUND_POWER_UPS,
             GameplayOption.LUCKY_CHEST_USES_HINT,
+            GameplayOption.LUCKY_CHEST_SNEAK_DISCARD,
             GameplayOption.ULTIMATE_PERK
     );
 
@@ -453,7 +454,7 @@ public final class GameSettingsMenu implements Listener {
                 lore.add(line(TextLang.pick(lang, "• 1.5x mob damage", "• 怪物造成 1.5 倍伤害"), NamedTextColor.RED));
                 lore.add(line(TextLang.pick(lang, "• Enraged Pig Zombies & strafing Eye Hunters", "• 猪人半血激怒 / 眼球怪走射"), NamedTextColor.GRAY));
                 lore.add(line(TextLang.pick(lang, "• Lethal Charged Creepers & Axe Old One", "• 高压苦力怕中心秒杀 / 钻斧长者"), NamedTextColor.GRAY));
-                lore.add(line(TextLang.pick(lang, "• Enhanced+: multi-mob window assault", "• Enhanced+ 独占：多怪破窗与钻窗"), NamedTextColor.GOLD));
+                lore.add(line(TextLang.pick(lang, "• Enhanced & Enhanced+: multi-mob window assault & Speed I", "• 增强模式独占：多怪破窗、钻窗与窗内速度 I"), NamedTextColor.GOLD));
             }
         }
         final NamedTextColor titleColor = switch (target) {
@@ -506,6 +507,7 @@ public final class GameSettingsMenu implements Listener {
             case ENHANCED_CRIT_DAMAGE -> TextLang.pick(lang, "Critical Damage 2.0x", "暴击伤害 2.0x");
             case CRIT_ARMOR_BYPASS -> TextLang.pick(lang, "Critical Armor Bypass", "暴击无视护甲");
             case LUCKY_CHEST_USES_HINT -> TextLang.pick(lang, "Show Lucky Chest Draws Left", "显示幸运箱剩余次数");
+            case LUCKY_CHEST_SNEAK_DISCARD -> TextLang.pick(lang, "Lucky Chest Shift-Discard", "幸运箱潜行销毁");
             case BLACK_HOLE_HIT_GOLD -> TextLang.pick(lang, "Black Hole Hit Gold", "黑洞枪命中金币");
             case BLACK_HOLE_STRAIGHT_TRAJECTORY -> TextLang.pick(lang, "Black Hole Straight Shot", "黑洞枪直线弹道");
             case SPACE_BLASTER_TIMER_JITTER -> TextLang.pick(lang, "Space Blaster Timer Jitter", "太空射手 Timer 浮动");
@@ -545,6 +547,9 @@ public final class GameSettingsMenu implements Listener {
             case LUCKY_CHEST_USES_HINT -> enabled
                     ? TextLang.pick(lang, "Show remaining draws for finite Lucky Chests.", "提示有限次数幸运箱的剩余可抽取次数。")
                     : TextLang.pick(lang, "Official: no remaining-draw hint.", "官方：不提示剩余抽取次数。");
+            case LUCKY_CHEST_SNEAK_DISCARD -> enabled
+                    ? TextLang.pick(lang, "Shift + Right-click Lucky Chest/reward to discard immediately.", "潜行右键幸运箱或开出的奖励即可立刻销毁，无需等 10 秒。")
+                    : TextLang.pick(lang, "Official: unwanted rolls must wait 10s to expire.", "官方：不想要的物品需等待 10 秒自动消失。");
             case BLACK_HOLE_HIT_GOLD -> enabled
                     ? TextLang.pick(lang, "Prison: +20 gold per enemy hit by explosion.", "Prison：黑洞爆炸每命中 1 名敌人额外给 20 金币。")
                     : TextLang.pick(lang, "Official: no hit gold.", "官方：黑洞枪不给命中金币。");
