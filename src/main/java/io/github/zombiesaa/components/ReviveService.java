@@ -785,6 +785,7 @@ public final class ReviveService {
                 t.setDefaultBackground(false);
                 t.setBackgroundColor(Color.fromARGB(0));
                 t.setLineWidth(ReviveHologramRules.LINE_WIDTH);
+                t.setViewRange(3.0f);
                 t.setGravity(false);
                 t.setPersistent(true);
                 t.setInvulnerable(true);

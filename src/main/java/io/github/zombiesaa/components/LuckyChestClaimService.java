@@ -820,10 +820,32 @@ final class LuckyChestClaimService {
                 LuckyChestClaimRules.rollDisplayIndex(0, pending.rollPool.size()));
         spawnItemEntity(pending, world, LuckyChestDisplayRules.rollingItemY(pending.chestBlockY),
                 first, pending.rollEntityIds);
+        pending.lineTitleId = spawnTextLine(pending, world,
+                LuckyChestDisplayRules.staticNameY(pending.chestBlockY),
+                rollLineTitle(pending.lang), pending.rollEntityIds);
+        pending.lineRollingId = spawnTextLine(pending, world,
+                LuckyChestDisplayRules.staticPriceY(pending.chestBlockY),
+                rollLineRolling(pending.openerName, pending.lang), pending.rollEntityIds);
         pending.lineItemId = spawnTextLine(pending, world,
                 LuckyChestDisplayRules.rollItemLineY(pending.chestBlockY),
                 rollLineItem(rewardName(first, pending.lang)), pending.rollEntityIds);
-        reuseStaticComponentLabel(pending);
+        // Hide any currently visible per-viewer static label stands at this chest immediately;
+        // ComponentDisplayService also suppresses spawning new ones while m4_lucky_reward roll
+        // stands are active, so every player (near or far) reliably sees "<opener> is rolling...".
+        suppressStaticLabelsDuringRoll(pending, world);
+    }
+
+    private void suppressStaticLabelsDuringRoll(final Pending pending, final World world) {
+        final double priceY = LuckyChestDisplayRules.staticPriceY(pending.chestBlockY);
+        final Location anchor = new Location(world, pending.centerX, priceY, pending.centerZ);
+        final NamespacedKey staticLabelKey = new NamespacedKey(host.plugin, "component_label");
+        for (final Entity entity : world.getNearbyEntities(anchor, 2.0, 2.0, 2.0)) {
+            if (entity instanceof ArmorStand stand && stand.isMarker()
+                    && !isRollEntity(stand.getUniqueId())
+                    && stand.getPersistentDataContainer().has(staticLabelKey, PersistentDataType.BYTE)) {
+                stand.setCustomNameVisible(false);
+            }
+        }
     }
 
     /**

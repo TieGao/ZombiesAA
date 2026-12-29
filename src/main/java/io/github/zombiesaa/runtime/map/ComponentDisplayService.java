@@ -659,6 +659,11 @@ public final class ComponentDisplayService {
                 continue;
             }
             final ComponentDefinition component = components.get(best.componentIndex());
+            if (component.type() == ComponentType.LUCKY_CHEST
+                    && hasActiveLuckyRollAt(best.priceLocation())) {
+                removeViewerLabel(viewer.getUniqueId());
+                continue;
+            }
             final String lang = LocalizedText.lang(viewer);
             final boolean ownsWeapon = ownsShopWeapon(viewer, component);
             final ComponentHologramText.Hologram hologram = componentHologram(component,
@@ -784,6 +789,20 @@ public final class ComponentDisplayService {
         for (final UUID viewerId : List.copyOf(viewerLabels.keySet())) {
             removeViewerLabel(viewerId);
         }
+    }
+
+    private boolean hasActiveLuckyRollAt(final Location anchor) {
+        if (anchor == null || anchor.getWorld() == null) {
+            return false;
+        }
+        final NamespacedKey luckyDisplayKey = new NamespacedKey(host.plugin(), "m4_lucky_reward");
+        for (final Entity entity : anchor.getWorld().getNearbyEntities(anchor, 2.2, 2.5, 2.2)) {
+            if (entity instanceof org.bukkit.entity.ArmorStand stand && stand.isMarker()
+                    && stand.getPersistentDataContainer().has(luckyDisplayKey, PersistentDataType.BYTE)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void tagComponentLabel(final org.bukkit.entity.ArmorStand stand) {
