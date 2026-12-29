@@ -143,25 +143,38 @@ public final class WindowService {
         host.liveWindowRuntimes().clear();
         for (final WindowDefinition definition : host.activeMap().windows()) {
             final WindowRuntime runtime = new WindowRuntime(definition);
+            BlockData sampleBoard = null;
+            for (final BlockPos pos : definition.blocks()) {
+                final Block b = host.activeWorld().getBlockAt(pos.x(), pos.y(), pos.z());
+                if (!b.getType().isAir()) {
+                    sampleBoard = b.getBlockData().clone();
+                    break;
+                }
+            }
             for (final BlockPos pos : definition.blocks()) {
                 final Block block = host.activeWorld().getBlockAt(pos.x(), pos.y(), pos.z());
                 BlockData original = block.getBlockData().clone();
                 if (block.getType().isAir()) {
-                    if (definition.boardBlock().isBlank()) {
+                    if (sampleBoard != null) {
+                        original = sampleBoard.clone();
+                    } else if (definition.boardBlock().isBlank()) {
                         host.plugin().getLogger().warning("Window '" + definition.id()
                                 + "' board at " + pos + " is already air and has no board-block; skipping");
                         continue;
+                    } else {
+                        try {
+                            original = Bukkit.createBlockData(definition.boardBlock());
+                        } catch (final IllegalArgumentException ex) {
+                            host.plugin().getLogger().warning("Window '" + definition.id()
+                                    + "' has invalid board-block '" + definition.boardBlock() + "'; skipping " + pos);
+                            continue;
+                        }
                     }
-                    try {
-                        original = Bukkit.createBlockData(definition.boardBlock());
-                        host.plugin().getLogger().info("Window '" + definition.id() + "' board at " + pos
-                                + " is air at start; will use configured " + definition.boardBlock()
-                                + " when repaired");
-                    } catch (final IllegalArgumentException ex) {
-                        host.plugin().getLogger().warning("Window '" + definition.id()
-                                + "' has invalid board-block '" + definition.boardBlock() + "'; skipping " + pos);
-                        continue;
-                    }
+                    // Physically heal any missing board blocks left behind by a prior crash/stop
+                    // so every window starts with all 6 boards intact in the live world.
+                    block.setBlockData(original.clone(), false);
+                    host.plugin().getLogger().info("Window '" + definition.id() + "' board at " + pos
+                            + " was air at start; restored " + original.getAsString());
                 }
                 runtime.positions.add(pos);
                 runtime.originalData.add(original.clone());
