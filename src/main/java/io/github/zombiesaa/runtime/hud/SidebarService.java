@@ -248,10 +248,15 @@ if (introPhase) {
         // "DEAD" / "已死亡"; alive = the gold amount row.
         final String status = SidebarPlayerStatus.label(zh, row.isDead(), row.isDowned(),
                 row.isQuit());
+        final boolean highlightCompanionTiers = session.getGameplayOptions()
+                .isEnabled(io.github.zombiesaa.core.session.GameplayOption.SIDEBAR_COMPANION_TIER_HIGHLIGHT);
+        final String rowLabel = highlightCompanionTiers
+                ? formatSidebarPlayerLabel(hud.board(), row.getName())
+                : "\u00a7f" + row.getName();
         if (status != null) {
-            lines.add("\u00a7f" + row.getName() + ": " + status);
+            lines.add(rowLabel + ": " + status);
         } else {
-            lines.add("\u00a7f" + row.getName() + ": \u00a76" + formatGold(row.getGold()));
+            lines.add(rowLabel + ": \u00a76" + formatGold(row.getGold()));
         }
     }
     lines.add(SIDEBAR_BLANK_ROW_2);
@@ -279,6 +284,33 @@ if (sidebarObjective != null && !sidebarHeader.equals(sidebarObjective.displayNa
     sidebarObjective.displayName(sidebarHeader);
 }
 hud.update(lines);
+    }
+
+    /** Highlights AI companion tier badges on the right-hand sidebar while leaving human rows unchanged. */
+    private static String formatSidebarPlayerLabel(final org.bukkit.scoreboard.Scoreboard board,
+                                                   final String name) {
+        if (name == null) {
+            return "\u00a7f";
+        }
+        org.bukkit.scoreboard.Team team = board != null ? board.getEntryTeam(name) : null;
+        if (team == null && Bukkit.getScoreboardManager() != null) {
+            team = Bukkit.getScoreboardManager().getMainScoreboard().getEntryTeam(name);
+        }
+        if (team != null) {
+            switch (team.getName()) {
+                case "zc_tier_extreme":
+                    return "\u00a74\u00a7l[\u2163]\u00a7r\u00a7c " + name + "\u00a7f";
+                case "zc_tier_high":
+                    return "\u00a75[\u2162]\u00a7d " + name + "\u00a7f";
+                case "zc_tier_mid":
+                    return "\u00a79[\u2161]\u00a7b " + name + "\u00a7f";
+                case "zc_tier_low":
+                    return "\u00a78[\u2160]\u00a77 " + name + "\u00a7f";
+                default:
+                    break;
+            }
+        }
+        return "\u00a7f" + name;
     }
 
     /** Original scoreboard prints comma-separated gold ("5,207"). */

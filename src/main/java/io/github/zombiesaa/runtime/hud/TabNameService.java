@@ -155,9 +155,13 @@ final class TabNameService {
             if (player == null || !player.isOnline()) {
                 continue;
             }
-            final Component desired = showKills
+            Component desired = showKills
                     ? tabNameComponent(gp.getName(), gp.getKills())
                     : plainTabName(player.getName());
+            final Component teamPrefix = activeTeamPrefix(player);
+            if (teamPrefix != null && !Component.empty().equals(teamPrefix)) {
+                desired = teamPrefix.append(desired);
+            }
             if (!desired.equals(player.playerListName())) {
                 player.playerListName(desired);
             }
@@ -189,5 +193,27 @@ final class TabNameService {
             }
         }
         tabNameUsers.clear();
+    }
+
+    private static Component activeTeamPrefix(final Player player) {
+        if (player == null) {
+            return null;
+        }
+        final String name = player.getName();
+        final org.bukkit.scoreboard.Scoreboard playerBoard = player.getScoreboard();
+        if (playerBoard != null) {
+            final org.bukkit.scoreboard.Team team = playerBoard.getEntryTeam(name);
+            if (team != null && team.prefix() != null && !Component.empty().equals(team.prefix())) {
+                return team.prefix();
+            }
+        }
+        if (Bukkit.getScoreboardManager() != null) {
+            final org.bukkit.scoreboard.Team mainTeam =
+                    Bukkit.getScoreboardManager().getMainScoreboard().getEntryTeam(name);
+            if (mainTeam != null && mainTeam.prefix() != null && !Component.empty().equals(mainTeam.prefix())) {
+                return mainTeam.prefix();
+            }
+        }
+        return null;
     }
 }

@@ -24,6 +24,7 @@ import java.util.List;
 public final class PlayerHud {
     private final Scoreboard board;
     private final Objective objective;
+    private final Objective healthObjective;
     private final List<String> lines = new ArrayList<>();
 
     public PlayerHud(final Player player) {
@@ -58,7 +59,27 @@ public final class PlayerHud {
                 Criteria.DUMMY, Component.text(profile.lobbyHeader(language), NamedTextColor.GOLD));
         this.objective.setDisplaySlot(DisplaySlot.SIDEBAR);
         this.objective.numberFormat(NumberFormat.blank());
+        this.healthObjective = board.registerNewObjective("zombiesaa_hp",
+                Criteria.DUMMY, Component.text("\u2764", NamedTextColor.RED));
+        this.healthObjective.setDisplaySlot(DisplaySlot.BELOW_NAME);
         player.setScoreboard(board);
+    }
+
+    /** Updates BELOW_NAME health scores ({@code 20 ❤}) for every online session participant (including AI companions). */
+    public void updateBelowNameHealth(final List<io.github.zombiesaa.core.session.GamePlayer> players) {
+        if (players == null) {
+            return;
+        }
+        for (final io.github.zombiesaa.core.session.GamePlayer gp : players) {
+            if (gp == null) {
+                continue;
+            }
+            final Player p = Bukkit.getPlayer(gp.getUuid());
+            if (p != null && p.isOnline()) {
+                final int hp = gp.isDowned() || gp.isDead() ? 0 : Math.max(0, (int) Math.ceil(p.getHealth()));
+                healthObjective.getScore(p.getName()).setScore(hp);
+            }
+        }
     }
 
     public void update(final List<String> newLines) {
