@@ -425,39 +425,41 @@ public final class GameSettingsMenu implements Listener {
                 };
         final List<Component> lore = new ArrayList<>();
         if (selected) {
-            lore.add(line(TextLang.pick(lang, "▶ Current difficulty", "▶ 当前难度"), NamedTextColor.GREEN));
+            lore.add(line(TextLang.pick(lang, "✔ Currently selected", "✔ 当前已选择"), NamedTextColor.GREEN));
         } else if (canChoose) {
-            lore.add(line(TextLang.pick(lang, "Click to select", "点击切换难度"), NamedTextColor.YELLOW));
+            lore.add(line(TextLang.pick(lang, "▶ Click to switch", "▶ 点击切换此难度"), NamedTextColor.YELLOW));
         } else {
-            final String reason;
-            if (!leader) {
-                reason = TextLang.pick(lang,
-                        "Only the party leader can change difficulty.",
-                        "仅队长（host）可以更改难度。");
-            } else if (session.isDifficultyLocked()) {
-                reason = TextLang.pick(lang,
-                        "Party fell below 3 players; difficulty is locked.",
-                        "队伍人数不足 3 人，当前难度已锁定。");
-            } else {
-                reason = TextLang.pick(lang,
-                        "Normal / RIP require at least 3 players at start.",
-                        "普通 / RIP 需要开局至少 3 人同队。");
-            }
-            addLoreLines(lore, reason, NamedTextColor.RED);
+            final String reason = !leader
+                    ? TextLang.pick(lang, "Only the party leader can change difficulty.", "仅队长（host）可以更改难度。")
+                    : TextLang.pick(lang, "Cannot switch difficulty right now.", "当前无法切换难度。");
+            lore.add(line(reason, NamedTextColor.RED));
         }
-        addLoreLines(lore, switch (target) {
-            case EZ -> TextLang.pick(lang,
-                    "Easy; permanent Resistance I (20%);\nRegen III -> II in combat; AA 75 rounds.",
-                    "简单难度；常驻抗性提升 I（20% 减伤）；\n受击恢复降为 II；AA 精简为 75 回合。");
-            case NORMAL -> TextLang.pick(lang,
-                    "Standard full 105-round experience.\nRegen III out of combat, I after hit.",
-                    "标准完整 105 回合流程。\n脱战恢复 III，受击后降为 I。");
-            case RIP -> TextLang.pick(lang,
-                    "Hard; 1.5x mob damage; enraged Pig Zombies,\nmoving Eye Hunters, lethal Creepers, axe Old One.",
-                    "困难难度；怪物 1.5 倍伤害；猪人半血激怒、\n眼球走射、高压苦力怕中心秒杀、钻斧长者。");
-        }, NamedTextColor.GRAY);
+        lore.add(Component.empty());
+        switch (target) {
+            case EZ -> {
+                lore.add(line(TextLang.pick(lang, "• Permanent Resistance I (20% DR)", "• 常驻抗性提升 I（20% 减伤）"), NamedTextColor.GRAY));
+                lore.add(line(TextLang.pick(lang, "• Regen III out of combat, II on hit", "• 脱战恢复 III，受击后降为 II"), NamedTextColor.GRAY));
+                lore.add(line(TextLang.pick(lang, "• Streamlined 75 rounds on AA", "• AA 精简为 75 回合（R71 终局）"), NamedTextColor.GRAY));
+            }
+            case NORMAL -> {
+                lore.add(line(TextLang.pick(lang, "• Full 105-round experience", "• 完整 105 回合标准流程"), NamedTextColor.GRAY));
+                lore.add(line(TextLang.pick(lang, "• Regen III out of combat, I on hit", "• 脱战恢复 III，受击后降为 I"), NamedTextColor.GRAY));
+                lore.add(line(TextLang.pick(lang, "• Balanced default difficulty", "• 标准平衡体验（默认）"), NamedTextColor.GRAY));
+            }
+            case RIP -> {
+                lore.add(line(TextLang.pick(lang, "• 1.5x mob damage", "• 怪物造成 1.5 倍伤害"), NamedTextColor.RED));
+                lore.add(line(TextLang.pick(lang, "• Enraged Pig Zombies & strafing Eye Hunters", "• 猪人半血激怒 / 眼球怪走射"), NamedTextColor.GRAY));
+                lore.add(line(TextLang.pick(lang, "• Lethal Charged Creepers & Axe Old One", "• 高压苦力怕中心秒杀 / 钻斧长者"), NamedTextColor.GRAY));
+                lore.add(line(TextLang.pick(lang, "• Enhanced+: multi-mob window assault", "• Enhanced+ 独占：多怪破窗与钻窗"), NamedTextColor.GOLD));
+            }
+        }
+        final NamedTextColor titleColor = switch (target) {
+            case EZ -> NamedTextColor.GREEN;
+            case NORMAL -> NamedTextColor.YELLOW;
+            case RIP -> NamedTextColor.RED;
+        };
         final ItemStack stack = menuItem(material, (selected ? "▶ " : "") + difficultyName(target, lang),
-                selected ? NamedTextColor.GREEN : (canChoose ? NamedTextColor.GOLD : NamedTextColor.RED), lore);
+                canChoose || selected ? titleColor : NamedTextColor.DARK_GRAY, lore);
         if (selected) {
             addGlint(stack);
         }

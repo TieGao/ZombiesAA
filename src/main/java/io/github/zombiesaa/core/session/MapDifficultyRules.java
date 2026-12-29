@@ -51,11 +51,10 @@ public final class MapDifficultyRules {
         };
     }
 
-    /** Normal/RIP require 3+ players at start (EZ is always unrestricted). */
+    /** All difficulties (EZ / Normal / RIP) are unrestricted regardless of party size. */
     public static boolean requiresThreePlayerParty(final String rawMapId,
                                                   final GameDifficulty difficulty) {
-        return supportsDifficultySelection(rawMapId) && difficulty != null
-                && difficulty != GameDifficulty.EZ;
+        return false;
     }
 
     /**
@@ -87,14 +86,9 @@ public final class MapDifficultyRules {
         if (!supportsDifficultySelection(mapId) || target == current) {
             return false;
         }
-        // EZ is ALWAYS unrestricted (never locked by party-size < 3!)
-        if (target == GameDifficulty.EZ) {
-            return true;
-        }
-        if (selectionLocked) {
-            return false;
-        }
-        return initialPartySize >= 3 && currentPartySize >= 3;
+        // EZ, Normal, and RIP can always be selected freely regardless of party size
+        // (including solo and AI-companion squads).
+        return true;
     }
 
     private static String normalize(final String raw) {
