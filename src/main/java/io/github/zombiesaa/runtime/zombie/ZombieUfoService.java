@@ -111,11 +111,10 @@ public final class ZombieUfoService implements ZombieOperations.UfoOperations {
                 return;
             }
         }
-        final ThreadLocalRandom random = ThreadLocalRandom.current();
         final Location location = new Location(host.activeWorld(),
-                spot[0] + 0.5 + (random.nextDouble() - 0.5) * 0.3,
+                spot[0] + 0.5,
                 UFO_DROP_Y,
-                spot[1] + 0.5 + (random.nextDouble() - 0.5) * 0.3);
+                spot[1] + 0.5);
         final LivingEntity living = host.spawnWaveZombieAt(kind, location);
         if (living == null) {
             host.session().discardRemainingZombie();
@@ -178,7 +177,17 @@ public final class ZombieUfoService implements ZombieOperations.UfoOperations {
         if (spots.isEmpty()) {
             return null;
         }
-        return spots.get(ThreadLocalRandom.current().nextInt(spots.size()));
+        // Prefer spots tight around the UFO center (within 1 block) so mobs drop straight down
+        // the middle of the shaft and never drift onto hanging glass panes along the rim.
+        final List<int[]> inner = new ArrayList<>();
+        for (final int[] s : spots) {
+            if (Math.abs(s[0] - UfoVisualRules.CENTER_X) <= 1
+                    && Math.abs(s[1] - UfoVisualRules.CENTER_Z) <= 1) {
+                inner.add(s);
+            }
+        }
+        final List<int[]> pool = inner.isEmpty() ? spots : inner;
+        return pool.get(ThreadLocalRandom.current().nextInt(pool.size()));
     }
 
     /** True when every block from y=72 through the y=104 ring layer is air. */
@@ -197,20 +206,20 @@ public final class ZombieUfoService implements ZombieOperations.UfoOperations {
 
     /**
      * True when the 3x3 columns around the landing column are all air across
-     * the dome band (y=97..104). A 2.9-wide body can be dropped at the centre
-     * of this footprint without overlapping ring panes or y=104 ring blocks.
+     * the entire UFO dome + hanging glass curtain band (y=85..104), so neither wide bodies
+     * nor drifting wolves can snag on hanging lime stained glass panes below y=97.
      */
     private boolean isClearUfoDropFootprint(final int x, final int z) {
         if (host.activeWorld() == null) {
             return false;
         }
+        final int minY = Math.min(85, UfoOpeningAnimation.DOME_MIN_WORLD_Y);
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
                 if (dx == 0 && dz == 0) {
                     continue;
                 }
-                for (int y = UfoOpeningAnimation.DOME_MIN_WORLD_Y;
-                     y <= UfoVisualRules.SMOOTH_STONE_Y; y++) {
+                for (int y = minY; y <= UfoVisualRules.SMOOTH_STONE_Y; y++) {
                     if (!host.activeWorld().getBlockAt(x + dx, y, z + dz).getType().isAir()) {
                         return false;
                     }
