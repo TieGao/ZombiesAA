@@ -300,6 +300,9 @@ public final class ZombieAiService implements ZombieOperations.AiOperations {
             if (!rangedStillInWindow
                     && entity instanceof org.bukkit.entity.Mob engagementMob
                     && RangedCombatRules.isRangedShooter(engagementKind)) {
+                if (isEnhancedRipWindowAssault(host.session())) {
+                    clearWindowSpeedBuff(engagementMob);
+                }
                 final Player shootTarget = host.nearestVolleyTarget(entity,
                         RangedCombatRules.attackRange(engagementKind));
                 if (shootTarget != null) {
@@ -597,11 +600,12 @@ public final class ZombieAiService implements ZombieOperations.AiOperations {
         return (dx * (nx / len) + dz * (nz / len)) < 0.95;
     }
 
-    private static final int WINDOW_SPEED_TICKS = 35;
+    private static final int WINDOW_SPEED_TICKS = 25;
+    private static final int WINDOW_SPEED_AMPLIFIER = 0; // Speed I
 
     /**
      * Enhanced / Enhanced+ AND RIP-only aggressive window assault:
-     * multi-zombie concurrent breaking, Speed III inside windows, and smart 2-block gap exit.
+     * multi-zombie concurrent breaking, Speed I inside windows, and smart 2-block gap exit.
      */
     private static boolean isEnhancedRipWindowAssault(final GameSession session) {
         if (session == null || session.getDifficulty() != GameDifficulty.RIP) {
@@ -623,10 +627,12 @@ public final class ZombieAiService implements ZombieOperations.AiOperations {
             return;
         }
         final PotionEffect existing = mob.getPotionEffect(PotionEffectType.SPEED);
-        if (existing != null && (existing.getAmplifier() > 2 || existing.getDuration() > WINDOW_SPEED_TICKS + 10)) {
+        if (existing != null && (existing.getAmplifier() > WINDOW_SPEED_AMPLIFIER
+                || existing.getDuration() > WINDOW_SPEED_TICKS + 10)) {
             return;
         }
-        mob.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, WINDOW_SPEED_TICKS, 2, false, false, false));
+        mob.addPotionEffect(new PotionEffect(
+                PotionEffectType.SPEED, WINDOW_SPEED_TICKS, WINDOW_SPEED_AMPLIFIER, false, false, false));
     }
 
     private static void clearWindowSpeedBuff(final LivingEntity mob) {
@@ -634,7 +640,8 @@ public final class ZombieAiService implements ZombieOperations.AiOperations {
             return;
         }
         final PotionEffect existing = mob.getPotionEffect(PotionEffectType.SPEED);
-        if (existing != null && existing.getAmplifier() == 2 && existing.getDuration() <= WINDOW_SPEED_TICKS) {
+        if (existing != null && existing.getAmplifier() == WINDOW_SPEED_AMPLIFIER
+                && existing.getDuration() <= WINDOW_SPEED_TICKS) {
             mob.removePotionEffect(PotionEffectType.SPEED);
         }
     }
