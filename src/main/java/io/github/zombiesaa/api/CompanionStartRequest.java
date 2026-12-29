@@ -21,11 +21,18 @@ import java.util.UUID;
  * constructor.</p>
  */
 public record CompanionStartRequest(CommandSender sender, String mapId, int maxPlayers,
-                                    Location spawn, List<Player> humanPlayers) {
+                                    Location spawn, List<Player> humanPlayers,
+                                    List<String> requestedCompanionNames) {
     public CompanionStartRequest {
         Objects.requireNonNull(mapId, "mapId");
         Objects.requireNonNull(spawn, "spawn");
         humanPlayers = humanPlayers == null ? List.of() : List.copyOf(humanPlayers);
+        requestedCompanionNames = requestedCompanionNames == null ? List.of() : List.copyOf(requestedCompanionNames);
+    }
+
+    public CompanionStartRequest(final CommandSender sender, final String mapId, final int maxPlayers,
+                                 final Location spawn, final List<Player> humanPlayers) {
+        this(sender, mapId, maxPlayers, spawn, humanPlayers, List.of());
     }
 
     /** UUIDs of the human participants, in their original order. */

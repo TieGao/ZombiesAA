@@ -271,8 +271,10 @@ final class GameSaveService {
         }
 
         // Gather online human participants (preferring saved UUIDs/names, plus sender)
+        // and collect any saved non-online entries as companion names to re-spawn!
         final List<Player> players = new ArrayList<>();
         final Set<UUID> seen = new LinkedHashSet<>();
+        final List<String> savedCompanionNames = new ArrayList<>();
         for (final SavedPlayer sp : savedPlayers) {
             Player online = sp.uuid != null ? Bukkit.getPlayer(sp.uuid) : null;
             if (online == null && sp.name != null && !sp.name.isBlank()) {
@@ -280,6 +282,8 @@ final class GameSaveService {
             }
             if (online != null && online.isOnline() && seen.add(online.getUniqueId())) {
                 players.add(online);
+            } else if (sp.name != null && !sp.name.isBlank()) {
+                savedCompanionNames.add(sp.name);
             }
         }
         if (sender instanceof final Player senderPlayer && senderPlayer.isOnline()
@@ -308,10 +312,10 @@ final class GameSaveService {
         final Location spawn = new Location(world, spawnPos.x(), spawnPos.y(), spawnPos.z(),
                 spawnPos.yaw(), spawnPos.pitch());
 
-        // Spawn enabled AI companions before freezing session participants
+        // Spawn all saved AI companions (even if slots 2/3 were enabled in-game rather than config.yml!)
         final List<Player> companions = host.companionBridge().provideCompanions(
                 new CompanionStartRequest(sender, mapId, definition.maxPlayers(), spawn.clone(),
-                        List.copyOf(players)));
+                        List.copyOf(players), savedCompanionNames));
         for (final Player companion : companions) {
             if (seen.add(companion.getUniqueId())) {
                 players.add(companion);
@@ -419,6 +423,11 @@ final class GameSaveService {
             host.initWindowRuntimes();
             host.cleanupArenaDecor();
 
+            // Notify companion plugin BEFORE restoring player positions so onSessionStarted's
+            // default spawn teleport does not overwrite the saved companion coordinates!
+            rounds.startHudTask();
+            host.companionBridge().notifySessionStarted(new GameViewImpl(host));
+
             // Restore every player's loadout, stats, armor, perks, skills, ammo, HP & position
             final Set<SavedPlayer> consumed = new LinkedHashSet<>();
             for (final Player player : players) {
@@ -435,8 +444,6 @@ final class GameSaveService {
                 }
             }
 
-            rounds.startHudTask();
-            host.companionBridge().notifySessionStarted(new GameViewImpl(host));
             host.jumpToRound(savedRound);
             host.updateHud();
 
