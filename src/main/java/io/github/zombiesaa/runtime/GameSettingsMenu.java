@@ -131,9 +131,11 @@ public final class GameSettingsMenu implements Listener {
     public void giveHotbarItem(final Player player) {
         final GameSession session = game.currentSession();
         if (player == null || session == null || session.getPhase() != GamePhase.COUNTDOWN
-                || session.getPlayer(player.getUniqueId()) == null) {
+                || session.getPlayer(player.getUniqueId()) == null
+                || game.companionBridge().isCompanion(player.getUniqueId())) {
             return;
         }
+        removeHotbarItem(player);
         final String lang = LocalizedText.lang(player);
         player.getInventory().setItem(HotbarLayout.CENTER_SLOT, settingsItem(lang));
     }
@@ -165,6 +167,7 @@ public final class GameSettingsMenu implements Listener {
                                 "全队共享；第 1 回合开始后自动锁定。"), NamedTextColor.DARK_GRAY)));
         final ItemMeta meta = item.getItemMeta();
         if (meta != null) {
+            meta.setMaxStackSize(1);
             meta.getPersistentDataContainer().set(settingsItemKey, PersistentDataType.BYTE, (byte) 1);
             item.setItemMeta(meta);
         }

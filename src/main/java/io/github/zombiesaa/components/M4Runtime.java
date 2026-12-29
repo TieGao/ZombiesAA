@@ -220,6 +220,10 @@ public final class M4Runtime implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onInteractEntity(final PlayerInteractEntityEvent event) {
+        if (revives.onInteractCorpse(event.getPlayer(), event.getRightClicked())) {
+            event.setCancelled(true);
+            return;
+        }
         luckyClaims.onInteractEntity(event);
         // Armor-stand right-clicks also arrive here (the manipulate event is a
         // PlayerInteractEntityEvent subtype), so cancel to stop the vanilla
@@ -243,6 +247,14 @@ public final class M4Runtime implements Listener {
             if (event.getHand() == EquipmentSlot.HAND) {
                 useFloatingShop(event.getPlayer(), floatingShop);
             }
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onDamageCorpse(final org.bukkit.event.entity.EntityDamageByEntityEvent event) {
+        if (event.getDamager() instanceof Player attacker
+                && revives.onInteractCorpse(attacker, event.getEntity())) {
+            event.setCancelled(true);
         }
     }
 

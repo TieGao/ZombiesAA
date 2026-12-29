@@ -118,16 +118,19 @@ public final class ReviveService {
     private static final Title.Times DOWN_TITLE_TIMES =
             Title.Times.times(Duration.ofMillis(200), Duration.ofSeconds(1), Duration.ofMillis(300));
 
-    /** A hold-Shift revive currently in progress (keyed by reviver UUID). */
+    /** A revive currently in progress (keyed by reviver UUID): either hold-Shift or hands-free hitbox hit. */
     private static final class ReviveProgress {
         private final UUID target;
         private final long startedAtMillis;
         private final long durationMillis;
+        private final boolean handsFree;
 
-        private ReviveProgress(final UUID target, final long startedAtMillis, final long durationMillis) {
+        private ReviveProgress(final UUID target, final long startedAtMillis,
+                               final long durationMillis, final boolean handsFree) {
             this.target = target;
             this.startedAtMillis = startedAtMillis;
             this.durationMillis = durationMillis;
+            this.handsFree = handsFree;
         }
     }
 
@@ -138,6 +141,8 @@ public final class ReviveService {
     private final Map<UUID, UUID> markerToDowned = new HashMap<>();
     /** downed player UUID -> lying Mannequin corpse. */
     private final Map<UUID, Mannequin> downedMarkers = new HashMap<>();
+    /** downed player UUID -> locked spectator anchor at (deathX, deathY - 1.0, deathZ). */
+    private final Map<UUID, Location> downedAnchors = new HashMap<>();
     /** downed player UUID -> shared floating revive hologram. */
     private final Map<UUID, TextDisplay> downedHolograms = new HashMap<>();
     /** downed player UUID -> server-tick deadline of the 25 s revive window. */
@@ -208,8 +213,12 @@ public final class ReviveService {
         cancelProgressForTarget(targetId);
         spawnCorpse(player);
         if (phase == GamePhase.RUNNING) {
+            final Location anchor = player.getLocation().clone();
+            anchor.setY(anchor.getY() - 1.0);
+            downedAnchors.put(targetId, anchor);
+            player.teleport(anchor);
             final long expiresAtTick = Bukkit.getCurrentTick() + REVIVE_WINDOW_TICKS;
-            spawnHologram(player.getLocation().clone(), targetId, LocalizedText.lang(player),
+            spawnHologram(player.getLocation().clone().add(0.0, 1.0, 0.0), targetId, LocalizedText.lang(player),
                     expiresAtTick, REVIVE_WINDOW_MILLIS);
             scheduleDeadline(targetId);
             ensureTickTask();
@@ -446,6 +455,7 @@ public final class ReviveService {
         }
         removeHologram(targetId);
         cancelProgressForTarget(targetId);
+        downedAnchors.remove(targetId);
         final Player player = Bukkit.getPlayer(targetId);
         final String deadLang = player == null ? TextLang.EN : LocalizedText.lang(player);
         if (player != null && player.isOnline()) {
@@ -509,10 +519,34 @@ public final class ReviveService {
             removeAllHolograms();
             clearAllReviveActionBars();
             reviveProgress.clear();
+            downedAnchors.clear();
             stopTickTask();
             return;
         }
         final long now = System.currentTimeMillis();
+        // Keep downed (not permanently dead) spectators anchored at deathPos.y - 1.0
+        // without locking their yaw/pitch so they can look around freely while awaiting revive.
+        final Iterator<Map.Entry<UUID, Location>> anchorIt = downedAnchors.entrySet().iterator();
+        while (anchorIt.hasNext()) {
+            final Map.Entry<UUID, Location> aEntry = anchorIt.next();
+            final UUID dId = aEntry.getKey();
+            final GamePlayer dGp = session.getPlayer(dId);
+            final Player dPlayer = Bukkit.getPlayer(dId);
+            if (dGp == null || !dGp.isDowned() || dGp.isDead()) {
+                anchorIt.remove();
+                continue;
+            }
+            if (dPlayer != null && dPlayer.isOnline()) {
+                final Location anchor = aEntry.getValue();
+                final Location cur = dPlayer.getLocation();
+                if (!cur.getWorld().equals(anchor.getWorld()) || cur.distanceSquared(anchor) > 0.04) {
+                    final Location locked = anchor.clone();
+                    locked.setYaw(cur.getYaw());
+                    locked.setPitch(cur.getPitch());
+                    dPlayer.teleport(locked);
+                }
+            }
+        }
         updateReviveHolograms(session, Bukkit.getCurrentTick());
         final Iterator<Map.Entry<UUID, ReviveProgress>> iterator = reviveProgress.entrySet().iterator();
         final List<Map.Entry<UUID, ReviveProgress>> completed = new ArrayList<>();
@@ -525,9 +559,10 @@ public final class ReviveService {
             final GamePlayer reviverGp = session.getPlayer(reviverId);
             final GamePlayer targetGp = session.getPlayer(progress.target);
             final boolean stillValid = reviver != null && reviver.isOnline() && reviverGp != null
-                    && !reviverGp.isDowned() && reviver.isSneaking()
+                    && !reviverGp.isDowned()
                     && targetGp != null && targetGp.isDowned() && !targetGp.isDead()
-                    && corpseWithinRange(reviver, progress.target);
+                    && (progress.handsFree
+                    || (reviver.isSneaking() && corpseWithinRange(reviver, progress.target)));
             if (!stillValid) {
                 iterator.remove();
                 // Do not leave a stale countdown on either player's actionbar.
@@ -576,7 +611,7 @@ public final class ReviveService {
                 continue;
             }
             final long duration = Math.max(1L, gp.getReviveDurationMillis());
-            reviveProgress.put(gp.getUuid(), new ReviveProgress(targetId, now, duration));
+            reviveProgress.put(gp.getUuid(), new ReviveProgress(targetId, now, duration, false));
             final GamePlayer targetGp = session.getPlayer(targetId);
             final String targetName = targetGp == null ? "teammate" : targetGp.getName();
             // The old "Reviving X — keep holding Shift..." chat line is replaced
@@ -591,6 +626,52 @@ public final class ReviveService {
         if (reviveProgress.isEmpty() && !hasRevivableCorpse(session)) {
             stopTickTask();
         }
+    }
+
+    /**
+     * Hands-free hitbox-hit revive: clicking or hitting a downed teammate's corpse
+     * {@link Mannequin} starts an unlocked, shift-free revive that completes even
+     * while the reviver keeps moving, kiting, and shooting.
+     *
+     * @return {@code true} if {@code clicked} is a tracked downed corpse (caller should cancel event)
+     */
+    boolean onInteractCorpse(final Player reviver, final org.bukkit.entity.Entity clicked) {
+        if (clicked == null) {
+            return false;
+        }
+        final UUID targetId = markerToDowned.get(clicked.getUniqueId());
+        if (targetId == null) {
+            return false;
+        }
+        if (reviver == null || !reviver.isOnline() || reviver.getUniqueId().equals(targetId)) {
+            return true;
+        }
+        final GameSession session = host.game.currentSession();
+        if (session == null || session.getPhase() != GamePhase.RUNNING) {
+            return true;
+        }
+        final GamePlayer reviverGp = session.getPlayer(reviver.getUniqueId());
+        final GamePlayer targetGp = session.getPlayer(targetId);
+        if (reviverGp == null || reviverGp.isDowned() || targetGp == null
+                || !targetGp.isDowned() || targetGp.isDead()) {
+            return true;
+        }
+        if (clicked.getWorld() == null || !clicked.getWorld().equals(reviver.getWorld())
+                || clicked.getLocation().distanceSquared(reviver.getLocation()) > 4.2 * 4.2) {
+            return true;
+        }
+        final ReviveProgress existing = reviveProgress.get(reviver.getUniqueId());
+        if (existing != null && existing.handsFree && existing.target.equals(targetId)) {
+            return true;
+        }
+        final long now = System.currentTimeMillis();
+        final long duration = Math.max(1L, reviverGp.getReviveDurationMillis());
+        reviveProgress.put(reviver.getUniqueId(), new ReviveProgress(targetId, now, duration, true));
+        sendReviveActionBars(reviver, Bukkit.getPlayer(targetId), reviverGp.getName(),
+                targetGp.getName(), duration);
+        reviver.playSound(reviver.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.5f, 1.6f);
+        ensureTickTask();
+        return true;
     }
 
     /** True while at least one downed, not-DEAD participant has a valid corpse or hologram. */
@@ -913,7 +994,7 @@ public final class ReviveService {
             final GamePlayer gp = session.getPlayer(id);
             final Player target = Bukkit.getPlayer(id);
             if (gp != null) {
-                reviveRuntimeAtRoundStart(target, gp, destination);
+                reviveRuntime(target, gp, destination);
                 if (names.length() > 0) {
                     names.append(", ");
                 }
@@ -943,26 +1024,8 @@ public final class ReviveService {
         return io.github.zombiesaa.core.session.ReviveRules.reviveHealth(maxHealth);
     }
 
-    /**
-     * Hypixel parity: the next-round auto revive restores the participant to
-     * FULL health (never below 1.0 HP), unlike the half-health rescue paths.
-     */
-    public static double roundStartHealth(final double maxHealth) {
-        return io.github.zombiesaa.core.session.ReviveRules.roundStartHealth(maxHealth);
-    }
-
     /** Restores a downed player at {@code location} (also used by Team Machine Full Revive). */
     void reviveRuntime(final Player target, final GamePlayer gp, final Location location) {
-        reviveRuntime(target, gp, location, reviveHealth(gp.getMaxHealth()));
-    }
-
-    /** Next-round auto revive: Hypixel restores FULL health (not the half-health rescue value). */
-    void reviveRuntimeAtRoundStart(final Player target, final GamePlayer gp, final Location location) {
-        reviveRuntime(target, gp, location, roundStartHealth(gp.getMaxHealth()));
-    }
-
-    private void reviveRuntime(final Player target, final GamePlayer gp, final Location location,
-                               final double health) {
         // A revived player must never keep a pending DEAD deadline or an
         // in-progress hold-Shift revive aimed at them, whichever path revived
         // them (Shift, Team Machine Full Revive, next-round resurrection).
@@ -980,12 +1043,11 @@ public final class ReviveService {
         if (maxHealth != null) {
             maxHealth.setBaseValue(gp.getMaxHealth());
         }
-        // Rescue / Team Machine Full Revive come back at half health (task-34),
-        // while the next-round auto revive is FULL health (Hypixel parity).
-        // MAX_HEALTH stays at the full value. The base value is written BEFORE
-        // syncPerkEffects() below, so its "attribute changed" branch sees
-        // oldBase == target and does not overwrite the restored health.
-        target.setHealth(Math.max(1.0, Math.min(gp.getMaxHealth(), health)));
+        // task-34: every revive path comes back at half health (50% of max,
+        // at least 1.0 HP). MAX_HEALTH stays at the full value. The base value
+        // is written BEFORE syncPerkEffects() below, so its "attribute changed"
+        // branch sees oldBase == target and does not bump health back to full.
+        target.setHealth(reviveHealth(gp.getMaxHealth()));
         target.setFireTicks(0);
         target.setFallDistance(0.0f);
         // task-43: every revive path (Shift rescue, Team Machine Full Revive,
@@ -1022,6 +1084,7 @@ public final class ReviveService {
 
     private void removeMarker(final UUID targetId) {
         removeHologram(targetId);
+        downedAnchors.remove(targetId);
         final Mannequin marker = downedMarkers.remove(targetId);
         if (marker != null) {
             markerToDowned.remove(marker.getUniqueId());
@@ -1088,5 +1151,6 @@ public final class ReviveService {
         removeAllHolograms();
         downedMarkers.clear();
         markerToDowned.clear();
+        downedAnchors.clear();
     }
 }
