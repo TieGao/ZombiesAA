@@ -13,7 +13,7 @@ public record GameplayOptions(
         boolean enhancedSwordBlock, boolean zapperRepeatHits, boolean shotgunAutoAim,
         boolean repeatRoundPowerUps, boolean zapperAutoAim, boolean ultimatePerk,
         boolean enhancedCritDamage, boolean critArmorBypass, boolean luckyChestUsesHint,
-        boolean luckyChestSneakDiscard,
+        boolean luckyChestSneakDiscard, boolean sidebarCompanionTierHighlight,
         boolean blackHoleHitGold, boolean blackHoleStraightTrajectory,
         boolean spaceBlasterTimerJitter, boolean skillIceBind, boolean skillMagicArmor,
         boolean skillMeteor, boolean magicArmorProtectionIvTier) {
@@ -51,6 +51,7 @@ public record GameplayOptions(
             case CRIT_ARMOR_BYPASS -> critArmorBypass;
             case LUCKY_CHEST_USES_HINT -> luckyChestUsesHint;
             case LUCKY_CHEST_SNEAK_DISCARD -> luckyChestSneakDiscard;
+            case SIDEBAR_COMPANION_TIER_HIGHLIGHT -> sidebarCompanionTierHighlight;
             case BLACK_HOLE_HIT_GOLD -> blackHoleHitGold;
             case BLACK_HOLE_STRAIGHT_TRAJECTORY -> blackHoleStraightTrajectory;
             case SPACE_BLASTER_TIMER_JITTER -> spaceBlasterTimerJitter;
@@ -93,6 +94,7 @@ public record GameplayOptions(
                 enabled.contains(GameplayOption.CRIT_ARMOR_BYPASS),
                 enabled.contains(GameplayOption.LUCKY_CHEST_USES_HINT),
                 enabled.contains(GameplayOption.LUCKY_CHEST_SNEAK_DISCARD),
+                enabled.contains(GameplayOption.SIDEBAR_COMPANION_TIER_HIGHLIGHT),
                 enabled.contains(GameplayOption.BLACK_HOLE_HIT_GOLD),
                 enabled.contains(GameplayOption.BLACK_HOLE_STRAIGHT_TRAJECTORY),
                 enabled.contains(GameplayOption.SPACE_BLASTER_TIMER_JITTER),

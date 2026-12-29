@@ -147,7 +147,8 @@ public enum GameplayOption {
     public GameplayOptionCategory category() {
         return switch (this) {
             case REPEAT_ROUND_POWER_UPS, ENHANCED_CRIT_DAMAGE, CRIT_ARMOR_BYPASS,
-                    LUCKY_CHEST_USES_HINT, LUCKY_CHEST_SNEAK_DISCARD -> GameplayOptionCategory.GAMEPLAY;
+                    LUCKY_CHEST_USES_HINT, LUCKY_CHEST_SNEAK_DISCARD,
+                    SIDEBAR_COMPANION_TIER_HIGHLIGHT -> GameplayOptionCategory.GAMEPLAY;
             case ENHANCED_SWORD_BLOCK, ZAPPER_REPEAT_HITS, SHOTGUN_AUTO_AIM,
                     ZAPPER_AUTO_AIM, BLACK_HOLE_HIT_GOLD, BLACK_HOLE_STRAIGHT_TRAJECTORY,
                     SPACE_BLASTER_TIMER_JITTER -> GameplayOptionCategory.WEAPON;
