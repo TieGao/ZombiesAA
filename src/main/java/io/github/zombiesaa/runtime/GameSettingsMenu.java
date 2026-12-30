@@ -68,20 +68,16 @@ public final class GameSettingsMenu implements Listener {
     private static final int COUNTDOWN_CONTROL_SLOT = 7;
     private static final int COMPANION_SLOT = 8;
 
-    // Row 1: Category Tabs (9..13) | sep (14..16) | Summary (17)
-    private static final int TAB_START_SLOT = 9;
-    private static final int SUMMARY_SLOT = 17;
+    // Row 1: Divider + Live Summary centered at 13
+    private static final int SUMMARY_SLOT = 13;
 
-    // Rows 2..4: 21 inner option slots (7x3)
-    private static final int[] CONTENT_SLOTS = {
-            19, 20, 21, 22, 23, 24, 25,
-            28, 29, 30, 31, 32, 33, 34,
-            37, 38, 39, 40, 41, 42, 43
-    };
+    // Rows 2..4: Full 27-slot item list (slots 18..44, matching zgui list layout)
+    private static final int CONTENT_START_SLOT = 18;
+    private static final int CONTENT_COUNT = 27;
 
-    // Row 5: Footer & Pagination
+    // Row 5: Bottom navigation bar — Prev (45) | sep (46) | 5 Category Tabs (47..51) | sep (52) | Next (53)
     private static final int PREV_PAGE_SLOT = 45;
-    private static final int PAGE_INFO_SLOT = 49;
+    private static final int TAB_START_SLOT = 47;
     private static final int NEXT_PAGE_SLOT = 53;
 
     private static final int COUNTDOWN_EXTEND_SECONDS = 30;
@@ -322,54 +318,54 @@ public final class GameSettingsMenu implements Listener {
             inventory.setItem(COMPANION_SLOT, companionItem(lang));
         }
 
-        // Row 1: Category Tabs + Summary
-        final SettingsTab[] tabs = SettingsTab.values();
-        for (int i = 0; i < tabs.length; i++) {
-            final SettingsTab tab = tabs[i];
-            final int slot = TAB_START_SLOT + i;
-            view.tabSlots.put(slot, tab);
-            inventory.setItem(slot, tabItem(tab, tab == view.activeTab, mapId, options, lang));
-        }
+        // Row 1: Live Summary centered on divider
         inventory.setItem(SUMMARY_SLOT, summaryItem(session, currentPreset, lang));
 
-        // Rows 2..4: Active category's options (paginated cleanly across CONTENT_SLOTS)
+        // Rows 2..4: Full 27-slot item list for active category (zgui style)
         final List<GameplayOption> applicable = view.activeTab.applicableOptions(mapId);
-        final int perPage = CONTENT_SLOTS.length;
-        final int totalPages = Math.max(1, (applicable.size() + perPage - 1) / perPage);
+        final int totalPages = Math.max(1, (applicable.size() + CONTENT_COUNT - 1) / CONTENT_COUNT);
         if (view.page < 0) {
             view.page = 0;
         } else if (view.page >= totalPages) {
             view.page = totalPages - 1;
         }
-        final int startIndex = view.page * perPage;
-        final int endIndex = Math.min(applicable.size(), startIndex + perPage);
+        final int startIndex = view.page * CONTENT_COUNT;
+        final int endIndex = Math.min(applicable.size(), startIndex + CONTENT_COUNT);
         for (int i = startIndex; i < endIndex; i++) {
             final GameplayOption opt = applicable.get(i);
-            final int slot = CONTENT_SLOTS[i - startIndex];
+            final int slot = CONTENT_START_SLOT + (i - startIndex);
             view.optionSlots.put(slot, opt);
             inventory.setItem(slot, optionItem(opt, options.isEnabled(opt), lang));
         }
 
-        // Row 5: Footer & Pagination
+        // Row 5: Bottom bar — Prev (45) | 5 Category Tabs (47..51) | Next (53)
         if (totalPages > 1 && view.page > 0) {
             inventory.setItem(PREV_PAGE_SLOT, menuItem(Material.ARROW,
                     TextLang.pick(lang, "« Previous Page", "« 上一页"),
                     NamedTextColor.YELLOW,
-                    List.of(line(TextLang.pick(lang, "Go to page " + view.page, "前往第 " + view.page + " 页"),
-                            NamedTextColor.GRAY))));
+                    List.of(line(TextLang.pick(lang, "Page " + view.page + "/" + totalPages,
+                            "第 " + view.page + "/" + totalPages + " 页"), NamedTextColor.GRAY))));
         }
-        inventory.setItem(PAGE_INFO_SLOT, pageInfoItem(view.activeTab, view.page, totalPages, applicable, options, lang));
+        final SettingsTab[] tabs = SettingsTab.values();
+        for (int i = 0; i < tabs.length; i++) {
+            final SettingsTab tab = tabs[i];
+            final int slot = TAB_START_SLOT + i;
+            view.tabSlots.put(slot, tab);
+            inventory.setItem(slot, tabItem(tab, tab == view.activeTab, mapId, options, lang,
+                    tab == view.activeTab ? view.page : 0, tab == view.activeTab ? totalPages : 1));
+        }
         if (totalPages > 1 && view.page + 1 < totalPages) {
             inventory.setItem(NEXT_PAGE_SLOT, menuItem(Material.ARROW,
                     TextLang.pick(lang, "Next Page »", "下一页 »"),
                     NamedTextColor.YELLOW,
-                    List.of(line(TextLang.pick(lang, "Go to page " + (view.page + 2), "前往第 " + (view.page + 2) + " 页"),
-                            NamedTextColor.GRAY))));
+                    List.of(line(TextLang.pick(lang, "Page " + (view.page + 2) + "/" + totalPages,
+                            "第 " + (view.page + 2) + "/" + totalPages + " 页"), NamedTextColor.GRAY))));
         }
     }
 
     private static ItemStack tabItem(final SettingsTab tab, final boolean active, final String mapId,
-                                     final GameplayOptions options, final String lang) {
+                                     final GameplayOptions options, final String lang,
+                                     final int page, final int totalPages) {
         final List<GameplayOption> applicable = tab.applicableOptions(mapId);
         int enabledCount = 0;
         for (final GameplayOption opt : applicable) {
@@ -383,6 +379,10 @@ public final class GameSettingsMenu implements Listener {
                 .decoration(TextDecoration.ITALIC, false)
                 .append(Component.text(enabledCount + "/" + applicable.size(),
                         enabledCount > 0 ? NamedTextColor.GREEN : NamedTextColor.DARK_GRAY)));
+        if (active && totalPages > 1) {
+            lore.add(line(TextLang.pick(lang, "Page: ", "当前页：") + (page + 1) + "/" + totalPages,
+                    NamedTextColor.GRAY));
+        }
         lore.add(line(active
                         ? TextLang.pick(lang, "● Currently viewing", "● 当前分类")
                         : TextLang.pick(lang, "Click to switch category", "点击切换分类"),
@@ -394,26 +394,6 @@ public final class GameSettingsMenu implements Listener {
             addGlint(stack);
         }
         return stack;
-    }
-
-    private static ItemStack pageInfoItem(final SettingsTab tab, final int page, final int totalPages,
-                                          final List<GameplayOption> applicable,
-                                          final GameplayOptions options, final String lang) {
-        int enabledCount = 0;
-        for (final GameplayOption opt : applicable) {
-            if (options.isEnabled(opt)) {
-                enabledCount++;
-            }
-        }
-        final String title = TextLang.pick(lang, tab.enName, tab.zhName)
-                + " (" + (page + 1) + "/" + totalPages + ")";
-        final List<Component> lore = List.of(
-                line(TextLang.pick(lang, tab.enDesc, tab.zhDesc), NamedTextColor.GRAY),
-                line(TextLang.pick(lang, "Enabled in category: ", "本分类已启用：")
-                        + enabledCount + "/" + applicable.size(), NamedTextColor.GREEN),
-                line(TextLang.pick(lang, "Green dye = ON | Icon = OFF", "附魔青绿染料 = 已启用 | 物品图标 = 未启用"),
-                        NamedTextColor.DARK_GRAY));
-        return menuItem(tab.icon, title, NamedTextColor.GOLD, lore);
     }
 
     private ItemStack countdownControlItem(final String lang) {
@@ -788,7 +768,7 @@ public final class GameSettingsMenu implements Listener {
         }
         if (slot == NEXT_PAGE_SLOT) {
             final int total = view.activeTab.applicableOptions(session.getMapId()).size();
-            final int totalPages = Math.max(1, (total + CONTENT_SLOTS.length - 1) / CONTENT_SLOTS.length);
+            final int totalPages = Math.max(1, (total + CONTENT_COUNT - 1) / CONTENT_COUNT);
             if (view.page + 1 < totalPages) {
                 view.page++;
                 player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.5f, 1.25f);
@@ -937,7 +917,23 @@ public final class GameSettingsMenu implements Listener {
     }
 
     private static ItemStack filler(final Material material) {
-        return menuItem(material, " ", NamedTextColor.GRAY, List.of());
+        final ItemStack stack = new ItemStack(material);
+        hideTooltip(stack);
+        return stack;
+    }
+
+    /** Sets {@code minecraft:tooltip_display{hide_tooltip:true}} so empty filler slots show no hover box. */
+    public static void hideTooltip(final ItemStack stack) {
+        if (stack == null) {
+            return;
+        }
+        try {
+            stack.setData(io.papermc.paper.datacomponent.DataComponentTypes.TOOLTIP_DISPLAY,
+                    io.papermc.paper.datacomponent.item.TooltipDisplay.tooltipDisplay()
+                            .hideTooltip(true)
+                            .build());
+        } catch (final Throwable ignored) {
+        }
     }
 
     private static Component line(final String text, final NamedTextColor color) {
