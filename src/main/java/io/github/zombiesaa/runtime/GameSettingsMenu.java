@@ -99,7 +99,8 @@ public final class GameSettingsMenu implements Listener {
             GameplayOption.ULTIMATE_PERK,
             GameplayOption.SIDEBAR_COMPANION_TIER_HIGHLIGHT,
             GameplayOption.EARLY_WAVE_ADVANCE,
-            GameplayOption.FAST_ROUND_GAP
+            GameplayOption.FAST_ROUND_GAP,
+            GameplayOption.FAST_ROUND_GAP_WAVE1_GIANT
     );
 
     private static final List<GameplayOption> SKILL_OPTIONS = List.of(
