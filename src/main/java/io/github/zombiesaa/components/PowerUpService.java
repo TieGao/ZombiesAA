@@ -732,6 +732,11 @@ public final class PowerUpService {
         // candidate pool comes from the active map's rules (AA order kept:
         // Double Gold, Carpenter, Bonus Gold; Standard30 uses the same
         // documented placeholder pool today).
+        if (session.isAlienArcadium()) {
+            // AA rolls all 6 power-ups at round start (fixed schedules + 10%/round Double Gold
+            // + 5%/round Carpenter + once-per-game R6-R15 Bonus Gold) — never per-kill spam!
+            return;
+        }
         final List<PowerUpType> randomPool = randomDropTypes(host.game.currentMapRules().powerUps());
         final List<PowerUpType> candidates = new ArrayList<>(randomPool.size());
         for (final PowerUpType type : randomPool) {
@@ -1345,11 +1350,25 @@ public final class PowerUpService {
         }
         final List<PowerUpType> scheduled = new ArrayList<>(
                 toRuntimeTypes(powerUps.dropsForRound(round, pattern)));
-        if (session.isAlienArcadium()
-                && round == scheduledBonusGoldRound
-                && !session.hasUsedBonusGold()
-                && !scheduled.contains(PowerUpType.BONUS_GOLD)) {
-            scheduled.add(PowerUpType.BONUS_GOLD);
+        if (session.isAlienArcadium()) {
+            if (round == scheduledBonusGoldRound
+                    && !session.hasUsedBonusGold()
+                    && !scheduled.contains(PowerUpType.BONUS_GOLD)) {
+                scheduled.add(PowerUpType.BONUS_GOLD);
+            }
+            // Per-round independent probability rolls for AA (10% Double Gold, 5% Carpenter),
+            // disabled only if the server explicitly sets power-up-drop-chance <= 0.
+            final double randomChance = host.plugin.getConfig().getDouble("game.power-up-drop-chance", 0.10);
+            if (randomChance > 0.0) {
+                if (ThreadLocalRandom.current().nextDouble() < 0.10
+                        && !scheduled.contains(PowerUpType.DOUBLE_GOLD)) {
+                    scheduled.add(PowerUpType.DOUBLE_GOLD);
+                }
+                if (ThreadLocalRandom.current().nextDouble() < 0.05
+                        && !scheduled.contains(PowerUpType.CARPENTER)) {
+                    scheduled.add(PowerUpType.CARPENTER);
+                }
+            }
         }
         if (scheduled.isEmpty()) {
             dropAssignments.reset();
