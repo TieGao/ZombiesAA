@@ -97,7 +97,9 @@ public final class GameSettingsMenu implements Listener {
             GameplayOption.LUCKY_CHEST_USES_HINT,
             GameplayOption.LUCKY_CHEST_SNEAK_DISCARD,
             GameplayOption.ULTIMATE_PERK,
-            GameplayOption.SIDEBAR_COMPANION_TIER_HIGHLIGHT
+            GameplayOption.SIDEBAR_COMPANION_TIER_HIGHLIGHT,
+            GameplayOption.EARLY_WAVE_ADVANCE,
+            GameplayOption.FAST_ROUND_GAP
     );
 
     private static final List<GameplayOption> SKILL_OPTIONS = List.of(
@@ -511,6 +513,8 @@ public final class GameSettingsMenu implements Listener {
             case LUCKY_CHEST_USES_HINT -> TextLang.pick(lang, "Show Lucky Chest Draws Left", "显示幸运箱剩余次数");
             case LUCKY_CHEST_SNEAK_DISCARD -> TextLang.pick(lang, "Lucky Chest Shift-Discard", "幸运箱潜行销毁");
             case SIDEBAR_COMPANION_TIER_HIGHLIGHT -> TextLang.pick(lang, "Sidebar Companion Tier Highlight", "计分板陪玩档位高亮");
+            case EARLY_WAVE_ADVANCE -> TextLang.pick(lang, "Early Wave Advance", "波次击杀提前推进");
+            case FAST_ROUND_GAP -> TextLang.pick(lang, "Fast RIP Round Rest (6s)", "RIP 快速切回合休整 (6s)");
             case BLACK_HOLE_HIT_GOLD -> TextLang.pick(lang, "Black Hole Hit Gold", "黑洞枪命中金币");
             case BLACK_HOLE_STRAIGHT_TRAJECTORY -> TextLang.pick(lang, "Black Hole Straight Shot", "黑洞枪直线弹道");
             case SPACE_BLASTER_TIMER_JITTER -> TextLang.pick(lang, "Space Blaster Timer Jitter", "太空射手 Timer 浮动");
@@ -556,6 +560,12 @@ public final class GameSettingsMenu implements Listener {
             case SIDEBAR_COMPANION_TIER_HIGHLIGHT -> enabled
                     ? TextLang.pick(lang, "Highlight AI companions on the right sidebar with [IV]/[III]/[II]/[I] colors.", "在右侧计分板用 [Ⅳ]/[Ⅲ]/[Ⅱ]/[Ⅰ] 与颜色高亮 AI 陪玩。")
                     : TextLang.pick(lang, "Default: show AI companions in plain white on the right sidebar.", "默认关闭：右侧计分板按普通白色显示陪玩名字。");
+            case EARLY_WAVE_ADVANCE -> enabled
+                    ? TextLang.pick(lang, "Trigger next wave early once >70% killed (EZ >95%, RIP >50%).", "当前波次击杀超过 70%（简单 95% / RIP 50%）时立刻刷新下一波。")
+                    : TextLang.pick(lang, "Official: waves release strictly on fixed timers.", "官方：按原版固定时间表依次刷新波次。");
+            case FAST_ROUND_GAP -> enabled
+                    ? TextLang.pick(lang, "Shortens inter-round rest from 10s to 6s in RIP mode.", "RIP 模式下切回合休整时间从 10 秒缩短至 6 秒。")
+                    : TextLang.pick(lang, "Official: 10s inter-round rest on all difficulties.", "官方：全难度保持 10 秒回合休整时间。");
             case BLACK_HOLE_HIT_GOLD -> enabled
                     ? TextLang.pick(lang, "Prison: +20 gold per enemy hit by explosion.", "Prison：黑洞爆炸每命中 1 名敌人额外给 20 金币。")
                     : TextLang.pick(lang, "Official: no hit gold.", "官方：黑洞枪不给命中金币。");

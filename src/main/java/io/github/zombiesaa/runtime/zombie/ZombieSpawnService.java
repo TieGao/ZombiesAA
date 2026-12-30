@@ -82,6 +82,14 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
     private List<io.github.zombiesaa.map.SpawnPos> waveGiantSpawnDeck = List.of();
     private int waveGiantSpawnCursor;
     private final List<org.bukkit.scheduler.BukkitTask> giantWarningTasks = new ArrayList<>();
+    /** Per-wave kill tracking for EARLY_WAVE_ADVANCE (>95% EZ / >70% Normal / >50% RIP). */
+    private final java.util.Map<UUID, Integer> waveMembership = new java.util.HashMap<>();
+    private int activeWaveIndex = -1;
+    private int activeWaveTotal = 0;
+    private int activeWaveKilled = 0;
+    private int activeRoundNumber = -1;
+    private int activeWaveGeneration = -1;
+    private long activeRoundStartMillis = 0L;
 
 
     public ZombieSpawnService(final GameManager host) {
@@ -310,6 +318,16 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
         host.wavesReleased()[waveIndex] = true;
         host.incrementWavesSpawned();
         final io.github.zombiesaa.map.WaveDefinition wave = round.waves().get(waveIndex);
+        activeWaveIndex = waveIndex;
+        int wavePlannedCount = 0;
+        for (final int cnt : wave.zombies().values()) {
+            wavePlannedCount += Math.max(0, cnt);
+        }
+        activeWaveTotal = wavePlannedCount;
+        activeWaveKilled = 0;
+        activeRoundNumber = roundNumber;
+        activeWaveGeneration = generation;
+        activeRoundStartMillis = roundStartMillis;
         // Task-39 (lead-confirmed): from R10 on, wave0 of every round is
         // airdropped as a whole wave using the existing wave kinds/counts
         // unchanged (no extra squad, no multiplier). Later waves spawn
@@ -374,6 +392,122 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
         if (!host.hasPendingWaves() && host.session() != null && host.session().getPhase() == GamePhase.RUNNING
                 && host.session().isRoundClear()) {
             host.onRoundCleared();
+        }
+    }
+
+    @Override
+    public void onWaveZombieKilled(final UUID entityId) {
+        if (entityId == null) {
+            return;
+        }
+        final Integer waveIdx = waveMembership.remove(entityId);
+        if (waveIdx == null || waveIdx != activeWaveIndex) {
+            return;
+        }
+        if (host.session() == null || host.session().getPhase() != GamePhase.RUNNING
+                || host.activeMap() == null || activeWaveTotal <= 0) {
+            return;
+        }
+        if (!host.session().getGameplayOptions().earlyWaveAdvance()) {
+            return;
+        }
+        activeWaveKilled++;
+        final double threshold = switch (host.session().getDifficulty()) {
+            case EZ -> 0.95;
+            case NORMAL -> 0.70;
+            case RIP -> 0.50;
+        };
+        if (((double) activeWaveKilled / activeWaveTotal) <= threshold) {
+            return;
+        }
+        final int roundNumber = activeRoundNumber;
+        final int generation = activeWaveGeneration;
+        if (generation != host.waveGeneration() || host.session().getRound() != roundNumber) {
+            return;
+        }
+        final RoundDefinition round = host.activeMap().round(roundNumber, host.session().getDifficulty()).orElse(null);
+        if (round == null) {
+            return;
+        }
+        final int nextIdx = activeWaveIndex + 1;
+        if (nextIdx < 0 || nextIdx >= round.waveCount()
+                || nextIdx >= host.wavesReleased().length || host.wavesReleased()[nextIdx]) {
+            return;
+        }
+        // Cancel old delayed timers for remaining waves and advance immediately to nextIdx!
+        for (final BukkitTask task : host.waveTasks()) {
+            cancelTask(task);
+        }
+        host.waveTasks().clear();
+        final int baseAtSec = round.waves().get(nextIdx).atSeconds();
+        spawnWave(roundNumber, nextIdx, generation, activeRoundStartMillis);
+        // Re-schedule all subsequent unreleased waves relative to NOW using their original inter-wave delta.
+        for (int j = nextIdx + 1; j < round.waveCount(); j++) {
+            if (j < host.wavesReleased().length && host.wavesReleased()[j]) {
+                continue;
+            }
+            final int futureIdx = j;
+            final long delayTicks = Math.max(1L, (round.waves().get(j).atSeconds() - baseAtSec) * 20L);
+            host.waveTasks().add(Bukkit.getScheduler().runTaskLater(host.plugin(),
+                    () -> spawnWave(roundNumber, futureIdx, generation, activeRoundStartMillis),
+                    delayTicks));
+        }
+        // Re-sync Giant warnings for any unreleased Giant waves after nextIdx relative to NOW.
+        rescheduleRemainingGiantWarnings(round, nextIdx, baseAtSec, generation);
+    }
+
+    private void rescheduleRemainingGiantWarnings(final RoundDefinition round, final int releasedIdx,
+                                                  final int baseAtSec, final int generation) {
+        cancelGiantWarnings();
+        if (round == null || host.session() == null || host.session().getPhase() != GamePhase.RUNNING) {
+            return;
+        }
+        for (int j = releasedIdx + 1; j < round.waveCount(); j++) {
+            if (j < host.wavesReleased().length && host.wavesReleased()[j]) {
+                continue;
+            }
+            final io.github.zombiesaa.map.WaveDefinition wave = round.waves().get(j);
+            boolean hasGiant = false;
+            for (final ZombieKind kind : wave.zombies().keySet()) {
+                if (ZombieManager.isGiantKind(kind)) {
+                    hasGiant = true;
+                    break;
+                }
+            }
+            if (!hasGiant) {
+                continue;
+            }
+            final int deltaTicks = Math.max(0, (wave.atSeconds() - baseAtSec) * 20);
+            if (!GiantWarningSequence.fits(deltaTicks)) {
+                continue;
+            }
+            final int startDelay = GiantWarningSequence.startDelayTicks(deltaTicks);
+            for (final int offset : GiantWarningSequence.convertedOffsets()) {
+                final int delay = startDelay + offset;
+                if (delay <= 0) {
+                    playGiantConvertedSound();
+                    continue;
+                }
+                giantWarningTasks.add(Bukkit.getScheduler().runTaskLater(host.plugin(), () -> {
+                    if (generation != host.waveGeneration() || host.session() == null
+                            || host.session().getPhase() != GamePhase.RUNNING) {
+                        return;
+                    }
+                    playGiantConvertedSound();
+                }, delay));
+            }
+            final int cureDelay = startDelay + GiantWarningSequence.CURE_OFFSET_TICKS;
+            if (cureDelay <= 0) {
+                playGiantCureSound();
+            } else {
+                giantWarningTasks.add(Bukkit.getScheduler().runTaskLater(host.plugin(), () -> {
+                    if (generation != host.waveGeneration() || host.session() == null
+                            || host.session().getPhase() != GamePhase.RUNNING) {
+                        return;
+                    }
+                    playGiantCureSound();
+                }, cureDelay));
+            }
         }
     }
 
@@ -584,6 +718,7 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
                 // spawn wave context so the manual melee damage lookup in
                 // tickHeavyChasers uses the same row as HP / speed.
                 host.putSpawnWaveContext(living.getUniqueId(), spawningWaveIndex, spawningWaveAtSeconds);
+                waveMembership.put(living.getUniqueId(), spawningWaveIndex);
             }
             // Mega Magma stage-1 king carries the documented 90 armour cap; the
             // smaller stages get (Size+1)×3 (set when their split children spawn).
@@ -1222,14 +1357,29 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
                 host.setupUfoVisualsForRound();
             }
         }
-        // ETA of the first wave for the HUD (all current rounds start at
-        // at=10s, so without this the HUD would show "next in 1s" for 10s).
-        host.setNextWaveAtMillis(round.waves().get(0).atSeconds() > 0
-                ? roundStartMillis + round.waves().get(0).atSeconds() * 1000L
+        waveMembership.clear();
+        activeWaveIndex = -1;
+        activeWaveTotal = 0;
+        activeWaveKilled = 0;
+        activeRoundNumber = round.number();
+        activeWaveGeneration = generation;
+        activeRoundStartMillis = roundStartMillis;
+        // Enhanced + RIP pace boost: shorten 10s inter-round rest (wave0.atSeconds) to 6s
+        // (skipping R10 so the 8.5s UFO opening animation plays completely).
+        final boolean fastRipRest = host.session() != null
+                && host.session().getGameplayOptions().fastRoundGap()
+                && host.session().getDifficulty() == io.github.zombiesaa.core.session.GameDifficulty.RIP
+                && !UfoOpeningAnimation.playsOpeningAnimation(round.number())
+                && !round.waves().isEmpty()
+                && round.waves().get(0).atSeconds() >= 10;
+        final int leadReductionSec = fastRipRest ? 4 : 0;
+        final int firstWaveSec = Math.max(0, round.waves().get(0).atSeconds() - leadReductionSec);
+        host.setNextWaveAtMillis(firstWaveSec > 0
+                ? roundStartMillis + firstWaveSec * 1000L
                 : 0L);
         for (int i = 0; i < round.waveCount(); i++) {
             final int waveIndex = i;
-            final int atSeconds = round.waves().get(i).atSeconds();
+            final int atSeconds = Math.max(0, round.waves().get(i).atSeconds() - leadReductionSec);
             if (atSeconds <= 0) {
                 spawnWave(round.number(), waveIndex, generation, roundStartMillis);
             } else {
@@ -1245,7 +1395,7 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
         // tick 0 (R10 only; R11+ airdrops stay silent); Giant = old converted
         // x6 + cure sequence ending on the Giant wave (waves with waveAtTicks
         // >= 180 only).
-        scheduleGiantWarnings(round);
+        scheduleGiantWarnings(round, leadReductionSec);
         host.updateHud();
         if (host.session() != null && host.session().getPhase() == GamePhase.RUNNING && host.session().isRoundClear()
                 && !host.hasPendingWaves()) {
@@ -1277,6 +1427,10 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
      * everything, and every task is generation-guarded.</p>
      */
     public void scheduleGiantWarnings(final RoundDefinition round) {
+        scheduleGiantWarnings(round, 0);
+    }
+
+    public void scheduleGiantWarnings(final RoundDefinition round, final int leadReductionSec) {
         cancelGiantWarnings();
         if (round == null || host.session() == null || host.session().getPhase() != GamePhase.RUNNING) {
             return;
@@ -1313,7 +1467,7 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
             if (!hasGiant) {
                 continue;
             }
-            final int waveAtTicks = wave.atSeconds() * 20;
+            final int waveAtTicks = Math.max(0, wave.atSeconds() - leadReductionSec) * 20;
             if (!GiantWarningSequence.fits(waveAtTicks)) {
                 continue;
             }

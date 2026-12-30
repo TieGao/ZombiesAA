@@ -44,6 +44,10 @@ public enum GameplayOption {
     LUCKY_CHEST_SNEAK_DISCARD("lucky_chest_sneak_discard", false, true),
     /** Optional HUD toggle: highlight AI companion tiers ([IV]/[III]/[II]/[I]) on the right sidebar. Off by default. */
     SIDEBAR_COMPANION_TIER_HIGHLIGHT("sidebar_companion_tier_highlight", false, false, false),
+    /** Enhanced pace boost: advance to next wave once >70% killed (EZ >95%, RIP >50%). */
+    EARLY_WAVE_ADVANCE("early_wave_advance", false, true),
+    /** Enhanced+RIP pace boost: shorten inter-round rest from 10s to 6s in RIP mode. */
+    FAST_ROUND_GAP("fast_round_gap", false, true),
     /**
      * <b>REMAKE-ONLY</b> Prison option: the Black Hole Gun's explosion awards
      * {@link io.github.zombiesaa.core.content.BlackHoleRules#REMAKE_HIT_GOLD_PER_TARGET}
@@ -148,7 +152,8 @@ public enum GameplayOption {
         return switch (this) {
             case REPEAT_ROUND_POWER_UPS, ENHANCED_CRIT_DAMAGE, CRIT_ARMOR_BYPASS,
                     LUCKY_CHEST_USES_HINT, LUCKY_CHEST_SNEAK_DISCARD,
-                    SIDEBAR_COMPANION_TIER_HIGHLIGHT -> GameplayOptionCategory.GAMEPLAY;
+                    SIDEBAR_COMPANION_TIER_HIGHLIGHT,
+                    EARLY_WAVE_ADVANCE, FAST_ROUND_GAP -> GameplayOptionCategory.GAMEPLAY;
             case ENHANCED_SWORD_BLOCK, ZAPPER_REPEAT_HITS, SHOTGUN_AUTO_AIM,
                     ZAPPER_AUTO_AIM, BLACK_HOLE_HIT_GOLD, BLACK_HOLE_STRAIGHT_TRAJECTORY,
                     SPACE_BLASTER_TIMER_JITTER -> GameplayOptionCategory.WEAPON;

@@ -458,6 +458,7 @@ public final class ZombieLifecycleService implements ZombieOperations.LifecycleO
             // M5 (16:0x): Worm Zombie → one Earthworm (baby zombie, Sandworm head).
             host.spawnWormVariant(tracked.kind(), event.getEntity());
         }
+        host.onWaveZombieKilled(entityId);
         if (host.session().getPhase() == GamePhase.RUNNING && host.session().isRoundClear()) {
             onRoundCleared();
         } else {

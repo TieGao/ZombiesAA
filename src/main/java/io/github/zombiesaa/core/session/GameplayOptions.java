@@ -14,6 +14,7 @@ public record GameplayOptions(
         boolean repeatRoundPowerUps, boolean zapperAutoAim, boolean ultimatePerk,
         boolean enhancedCritDamage, boolean critArmorBypass, boolean luckyChestUsesHint,
         boolean luckyChestSneakDiscard, boolean sidebarCompanionTierHighlight,
+        boolean earlyWaveAdvance, boolean fastRoundGap,
         boolean blackHoleHitGold, boolean blackHoleStraightTrajectory,
         boolean spaceBlasterTimerJitter, boolean skillIceBind, boolean skillMagicArmor,
         boolean skillMeteor, boolean magicArmorProtectionIvTier) {
@@ -52,6 +53,8 @@ public record GameplayOptions(
             case LUCKY_CHEST_USES_HINT -> luckyChestUsesHint;
             case LUCKY_CHEST_SNEAK_DISCARD -> luckyChestSneakDiscard;
             case SIDEBAR_COMPANION_TIER_HIGHLIGHT -> sidebarCompanionTierHighlight;
+            case EARLY_WAVE_ADVANCE -> earlyWaveAdvance;
+            case FAST_ROUND_GAP -> fastRoundGap;
             case BLACK_HOLE_HIT_GOLD -> blackHoleHitGold;
             case BLACK_HOLE_STRAIGHT_TRAJECTORY -> blackHoleStraightTrajectory;
             case SPACE_BLASTER_TIMER_JITTER -> spaceBlasterTimerJitter;
@@ -95,6 +98,8 @@ public record GameplayOptions(
                 enabled.contains(GameplayOption.LUCKY_CHEST_USES_HINT),
                 enabled.contains(GameplayOption.LUCKY_CHEST_SNEAK_DISCARD),
                 enabled.contains(GameplayOption.SIDEBAR_COMPANION_TIER_HIGHLIGHT),
+                enabled.contains(GameplayOption.EARLY_WAVE_ADVANCE),
+                enabled.contains(GameplayOption.FAST_ROUND_GAP),
                 enabled.contains(GameplayOption.BLACK_HOLE_HIT_GOLD),
                 enabled.contains(GameplayOption.BLACK_HOLE_STRAIGHT_TRAJECTORY),
                 enabled.contains(GameplayOption.SPACE_BLASTER_TIMER_JITTER),
