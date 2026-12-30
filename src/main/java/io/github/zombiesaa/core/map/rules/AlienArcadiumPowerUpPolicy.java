@@ -119,12 +119,11 @@ public final class AlienArcadiumPowerUpPolicy implements PowerUpPolicy {
     private static final List<Integer> INSTA_KILL_PATTERN_1 =
             List.of(2, 5, 8, 11, 14, 17, 20, 23);
     /**
-     * Insta Kill, pattern 2: R3, R6, R9, R12, R15, R18, R21 (every 3 rounds
-     * from R3). Stops after R21 — R24 is intentionally absent (2026-12-20
-     * 15:0x ruling: the old list wrongly included 24).
+     * Insta Kill, pattern 2 (3n): R3, R6, R9, R12, R15, R18, R21, R24 (8 total
+     * spawns, every 3 rounds from R3). Stops after R24.
      */
     private static final List<Integer> INSTA_KILL_PATTERN_2 =
-            List.of(3, 6, 9, 12, 15, 18, 21);
+            List.of(3, 6, 9, 12, 15, 18, 21, 24);
 
     /**
      * Max Ammo, pattern 1: early R2, 5, 8, 12, 16, then every round ending in
