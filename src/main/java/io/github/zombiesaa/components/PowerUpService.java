@@ -210,6 +210,8 @@ public final class PowerUpService {
     private PowerUpPattern schedulePattern;
     /** Round whose start-of-round schedule was last applied (-1 = none yet this session). */
     private int lastScheduledRound = -1;
+    /** AA-only: guaranteed once-per-game Bonus Gold round rolled uniformly in [6, 15]. */
+    private int scheduledBonusGoldRound = -1;
 
     /** Runtime data for one unclaimed drop: its type, expiry and current blink phase. */
     private static final class DropState {
@@ -734,7 +736,7 @@ public final class PowerUpService {
         final List<PowerUpType> candidates = new ArrayList<>(randomPool.size());
         for (final PowerUpType type : randomPool) {
             if (type == PowerUpType.BONUS_GOLD
-                    && (session.hasUsedBonusGold() || session.getRound() > 15)) {
+                    && (session.hasUsedBonusGold() || session.getRound() > 15 || session.isAlienArcadium())) {
                 continue;
             }
             if (!randomDropLimit.allowsRandomDrop(type, rules)) {
@@ -1294,13 +1296,17 @@ public final class PowerUpService {
         if (!sessionId.equals(scheduleSessionId)) {
             scheduleSessionId = sessionId;
             schedulePattern = host.game.currentMapRules().powerUps().rollPattern(ThreadLocalRandom.current());
+            scheduledBonusGoldRound = session.isAlienArcadium()
+                    ? (6 + ThreadLocalRandom.current().nextInt(10))
+                    : -1;
             lastScheduledRound = -1;
             dropAssignments.reset();
             randomDropLimit.reset();
             host.plugin.getLogger().info("[powerup] schedule locked for session " + sessionId
                     + ": instaKillPattern=" + schedulePattern.instaKillPattern()
                     + " maxAmmoPattern=" + schedulePattern.maxAmmoPattern()
-                    + " shoppingPattern=" + schedulePattern.shoppingPattern());
+                    + " shoppingPattern=" + schedulePattern.shoppingPattern()
+                    + (scheduledBonusGoldRound > 0 ? " bonusGoldRound=" + scheduledBonusGoldRound : ""));
         }
         return schedulePattern;
     }
@@ -1337,7 +1343,14 @@ public final class PowerUpService {
                     + " round: no scheduled drops, cleared " + cleared + " drop(s)");
             return;
         }
-        final List<PowerUpType> scheduled = toRuntimeTypes(powerUps.dropsForRound(round, pattern));
+        final List<PowerUpType> scheduled = new ArrayList<>(
+                toRuntimeTypes(powerUps.dropsForRound(round, pattern)));
+        if (session.isAlienArcadium()
+                && round == scheduledBonusGoldRound
+                && !session.hasUsedBonusGold()
+                && !scheduled.contains(PowerUpType.BONUS_GOLD)) {
+            scheduled.add(PowerUpType.BONUS_GOLD);
+        }
         if (scheduled.isEmpty()) {
             dropAssignments.reset();
             return;
