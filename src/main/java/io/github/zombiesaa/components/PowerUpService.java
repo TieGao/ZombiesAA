@@ -732,9 +732,9 @@ public final class PowerUpService {
         // candidate pool comes from the active map's rules (AA order kept:
         // Double Gold, Carpenter, Bonus Gold; Standard30 uses the same
         // documented placeholder pool today).
-        if (session.isAlienArcadium()) {
-            // AA rolls all 6 power-ups at round start (fixed schedules + 10%/round Double Gold
-            // + 5%/round Carpenter + once-per-game R6-R15 Bonus Gold) — never per-kill spam!
+        if (session.isAlienArcadium() && !rules.repeatRoundPowerUps()) {
+            // Default AA behavior: roll Double Gold (10%) & Carpenter (5%) once per round at round start
+            // and Bonus Gold once in R6-R15. Only allow per-kill repeat drops when REPEAT_ROUND_POWER_UPS is ON!
             return;
         }
         final List<PowerUpType> randomPool = randomDropTypes(host.game.currentMapRules().powerUps());
