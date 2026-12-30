@@ -1380,13 +1380,17 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
         activeWaveGeneration = generation;
         activeRoundStartMillis = roundStartMillis;
         // Enhanced + RIP pace boost: shorten 10s inter-round rest (wave0.atSeconds) to 6s
-        // (skipping R10 so the 8.5s UFO opening animation plays completely).
+        // (skipping R10 so the 8.5s UFO opening animation plays completely, and skipping
+        // Wave-1 Giant rounds unless FAST_ROUND_GAP_WAVE1_GIANT is explicitly enabled).
+        final boolean allowWave1GiantFastRest = host.session() != null
+                && host.session().getGameplayOptions().fastRoundGapWave1Giant();
         final boolean fastRipRest = host.session() != null
                 && host.session().getGameplayOptions().fastRoundGap()
                 && host.session().getDifficulty() == io.github.zombiesaa.core.session.GameDifficulty.RIP
                 && !UfoOpeningAnimation.playsOpeningAnimation(round.number())
                 && !round.waves().isEmpty()
-                && round.waves().get(0).atSeconds() >= 10;
+                && round.waves().get(0).atSeconds() >= 10
+                && (allowWave1GiantFastRest || !hasWaveOneGiant(round));
         final int leadReductionSec = fastRipRest ? 4 : 0;
         final int firstWaveSec = Math.max(0, round.waves().get(0).atSeconds() - leadReductionSec);
         host.setNextWaveAtMillis(firstWaveSec > 0
@@ -1441,6 +1445,18 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
      * both use {@link #giantWarningTasks} so round end / cleanup cancels
      * everything, and every task is generation-guarded.</p>
      */
+    private static boolean hasWaveOneGiant(final RoundDefinition round) {
+        if (round == null || round.waves().isEmpty()) {
+            return false;
+        }
+        for (final ZombieKind kind : round.waves().get(0).zombies().keySet()) {
+            if (ZombieManager.isGiantKind(kind)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public void scheduleGiantWarnings(final RoundDefinition round) {
         scheduleGiantWarnings(round, 0);
     }

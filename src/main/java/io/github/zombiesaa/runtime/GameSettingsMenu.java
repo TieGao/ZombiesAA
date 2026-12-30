@@ -515,6 +515,7 @@ public final class GameSettingsMenu implements Listener {
             case SIDEBAR_COMPANION_TIER_HIGHLIGHT -> TextLang.pick(lang, "Sidebar Companion Tier Highlight", "计分板陪玩档位高亮");
             case EARLY_WAVE_ADVANCE -> TextLang.pick(lang, "Early Wave Advance", "波次击杀提前推进");
             case FAST_ROUND_GAP -> TextLang.pick(lang, "Fast RIP Round Rest (6s)", "RIP 快速切回合休整 (6s)");
+            case FAST_ROUND_GAP_WAVE1_GIANT -> TextLang.pick(lang, "Fast RIP Rest on Wave-1 Giant", "首波巨人也启用 6s 休整");
             case BLACK_HOLE_HIT_GOLD -> TextLang.pick(lang, "Black Hole Hit Gold", "黑洞枪命中金币");
             case BLACK_HOLE_STRAIGHT_TRAJECTORY -> TextLang.pick(lang, "Black Hole Straight Shot", "黑洞枪直线弹道");
             case SPACE_BLASTER_TIMER_JITTER -> TextLang.pick(lang, "Space Blaster Timer Jitter", "太空射手 Timer 浮动");
@@ -564,8 +565,11 @@ public final class GameSettingsMenu implements Listener {
                     ? TextLang.pick(lang, "Trigger next wave early once >70% killed (EZ >95%, RIP >50%).", "当前波次击杀超过 70%（简单 95% / RIP 50%）时立刻刷新下一波。")
                     : TextLang.pick(lang, "Official: waves release strictly on fixed timers.", "官方：按原版固定时间表依次刷新波次。");
             case FAST_ROUND_GAP -> enabled
-                    ? TextLang.pick(lang, "Shortens inter-round rest from 10s to 6s in RIP mode.", "RIP 模式下切回合休整时间从 10 秒缩短至 6 秒。")
+                    ? TextLang.pick(lang, "Shortens inter-round rest from 10s to 6s in RIP mode (Wave-1 Giant stays 10s).", "RIP 模式下切回合休整时间从 10 秒缩短至 6 秒（首波巨人默认保留 10 秒）。")
                     : TextLang.pick(lang, "Official: 10s inter-round rest on all difficulties.", "官方：全难度保持 10 秒回合休整时间。");
+            case FAST_ROUND_GAP_WAVE1_GIANT -> enabled
+                    ? TextLang.pick(lang, "Also shortens Wave-1 Giant rounds to 6s (clips first 3-beep warning).", "首波刷巨人的回合也缩短至 6 秒（裁掉前 4 秒首组三连音警报）。")
+                    : TextLang.pick(lang, "Default: Wave-1 Giant rounds keep full 10s rest & 9s warning.", "默认关闭：首波刷巨人的回合保留完整 10 秒休整与 9 秒警报。");
             case BLACK_HOLE_HIT_GOLD -> enabled
                     ? TextLang.pick(lang, "Prison: +20 gold per enemy hit by explosion.", "Prison：黑洞爆炸每命中 1 名敌人额外给 20 金币。")
                     : TextLang.pick(lang, "Official: no hit gold.", "官方：黑洞枪不给命中金币。");
