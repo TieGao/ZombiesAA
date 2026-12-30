@@ -71,8 +71,22 @@ public final class HudManager {
      * Pure formatting; the string rule lives in {@link TabDisplayName}.
      */
     public static Component tabNameComponent(final String name, final int kills) {
+        return tabNameComponent(name, kills, NamedTextColor.WHITE);
+    }
+
+    /**
+     * Tab name with a rank-derived name colour; the kill count stays gray.
+     *
+     * @param name      player name
+     * @param kills     kill count
+     * @param nameColor colour drawn from the player's rank team, or null for white
+     * @return formatted tab component
+     */
+    public static Component tabNameComponent(final String name, final int kills,
+                                             final NamedTextColor nameColor) {
         final String safeName = name == null ? "" : name;
-        return Component.text(safeName, NamedTextColor.WHITE)
+        final NamedTextColor resolvedNameColor = nameColor == null ? NamedTextColor.WHITE : nameColor;
+        return Component.text(safeName, resolvedNameColor)
                 .append(Component.text(" ", NamedTextColor.WHITE))
                 .append(Component.text(String.valueOf(TabDisplayName.clampedKills(kills)),
                         NamedTextColor.GRAY));

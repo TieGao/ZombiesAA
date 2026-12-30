@@ -132,7 +132,12 @@ final class TabNameService {
 
     /** Plain Tab row (no kill count) used for GAME_OVER / restored participants. */
     private static Component plainTabName(final String name) {
-        return Component.text(name == null ? "" : name);
+        return plainTabName(name, null);
+    }
+
+    private static Component plainTabName(final String name, final NamedTextColor color) {
+        return Component.text(name == null ? "" : name,
+                color == null ? NamedTextColor.WHITE : color);
     }
 
     /**
@@ -155,9 +160,10 @@ final class TabNameService {
             if (player == null || !player.isOnline()) {
                 continue;
             }
+            final NamedTextColor teamColor = activeTeamColor(player);
             Component desired = showKills
-                    ? tabNameComponent(gp.getName(), gp.getKills())
-                    : plainTabName(player.getName());
+                    ? tabNameComponent(gp.getName(), gp.getKills(), teamColor)
+                    : plainTabName(player.getName(), teamColor);
             final Component teamPrefix = activeTeamPrefix(player);
             if (teamPrefix != null && !Component.empty().equals(teamPrefix)) {
                 desired = teamPrefix.append(desired);
@@ -212,6 +218,35 @@ final class TabNameService {
                     Bukkit.getScoreboardManager().getMainScoreboard().getEntryTeam(name);
             if (mainTeam != null && mainTeam.prefix() != null && !Component.empty().equals(mainTeam.prefix())) {
                 return mainTeam.prefix();
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Reads the rank/team colour from the player's current scoreboard team.
+     * ArcadeCore mirrors a per-player rank team onto every game HUD board and
+     * sets its colour from the player's Rank; AI companion bots have no such
+     * team and therefore keep their existing Tab formatting.
+     */
+    private static NamedTextColor activeTeamColor(final Player player) {
+        if (player == null) {
+            return null;
+        }
+        final String name = player.getName();
+        final org.bukkit.scoreboard.Scoreboard playerBoard = player.getScoreboard();
+        if (playerBoard != null) {
+            final org.bukkit.scoreboard.Team team = playerBoard.getEntryTeam(name);
+            if (team != null && team.hasColor() && team.color() instanceof NamedTextColor color) {
+                return color;
+            }
+        }
+        if (Bukkit.getScoreboardManager() != null) {
+            final org.bukkit.scoreboard.Team mainTeam =
+                    Bukkit.getScoreboardManager().getMainScoreboard().getEntryTeam(name);
+            if (mainTeam != null && mainTeam.hasColor()
+                    && mainTeam.color() instanceof NamedTextColor color) {
+                return color;
             }
         }
         return null;

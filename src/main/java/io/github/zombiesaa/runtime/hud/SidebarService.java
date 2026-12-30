@@ -250,9 +250,7 @@ if (introPhase) {
                 row.isQuit());
         final boolean highlightCompanionTiers = session.getGameplayOptions()
                 .isEnabled(io.github.zombiesaa.core.session.GameplayOption.SIDEBAR_COMPANION_TIER_HIGHLIGHT);
-        final String rowLabel = highlightCompanionTiers
-                ? formatSidebarPlayerLabel(hud.board(), row.getName())
-                : "\u00a7f" + row.getName();
+        final String rowLabel = formatSidebarPlayerLabel(hud.board(), row.getName(), highlightCompanionTiers);
         if (status != null) {
             lines.add(rowLabel + ": " + status);
         } else {
@@ -288,7 +286,7 @@ hud.update(lines);
 
     /** Highlights AI companion tier badges on the right-hand sidebar while leaving human rows unchanged. */
     private static String formatSidebarPlayerLabel(final org.bukkit.scoreboard.Scoreboard board,
-                                                   final String name) {
+                                                   final String name, final boolean highlightCompanionTiers) {
         if (name == null) {
             return "\u00a7f";
         }
@@ -296,7 +294,7 @@ hud.update(lines);
         if (team == null && Bukkit.getScoreboardManager() != null) {
             team = Bukkit.getScoreboardManager().getMainScoreboard().getEntryTeam(name);
         }
-        if (team != null) {
+        if (team != null && highlightCompanionTiers) {
             switch (team.getName()) {
                 case "zc_tier_extreme":
                     return "\u00a74\u00a7l[\u2163]\u00a7r\u00a7c " + name + "\u00a7f";
@@ -309,6 +307,9 @@ hud.update(lines);
                 default:
                     break;
             }
+        }
+        if (team != null && team.hasColor()) {
+            return team.getColor().toString() + name;
         }
         return "\u00a7f" + name;
     }
