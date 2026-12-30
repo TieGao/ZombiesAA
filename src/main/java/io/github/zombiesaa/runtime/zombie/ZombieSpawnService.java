@@ -1482,13 +1482,18 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
             if (!hasGiant) {
                 continue;
             }
+            final int originalWaveAtTicks = wave.atSeconds() * 20;
             final int waveAtTicks = Math.max(0, wave.atSeconds() - leadReductionSec) * 20;
-            if (!GiantWarningSequence.fits(waveAtTicks)) {
+            if (!GiantWarningSequence.fits(originalWaveAtTicks) || waveAtTicks <= 0) {
                 continue;
             }
-            final int startDelay = GiantWarningSequence.startDelayTicks(waveAtTicks);
+            final boolean fitsFull = GiantWarningSequence.fits(waveAtTicks);
+            final int startDelay = fitsFull ? GiantWarningSequence.startDelayTicks(waveAtTicks) : 0;
+            final double scale = fitsFull ? 1.0 : (waveAtTicks / (double) GiantWarningSequence.WARNING_LEAD_TICKS);
             for (final int offset : GiantWarningSequence.convertedOffsets()) {
-                final int delay = startDelay + offset;
+                final int delay = fitsFull
+                        ? (startDelay + offset)
+                        : (int) Math.round(offset * scale);
                 if (delay <= 0) {
                     playGiantConvertedSound();
                     continue;
@@ -1501,7 +1506,9 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
                     playGiantConvertedSound();
                 }, delay));
             }
-            final int cureDelay = startDelay + GiantWarningSequence.CURE_OFFSET_TICKS;
+            final int cureDelay = fitsFull
+                    ? (startDelay + GiantWarningSequence.CURE_OFFSET_TICKS)
+                    : waveAtTicks;
             if (cureDelay <= 0) {
                 playGiantCureSound();
             } else {
