@@ -82,6 +82,8 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
     private List<io.github.zombiesaa.map.SpawnPos> waveGiantSpawnDeck = List.of();
     private int waveGiantSpawnCursor;
     private final List<org.bukkit.scheduler.BukkitTask> giantWarningTasks = new ArrayList<>();
+    private static final org.bukkit.NamespacedKey GIANT_WARNING_UNTIL_KEY =
+            new org.bukkit.NamespacedKey("zombiesaa", "giant_warning_until");
     /** Per-wave kill tracking for EARLY_WAVE_ADVANCE (>95% EZ / >70% Normal / >50% RIP). */
     private final java.util.Map<UUID, Integer> waveMembership = new java.util.HashMap<>();
     private int activeWaveIndex = -1;
@@ -139,14 +141,24 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
 
     /** Plays one Giant {@code converted} warning sound (pitch 2.0) at every participant. */
     private void playGiantConvertedSound() {
-        playWarningSound(Sound.ENTITY_ZOMBIE_VILLAGER_CONVERTED,
+        final boolean played = playWarningSound(Sound.ENTITY_ZOMBIE_VILLAGER_CONVERTED,
                 GiantWarningSequence.VOLUME, GiantWarningSequence.CONVERTED_PITCH);
+        if (played && host.activeWorld() != null) {
+            host.activeWorld().getPersistentDataContainer().set(
+                    GIANT_WARNING_UNTIL_KEY, org.bukkit.persistence.PersistentDataType.LONG,
+                    System.currentTimeMillis() + 9_500L);
+        }
     }
 
     /** Plays the Giant {@code cure} warning sound (pitch 0.5) at every participant. */
     private void playGiantCureSound() {
-        playWarningSound(Sound.ENTITY_ZOMBIE_VILLAGER_CURE,
+        final boolean played = playWarningSound(Sound.ENTITY_ZOMBIE_VILLAGER_CURE,
                 GiantWarningSequence.VOLUME, GiantWarningSequence.CURE_PITCH);
+        if (played && host.activeWorld() != null) {
+            host.activeWorld().getPersistentDataContainer().set(
+                    GIANT_WARNING_UNTIL_KEY, org.bukkit.persistence.PersistentDataType.LONG,
+                    System.currentTimeMillis() + 3_500L);
+        }
     }
 
     /**
@@ -294,6 +306,9 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
             cancelTask(task);
         }
         giantWarningTasks.clear();
+        if (host.activeWorld() != null) {
+            host.activeWorld().getPersistentDataContainer().remove(GIANT_WARNING_UNTIL_KEY);
+        }
     }
 
     /**
