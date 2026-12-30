@@ -1487,14 +1487,17 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
             if (!GiantWarningSequence.fits(originalWaveAtTicks) || waveAtTicks <= 0) {
                 continue;
             }
-            final boolean fitsFull = GiantWarningSequence.fits(waveAtTicks);
-            final int startDelay = fitsFull ? GiantWarningSequence.startDelayTicks(waveAtTicks) : 0;
-            final double scale = fitsFull ? 1.0 : (waveAtTicks / (double) GiantWarningSequence.WARNING_LEAD_TICKS);
+            // Keep exact vanilla cadence anchored to the Giant spawn moment:
+            // when fast RIP rest trims 10s -> 6s (120t), startDelay is -60t so
+            // the first 3-beep burst (-60/-40/-20t) is cleanly clipped and the
+            // remaining 3-beep burst plays at 20/40/60t (1/2/3s) + cure at 120t.
+            final int startDelay = GiantWarningSequence.startDelayTicks(waveAtTicks);
             for (final int offset : GiantWarningSequence.convertedOffsets()) {
-                final int delay = fitsFull
-                        ? (startDelay + offset)
-                        : (int) Math.round(offset * scale);
-                if (delay <= 0) {
+                final int delay = startDelay + offset;
+                if (delay < 0) {
+                    continue;
+                }
+                if (delay == 0) {
                     playGiantConvertedSound();
                     continue;
                 }
@@ -1506,9 +1509,7 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
                     playGiantConvertedSound();
                 }, delay));
             }
-            final int cureDelay = fitsFull
-                    ? (startDelay + GiantWarningSequence.CURE_OFFSET_TICKS)
-                    : waveAtTicks;
+            final int cureDelay = startDelay + GiantWarningSequence.CURE_OFFSET_TICKS;
             if (cureDelay <= 0) {
                 playGiantCureSound();
             } else {
