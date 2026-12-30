@@ -1,5 +1,9 @@
 package io.github.zombiesaa.zombie;
 import io.github.zombiesaa.core.content.ZombieKind;
+import io.github.zombiesaa.core.session.GameDifficulty;
+import io.github.zombiesaa.core.session.GameRuleSet;
+import io.github.zombiesaa.core.session.GameplayOptions;
+import io.github.zombiesaa.core.session.GameplayPreset;
 
 import io.github.zombiesaa.i18n.TextLang;
 import io.github.zombiesaa.core.session.TextNames;
@@ -41,12 +45,40 @@ public final class EndgameRules {
     /** Same delay in server ticks (50 ms per tick): 100 ticks. */
     public static final long WORLD_ENDER_WIPE_DELAY_TICKS = WORLD_ENDER_WIPE_DELAY_MILLIS / 50L;
 
-    /** Base World Ender HP (2x the original 500 HP baseline; scaled by player count on spawn). */
+    /** Original Vanilla Normal/EZ World Ender HP (fixed 500 HP + 20 armor, no player-count scaling). */
+    public static final double WORLD_ENDER_VANILLA_HEALTH = 500.0;
+    /** Base World Ender HP for Vanilla RIP (fixed 1000 HP) and Enhanced+ scaling base (1000 HP). */
     public static final double WORLD_ENDER_HEALTH = 1000.0;
 
-    /** Scales World Ender max HP by active session player count (1x for solo, Nx for N players). */
+    /** Legacy helper: scales base 1000 HP by active session player count. */
     public static double worldEnderMaxHealth(final int playerCount) {
         return WORLD_ENDER_HEALTH * Math.max(1, playerCount);
+    }
+
+    /**
+     * Mode- and difficulty-aware World Ender max HP (always paired with 20 armor):
+     * <ul>
+     *   <li><b>Vanilla (Official) EZ / Normal</b>: fixed {@code 500} HP</li>
+     *   <li><b>Vanilla (Official) RIP</b>: fixed {@code 1000} HP</li>
+     *   <li><b>Enhanced / Enhanced+ EZ / Normal</b>: {@code 1000 * 0.5 * playerCount}</li>
+     *   <li><b>Enhanced / Enhanced+ RIP</b>: {@code 1000 * 1.0 * playerCount}</li>
+     * </ul>
+     */
+    public static double worldEnderMaxHealth(final GameRuleSet ruleSet, final int playerCount) {
+        final int n = Math.max(1, playerCount);
+        final GameDifficulty difficulty = ruleSet == null ? GameDifficulty.NORMAL : ruleSet.difficulty();
+        final GameplayOptions options = ruleSet == null ? GameplayOptions.OFFICIAL : ruleSet.options();
+        final GameplayPreset preset = options.matchingPreset();
+        final boolean enhancedOrAbove = preset == GameplayPreset.ENHANCED
+                || preset == GameplayPreset.ENHANCED_PLUS
+                || options.enhancedCritDamage()
+                || options.ultimatePerk();
+        if (!enhancedOrAbove) {
+            return difficulty == GameDifficulty.RIP ? WORLD_ENDER_HEALTH : WORLD_ENDER_VANILLA_HEALTH;
+        }
+        return difficulty == GameDifficulty.RIP
+                ? WORLD_ENDER_HEALTH * n
+                : WORLD_ENDER_HEALTH * 0.5 * n;
     }
     /** Archived NamuWiki cross-check: 20 armour. Applied as the vanilla ARMOR attribute [remake: plain attribute]. */
     public static final double WORLD_ENDER_ARMOR = 20.0;
