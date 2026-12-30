@@ -507,9 +507,12 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
                     ? healthOverride
                     : (paperOldOne ? baseMaxHp
                             : ZombieOverridePolicy.maxHealth(mapRules, difficulty, kind, round, baseMaxHp));
-            // Scale World Ender max HP by active player count (solo = 1x = 1000 HP, 4 players = 4x = 4000 HP)
+            // Mode- & difficulty-aware World Ender max HP:
+            // - Vanilla Normal/EZ: fixed 500 HP; Vanilla RIP: fixed 1000 HP
+            // - Enhanced+ Normal/EZ: 1000 * 0.5 * players; Enhanced+ RIP: 1000 * 1.0 * players
             final double maxHp = (kind == ZombieKind.WORLD_ENDER && healthOverride <= 0.0)
-                    ? resolvedMaxHp * Math.max(1, host.session().getPlayers().size())
+                    ? EndgameRules.worldEnderMaxHealth(
+                            host.session().getRuleSet(), host.session().getPlayers().size())
                     : resolvedMaxHp;
             // Resolve the rolled hand after the loadout callback, including the
             // RIP axe and the per-wave Rainbow Giant sword. Preserve map overrides.
