@@ -21,7 +21,7 @@ public enum GameplayOption {
     /** Enhanced selects targets in the shotgun cone and distributes every pellet. */
     SHOTGUN_AUTO_AIM("shotgun_auto_aim", false, true),
     /** Enhanced allows Double Gold / Carpenter to drop repeatedly in one round. */
-    REPEAT_ROUND_POWER_UPS("repeat_round_power_ups", false, true),
+    REPEAT_ROUND_POWER_UPS("repeat_round_power_ups", false, false),
     /** Off in all three presets; restores the legacy 25-degree Zapper auto-lock. */
     ZAPPER_AUTO_AIM("zapper_auto_aim", false, false),
     /** Enhanced enables the custom ULTIMATE PERK purchase and its damage bonus. */
