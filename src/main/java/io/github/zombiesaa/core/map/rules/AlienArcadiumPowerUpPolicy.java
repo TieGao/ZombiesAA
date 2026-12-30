@@ -110,7 +110,7 @@ public final class AlienArcadiumPowerUpPolicy implements PowerUpPolicy {
      * these three.
      */
     public static final List<PowerUpKind> RANDOM_DROP_POOL =
-            List.of(PowerUpKind.DOUBLE_GOLD, PowerUpKind.CARPENTER, PowerUpKind.BONUS_GOLD);
+            List.of(PowerUpKind.DOUBLE_GOLD, PowerUpKind.CARPENTER);
 
     /**
      * Insta Kill, pattern 1: R2, R5, R8, R11, R14, R17, R20, R23 (every 3
