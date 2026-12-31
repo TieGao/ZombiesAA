@@ -3,7 +3,7 @@ package io.github.zombiesaa.core.session;
 import java.util.EnumSet;
 
 /**
- * Immutable snapshot of the sixteen per-session gameplay switches.
+ * Immutable snapshot of the twenty-one per-session gameplay switches.
  *
  * <p>Defaults intentionally match {@link GameplayPreset#OFFICIAL}. The three
  * preset constants are the only places that define quick-switch defaults; all

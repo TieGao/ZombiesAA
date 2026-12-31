@@ -89,6 +89,8 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
     private int activeWaveIndex = -1;
     private int activeWaveTotal = 0;
     private int activeWaveKilled = 0;
+    /** Wave index whose EARLY_WAVE_ADVANCE already resolved (advanced or blocked); -1 = none. */
+    private int earlyAdvanceDecidedWave = -1;
     private int activeRoundNumber = -1;
     private int activeWaveGeneration = -1;
     private long activeRoundStartMillis = 0L;
@@ -169,12 +171,24 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
      * / kind stats. Does NOT touch remainingZombies (caller does).
      */
     public LivingEntity spawnWaveZombieAt(final ZombieKind kind, final Location location) {
+        final LivingEntity spawned;
         if (CubeSplitRules.grows(kind)) {
             final int start = CubeSplitRules.INITIAL_GROWTH_SIZE;
-            return spawnZombieAt(kind, location, start, CubeSplitRules.growthHealth(kind, start),
+            spawned = spawnZombieAt(kind, location, start, CubeSplitRules.growthHealth(kind, start),
                     CubeSplitRules.growthAttackDamage(kind, start), true);
+        } else {
+            spawned = spawnZombieAt(kind, location, -1, -1.0, -1.0);
         }
-        return spawnZombieAt(kind, location, -1, -1.0, -1.0);
+        // EARLY_WAVE_ADVANCE kill accounting: every zombie that belongs to a
+        // released wave is registered against that wave here. This is the only
+        // wave-spawn entry point (normal window spawns, R10+ UFO airdrops and
+        // the World Ender all route through it), so split children created via
+        // spawnZombieAt by ZombieCubeService / DeadEndMobService stay out of
+        // the count and cannot inflate the kill ratio.
+        if (spawned != null && spawningWaveIndex >= 0) {
+            waveMembership.put(spawned.getUniqueId(), spawningWaveIndex);
+        }
+        return spawned;
     }
 
     /**
@@ -340,6 +354,7 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
         }
         activeWaveTotal = wavePlannedCount;
         activeWaveKilled = 0;
+        earlyAdvanceDecidedWave = -1;
         activeRoundNumber = roundNumber;
         activeWaveGeneration = generation;
         activeRoundStartMillis = roundStartMillis;
@@ -435,6 +450,13 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
         if (((double) activeWaveKilled / activeWaveTotal) <= threshold) {
             return;
         }
+        // Only one early-advance decision per wave: when the next wave is a
+        // Giant the advance is refused above, and every later kill this wave
+        // would otherwise re-run the whole cancel/re-schedule dance.
+        if (earlyAdvanceDecidedWave == activeWaveIndex) {
+            return;
+        }
+        earlyAdvanceDecidedWave = activeWaveIndex;
         final int roundNumber = activeRoundNumber;
         final int generation = activeWaveGeneration;
         if (generation != host.waveGeneration() || host.session().getRound() != roundNumber) {
@@ -447,6 +469,12 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
         final int nextIdx = activeWaveIndex + 1;
         if (nextIdx < 0 || nextIdx >= round.waveCount()
                 || nextIdx >= host.wavesReleased().length || host.wavesReleased()[nextIdx]) {
+            return;
+        }
+        // Never fast-forward INTO a Giant wave: the 9 s converted/cure warning
+        // only fits when that wave keeps its original timer, and skipping it
+        // would drop a Giant on the players with no warning at all.
+        if (hasGiantWave(round, nextIdx)) {
             return;
         }
         // Cancel old delayed timers for remaining waves and advance immediately to nextIdx!
@@ -524,6 +552,19 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
                 }, cureDelay));
             }
         }
+    }
+
+    /** True when the wave at {@code waveIndex} contains at least one Giant kind. */
+    private static boolean hasGiantWave(final RoundDefinition round, final int waveIndex) {
+        if (round == null || waveIndex < 0 || waveIndex >= round.waveCount()) {
+            return false;
+        }
+        for (final ZombieKind kind : round.waves().get(waveIndex).zombies().keySet()) {
+            if (ZombieManager.isGiantKind(kind)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -733,7 +774,6 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
                 // spawn wave context so the manual melee damage lookup in
                 // tickHeavyChasers uses the same row as HP / speed.
                 host.putSpawnWaveContext(living.getUniqueId(), spawningWaveIndex, spawningWaveAtSeconds);
-                waveMembership.put(living.getUniqueId(), spawningWaveIndex);
             }
             // Mega Magma stage-1 king carries the documented 90 armour cap; the
             // smaller stages get (Size+1)×3 (set when their split children spawn).
@@ -1376,6 +1416,7 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
         activeWaveIndex = -1;
         activeWaveTotal = 0;
         activeWaveKilled = 0;
+        earlyAdvanceDecidedWave = -1;
         activeRoundNumber = round.number();
         activeWaveGeneration = generation;
         activeRoundStartMillis = roundStartMillis;
@@ -1390,7 +1431,7 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
                 && !UfoOpeningAnimation.playsOpeningAnimation(round.number())
                 && !round.waves().isEmpty()
                 && round.waves().get(0).atSeconds() >= 10
-                && (allowWave1GiantFastRest || !hasWaveOneGiant(round));
+                && (allowWave1GiantFastRest || !hasGiantWave(round, 0));
         final int leadReductionSec = fastRipRest ? 4 : 0;
         final int firstWaveSec = Math.max(0, round.waves().get(0).atSeconds() - leadReductionSec);
         host.setNextWaveAtMillis(firstWaveSec > 0
@@ -1445,18 +1486,6 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
      * both use {@link #giantWarningTasks} so round end / cleanup cancels
      * everything, and every task is generation-guarded.</p>
      */
-    private static boolean hasWaveOneGiant(final RoundDefinition round) {
-        if (round == null || round.waves().isEmpty()) {
-            return false;
-        }
-        for (final ZombieKind kind : round.waves().get(0).zombies().keySet()) {
-            if (ZombieManager.isGiantKind(kind)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     public void scheduleGiantWarnings(final RoundDefinition round) {
         scheduleGiantWarnings(round, 0);
     }
