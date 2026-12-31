@@ -37,7 +37,7 @@ commands:
   zgui:
     description: Open the admin debug panel for yourself; the optional player argument is the target you modify
     usage: /zgui [target]
-    aliases: [zg, zmenu]
+    aliases: [zg, zmenu, zbgui]
     permission: zombies.admin
   hidetutorials:
     description: Toggle the preparation-phase Guide book

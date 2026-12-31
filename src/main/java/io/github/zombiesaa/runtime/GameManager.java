@@ -1398,6 +1398,10 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
         spawnOperations.spawnWave(roundNumber, waveIndex, generation, roundStartMillis);
     }
 
+    public void onWaveZombieKilled(final UUID entityId) {
+        spawnOperations.onWaveZombieKilled(entityId);
+    }
+
     public LivingEntity spawnWaveZombieAt(final ZombieKind kind, final Location location) {
         return spawnOperations.spawnWaveZombieAt(kind, location);
     }
