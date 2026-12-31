@@ -3,8 +3,13 @@ package io.github.zombiesaa.runtime.weapon;
 import io.github.zombiesaa.core.content.ArmorTier;
 import io.github.zombiesaa.core.content.ArrowBarrageRules;
 import io.github.zombiesaa.core.content.CrushingLeapRules;
+import io.github.zombiesaa.core.content.LingeringEchoRules;
 import io.github.zombiesaa.core.content.MyriadBeamRules;
+import io.github.zombiesaa.core.content.PrimordialSwordRules;
+import io.github.zombiesaa.core.content.RuinousBladeRules;
+import io.github.zombiesaa.core.content.TwinHuntRules;
 import io.github.zombiesaa.core.content.SkillRules;
+import io.github.zombiesaa.core.content.SkillType;
 import io.github.zombiesaa.core.content.WeaponType;
 import io.github.zombiesaa.core.content.ZombieKind;
 import io.github.zombiesaa.core.content.ZombieSoakerRules;
@@ -41,6 +46,7 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.scheduler.BukkitTask;
+import org.bukkit.util.BoundingBox;
 import org.bukkit.util.RayTraceResult;
 import org.bukkit.util.Vector;
 
@@ -78,6 +84,25 @@ final class SkillEffectService {
     private final Map<UUID, BukkitTask> channelTasks = new HashMap<>();
     /** Active Myriad Beam self-slow modifier key per caster. */
     private final Map<UUID, NamespacedKey> channelSlowKeys = new HashMap<>();
+    /** Active Arrow Barrage leaps, keyed by caster, so cleanup can land the player. */
+    private final Map<UUID, ArrowBarrageCast> arrowBarrages = new HashMap<>();
+    /** [remake] Vanilla player collision box used for the Arrow Barrage leap ceiling check. */
+    private static final double ARROW_PLAYER_HEIGHT = 1.8;
+    private static final double ARROW_PLAYER_HALF_WIDTH = 0.3;
+    /** Per-player timed protection/buff windows for Z2 / Z7 / Z8 / Z9. */
+    private final Map<UUID, SkillGuard> skillGuards = new HashMap<>();
+    /** Players currently carrying the temporary knockback-resistance modifier. */
+    private final Set<UUID> knockbackImmunePlayers = new HashSet<>();
+    private NamespacedKey knockbackGuardKey;
+    /** Lingering Echo speed modifiers that must be removed on finish/cancel. */
+    private final Map<UUID, NamespacedKey> lingeringEchoSpeedKeys = new HashMap<>();
+    /** Lingering Echo tasks per caster so a recast cancels the previous waves. */
+    private final Map<UUID, BukkitTask> lingeringEchoTasks = new HashMap<>();
+    /** Primordial Sword Surge wind-up tasks per caster (recast replaces the wind-up). */
+    private final Map<UUID, BukkitTask> primordialChannels = new HashMap<>();
+    /** Ruinous Blade charge stacks + per-player hit counter (Z9). */
+    private final Map<UUID, Integer> ruinousCharges = new HashMap<>();
+    private final Map<UUID, Integer> ruinousHitCounters = new HashMap<>();
     /** Makes every cast's slow modifier key unique so overlapping casts clean up independently. */
     private long slowKeySequence;
     private int iceParticleTick;
@@ -118,6 +143,100 @@ final class SkillEffectService {
         private FrozenBulletAura(final LivingEntity target, final long expiresAtMillis) {
             this.target = target;
             this.expiresAtMillis = expiresAtMillis;
+        }
+    }
+
+    /** One Arrow Barrage cast: leap state, arrow cadence and in-flight visuals. */
+    private static final class ArrowBarrageCast {
+        private final UUID playerId;
+        private final int castRound;
+        private final World world;
+        private final Location start;
+        private final Location sectorOrigin;
+        private final Vector aimDirection;
+        private final double leapHeight;
+        private final List<ArrowFlight> flights = new ArrayList<>();
+        private BukkitTask task;
+        private int elapsed;
+        private int fired;
+
+        private ArrowBarrageCast(final UUID playerId, final int castRound, final World world,
+                                 final Location start, final Vector aimDirection,
+                                 final double leapHeight) {
+            this.playerId = playerId;
+            this.castRound = castRound;
+            this.world = world;
+            this.start = start;
+            this.sectorOrigin = start.clone();
+            this.aimDirection = aimDirection;
+            this.leapHeight = leapHeight;
+        }
+    }
+
+    /** One purely visual arrow flying along a quadratic arc to its locked cell. */
+    private static final class ArrowFlight {
+        private final World world;
+        private final Location from;
+        private final Location to;
+        private final int startTick;
+        private final int durationTicks;
+        private final double arcHeight;
+        private double lastProgress;
+
+        private ArrowFlight(final World world, final Location from, final Location to,
+                            final int startTick, final int durationTicks,
+                            final double arcHeight) {
+            this.world = world;
+            this.from = from;
+            this.to = to;
+            this.startTick = startTick;
+            this.durationTicks = durationTicks;
+            this.arcHeight = arcHeight;
+        }
+
+        private Location pointAt(final double progress) {
+            final double t = Math.max(0.0, Math.min(1.0, progress));
+            final double rest = 1.0 - t;
+            final Vector control = from.toVector().add(to.toVector()).multiply(0.5);
+            control.setY(control.getY() + arcHeight);
+            final Vector point = from.toVector().multiply(rest * rest)
+                    .add(control.multiply(2.0 * rest * t))
+                    .add(to.toVector().multiply(t * t));
+            return new Location(world, point.getX(), point.getY(), point.getZ());
+        }
+    }
+
+    /** Timed protection/buff windows shared by the Yuanliu / World skills (Z2 / Z7 / Z8 / Z9). */
+    private static final class SkillGuard {
+        private final int castRound;
+        private long invulnerableUntilMillis;
+        private long knockbackImmuneUntilMillis;
+        private long incomingReductionUntilMillis;
+        private double incomingReductionMultiplier = 1.0;
+        private long postSlashReductionUntilMillis;
+        private double postSlashReductionMultiplier = 1.0;
+        private long outgoingBonusUntilMillis;
+        private double outgoingBonusMultiplier = 1.0;
+
+        private SkillGuard(final int castRound) {
+            this.castRound = castRound;
+        }
+    }
+
+    /** One occupied single block cell counted inside the aimed sector. */
+    private static final class ArrowLockCell {
+        private final int x;
+        private final int y;
+        private final int z;
+        private final double distanceSquared;
+        private int count;
+
+        private ArrowLockCell(final int x, final int y, final int z,
+                              final double distanceSquared) {
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.distanceSquared = distanceSquared;
         }
     }
 
@@ -269,85 +388,397 @@ final class SkillEffectService {
     // ------------------------------------------------------------------
 
     /**
-     * Z4 Arrow Barrage: lock the aimed ground area for 0.3 s, then fire seven
-     * waves every 0.35 s. Each wave deals 15 to every live zombie in the
-     * 4-block circle (10% double-damage arrows). Speed I (+20%) is active for
-     * the barrage window.
+     * Z4 Arrow Barrage (2026-12-30 remake): the caster leaps into the air and
+     * fires eight arrow effects into the 150-degree sector selected by the
+     * crosshair, one every ~0.15 s. Each arrow re-locks the single block cell
+     * holding the most enemies inside the sector (falling back to the sector
+     * centre when the sector is empty). On landing it deals full, non-decayed
+     * AOE damage to every live session zombie within
+     * {@link ArrowBarrageRules#AOE_RADIUS} and ends in a sparse firework burst.
      *
-     * @return true when the area was locked and the task started
+     * @return true when the leap and volley started
      */
     boolean castArrowBarrage(final Player player, final GamePlayer gp) {
         final GameSession session = host.session();
         final World world = host.activeWorld();
         if (player == null || gp == null || session == null || world == null
                 || session.getPhase() != GamePhase.RUNNING || host.cleaningUp()
-                || gp.isDowned()) {
+                || gp.isDowned() || player.getWorld() != world) {
             return false;
         }
-        final Location center = aimedGroundPoint(player, ArrowBarrageRules.TARGET_RANGE,
-                ArrowBarrageRules.MIN_TARGET_DISTANCE);
-        if (center == null) {
-            return false;
+        final UUID playerId = player.getUniqueId();
+        // A second cast before the previous leap lands replaces it cleanly.
+        stopArrowBarrage(playerId, true);
+        final Location start = player.getLocation().clone();
+        final Vector look = player.getEyeLocation().getDirection().clone();
+        look.setY(0.0);
+        if (look.lengthSquared() < 1.0e-6) {
+            final double yaw = Math.toRadians(player.getLocation().getYaw());
+            look.setX(-Math.sin(yaw));
+            look.setZ(Math.cos(yaw));
+            look.setY(0.0);
         }
-        final int castRound = session.getRound();
+        look.normalize();
+        final double leapHeight = freeArrowLeapHeight(world, start);
+        final ArrowBarrageCast cast = new ArrowBarrageCast(playerId, session.getRound(),
+                world, start, look, leapHeight);
+        arrowBarrages.put(playerId, cast);
         player.addPotionEffect(new PotionEffect(PotionEffectType.SPEED,
                 ArrowBarrageRules.SPEED_DURATION_TICKS, 0, false, false, false));
-        world.playSound(player.getLocation(), Sound.ENTITY_ARROW_SHOOT, 0.8f, 0.9f);
+        player.setFallDistance(0.0f);
+        player.setVelocity(new Vector(0.0, 0.0, 0.0));
+        world.playSound(start, Sound.ENTITY_ARROW_SHOOT, 0.8f, 0.85f);
+        world.spawnParticle(Particle.CLOUD, center(player), 8, 0.3, 0.1, 0.3, 0.02);
         host.feedback(player, TextLang.pick(LocalizedText.lang(player),
-                "Arrow Barrage: area locked for 7 volleys.",
-                "万箭齐发：已锁定区域，连续落下 7 轮箭雨。"), NamedTextColor.AQUA);
-        final int[] elapsed = {0};
-        final int[] waves = {0};
-        final BukkitTask[] task = new BukkitTask[1];
-        task[0] = schedule(() -> {
-            elapsed[0]++;
-            if (!roundActive(castRound, world) || !player.isOnline()
-                    || player.getWorld() != world || gp.isDowned()) {
-                finishTask(task[0]);
-                return;
-            }
-            if (waves[0] < ArrowBarrageRules.WAVES
-                    && elapsed[0] >= ArrowBarrageRules.INITIAL_DELAY_TICKS
-                    + waves[0] * ArrowBarrageRules.WAVE_INTERVAL_TICKS) {
-                fireArrowBarrageWave(world, center, player, waves[0]);
-                waves[0]++;
-            }
-            final int lastWaveTick = ArrowBarrageRules.INITIAL_DELAY_TICKS
-                    + (ArrowBarrageRules.WAVES - 1) * ArrowBarrageRules.WAVE_INTERVAL_TICKS;
-            if (waves[0] >= ArrowBarrageRules.WAVES && elapsed[0] >= lastWaveTick + 2) {
-                finishTask(task[0]);
-            }
-        }, 1L);
+                "Arrow Barrage: leap and fire 8 arrows across the 150° sector.",
+                "万箭齐发：跃起向 150° 扇形区域连射 8 箭。"), NamedTextColor.AQUA);
+        cast.task = schedule(() -> tickArrowBarrage(cast), 1L);
         return true;
     }
 
-    private void fireArrowBarrageWave(final World world, final Location center,
-                                      final Player player, final int waveIndex) {
-        final List<LivingEntity> targets = liveZombiesInArea(world, center,
-                ArrowBarrageRules.RADIUS, ArrowBarrageRules.VERTICAL_TOLERANCE);
-        for (final LivingEntity target : targets) {
-            double damage = ArrowBarrageRules.DAMAGE_PER_WAVE;
-            if (ThreadLocalRandom.current().nextDouble() < ArrowBarrageRules.CRIT_CHANCE) {
-                damage *= ArrowBarrageRules.CRIT_MULTIPLIER;
-            }
-            host.damageZombieFromSession(target, player, damage);
-            world.spawnParticle(Particle.ENCHANTED_HIT, center(target),
-                    6, 0.3, 0.35, 0.3, 0.05);
+    private void tickArrowBarrage(final ArrowBarrageCast cast) {
+        final GameSession session = host.session();
+        final Player player = Bukkit.getPlayer(cast.playerId);
+        final GamePlayer gp = session == null ? null : session.getPlayer(cast.playerId);
+        if (player == null || !player.isOnline() || player.getWorld() != cast.world
+                || session == null || gp == null || gp.isDowned()
+                || !roundActive(cast.castRound, cast.world)) {
+            stopArrowBarrage(cast.playerId, true);
+            return;
         }
-        final ThreadLocalRandom random = ThreadLocalRandom.current();
-        for (int i = 0; i < 12; i++) {
-            final double angle = random.nextDouble() * Math.PI * 2.0;
-            final double radius = Math.sqrt(random.nextDouble()) * ArrowBarrageRules.RADIUS;
-            final double x = center.getX() + Math.cos(angle) * radius;
-            final double z = center.getZ() + Math.sin(angle) * radius;
-            world.spawnParticle(Particle.END_ROD,
-                    new Location(world, x, center.getY() + 4.0, z), 1, 0.04, 0.05, 0.04, 0.01);
-            world.spawnParticle(Particle.CRIT,
-                    new Location(world, x, center.getY() + 0.2, z), 1, 0.05, 0.02, 0.05, 0.02);
+        cast.elapsed++;
+        final int lastShotTick = ArrowBarrageRules.FIRST_SHOT_TICK
+                + (ArrowBarrageRules.ARROW_COUNT - 1) * ArrowBarrageRules.SHOT_INTERVAL_TICKS;
+        final int landingTick = lastShotTick + ArrowBarrageRules.LEAP_FALL_TICKS;
+        if (cast.elapsed <= landingTick && cast.leapHeight > 0.0) {
+            holdArrowLeap(cast, player);
         }
-        world.playSound(center, Sound.ENTITY_ARROW_SHOOT, 0.9f, 0.85f + waveIndex * 0.05f);
-        world.playSound(center, Sound.ENTITY_ARROW_HIT, 0.45f, 1.2f);
+        while (cast.fired < ArrowBarrageRules.ARROW_COUNT
+                && cast.elapsed >= ArrowBarrageRules.FIRST_SHOT_TICK
+                + cast.fired * ArrowBarrageRules.SHOT_INTERVAL_TICKS) {
+            fireArrowBarrageShot(cast, player);
+            cast.fired++;
+        }
+        advanceArrowFlights(cast);
+        if (cast.fired >= ArrowBarrageRules.ARROW_COUNT && cast.flights.isEmpty()
+                && cast.elapsed >= landingTick) {
+            // The leap already landed the caster at landingTick; never yank them
+            // back if they walked away while the last arrows were still flying.
+            stopArrowBarrage(cast.playerId, false);
+        }
     }
+
+    /** [remake] Holds the caster on the leap arc: X/Z locked to the cast spot, Y follows the arc. */
+    private static void holdArrowLeap(final ArrowBarrageCast cast, final Player player) {
+        final double lift = arrowLeapLift(cast.elapsed, cast.leapHeight);
+        final Location destination = cast.start.clone();
+        destination.setY(cast.start.getY() + lift);
+        destination.setYaw(player.getLocation().getYaw());
+        destination.setPitch(player.getLocation().getPitch());
+        if (player.getLocation().distanceSquared(destination) > 1.0e-6) {
+            player.teleport(destination);
+        }
+        player.setFallDistance(0.0f);
+        player.setVelocity(new Vector(0.0, 0.0, 0.0));
+    }
+
+    private static double arrowLeapLift(final int elapsed, final double leapHeight) {
+        if (elapsed <= 0) {
+            return 0.0;
+        }
+        if (elapsed <= ArrowBarrageRules.LEAP_RISE_TICKS) {
+            final double progress = elapsed / (double) ArrowBarrageRules.LEAP_RISE_TICKS;
+            return leapHeight * Math.sin(progress * Math.PI * 0.5);
+        }
+        final int lastShotTick = ArrowBarrageRules.FIRST_SHOT_TICK
+                + (ArrowBarrageRules.ARROW_COUNT - 1) * ArrowBarrageRules.SHOT_INTERVAL_TICKS;
+        if (elapsed <= lastShotTick) {
+            return leapHeight;
+        }
+        final double progress = Math.min(1.0,
+                (elapsed - lastShotTick) / (double) ArrowBarrageRules.LEAP_FALL_TICKS);
+        return leapHeight * (1.0 - progress * progress);
+    }
+
+    /** [remake] Highest contiguous lift up to LEAP_HEIGHT that keeps the player's hitbox in free air. */
+    private static double freeArrowLeapHeight(final World world, final Location base) {
+        double allowed = 0.0;
+        for (double lift = 0.25; lift <= ArrowBarrageRules.LEAP_HEIGHT + 1.0e-9; lift += 0.25) {
+            if (!arrowLeapSpaceFree(world, base, lift)) {
+                break;
+            }
+            allowed = lift;
+        }
+        return allowed;
+    }
+
+    /**
+     * [remake] True when the player's collision box at this lift does not overlap
+     * any block collision shape. Comparing bounding boxes (instead of whole block
+     * cells) keeps slabs, stairs, carpets and beds from falsely blocking the leap.
+     */
+    private static boolean arrowLeapSpaceFree(final World world, final Location base,
+                                              final double lift) {
+        final double minY = base.getY() + lift;
+        final double maxY = minY + ARROW_PLAYER_HEIGHT;
+        final double minX = base.getX() - ARROW_PLAYER_HALF_WIDTH;
+        final double maxX = base.getX() + ARROW_PLAYER_HALF_WIDTH;
+        final double minZ = base.getZ() - ARROW_PLAYER_HALF_WIDTH;
+        final double maxZ = base.getZ() + ARROW_PLAYER_HALF_WIDTH;
+        final int bx0 = (int) Math.floor(minX);
+        final int bx1 = (int) Math.floor(maxX);
+        final int bz0 = (int) Math.floor(minZ);
+        final int bz1 = (int) Math.floor(maxZ);
+        final int by0 = (int) Math.floor(minY);
+        final int by1 = (int) Math.floor(maxY);
+        for (int x = bx0; x <= bx1; x++) {
+            for (int z = bz0; z <= bz1; z++) {
+                for (int y = by0; y <= by1; y++) {
+                    final Block block = world.getBlockAt(x, y, z);
+                    if (block.isPassable()) {
+                        continue;
+                    }
+                    final BoundingBox box = block.getBoundingBox();
+                    if (box.getMaxY() <= minY + 1.0e-4 || box.getMinY() >= maxY - 1.0e-4
+                            || box.getMaxX() <= minX + 1.0e-4 || box.getMinX() >= maxX - 1.0e-4
+                            || box.getMaxZ() <= minZ + 1.0e-4 || box.getMinZ() >= maxZ - 1.0e-4) {
+                        continue;
+                    }
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /** Releases one arrow effect from the caster's eye toward the locked cell. */
+    private void fireArrowBarrageShot(final ArrowBarrageCast cast, final Player player) {
+        final World world = cast.world;
+        final Location locked = densestArrowCell(cast);
+        final Location base = locked != null ? locked : fallbackArrowSectorPoint(cast);
+        final ThreadLocalRandom random = ThreadLocalRandom.current();
+        final double spread = ArrowBarrageRules.TARGET_SPREAD;
+        final Location target = base.clone().add(
+                (random.nextDouble() * 2.0 - 1.0) * spread, 0.0,
+                (random.nextDouble() * 2.0 - 1.0) * spread);
+        final Location eye = player.getEyeLocation();
+        final Vector forward = eye.getDirection().clone().normalize();
+        final Location launch = eye.clone().add(forward.multiply(0.9));
+        final double dx = target.getX() - launch.getX();
+        final double dy = target.getY() - launch.getY();
+        final double dz = target.getZ() - launch.getZ();
+        final double horizontal = Math.sqrt(dx * dx + dz * dz);
+        final double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        final double arc = ArrowBarrageRules.ARROW_ARC_BASE
+                + horizontal * ArrowBarrageRules.ARROW_ARC_PER_BLOCK;
+        final int duration = (int) Math.max(ArrowBarrageRules.ARROW_FLIGHT_MIN_TICKS,
+                Math.min(ArrowBarrageRules.ARROW_FLIGHT_MAX_TICKS,
+                        Math.ceil(distance / ArrowBarrageRules.ARROW_FLIGHT_SPEED)));
+        cast.flights.add(new ArrowFlight(world, launch, target, cast.elapsed, duration, arc));
+        world.playSound(eye, Sound.ENTITY_ARROW_SHOOT, 0.9f, 0.9f + 0.04f * cast.fired);
+        world.spawnParticle(Particle.CRIT, launch, 2, 0.05, 0.05, 0.05, 0.01);
+        world.spawnParticle(Particle.END_ROD, launch, 1, 0.02, 0.02, 0.02, 0.0);
+    }
+
+    /** Advances every airborne arrow effect and resolves the ones that have landed. */
+    private void advanceArrowFlights(final ArrowBarrageCast cast) {
+        if (cast.flights.isEmpty()) {
+            return;
+        }
+        final World world = cast.world;
+        final ItemStack arrow = new ItemStack(Material.ARROW);
+        for (final ArrowFlight flight : new ArrayList<>(cast.flights)) {
+            final double progress = Math.min(1.0,
+                    (cast.elapsed - flight.startTick) / (double) flight.durationTicks);
+            final double from = flight.lastProgress;
+            final int samples = Math.max(1,
+                    (int) Math.ceil((progress - from) * flight.durationTicks * 2.0));
+            for (int s = 1; s <= samples; s++) {
+                final double point = from + (progress - from) * (s / (double) samples);
+                final Location at = flight.pointAt(point);
+                world.spawnParticle(Particle.ITEM, at, 1, 0.0, 0.0, 0.0, 0.0, arrow);
+                world.spawnParticle(Particle.END_ROD, at, 1, 0.02, 0.02, 0.02, 0.0);
+            }
+            final Location head = flight.pointAt(progress);
+            world.spawnParticle(Particle.CRIT, head, 2, 0.04, 0.04, 0.04, 0.01);
+            flight.lastProgress = progress;
+            if (progress >= 1.0 && cast.flights.remove(flight)) {
+                impactArrowBarrage(cast, flight.to);
+            }
+        }
+    }
+
+    /** [remake] Landing AOE: full damage to every target in radius, no distance falloff. */
+    private void impactArrowBarrage(final ArrowBarrageCast cast, final Location impact) {
+        final Player player = Bukkit.getPlayer(cast.playerId);
+        if (player == null || !player.isOnline()) {
+            return;
+        }
+        final World world = cast.world;
+        final double radiusSquared = ArrowBarrageRules.AOE_RADIUS * ArrowBarrageRules.AOE_RADIUS;
+        for (final TrackedZombie tracked : new ArrayList<>(host.zombies().values())) {
+            final LivingEntity target = tracked.entity();
+            if (!isLive(target) || target.getWorld() != world) {
+                continue;
+            }
+            final Location location = target.getLocation();
+            final double dx = location.getX() - impact.getX();
+            final double dz = location.getZ() - impact.getZ();
+            if (dx * dx + dz * dz > radiusSquared
+                    || Math.abs(location.getY() - impact.getY())
+                    > ArrowBarrageRules.AOE_VERTICAL_TOLERANCE) {
+                continue;
+            }
+            host.damageZombieFromSession(target, player, ArrowBarrageRules.DAMAGE_PER_ARROW);
+            world.spawnParticle(Particle.ENCHANTED_HIT, center(target), 2,
+                    0.2, 0.25, 0.2, 0.02);
+        }
+        spawnArrowImpactBurst(world, impact);
+    }
+
+    /** [remake] Sparse firework burst played where an arrow lands. */
+    private static void spawnArrowImpactBurst(final World world, final Location impact) {
+        world.spawnParticle(Particle.FIREWORK, impact,
+                ArrowBarrageRules.IMPACT_FIREWORK_COUNT, 0.22, 0.22, 0.22, 0.05);
+        world.spawnParticle(Particle.CRIT, impact,
+                ArrowBarrageRules.IMPACT_SPARK_COUNT, 0.28, 0.18, 0.28, 0.04);
+        world.spawnParticle(Particle.END_ROD, impact,
+                ArrowBarrageRules.IMPACT_END_ROD_COUNT, 0.25, 0.25, 0.25, 0.02);
+        final int points = ArrowBarrageRules.IMPACT_RING_POINTS;
+        for (int i = 0; i < points; i++) {
+            final double angle = Math.PI * 2.0 * i / points;
+            final Location at = new Location(world,
+                    impact.getX() + Math.cos(angle) * ArrowBarrageRules.IMPACT_RING_RADIUS,
+                    impact.getY() + 0.35,
+                    impact.getZ() + Math.sin(angle) * ArrowBarrageRules.IMPACT_RING_RADIUS);
+            final Color from = (i & 1) == 0 ? Color.fromRGB(0xFFD24A) : Color.fromRGB(0x5FD8FF);
+            final Color to = (i & 1) == 0 ? Color.fromRGB(0xFF8B1F) : Color.fromRGB(0xFFFFFF);
+            world.spawnParticle(Particle.DUST_COLOR_TRANSITION, at, 1, 0.0, 0.0, 0.0, 0.0,
+                    new Particle.DustTransition(from, to, 0.9f));
+        }
+        world.playSound(impact, Sound.ENTITY_FIREWORK_ROCKET_TWINKLE, 0.4f, 1.35f);
+        world.playSound(impact, Sound.ENTITY_ARROW_HIT, 0.4f, 1.1f);
+    }
+
+    /** [remake] Picks the single block cell with the most live zombies inside the sector. */
+    private Location densestArrowCell(final ArrowBarrageCast cast) {
+        final Map<Long, ArrowLockCell> cells = new HashMap<>();
+        for (final TrackedZombie tracked : host.zombies().values()) {
+            final LivingEntity entity = tracked.entity();
+            if (!isLive(entity) || entity.getWorld() != cast.world) {
+                continue;
+            }
+            final Location location = entity.getLocation();
+            if (!inArrowSector(cast, location)) {
+                continue;
+            }
+            final int x = (int) Math.floor(location.getX());
+            final int y = (int) Math.floor(location.getY());
+            final int z = (int) Math.floor(location.getZ());
+            final long key = packArrowCell(x, y, z);
+            ArrowLockCell cell = cells.get(key);
+            if (cell == null) {
+                final double dx = x + 0.5 - cast.sectorOrigin.getX();
+                final double dz = z + 0.5 - cast.sectorOrigin.getZ();
+                cell = new ArrowLockCell(x, y, z, dx * dx + dz * dz);
+                cells.put(key, cell);
+            }
+            cell.count++;
+        }
+        ArrowLockCell best = null;
+        for (final ArrowLockCell cell : cells.values()) {
+            if (best == null || cell.count > best.count
+                    || (cell.count == best.count
+                    && cell.distanceSquared < best.distanceSquared)) {
+                best = cell;
+            }
+        }
+        if (best == null) {
+            return null;
+        }
+        return new Location(cast.world, best.x + 0.5, best.y + 0.15, best.z + 0.5);
+    }
+
+    private static long packArrowCell(final int x, final int y, final int z) {
+        return ((long) (x & 0x3FFFFFF) << 38)
+                | ((long) (z & 0x3FFFFFF) << 12) | (long) (y & 0xFFF);
+    }
+
+    /** Horizontal 150° sector test: in range, inside the cone, same floor band. */
+    private static boolean inArrowSector(final ArrowBarrageCast cast, final Location target) {
+        final double dx = target.getX() - cast.sectorOrigin.getX();
+        final double dz = target.getZ() - cast.sectorOrigin.getZ();
+        final double distanceSquared = dx * dx + dz * dz;
+        if (distanceSquared > ArrowBarrageRules.TARGET_RANGE * ArrowBarrageRules.TARGET_RANGE) {
+            return false;
+        }
+        if (Math.abs(target.getY() - cast.sectorOrigin.getY())
+                > ArrowBarrageRules.SECTOR_VERTICAL_TOLERANCE) {
+            return false;
+        }
+        final double distance = Math.sqrt(distanceSquared);
+        if (distance < 1.0e-4) {
+            return true;
+        }
+        final double cosine = (dx * cast.aimDirection.getX()
+                + dz * cast.aimDirection.getZ()) / distance;
+        return cosine >= ArrowBarrageRules.SECTOR_HALF_ANGLE_COSINE;
+    }
+
+    /** [remake] Sector-centre landing point used when the sector holds no zombies. */
+    private static Location fallbackArrowSectorPoint(final ArrowBarrageCast cast) {
+        final double x = cast.sectorOrigin.getX()
+                + cast.aimDirection.getX() * ArrowBarrageRules.DEFAULT_TARGET_DISTANCE;
+        final double z = cast.sectorOrigin.getZ()
+                + cast.aimDirection.getZ() * ArrowBarrageRules.DEFAULT_TARGET_DISTANCE;
+        final RayTraceResult groundHit = cast.world.rayTraceBlocks(
+                new Location(cast.world, x, cast.sectorOrigin.getY() + 4.0, z),
+                new Vector(0.0, -1.0, 0.0), 20.0, FluidCollisionMode.NEVER, true);
+        if (groundHit != null && groundHit.getHitBlock() != null) {
+            return new Location(cast.world, x, groundHit.getHitBlock().getY() + 1.15, z);
+        }
+        return new Location(cast.world, x, cast.sectorOrigin.getY() + 0.15, z);
+    }
+
+    /** Ends one Arrow Barrage, optionally landing the caster back at the cast spot. */
+    private void stopArrowBarrage(final UUID playerId, final boolean restorePlayer) {
+        final ArrowBarrageCast cast = arrowBarrages.remove(playerId);
+        if (cast == null) {
+            return;
+        }
+        finishTask(cast.task);
+        cast.flights.clear();
+        if (!restorePlayer) {
+            return;
+        }
+        if (cast.leapHeight <= 0.0) {
+            // No leap was possible (low ceiling); the caster was never moved.
+            return;
+        }
+        final Player player = Bukkit.getPlayer(playerId);
+        if (player == null || !player.isOnline() || player.getWorld() != cast.world) {
+            return;
+        }
+        // Round teardown moves players itself; a downed/dead caster is anchored
+        // by the revive flow, so stepping in here would only fight it.
+        if (host.cleaningUp() || player.isDead() || player.getHealth() <= 0.0) {
+            return;
+        }
+        final GameSession session = host.session();
+        final GamePlayer gp = session == null ? null : session.getPlayer(playerId);
+        if (gp != null && gp.isDowned()) {
+            return;
+        }
+        final Location destination = cast.start.clone();
+        destination.setYaw(player.getLocation().getYaw());
+        destination.setPitch(player.getLocation().getPitch());
+        if (player.getLocation().distanceSquared(destination) > 1.0e-6) {
+            player.teleport(destination);
+        }
+        player.setFallDistance(0.0f);
+        player.setVelocity(new Vector(0.0, 0.0, 0.0));
+    }
+
 
     // ------------------------------------------------------------------
     // Myriad Beam (Yuanliu Z3, mage lane, second-generation structure)
@@ -612,25 +1043,6 @@ final class SkillEffectService {
         }
     }
 
-    private List<LivingEntity> liveZombiesInArea(final World world, final Location center,
-                                                 final double radius,
-                                                 final double verticalTolerance) {
-        final double radiusSquared = radius * radius;
-        final List<LivingEntity> result = new ArrayList<>();
-        for (final TrackedZombie tracked : new ArrayList<>(host.zombies().values())) {
-            final LivingEntity entity = tracked.entity();
-            if (!isLive(entity) || entity.getWorld() != world) {
-                continue;
-            }
-            if (entity.getLocation().distanceSquared(center) <= radiusSquared
-                    && Math.abs(entity.getLocation().getY() - center.getY())
-                    <= verticalTolerance) {
-                result.add(entity);
-            }
-        }
-        return result;
-    }
-
     // ------------------------------------------------------------------
     // Ice Bind
     // ------------------------------------------------------------------
@@ -792,8 +1204,11 @@ final class SkillEffectService {
     // ------------------------------------------------------------------
 
     /**
-     * Applies the 8-second full Netherite + Protection IV armor set and returns
-     * the cooldown calculated from the pre-cast armor tier / Protection IV tier.
+     * Applies the 12-second full Netherite + Protection IV armor set and the
+     * upgraded Undying Demonic Form (不灭魔躯) windows: incoming damage ×0.7,
+     * outgoing damage ×1.3, knockback + slow immunity, plus the existing
+     * right-click giant sword. Returns the cooldown calculated from the
+     * pre-cast armor tier / Protection IV tier (kept unchanged).
      *
      * @return cooldown in milliseconds, or {@code -1} when there is no running session
      */
@@ -816,13 +1231,20 @@ final class SkillEffectService {
                 snapshotArmor(player), SkillRules.MAGIC_ARMOR_DURATION_TICKS);
         applyMagicArmorSet(player);
         armorBuffs.put(playerId, buff);
+        final long formUntil = System.currentTimeMillis()
+                + (SkillRules.MAGIC_ARMOR_DURATION_TICKS + 2) * 50L;
+        grantFormIncomingReduction(player, formUntil, SkillRules.MAGIC_ARMOR_INCOMING_MULTIPLIER);
+        grantOutgoingBonus(player, formUntil, SkillRules.MAGIC_ARMOR_OUTGOING_MULTIPLIER);
+        grantKnockbackImmunity(player, formUntil);
         world.spawnParticle(Particle.SOUL_FIRE_FLAME, center(player), 36, 0.65, 0.9, 0.65, 0.025);
         world.spawnParticle(Particle.END_ROD, center(player), 16, 0.45, 0.75, 0.45, 0.015);
+        spawnDarkDemonicRing(world, player.getLocation().clone().add(0.0, 0.2, 0.0));
         world.playSound(player.getLocation(), Sound.ITEM_ARMOR_EQUIP_NETHERITE, 1.25f, 0.75f);
         world.playSound(player.getLocation(), Sound.BLOCK_RESPAWN_ANCHOR_CHARGE, 0.65f, 1.15f);
+        world.playSound(player.getLocation(), Sound.ENTITY_WITHER_SPAWN, 0.35f, 1.4f);
         host.feedback(player, TextLang.fmt(LocalizedText.lang(player),
-                "Magic Armor: Netherite + Protection IV for 8s (CD {0}s). Right-click melee: throw giant sword (2s CD).",
-                "魔铠：下界合金甲 + 保护 IV，持续 8 秒（冷却 {0} 秒）。近战右键：掷出巨剑（2 秒冷却）。",
+                "Magic Armor (Undying Demonic Form): Netherite + Prot IV for 12s (CD {0}s), -30% damage taken, +30% damage dealt, knockback/slow immune. Right-click melee: giant sword (2s CD).",
+                "魔铠·不灭魔躯：下界合金甲 + 保护 IV，持续 12 秒（冷却 {0} 秒）；受伤 -30%、伤害 +30%、免疫击退与减速。近战右键：掷出巨剑（2 秒冷却）。",
                 cooldown / 1000L), NamedTextColor.DARK_PURPLE);
         buff.task = schedule(() -> tickArmorBuff(buff), 1L);
         return cooldown;
@@ -908,6 +1330,16 @@ final class SkillEffectService {
             finishArmorBuff(buff.playerId);
             return;
         }
+        final long now = System.currentTimeMillis();
+        // Rolling windows keep the Undying Demonic Form buffs in sync with the
+        // tick-counted duration even under server lag.
+        grantFormIncomingReduction(player, now + 150L, SkillRules.MAGIC_ARMOR_INCOMING_MULTIPLIER);
+        grantOutgoingBonus(player, now + 150L, SkillRules.MAGIC_ARMOR_OUTGOING_MULTIPLIER);
+        grantKnockbackImmunity(player, now + 150L);
+        // Undying Demonic Form is immune to slowing: shed Slowness every tick.
+        if (player.hasPotionEffect(PotionEffectType.SLOWNESS)) {
+            player.removePotionEffect(PotionEffectType.SLOWNESS);
+        }
         // Keep the remaining duration visible in the action bar throughout the
         // buff (refresh faster than the 0.5s HUD clear pass).
         if (buff.ticksRemaining % 5 == 0) {
@@ -922,6 +1354,12 @@ final class SkillEffectService {
             player.getWorld().spawnParticle(Particle.SOUL_FIRE_FLAME, center(player),
                     4, 0.35, 0.65, 0.35, 0.015);
         }
+        if (buff.ticksRemaining % SkillRules.MAGIC_ARMOR_AURA_INTERVAL_TICKS == 0) {
+            player.getWorld().spawnParticle(Particle.DUST_COLOR_TRANSITION, center(player),
+                    2, 0.45, 0.7, 0.45, 0.0,
+                    new Particle.DustTransition(Color.fromRGB(0x7A0A0A),
+                            Color.fromRGB(0x1A1A1A), 1.0f));
+        }
     }
 
     private void finishArmorBuff(final UUID playerId) {
@@ -932,8 +1370,10 @@ final class SkillEffectService {
         finishTask(buff.task);
         final Player player = Bukkit.getPlayer(playerId);
         if (player == null || !player.isOnline()) {
+            clearFormBuffs(playerId);
             return;
         }
+        clearFormBuffs(player);
         final GameSession session = host.session();
         final GamePlayer gp = session == null ? null : session.getPlayer(playerId);
         if (gp == null || buff.armorTierAtCast == gp.getArmorTier()) {
@@ -949,6 +1389,25 @@ final class SkillEffectService {
             // A purchase while the buff was active changed the authoritative
             // armor tier; restore that newer set instead of the stale snapshot.
             host.m4Runtime().applyArmor(player, gp);
+        }
+    }
+
+    /** [remake] Dark-red demonic ring played when the upgraded Magic Armor bursts on. */
+    private static void spawnDarkDemonicRing(final World world, final Location center) {
+        final int points = 16;
+        final double radius = SkillRules.MAGIC_ARMOR_RING_RADIUS;
+        for (int i = 0; i < points; i++) {
+            final double angle = Math.PI * 2.0 * i / points;
+            final Location at = new Location(world,
+                    center.getX() + Math.cos(angle) * radius,
+                    center.getY() + 0.15,
+                    center.getZ() + Math.sin(angle) * radius);
+            world.spawnParticle(Particle.DUST_COLOR_TRANSITION, at, 1, 0.0, 0.0, 0.0, 0.0,
+                    new Particle.DustTransition(Color.fromRGB(0x7A0A0A),
+                            Color.fromRGB(0x1A1A1A), 1.2f));
+            if ((i & 3) == 0) {
+                world.spawnParticle(Particle.SOUL_FIRE_FLAME, at, 1, 0.02, 0.05, 0.02, 0.01);
+            }
         }
     }
 
@@ -1221,6 +1680,1144 @@ final class SkillEffectService {
     }
 
     // ------------------------------------------------------------------
+    // Shared protection / buff state helpers (Z2 / Z7 / Z8 / Z9)
+    // ------------------------------------------------------------------
+
+    private SkillGuard guardFor(final Player player, final int castRound) {
+        final SkillGuard existing = skillGuards.get(player.getUniqueId());
+        if (existing != null && existing.castRound == castRound) {
+            return existing;
+        }
+        final SkillGuard fresh = new SkillGuard(castRound);
+        skillGuards.put(player.getUniqueId(), fresh);
+        return fresh;
+    }
+
+    private SkillGuard activeGuard(final Player player) {
+        if (player == null || host.cleaningUp()) {
+            return null;
+        }
+        final SkillGuard guard = skillGuards.get(player.getUniqueId());
+        if (guard == null) {
+            return null;
+        }
+        final GameSession session = host.session();
+        return session != null && session.getPhase() == GamePhase.RUNNING
+                && session.getRound() == guard.castRound ? guard : null;
+    }
+
+    boolean isSkillInvulnerable(final Player player) {
+        final SkillGuard guard = activeGuard(player);
+        return guard != null && System.currentTimeMillis() < guard.invulnerableUntilMillis;
+    }
+
+    double incomingDamageMultiplier(final Player player) {
+        final SkillGuard guard = activeGuard(player);
+        if (guard == null) {
+            return 1.0;
+        }
+        final long now = System.currentTimeMillis();
+        double multiplier = 1.0;
+        if (now < guard.incomingReductionUntilMillis) {
+            multiplier *= guard.incomingReductionMultiplier;
+        }
+        if (now < guard.postSlashReductionUntilMillis) {
+            multiplier *= guard.postSlashReductionMultiplier;
+        }
+        return multiplier;
+    }
+
+    double outgoingDamageMultiplier(final Player player) {
+        final SkillGuard guard = activeGuard(player);
+        if (guard == null || System.currentTimeMillis() >= guard.outgoingBonusUntilMillis) {
+            return 1.0;
+        }
+        return guard.outgoingBonusMultiplier;
+    }
+
+    private void grantInvulnerability(final Player player, final long untilMillis) {
+        final GameSession session = host.session();
+        if (session == null) {
+            return;
+        }
+        final SkillGuard guard = guardFor(player, session.getRound());
+        guard.invulnerableUntilMillis = Math.max(guard.invulnerableUntilMillis, untilMillis);
+    }
+
+    private void grantKnockbackImmunity(final Player player, final long untilMillis) {
+        final GameSession session = host.session();
+        if (session == null) {
+            return;
+        }
+        final SkillGuard guard = guardFor(player, session.getRound());
+        guard.knockbackImmuneUntilMillis = Math.max(guard.knockbackImmuneUntilMillis, untilMillis);
+        final AttributeInstance resistance = player.getAttribute(Attribute.KNOCKBACK_RESISTANCE);
+        if (resistance == null) {
+            return;
+        }
+        if (resistance.getModifier(knockbackGuardKey()) == null) {
+            resistance.addTransientModifier(new AttributeModifier(knockbackGuardKey(),
+                    1.0, AttributeModifier.Operation.ADD_NUMBER));
+        }
+        knockbackImmunePlayers.add(player.getUniqueId());
+    }
+
+    private void refreshKnockbackImmunity(final Player player) {
+        if (player == null) {
+            return;
+        }
+        final SkillGuard guard = activeGuard(player);
+        if (guard != null && System.currentTimeMillis() < guard.knockbackImmuneUntilMillis) {
+            return;
+        }
+        final AttributeInstance resistance = player.getAttribute(Attribute.KNOCKBACK_RESISTANCE);
+        if (resistance != null) {
+            resistance.removeModifier(knockbackGuardKey());
+        }
+        knockbackImmunePlayers.remove(player.getUniqueId());
+    }
+
+    private NamespacedKey knockbackGuardKey() {
+        if (knockbackGuardKey == null) {
+            knockbackGuardKey = new NamespacedKey(host.plugin(), "skill_guard_knockback");
+        }
+        return knockbackGuardKey;
+    }
+
+    /** Ends the short-lived dash/channel protection windows and clears the knockback modifier. */
+    private void clearShortProtection(final Player player) {
+        if (player == null) {
+            return;
+        }
+        final SkillGuard guard = skillGuards.get(player.getUniqueId());
+        if (guard != null) {
+            guard.invulnerableUntilMillis = 0L;
+            guard.knockbackImmuneUntilMillis = 0L;
+        }
+        refreshKnockbackImmunity(player);
+    }
+
+    /** Magic Armor form incoming reduction (independent window; does not touch Z7's window). */
+    private void grantFormIncomingReduction(final Player player, final long untilMillis,
+                                            final double multiplier) {
+        final GameSession session = host.session();
+        if (session == null) {
+            return;
+        }
+        final SkillGuard guard = guardFor(player, session.getRound());
+        guard.incomingReductionUntilMillis = untilMillis;
+        guard.incomingReductionMultiplier = multiplier;
+    }
+
+    /** Z7 post-slash incoming reduction (independent window; multiplies with any form window). */
+    private void grantPostSlashReduction(final Player player, final long untilMillis,
+                                         final double multiplier) {
+        final GameSession session = host.session();
+        if (session == null) {
+            return;
+        }
+        final SkillGuard guard = guardFor(player, session.getRound());
+        guard.postSlashReductionUntilMillis = untilMillis;
+        guard.postSlashReductionMultiplier = multiplier;
+    }
+
+    private void grantOutgoingBonus(final Player player, final long untilMillis,
+                                    final double multiplier) {
+        final GameSession session = host.session();
+        if (session == null) {
+            return;
+        }
+        final SkillGuard guard = guardFor(player, session.getRound());
+        guard.outgoingBonusUntilMillis = untilMillis;
+        guard.outgoingBonusMultiplier = multiplier;
+    }
+
+    /** Ends the rolling Undying Form windows (called by the form task or cleanup). */
+    private void clearFormBuffs(final Player player) {
+        if (player == null) {
+            return;
+        }
+        clearFormBuffs(player.getUniqueId());
+        refreshKnockbackImmunity(player);
+    }
+
+    private void clearFormBuffs(final UUID playerId) {
+        final SkillGuard guard = skillGuards.get(playerId);
+        if (guard != null) {
+            guard.incomingReductionUntilMillis = 0L;
+            guard.outgoingBonusUntilMillis = 0L;
+            guard.knockbackImmuneUntilMillis = 0L;
+        }
+    }
+
+    /** [remake] Horizontal aim unit vector from the player's crosshair, falling back to body yaw. */
+    private static Vector horizontalAim(final Player player) {
+        final Vector look = player.getEyeLocation().getDirection().clone();
+        look.setY(0.0);
+        if (look.lengthSquared() < 1.0e-6) {
+            final double yaw = Math.toRadians(player.getLocation().getYaw());
+            look.setX(-Math.sin(yaw));
+            look.setZ(Math.cos(yaw));
+            look.setY(0.0);
+        }
+        return look.normalize();
+    }
+
+    private static double square(final double value) {
+        return value * value;
+    }
+
+    /** [remake] Horizontal distance from a point to a 2D segment. */
+    private static double horizontalDistanceToSegment(final double px, final double pz,
+            final double ax, final double az, final double bx, final double bz) {
+        final double abx = bx - ax;
+        final double abz = bz - az;
+        final double lengthSquared = abx * abx + abz * abz;
+        if (lengthSquared < 1.0e-9) {
+            return Math.sqrt(square(px - ax) + square(pz - az));
+        }
+        final double t = Math.max(0.0, Math.min(1.0,
+                ((px - ax) * abx + (pz - az) * abz) / lengthSquared));
+        final double cx = ax + abx * t;
+        final double cz = az + abz * t;
+        return Math.sqrt(square(px - cx) + square(pz - cz));
+    }
+
+    /** [remake] Collision-checked horizontal dash endpoint (never through walls). */
+    private static Location clampDashDestination(final World world, final Location start,
+            final Vector direction, final double maxDistance, final double stepSize) {
+        final Vector unit = direction.clone();
+        unit.setY(0.0);
+        if (unit.lengthSquared() < 1.0e-6) {
+            return start.clone();
+        }
+        unit.normalize();
+        final double step = Math.max(0.05, stepSize);
+        final Vector offset = unit.multiply(step);
+        final int steps = (int) Math.floor(maxDistance / step);
+        Location last = start.clone();
+        for (int i = 1; i <= steps; i++) {
+            final Location candidate = start.clone().add(offset.clone().multiply(i));
+            candidate.setY(start.getY());
+            if (!arrowLeapSpaceFree(world, candidate, 0.0)) {
+                break;
+            }
+            last = candidate;
+        }
+        return last;
+    }
+
+    /** [remake] Live session zombies crossed by a horizontal corridor segment. */
+    private List<LivingEntity> liveZombiesInCorridor(final World world, final Location from,
+            final Location to, final double halfWidth, final double verticalTolerance) {
+        final List<LivingEntity> result = new ArrayList<>();
+        for (final TrackedZombie tracked : new ArrayList<>(host.zombies().values())) {
+            final LivingEntity entity = tracked.entity();
+            if (!isLive(entity) || entity.getWorld() != world) {
+                continue;
+            }
+            final Location location = entity.getLocation();
+            if (Math.abs(location.getY() - from.getY()) > verticalTolerance) {
+                continue;
+            }
+            if (horizontalDistanceToSegment(location.getX(), location.getZ(),
+                    from.getX(), from.getZ(), to.getX(), to.getZ()) <= halfWidth) {
+                result.add(entity);
+            }
+        }
+        return result;
+    }
+
+    private static void pushAwayHorizontally(final LivingEntity target, final Location origin,
+            final double strength) {
+        final Vector push = target.getLocation().toVector().subtract(origin.toVector());
+        push.setY(0.0);
+        if (push.lengthSquared() < 1.0e-6) {
+            push.setX(1.0);
+            push.setZ(0.0);
+        }
+        push.normalize().multiply(strength);
+        push.setY(0.12);
+        target.setVelocity(push);
+    }
+
+    private static void healPlayer(final Player player, final double amount) {
+        if (player == null || amount <= 0.0 || player.isDead()) {
+            return;
+        }
+        final AttributeInstance max = player.getAttribute(Attribute.MAX_HEALTH);
+        final double cap = max == null ? 20.0 : max.getValue();
+        player.setHealth(Math.min(cap, player.getHealth() + amount));
+    }
+
+    // ------------------------------------------------------------------
+    // Z2 Twin Hunt (Yuanliu assassin lane)
+    // ------------------------------------------------------------------
+
+    /**
+     * Z2 Twin Hunt: dash up to 8 blocks along the crosshair over 3 ticks
+     * (0.15 s), dealing 50 to every zombie crossed by the 2-block-wide path,
+     * then 90 in a 2.5-block endpoint burst with 1.0 knockback. The first
+     * 4 ticks are damage- and knockback-immune.
+     *
+     * @return true when the dash started
+     */
+    boolean castTwinHunt(final Player player, final GamePlayer gp) {
+        final GameSession session = host.session();
+        final World world = host.activeWorld();
+        if (player == null || gp == null || session == null || world == null
+                || session.getPhase() != GamePhase.RUNNING || host.cleaningUp()
+                || gp.isDowned() || player.getWorld() != world
+                || player.isDead() || player.getHealth() <= 0.0) {
+            return false;
+        }
+        final int castRound = session.getRound();
+        final Location start = player.getLocation().clone();
+        final Vector aim = horizontalAim(player);
+        final Location destination = clampDashDestination(world, start, aim,
+                TwinHuntRules.DASH_DISTANCE, TwinHuntRules.COLLISION_STEP);
+        final long now = System.currentTimeMillis();
+        final long until = now + 600L;
+        grantInvulnerability(player, until);
+        grantKnockbackImmunity(player, until);
+        player.setFallDistance(0.0f);
+        player.setVelocity(new Vector(0.0, 0.0, 0.0));
+        world.playSound(start, Sound.ENTITY_PLAYER_ATTACK_SWEEP, 1.2f, 1.0f);
+        world.playSound(start, Sound.ENTITY_ENDERMAN_TELEPORT, 0.5f, 1.6f);
+        host.feedback(player, TextLang.pick(LocalizedText.lang(player),
+                "Twin Hunt: dash and tear through the path.",
+                "断生双狩：展爪突进，撕裂路径与终点。"), NamedTextColor.AQUA);
+        final List<LivingEntity> pathTargets = liveZombiesInCorridor(world, start, destination,
+                TwinHuntRules.PATH_HALF_WIDTH, TwinHuntRules.PATH_VERTICAL_TOLERANCE);
+        for (final LivingEntity target : pathTargets) {
+            host.damageZombieFromSession(target, player, TwinHuntRules.PATH_DAMAGE);
+            world.spawnParticle(Particle.SWEEP_ATTACK, center(target), 2, 0.25, 0.2, 0.25, 0.0);
+            world.spawnParticle(Particle.CRIT, center(target), 4, 0.25, 0.25, 0.25, 0.04);
+        }
+        spawnTwinHuntPath(world, start, destination);
+        final int[] elapsed = {0};
+        final BukkitTask[] task = new BukkitTask[1];
+        task[0] = schedule(() -> {
+            elapsed[0]++;
+            final long tickNow = System.currentTimeMillis();
+            if (!roundActive(castRound, world) || !player.isOnline()
+                    || player.getWorld() != world || gp.isDowned()) {
+                finishTask(task[0]);
+                clearShortProtection(player);
+                return;
+            }
+            if (elapsed[0] <= TwinHuntRules.DASH_TICKS) {
+                final double progress = elapsed[0] / (double) TwinHuntRules.DASH_TICKS;
+                final Location at = start.clone().add(
+                        (destination.getX() - start.getX()) * progress, 0.0,
+                        (destination.getZ() - start.getZ()) * progress);
+                at.setY(destination.getY());
+                at.setYaw(player.getLocation().getYaw());
+                at.setPitch(player.getLocation().getPitch());
+                player.teleport(at);
+                player.setFallDistance(0.0f);
+                player.setVelocity(new Vector(0.0, 0.0, 0.0));
+                grantInvulnerability(player, tickNow + 150L);
+                grantKnockbackImmunity(player, tickNow + 150L);
+                world.spawnParticle(Particle.SWEEP_ATTACK, at.clone().add(0.0, 1.0, 0.0),
+                        2, 0.2, 0.2, 0.2, 0.0);
+            }
+            if (elapsed[0] == TwinHuntRules.DASH_TICKS) {
+                landTwinHunt(player, world, destination);
+            }
+            if (elapsed[0] >= TwinHuntRules.IMMUNITY_TICKS) {
+                clearShortProtection(player);
+                finishTask(task[0]);
+            }
+        }, 1L);
+        return true;
+    }
+
+    private void landTwinHunt(final Player player, final World world, final Location impact) {
+        final double radiusSquared = TwinHuntRules.END_RADIUS * TwinHuntRules.END_RADIUS;
+        int hits = 0;
+        for (final TrackedZombie tracked : new ArrayList<>(host.zombies().values())) {
+            final LivingEntity target = tracked.entity();
+            if (!isLive(target) || target.getWorld() != world) {
+                continue;
+            }
+            final Location location = target.getLocation();
+            final double dx = location.getX() - impact.getX();
+            final double dz = location.getZ() - impact.getZ();
+            if (dx * dx + dz * dz > radiusSquared
+                    || Math.abs(location.getY() - impact.getY())
+                    > TwinHuntRules.END_VERTICAL_TOLERANCE) {
+                continue;
+            }
+            host.damageZombieFromSession(target, player, TwinHuntRules.END_DAMAGE);
+            if (isLive(target)) {
+                pushAwayHorizontally(target, impact, TwinHuntRules.END_KNOCKBACK);
+            }
+            world.spawnParticle(Particle.CRIT, center(target), 8, 0.3, 0.35, 0.3, 0.08);
+            hits++;
+        }
+        final Location burst = impact.clone().add(0.0, 0.6, 0.0);
+        world.spawnParticle(Particle.SWEEP_ATTACK, burst, 18, 1.8, 0.25, 1.8, 0.0);
+        world.spawnParticle(Particle.CRIT, impact.clone().add(0.0, 0.8, 0.0),
+                24, 1.2, 0.4, 1.2, 0.1);
+        world.spawnParticle(Particle.EXPLOSION, burst, 1, 0.3, 0.1, 0.3, 0.0);
+        world.playSound(impact, Sound.ENTITY_PLAYER_ATTACK_SWEEP, 1.0f, 1.15f);
+        if (hits > 0) {
+            host.feedback(player, TextLang.fmt(LocalizedText.lang(player),
+                    "Twin Hunt: {0} targets hit at the endpoint.",
+                    "断生双狩：终点命中 {0} 个目标。", hits), NamedTextColor.AQUA);
+        }
+    }
+
+    private static void spawnTwinHuntPath(final World world, final Location from,
+                                          final Location to) {
+        final Vector delta = to.toVector().subtract(from.toVector());
+        final double length = delta.length();
+        if (length < 0.05) {
+            return;
+        }
+        final Vector step = delta.clone().normalize().multiply(0.4);
+        final Location point = from.clone().add(0.0, 1.0, 0.0);
+        final int count = (int) Math.floor(length / 0.4);
+        for (int i = 0; i <= count; i++) {
+            world.spawnParticle(Particle.DUST_COLOR_TRANSITION, point, 1, 0.0, 0.0, 0.0, 0.0,
+                    new Particle.DustTransition(Color.fromRGB(0x5FD8FF),
+                            Color.fromRGB(0xB8F3FF), 1.0f));
+            if (i % 3 == 0) {
+                world.spawnParticle(Particle.CRIT, point, 1, 0.1, 0.1, 0.1, 0.02);
+            }
+            point.add(step);
+        }
+    }
+    // ------------------------------------------------------------------
+    // Z5 Lingering Echo (Yuanliu support lane)
+    // ------------------------------------------------------------------
+
+    /**
+     * Z5 Lingering Echo: +25% speed for 3 s and eight sound waves fired along
+     * the crosshair every 0.25 s (10 blocks long, 2.5 wide). Each wave deals
+     * 8 damage, reflects once off a wall for ×0.75 damage, heals the caster
+     * 1.5 HP when it hits at least one enemy, and heals teammates it crosses
+     * (+2 HP) within 6 blocks of the caster.
+     *
+     * @return true when the cast started
+     */
+    boolean castLingeringEcho(final Player player, final GamePlayer gp) {
+        final GameSession session = host.session();
+        final World world = host.activeWorld();
+        if (player == null || gp == null || session == null || world == null
+                || session.getPhase() != GamePhase.RUNNING || host.cleaningUp()
+                || gp.isDowned() || player.getWorld() != world
+                || player.isDead() || player.getHealth() <= 0.0) {
+            return false;
+        }
+        final int castRound = session.getRound();
+        final UUID playerId = player.getUniqueId();
+        stopLingeringEcho(playerId);
+        final NamespacedKey speedKey = nextSlowKey("skill_lingering_echo_speed");
+        applySlow(player, speedKey, LingeringEchoRules.SPEED_BONUS_SCALAR);
+        lingeringEchoSpeedKeys.put(playerId, speedKey);
+        world.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_CHIME, 0.8f, 0.8f);
+        host.feedback(player, TextLang.pick(LocalizedText.lang(player),
+                "Lingering Echo: 8 sound waves along your aim.",
+                "余音绕梁：沿准星连发 8 道音浪。"), NamedTextColor.AQUA);
+        fireLingeringEchoWave(world, player, 0);
+        final int[] elapsed = {0};
+        final int[] wavesFired = {1};
+        final BukkitTask[] task = new BukkitTask[1];
+        task[0] = schedule(() -> {
+            elapsed[0]++;
+            if (!roundActive(castRound, world) || !player.isOnline()
+                    || player.getWorld() != world || gp.isDowned()) {
+                stopLingeringEcho(playerId);
+                finishTask(task[0]);
+                return;
+            }
+            final int due = Math.min(LingeringEchoRules.WAVE_COUNT,
+                    1 + elapsed[0] / LingeringEchoRules.WAVE_INTERVAL_TICKS);
+            while (wavesFired[0] < due) {
+                fireLingeringEchoWave(world, player, wavesFired[0]);
+                wavesFired[0]++;
+            }
+            if (elapsed[0] >= LingeringEchoRules.SPEED_DURATION_TICKS) {
+                stopLingeringEcho(playerId);
+                finishTask(task[0]);
+            }
+        }, 1L);
+        lingeringEchoTasks.put(playerId, task[0]);
+        return true;
+    }
+
+    private void stopLingeringEcho(final UUID playerId) {
+        final BukkitTask running = lingeringEchoTasks.remove(playerId);
+        if (running != null) {
+            finishTask(running);
+        }
+        final NamespacedKey key = lingeringEchoSpeedKeys.remove(playerId);
+        if (key == null) {
+            return;
+        }
+        final Player player = Bukkit.getPlayer(playerId);
+        if (player != null) {
+            removeSlow(player, key);
+        }
+    }
+
+    private void fireLingeringEchoWave(final World world, final Player player,
+                                       final int waveIndex) {
+        final Location origin = player.getEyeLocation().clone();
+        final Vector direction = horizontalAim(player);
+        final RayTraceResult hit = world.rayTraceBlocks(origin.clone(),
+                direction.clone(), LingeringEchoRules.WAVE_LENGTH,
+                FluidCollisionMode.NEVER, true);
+        double firstLength = LingeringEchoRules.WAVE_LENGTH;
+        Location bouncePoint = null;
+        Vector reflected = null;
+        if (hit != null && hit.getHitBlock() != null && hit.getHitBlockFace() != null
+                && hit.getHitPosition() != null) {
+            final Vector position = hit.getHitPosition();
+            final double dx = position.getX() - origin.getX();
+            final double dz = position.getZ() - origin.getZ();
+            firstLength = Math.max(0.0, Math.min(LingeringEchoRules.WAVE_LENGTH,
+                    Math.sqrt(dx * dx + dz * dz)));
+            bouncePoint = new Location(world, position.getX(), origin.getY(), position.getZ());
+            final Vector normal = hit.getHitBlockFace().getDirection();
+            final Vector horizontalNormal = new Vector(normal.getX(), 0.0, normal.getZ());
+            if (horizontalNormal.lengthSquared() > 1.0e-6) {
+                horizontalNormal.normalize();
+                final Vector bounce = direction.clone().subtract(
+                        horizontalNormal.clone().multiply(2.0 * direction.dot(horizontalNormal)));
+                bounce.setY(0.0);
+                if (bounce.lengthSquared() > 1.0e-6) {
+                    reflected = bounce.normalize();
+                } else {
+                    bouncePoint = null;
+                }
+            } else {
+                bouncePoint = null;
+            }
+        }
+        final Location firstEnd = origin.clone().add(direction.clone().multiply(firstLength));
+        final double remaining = Math.max(0.0,
+                LingeringEchoRules.WAVE_LENGTH - firstLength);
+        Location secondEnd = null;
+        if (bouncePoint != null && reflected != null && remaining > 0.2) {
+            double bounceLength = remaining;
+            final RayTraceResult bounceHit = world.rayTraceBlocks(bouncePoint.clone(),
+                    reflected.clone(), remaining, FluidCollisionMode.NEVER, true);
+            if (bounceHit != null && bounceHit.getHitBlock() != null
+                    && bounceHit.getHitPosition() != null) {
+                final Vector position = bounceHit.getHitPosition();
+                bounceLength = Math.max(0.0, Math.min(remaining, Math.sqrt(
+                        square(position.getX() - bouncePoint.getX())
+                                + square(position.getZ() - bouncePoint.getZ()))));
+            }
+            secondEnd = bouncePoint.clone().add(reflected.clone().multiply(bounceLength));
+        }
+        final Set<UUID> hitOnce = new HashSet<>();
+        int hits = damageEchoSegment(world, origin, firstEnd, player, hitOnce,
+                LingeringEchoRules.WAVE_DAMAGE);
+        if (secondEnd != null) {
+            hits += damageEchoSegment(world, bouncePoint, secondEnd, player, hitOnce,
+                    LingeringEchoRules.WAVE_DAMAGE * LingeringEchoRules.REFLECT_DAMAGE_FACTOR);
+        }
+        if (hits > 0) {
+            healPlayer(player, Math.min(LingeringEchoRules.SELF_HEAL_WAVE_CAP,
+                    LingeringEchoRules.SELF_HEAL_PER_WAVE));
+            world.spawnParticle(Particle.HEART,
+                    player.getLocation().clone().add(0.0, 2.1, 0.0), 3, 0.3, 0.25, 0.3, 0.01);
+        }
+        healLingeringEchoAllies(world, player, origin, firstEnd, bouncePoint, secondEnd);
+        drawLingeringEchoWave(world, origin, firstEnd, bouncePoint, secondEnd, waveIndex);
+        world.playSound(origin, Sound.BLOCK_NOTE_BLOCK_CHIME, 0.9f, 0.8f + waveIndex * 0.1f);
+    }
+
+    private int damageEchoSegment(final World world, final Location from, final Location to,
+            final Player caster, final Set<UUID> alreadyHit, final double damage) {
+        int hits = 0;
+        for (final TrackedZombie tracked : new ArrayList<>(host.zombies().values())) {
+            final LivingEntity entity = tracked.entity();
+            if (!isLive(entity) || entity.getWorld() != world
+                    || alreadyHit.contains(entity.getUniqueId())) {
+                continue;
+            }
+            final Location location = entity.getLocation();
+            if (Math.abs(location.getY() - from.getY())
+                    > LingeringEchoRules.WAVE_VERTICAL_TOLERANCE) {
+                continue;
+            }
+            if (horizontalDistanceToSegment(location.getX(), location.getZ(),
+                    from.getX(), from.getZ(), to.getX(), to.getZ())
+                    > LingeringEchoRules.WAVE_WIDTH * 0.5) {
+                continue;
+            }
+            alreadyHit.add(entity.getUniqueId());
+            host.damageZombieFromSession(entity, caster, damage);
+            world.spawnParticle(Particle.ENCHANTED_HIT, center(entity), 4, 0.2, 0.3, 0.2, 0.02);
+            hits++;
+        }
+        return hits;
+    }
+
+    private int healLingeringEchoAllies(final World world, final Player caster,
+            final Location origin, final Location firstEnd, final Location bouncePoint,
+            final Location secondEnd) {
+        int healed = 0;
+        for (final GamePlayer other : host.session().getPlayers()) {
+            if (other.getUuid().equals(caster.getUniqueId()) || other.isDowned()) {
+                continue;
+            }
+            final Player ally = Bukkit.getPlayer(other.getUuid());
+            if (ally == null || !ally.isOnline() || ally.isDead()
+                    || ally.getWorld() != world) {
+                continue;
+            }
+            if (ally.getLocation().distanceSquared(caster.getLocation())
+                    > LingeringEchoRules.ALLY_RANGE * LingeringEchoRules.ALLY_RANGE) {
+                continue;
+            }
+            final double padding = LingeringEchoRules.ALLY_CORRIDOR_PADDING;
+            final Location location = ally.getLocation();
+            if (Math.abs(location.getY() - origin.getY())
+                    > LingeringEchoRules.WAVE_VERTICAL_TOLERANCE) {
+                continue;
+            }
+            boolean crossed = horizontalDistanceToSegment(location.getX(), location.getZ(),
+                    origin.getX(), origin.getZ(), firstEnd.getX(), firstEnd.getZ())
+                    <= LingeringEchoRules.WAVE_WIDTH * 0.5 + padding;
+            if (!crossed && bouncePoint != null && secondEnd != null) {
+                crossed = horizontalDistanceToSegment(location.getX(), location.getZ(),
+                        bouncePoint.getX(), bouncePoint.getZ(),
+                        secondEnd.getX(), secondEnd.getZ())
+                        <= LingeringEchoRules.WAVE_WIDTH * 0.5 + padding;
+            }
+            if (!crossed) {
+                continue;
+            }
+            healPlayer(ally, LingeringEchoRules.ALLY_HEAL_PER_WAVE);
+            ally.playSound(ally.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.4f, 1.6f);
+            world.spawnParticle(Particle.HEART,
+                    ally.getLocation().clone().add(0.0, 2.0, 0.0), 4, 0.3, 0.25, 0.3, 0.01);
+            healed++;
+        }
+        return healed;
+    }
+
+    private static void drawLingeringEchoWave(final World world, final Location origin,
+            final Location firstEnd, final Location bouncePoint, final Location secondEnd,
+            final int waveIndex) {
+        drawEchoLine(world, origin, firstEnd, waveIndex);
+        if (bouncePoint != null && secondEnd != null) {
+            drawEchoLine(world, bouncePoint, secondEnd, waveIndex);
+            world.spawnParticle(Particle.NOTE,
+                    bouncePoint.clone().add(0.0, 0.4, 0.0), 5, 0.25, 0.25, 0.25, 0.6);
+        }
+    }
+
+    private static void drawEchoLine(final World world, final Location from,
+            final Location to, final int waveIndex) {
+        final Vector delta = to.toVector().subtract(from.toVector());
+        final double length = delta.length();
+        if (length < 0.05) {
+            return;
+        }
+        final Vector step = delta.clone().normalize().multiply(0.45);
+        final Location point = from.clone();
+        final int count = (int) Math.floor(length / 0.45);
+        for (int i = 0; i <= count; i++) {
+            final double travelled = i * 0.45;
+            final Location note = point.clone().add(0.0,
+                    Math.sin((travelled + waveIndex) * 0.9) * 0.25, 0.0);
+            world.spawnParticle(Particle.NOTE, note, 1, 0.18, 0.18, 0.18, 0.45);
+            world.spawnParticle(Particle.DUST_COLOR_TRANSITION, point, 1, 0.0, 0.0, 0.0, 0.0,
+                    new Particle.DustTransition(Color.fromRGB(0x5FD8FF),
+                            Color.fromRGB(0xFFD24A), 0.9f));
+            point.add(step);
+        }
+        world.spawnParticle(Particle.NOTE, to.clone().add(0.0, 0.1, 0.0), 3, 0.2, 0.2, 0.2, 0.7);
+    }
+
+    // ------------------------------------------------------------------
+    // Z7 Primordial Sword Surge (World Yuanliu)
+    // ------------------------------------------------------------------
+
+    /**
+     * Z7 Primordial Sword Surge: a 2 s rooted, invulnerable, knockback-immune
+     * wind-up; then a 100-degree, 10-block golden slash dealing 120 damage
+     * (Boss-class ×1.5) with 1.5 knockback. The caster takes −20% damage for
+     * the following 3 s. The slash direction is the crosshair at the end of
+     * the wind-up. If the wind-up is interrupted before the slash, the
+     * cooldown is refunded.
+     *
+     * @return true when the channel started
+     */
+    boolean castPrimordialSwordSurge(final Player player, final GamePlayer gp) {
+        final GameSession session = host.session();
+        final World world = host.activeWorld();
+        if (player == null || gp == null || session == null || world == null
+                || session.getPhase() != GamePhase.RUNNING || host.cleaningUp()
+                || gp.isDowned() || player.getWorld() != world
+                || player.isDead() || player.getHealth() <= 0.0) {
+            return false;
+        }
+        final int castRound = session.getRound();
+        final UUID playerId = player.getUniqueId();
+        stopPrimordialChannel(playerId);
+        final Location anchor = player.getLocation().clone();
+        final long now = System.currentTimeMillis();
+        grantInvulnerability(player, now + 600L);
+        grantKnockbackImmunity(player, now + 600L);
+        world.playSound(anchor, Sound.ENTITY_WARDEN_SONIC_CHARGE, 0.8f, 0.8f);
+        world.playSound(anchor, Sound.BLOCK_BEACON_ACTIVATE, 0.9f, 0.9f);
+        host.feedback(player, TextLang.pick(LocalizedText.lang(player),
+                "Primordial Sword Surge: charging the golden sword wave...",
+                "原初剑流破：蓄力金色剑波中……"), NamedTextColor.GOLD);
+        final Vector[] slashDirection = {horizontalAim(player)};
+        final int[] elapsed = {0};
+        final boolean[] slashed = {false};
+        final BukkitTask[] task = new BukkitTask[1];
+        task[0] = schedule(() -> {
+            elapsed[0]++;
+            final long tickNow = System.currentTimeMillis();
+            if (!roundActive(castRound, world) || !player.isOnline()
+                    || player.getWorld() != world || gp.isDowned()) {
+                primordialChannels.remove(playerId, task[0]);
+                finishTask(task[0]);
+                clearShortProtection(player);
+                if (!slashed[0] && gp.getSkill() == SkillType.PRIMORDIAL_SWORD_SURGE) {
+                    gp.clearSkillCooldown();
+                }
+                return;
+            }
+            if (elapsed[0] <= PrimordialSwordRules.WINDUP_TICKS) {
+                holdCastingAnchor(player, anchor);
+                grantInvulnerability(player, tickNow + 150L);
+                grantKnockbackImmunity(player, tickNow + 150L);
+                spawnPrimordialCharge(world, anchor, elapsed[0]);
+                if (elapsed[0] == PrimordialSwordRules.WINDUP_TICKS / 2) {
+                    world.playSound(anchor, Sound.BLOCK_BEACON_ACTIVATE, 1.0f, 1.2f);
+                }
+                if (elapsed[0] == PrimordialSwordRules.WINDUP_TICKS) {
+                    slashed[0] = true;
+                    slashDirection[0] = performPrimordialSlash(player, world, anchor);
+                }
+                return;
+            }
+            spawnPrimordialSlashWave(world, anchor, slashDirection[0],
+                    elapsed[0] - PrimordialSwordRules.WINDUP_TICKS);
+            if (elapsed[0] >= PrimordialSwordRules.WINDUP_TICKS
+                    + PrimordialSwordRules.SLASH_VISUAL_TICKS) {
+                primordialChannels.remove(playerId, task[0]);
+                finishTask(task[0]);
+            }
+        }, 1L);
+        primordialChannels.put(playerId, task[0]);
+        return true;
+    }
+
+    /** Cancels an in-flight Primordial wind-up (recast / cleanup) and drops its protection. */
+    private void stopPrimordialChannel(final UUID playerId) {
+        final BukkitTask running = primordialChannels.remove(playerId);
+        if (running == null) {
+            return;
+        }
+        finishTask(running);
+        final Player online = Bukkit.getPlayer(playerId);
+        if (online != null) {
+            clearShortProtection(online);
+        }
+    }
+
+    private static void holdCastingAnchor(final Player player, final Location anchor) {
+        final Location destination = anchor.clone();
+        destination.setYaw(player.getLocation().getYaw());
+        destination.setPitch(player.getLocation().getPitch());
+        if (player.getLocation().distanceSquared(destination) > 1.0e-6) {
+            player.teleport(destination);
+        }
+        player.setFallDistance(0.0f);
+        player.setVelocity(new Vector(0.0, 0.0, 0.0));
+    }
+
+    private static void spawnPrimordialCharge(final World world, final Location anchor,
+                                              final int tick) {
+        final int points = PrimordialSwordRules.CHARGE_RING_POINTS;
+        final double radius = PrimordialSwordRules.CHARGE_RING_RADIUS;
+        final double spin = tick * 0.35;
+        for (int i = 0; i < points; i++) {
+            final double angle = spin + Math.PI * 2.0 * i / points;
+            final Location at = new Location(world,
+                    anchor.getX() + Math.cos(angle) * radius,
+                    anchor.getY() + 0.15 + (i % 2) * 0.12,
+                    anchor.getZ() + Math.sin(angle) * radius);
+            world.spawnParticle(Particle.DUST_COLOR_TRANSITION, at, 1, 0.0, 0.0, 0.0, 0.0,
+                    new Particle.DustTransition(Color.fromRGB(0x5FD8FF),
+                            Color.fromRGB(0xFFD24A), 1.0f));
+        }
+        world.spawnParticle(Particle.END_ROD, anchor.clone().add(0.0, 1.2, 0.0),
+                2, 0.2, 0.5, 0.2, 0.02);
+        if (tick % 6 == 0) {
+            world.playSound(anchor, Sound.BLOCK_BEACON_AMBIENT, 0.5f, 1.0f + tick * 0.01f);
+        }
+    }
+
+    private Vector performPrimordialSlash(final Player player, final World world,
+                                          final Location anchor) {
+        final Vector direction = horizontalAim(player);
+        final double range = PrimordialSwordRules.SLASH_RANGE;
+        final double rangeSquared = range * range;
+        int hits = 0;
+        for (final TrackedZombie tracked : new ArrayList<>(host.zombies().values())) {
+            final LivingEntity target = tracked.entity();
+            if (!isLive(target) || target.getWorld() != world) {
+                continue;
+            }
+            final Location location = target.getLocation();
+            final double dx = location.getX() - anchor.getX();
+            final double dz = location.getZ() - anchor.getZ();
+            final double distanceSquared = dx * dx + dz * dz;
+            if (distanceSquared > rangeSquared
+                    || Math.abs(location.getY() - anchor.getY())
+                    > PrimordialSwordRules.SLASH_VERTICAL_TOLERANCE) {
+                continue;
+            }
+            if (distanceSquared > 1.0e-4) {
+                final double cosine = (dx * direction.getX() + dz * direction.getZ())
+                        / Math.sqrt(distanceSquared);
+                if (cosine < PrimordialSwordRules.SECTOR_HALF_ANGLE_COSINE) {
+                    continue;
+                }
+            }
+            double damage = PrimordialSwordRules.SLASH_DAMAGE;
+            if (MyriadBeamRules.isHeroKind(tracked.kind())) {
+                damage *= PrimordialSwordRules.BOSS_MULTIPLIER;
+            }
+            host.damageZombieFromSession(target, player, damage);
+            if (isLive(target)) {
+                pushAwayHorizontally(target, anchor, PrimordialSwordRules.KNOCKBACK);
+            }
+            world.spawnParticle(Particle.ENCHANTED_HIT, center(target), 6, 0.3, 0.3, 0.3, 0.03);
+            world.spawnParticle(Particle.FLASH, center(target), 1, 0.0, 0.0, 0.0, 0.0);
+            hits++;
+        }
+        final long now = System.currentTimeMillis();
+        grantPostSlashReduction(player, now + PrimordialSwordRules.POST_REDUCTION_TICKS * 50L,
+                PrimordialSwordRules.POST_DAMAGE_MULTIPLIER);
+        clearShortProtection(player);
+        world.playSound(anchor, Sound.ENTITY_PLAYER_ATTACK_STRONG, 1.0f, 1.0f);
+        world.playSound(anchor, Sound.ENTITY_WARDEN_SONIC_BOOM, 1.3f, 0.6f);
+        host.feedback(player, TextLang.fmt(LocalizedText.lang(player),
+                "Primordial Sword Surge: {0} targets hit.",
+                "原初剑流破：命中 {0} 个目标。", hits), NamedTextColor.GOLD);
+        return direction;
+    }
+
+    private static void spawnPrimordialSlashWave(final World world, final Location origin,
+            final Vector direction, final int visualTick) {
+        final double baseAngle = Math.atan2(direction.getZ(), direction.getX());
+        final double halfAngle = Math.toRadians(PrimordialSwordRules.SECTOR_ANGLE_DEGREES * 0.5);
+        final double radius = Math.min(PrimordialSwordRules.SLASH_RANGE,
+                PrimordialSwordRules.ARC_START_RADIUS
+                        + visualTick * PrimordialSwordRules.ARC_GROW_PER_TICK);
+        final int arcPoints = 22;
+        for (int layer = 0; layer < (int) PrimordialSwordRules.ARC_LAYERS; layer++) {
+            final double layerRadius = Math.max(0.5, radius - layer * 0.55);
+            for (int i = 0; i <= arcPoints; i++) {
+                final double angle = baseAngle - halfAngle
+                        + (2.0 * halfAngle) * i / (double) arcPoints;
+                final Location at = new Location(world,
+                        origin.getX() + Math.cos(angle) * layerRadius,
+                        origin.getY() + 0.9,
+                        origin.getZ() + Math.sin(angle) * layerRadius);
+                world.spawnParticle(Particle.DUST_COLOR_TRANSITION, at, 1, 0.0, 0.0, 0.0, 0.0,
+                        new Particle.DustTransition(Color.fromRGB(0xFFD24A),
+                                Color.fromRGB(0xFF8B1F), 1.15f - layer * 0.28f));
+                if (layer == 0 && (i % 3 == 0)) {
+                    world.spawnParticle(Particle.FLAME, at, 1, 0.02, 0.02, 0.02, 0.0);
+                }
+            }
+        }
+        if (visualTick % 2 == 0) {
+            final double sweep = Math.min(1.0,
+                    visualTick / (double) PrimordialSwordRules.SLASH_VISUAL_TICKS);
+            final double sweepAngle = baseAngle - halfAngle + 2.0 * halfAngle * sweep;
+            final int samples = PrimordialSwordRules.SWEEP_LINE_SAMPLES;
+            final double startRadius = PrimordialSwordRules.SLASH_RANGE
+                    - PrimordialSwordRules.SWEEP_LINE_LENGTH;
+            for (int s = 0; s < samples; s++) {
+                final double r = startRadius + PrimordialSwordRules.SWEEP_LINE_LENGTH
+                        * s / (double) (samples - 1);
+                final Location at = new Location(world,
+                        origin.getX() + Math.cos(sweepAngle) * r,
+                        origin.getY() + 0.9,
+                        origin.getZ() + Math.sin(sweepAngle) * r);
+                world.spawnParticle(Particle.DUST_COLOR_TRANSITION, at, 1, 0.0, 0.0, 0.0, 0.0,
+                        new Particle.DustTransition(Color.fromRGB(0xFFF2A8),
+                                Color.fromRGB(0xFF8B1F), 1.0f));
+                if (s == samples - 1) {
+                    world.spawnParticle(Particle.FLAME, at, 2, 0.05, 0.05, 0.05, 0.0);
+                    world.spawnParticle(Particle.SMALL_FLAME, at, 1, 0.03, 0.03, 0.03, 0.0);
+                } else if (s == 0) {
+                    world.spawnParticle(Particle.CRIT, at, 2, 0.05, 0.05, 0.05, 0.02);
+                }
+            }
+            world.spawnParticle(Particle.SWEEP_ATTACK, origin.clone().add(0.0, 1.0, 0.0),
+                    1, 0.2, 0.1, 0.2, 0.0);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Z9 Ruinous Blade (World Kai charge skill)
+    // ------------------------------------------------------------------
+
+    /** Kill hook: +1 Ruinous Edge stack (+2 for Boss/elite) for a Z9-equipped participant. */
+    void onZombieKilledForSkill(final Player killer, final ZombieKind kind) {
+        if (killer == null || host.cleaningUp() || host.session() == null) {
+            return;
+        }
+        final GamePlayer gp = host.session().getPlayer(killer.getUniqueId());
+        if (gp == null || gp.isDowned() || gp.getSkill() != SkillType.RUINOUS_BLADE) {
+            return;
+        }
+        final int gain = MyriadBeamRules.isHeroKind(kind)
+                ? RuinousBladeRules.BOSS_KILL_CHARGE : RuinousBladeRules.KILL_CHARGE;
+        addRuinousCharge(killer, gain);
+    }
+
+    /**
+     * Session damage hook: every HITS_PER_CHARGE hits on a Z9-equipped player's
+     * target grant one Ruinous Edge stack. Additionally, while the upgraded
+     * Magic Armor (Undying Demonic Form) is active, each hit grants one stack
+     * (stored for a later Z9 swap via /zgui).
+     */
+    void onSessionDamageDealt(final Player attacker) {
+        if (attacker == null || host.cleaningUp() || host.session() == null) {
+            return;
+        }
+        final GamePlayer gp = host.session().getPlayer(attacker.getUniqueId());
+        if (gp == null || gp.isDowned()) {
+            return;
+        }
+        if (armorBuffs.containsKey(attacker.getUniqueId())) {
+            addRuinousCharge(attacker, 1);
+        }
+        if (gp.getSkill() != SkillType.RUINOUS_BLADE) {
+            return;
+        }
+        final int hits = ruinousHitCounters.merge(attacker.getUniqueId(), 1, Integer::sum);
+        if (hits >= RuinousBladeRules.HITS_PER_CHARGE) {
+            ruinousHitCounters.put(attacker.getUniqueId(), 0);
+            addRuinousCharge(attacker, 1);
+        }
+    }
+
+    private void addRuinousCharge(final Player player, final int amount) {
+        if (player == null || amount <= 0 || host.cleaningUp()) {
+            return;
+        }
+        final UUID id = player.getUniqueId();
+        final int current = ruinousCharges.getOrDefault(id, 0);
+        final int updated = Math.min(RuinousBladeRules.MAX_CHARGES, current + amount);
+        if (updated == current) {
+            return;
+        }
+        ruinousCharges.put(id, updated);
+        host.feedback(player, TextLang.fmt(LocalizedText.lang(player),
+                "Ruinous Edge: {0}/3",
+                "极刃涌动：{0}/3", updated), NamedTextColor.DARK_RED);
+        player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 0.5f,
+                1.0f + updated * 0.15f);
+    }
+
+    /**
+     * Z9 Ruinous Blade: requires 3 Ruinous Edge stacks. Locks the nearest live
+     * zombie within 12 blocks and dashes up to 10 blocks (collision-checked,
+     * 0.4 s, invulnerable + knockback-immune). Path damage 70; endpoint AOE
+     * radius 3 for 120 + 1.0 knockback; Boss-class targets take ×1.5.
+     *
+     * @return true when the dash started
+     */
+    boolean castRuinousBlade(final Player player, final GamePlayer gp) {
+        final GameSession session = host.session();
+        final World world = host.activeWorld();
+        if (player == null || gp == null || session == null || world == null
+                || session.getPhase() != GamePhase.RUNNING || host.cleaningUp()
+                || gp.isDowned() || player.getWorld() != world
+                || player.isDead() || player.getHealth() <= 0.0) {
+            return false;
+        }
+        final UUID playerId = player.getUniqueId();
+        final int charges = ruinousCharges.getOrDefault(playerId, 0);
+        if (charges < RuinousBladeRules.REQUIRED_CHARGES) {
+            host.feedback(player, TextLang.fmt(LocalizedText.lang(player),
+                    "Ruinous Blade: Ruinous Edge {0}/3 — not ready.",
+                    "破灭刃击：极刃涌动 {0}/3，尚未满层。", charges), NamedTextColor.YELLOW);
+            player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.6f, 1.0f);
+            return false;
+        }
+        final LivingEntity target = nearestRuinousTarget(player, world);
+        if (target == null) {
+            host.feedback(player, TextLang.pick(LocalizedText.lang(player),
+                    "Ruinous Blade: no target within 12 blocks.",
+                    "破灭刃击：12 格内没有可锁定的敌人。"), NamedTextColor.YELLOW);
+            return false;
+        }
+        ruinousCharges.put(playerId, 0);
+        ruinousHitCounters.put(playerId, 0);
+        final int castRound = session.getRound();
+        final Location start = player.getLocation().clone();
+        final Vector direction = target.getLocation().toVector().subtract(start.toVector());
+        direction.setY(0.0);
+        if (direction.lengthSquared() < 1.0e-6) {
+            direction.setX(1.0);
+            direction.setZ(0.0);
+        }
+        direction.normalize();
+        final double horizontalDistance = Math.sqrt(
+                square(target.getLocation().getX() - start.getX())
+                        + square(target.getLocation().getZ() - start.getZ()));
+        final double dashDistance = Math.min(RuinousBladeRules.DASH_DISTANCE,
+                Math.max(1.0, horizontalDistance));
+        final Location destination = clampDashDestination(world, start, direction,
+                dashDistance, RuinousBladeRules.COLLISION_STEP);
+        final long now = System.currentTimeMillis();
+        grantInvulnerability(player, now + 800L);
+        grantKnockbackImmunity(player, now + 800L);
+        player.setVelocity(new Vector(0.0, 0.0, 0.0));
+        player.setFallDistance(0.0f);
+        world.playSound(start, Sound.ENTITY_PLAYER_ATTACK_SWEEP, 1.0f, 0.8f);
+        world.playSound(start, Sound.ENTITY_ENDER_DRAGON_GROWL, 0.4f, 1.2f);
+        host.feedback(player, TextLang.pick(LocalizedText.lang(player),
+                "Ruinous Blade: strike!",
+                "破灭刃击：突进斩击！"), NamedTextColor.DARK_RED);
+        final List<LivingEntity> pathTargets = liveZombiesInCorridor(world, start, destination,
+                RuinousBladeRules.PATH_HALF_WIDTH, RuinousBladeRules.PATH_VERTICAL_TOLERANCE);
+        for (final LivingEntity pathTarget : pathTargets) {
+            final TrackedZombie tracked = host.zombies().get(pathTarget.getUniqueId());
+            double damage = RuinousBladeRules.PATH_DAMAGE;
+            if (tracked != null && MyriadBeamRules.isHeroKind(tracked.kind())) {
+                damage *= RuinousBladeRules.BOSS_MULTIPLIER;
+            }
+            host.damageZombieFromSession(pathTarget, player, damage);
+            world.spawnParticle(Particle.SWEEP_ATTACK, center(pathTarget), 2, 0.3, 0.25, 0.3, 0.0);
+        }
+        spawnRuinousDashTrail(world, start, destination);
+        final int[] elapsed = {0};
+        final BukkitTask[] task = new BukkitTask[1];
+        task[0] = schedule(() -> {
+            elapsed[0]++;
+            final long tickNow = System.currentTimeMillis();
+            if (!roundActive(castRound, world) || !player.isOnline()
+                    || player.getWorld() != world || gp.isDowned()) {
+                finishTask(task[0]);
+                clearShortProtection(player);
+                return;
+            }
+            if (elapsed[0] <= RuinousBladeRules.DASH_TICKS) {
+                final double progress = elapsed[0] / (double) RuinousBladeRules.DASH_TICKS;
+                final Location at = start.clone().add(
+                        (destination.getX() - start.getX()) * progress, 0.0,
+                        (destination.getZ() - start.getZ()) * progress);
+                at.setY(destination.getY());
+                at.setYaw(player.getLocation().getYaw());
+                at.setPitch(player.getLocation().getPitch());
+                player.teleport(at);
+                player.setFallDistance(0.0f);
+                player.setVelocity(new Vector(0.0, 0.0, 0.0));
+                grantInvulnerability(player, tickNow + 150L);
+                grantKnockbackImmunity(player, tickNow + 150L);
+                world.spawnParticle(Particle.DUST_COLOR_TRANSITION,
+                        at.clone().add(0.0, 1.0, 0.0), 3, 0.2, 0.3, 0.2, 0.0,
+                        new Particle.DustTransition(Color.fromRGB(0x7A0A0A),
+                                Color.fromRGB(0x1A1A1A), 1.1f));
+            }
+            if (elapsed[0] == RuinousBladeRules.DASH_TICKS) {
+                landRuinousBlade(player, world, destination);
+                clearShortProtection(player);
+                finishTask(task[0]);
+            }
+        }, 1L);
+        return true;
+    }
+
+    private LivingEntity nearestRuinousTarget(final Player player, final World world) {
+        final Location origin = player.getLocation();
+        LivingEntity best = null;
+        double bestDistanceSquared = RuinousBladeRules.LOCK_RANGE * RuinousBladeRules.LOCK_RANGE;
+        for (final TrackedZombie tracked : host.zombies().values()) {
+            final LivingEntity entity = tracked.entity();
+            if (!isLive(entity) || entity.getWorld() != world) {
+                continue;
+            }
+            final double distanceSquared = entity.getLocation().distanceSquared(origin);
+            if (distanceSquared <= bestDistanceSquared) {
+                bestDistanceSquared = distanceSquared;
+                best = entity;
+            }
+        }
+        return best;
+    }
+
+    private void landRuinousBlade(final Player player, final World world, final Location impact) {
+        final double radiusSquared = RuinousBladeRules.END_RADIUS * RuinousBladeRules.END_RADIUS;
+        int hits = 0;
+        for (final TrackedZombie tracked : new ArrayList<>(host.zombies().values())) {
+            final LivingEntity target = tracked.entity();
+            if (!isLive(target) || target.getWorld() != world) {
+                continue;
+            }
+            final Location location = target.getLocation();
+            final double dx = location.getX() - impact.getX();
+            final double dz = location.getZ() - impact.getZ();
+            if (dx * dx + dz * dz > radiusSquared
+                    || Math.abs(location.getY() - impact.getY())
+                    > RuinousBladeRules.END_VERTICAL_TOLERANCE) {
+                continue;
+            }
+            double damage = RuinousBladeRules.END_DAMAGE;
+            if (MyriadBeamRules.isHeroKind(tracked.kind())) {
+                damage *= RuinousBladeRules.BOSS_MULTIPLIER;
+            }
+            host.damageZombieFromSession(target, player, damage);
+            if (isLive(target)) {
+                pushAwayHorizontally(target, impact, RuinousBladeRules.END_KNOCKBACK);
+            }
+            world.spawnParticle(Particle.CRIT, center(target), 8, 0.3, 0.35, 0.3, 0.08);
+            hits++;
+        }
+        final Location burst = impact.clone().add(0.0, 0.8, 0.0);
+        world.spawnParticle(Particle.SWEEP_ATTACK, burst, 16, 2.4, 0.3, 2.4, 0.0);
+        world.spawnParticle(Particle.DUST_COLOR_TRANSITION, burst, 18, 2.0, 0.35, 2.0, 0.0,
+                new Particle.DustTransition(Color.fromRGB(0x7A0A0A),
+                        Color.fromRGB(0x1A1A1A), 1.25f));
+        world.spawnParticle(Particle.CRIT, burst, 20, 1.6, 0.4, 1.6, 0.1);
+        world.playSound(impact, Sound.ENTITY_GENERIC_EXPLODE, 0.5f, 0.8f);
+        if (hits > 0) {
+            host.feedback(player, TextLang.fmt(LocalizedText.lang(player),
+                    "Ruinous Blade: {0} targets hit at the endpoint.",
+                    "破灭刃击：终点命中 {0} 个目标。", hits), NamedTextColor.DARK_RED);
+        }
+    }
+
+    private static void spawnRuinousDashTrail(final World world, final Location from,
+                                              final Location to) {
+        final Vector delta = to.toVector().subtract(from.toVector());
+        final double length = delta.length();
+        if (length < 0.05) {
+            return;
+        }
+        final Vector step = delta.clone().normalize().multiply(0.4);
+        final Location point = from.clone().add(0.0, 1.0, 0.0);
+        final int count = (int) Math.floor(length / 0.4);
+        for (int i = 0; i <= count; i++) {
+            world.spawnParticle(Particle.SWEEP_ATTACK, point, 1, 0.15, 0.15, 0.15, 0.0);
+            world.spawnParticle(Particle.DUST_COLOR_TRANSITION, point, 1, 0.0, 0.0, 0.0, 0.0,
+                    new Particle.DustTransition(Color.fromRGB(0x7A0A0A),
+                            Color.fromRGB(0x1A1A1A), 1.0f));
+            point.add(step);
+        }
+    }
+    // ------------------------------------------------------------------
     // Timed task helpers
     // ------------------------------------------------------------------
 
@@ -1249,6 +2846,9 @@ final class SkillEffectService {
         frozenBulletAuras.clear();
         swordReadyAtMillis.clear();
         iceParticleTick = 0;
+        for (final UUID playerId : new ArrayList<>(arrowBarrages.keySet())) {
+            stopArrowBarrage(playerId, true);
+        }
         for (final UUID playerId : new ArrayList<>(channelTasks.keySet())) {
             stopMyriadBeam(playerId);
         }
@@ -1258,6 +2858,25 @@ final class SkillEffectService {
         for (final UUID playerId : new ArrayList<>(armorBuffs.keySet())) {
             finishArmorBuff(playerId);
         }
+        for (final UUID playerId : new ArrayList<>(lingeringEchoSpeedKeys.keySet())) {
+            stopLingeringEcho(playerId);
+        }
+        for (final UUID playerId : new ArrayList<>(knockbackImmunePlayers)) {
+            final Player player = Bukkit.getPlayer(playerId);
+            if (player == null) {
+                continue;
+            }
+            final AttributeInstance resistance = player.getAttribute(Attribute.KNOCKBACK_RESISTANCE);
+            if (resistance != null) {
+                resistance.removeModifier(knockbackGuardKey());
+            }
+        }
+        knockbackImmunePlayers.clear();
+        skillGuards.clear();
+        ruinousCharges.clear();
+        ruinousHitCounters.clear();
+        lingeringEchoTasks.clear();
+        primordialChannels.clear();
         for (final BukkitTask task : new ArrayList<>(tasks)) {
             finishTask(task);
         }

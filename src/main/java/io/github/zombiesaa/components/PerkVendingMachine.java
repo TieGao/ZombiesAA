@@ -234,6 +234,7 @@ public final class PerkVendingMachine implements MachineHandler {
             // Map-only Standard30 perks (never listed by the AA vending menu).
             case FLAME_BULLETS -> Material.BLAZE_POWDER;
             case EXTRA_WEAPON -> Material.ARROW;
+            case CONVERGENT_ARMS -> Material.AMETHYST_CLUSTER;
         };
     }
 

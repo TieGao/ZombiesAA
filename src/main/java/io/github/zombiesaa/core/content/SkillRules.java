@@ -23,9 +23,21 @@ public final class SkillRules {
     /** Supplied: 75% of the target's maximum health as instant fire-type damage. */
     public static final double ICE_BIND_FIRE_MAX_HEALTH_FRACTION = 0.75;
 
-    // -------------------------------------------------------- Magic Armor
-    /** Supplied: the armor transformation and sword attachment last 8 seconds. */
-    public static final int MAGIC_ARMOR_DURATION_TICKS = 160;
+    // ------------------------------------------- Magic Armor / Undying Form
+    /**
+     * Supplied: the armor transformation and sword attachment last 12 seconds
+     * (2026-12-31 user: 不灭魔躯 is Magic Armor — upgraded in place from 8 s to
+     * the 12 s demonic form).
+     */
+    public static final int MAGIC_ARMOR_DURATION_TICKS = 240;
+    /** Supplied (不灭魔躯): incoming damage −30% while the form is active. */
+    public static final double MAGIC_ARMOR_INCOMING_MULTIPLIER = 0.7;
+    /** Supplied (不灭魔躯): outgoing damage +30% while the form is active. */
+    public static final double MAGIC_ARMOR_OUTGOING_MULTIPLIER = 1.3;
+    /** [remake] dark-red demonic aura particle cadence (every 2 ticks). */
+    public static final int MAGIC_ARMOR_AURA_INTERVAL_TICKS = 2;
+    /** [remake] dark-red demonic ring radius for the form burst. */
+    public static final double MAGIC_ARMOR_RING_RADIUS = 1.4;
     /** Supplied: Protection IV on the granted Netherite armor. */
     public static final int MAGIC_ARMOR_PROTECTION_LEVEL = 4;
     /** Supplied: the giant sword deals 100 damage ignoring armor. */

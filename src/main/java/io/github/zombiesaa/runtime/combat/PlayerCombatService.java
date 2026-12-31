@@ -186,6 +186,20 @@ public final class PlayerCombatService {
             event.setCancelled(true);
             return;
         }
+        // New Yuanliu / World skills: invulnerability windows cancel the whole
+        // hit; incoming damage multipliers (upgraded Magic Armor -30% / Z7
+        // post-slash -20%) scale the base damage before armor/lethal resolution.
+        if (host.weaponSkills() != null) {
+            if (host.weaponSkills().isSkillInvulnerable(player)) {
+                event.setCancelled(true);
+                return;
+            }
+            final double skillIncomingMultiplier =
+                    host.weaponSkills().incomingDamageMultiplier(player);
+            if (skillIncomingMultiplier < 1.0 && event.getDamage() > 0.0) {
+                event.setDamage(event.getDamage() * skillIncomingMultiplier);
+            }
+        }
         // Cancel vanilla playerTouch (magma adds 2 even with zero attack).
         // The scheduled cube strike uses MOB_ATTACK_NO_AGGRO instead.
         if (host.session().isAlienArcadium() && event instanceof EntityDamageByEntityEvent hit

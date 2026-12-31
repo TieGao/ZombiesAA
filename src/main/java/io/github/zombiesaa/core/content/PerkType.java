@@ -42,7 +42,15 @@ public enum PerkType {
      * slot (Standard30 2 -> 3). AA always has three gun slots and never sells
      * it. 500 G is the Dead End template machine price.
      */
-    EXTRA_WEAPON("extra_weapon", "Extra Weapon", 500L, false);
+    EXTRA_WEAPON("extra_weapon", "Extra Weapon", 500L, false),
+    /**
+     * Z6 Convergent Arms (汇流为兵) remake-only Perk, MVP: after every
+     * successful skill cast the remaining cooldown is halved (never below
+     * the shared 1 s cast guard). The summoned Yuanliu weapon is phase 2.
+     * Not one of the original six AA perks; reachable via /zgui Perks or
+     * /zombies debug grantperk.
+     */
+    CONVERGENT_ARMS("convergent_arms", "Convergent Arms", 1_500L, false);
 
     /** Number of AA perks in the frozen R0-04 catalog (5 vending perks + ULTIMATE). */
     public static final int AA_PERK_COUNT = 6;
@@ -142,7 +150,7 @@ public enum PerkType {
      * perks ({@link #FLAME_BULLETS}, {@link #EXTRA_WEAPON}) return false.
      */
     public boolean isAlienArcadium() {
-        return this != FLAME_BULLETS && this != EXTRA_WEAPON;
+        return this != FLAME_BULLETS && this != EXTRA_WEAPON && this != CONVERGENT_ARMS;
     }
 
     /** The six AA perks in enum order (map-only perks filtered out). */

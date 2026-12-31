@@ -411,6 +411,9 @@ public final class ZombieLifecycleService implements ZombieOperations.LifecycleO
             // only records the kill and decrements the remaining counter here;
             // it must not pay the old M2 +10 G kill bonus on top.
             host.session().recordZombieKill(killer.getUniqueId(), 0L);
+            if (host.weaponSkills() != null) {
+                host.weaponSkills().onZombieKilledForSkill(killer, tracked.kind());
+            }
             killer.playSound(killer.getLocation(), Sound.ENTITY_PLAYER_ATTACK_CRIT, 0.55f, 1.7f);
         } else {
             host.session().discardRemainingZombie();

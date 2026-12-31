@@ -1214,8 +1214,11 @@ public final class RuntimeSupport implements GameContext, GameLifecycleState {
         // (armor-bypass) share by the same factor so a critical hit still
         // ignores armor on its full amplified amount. Gold and critical
         // detection are untouched.
-        final double outgoingMultiplier = attacker != null && session != null
-                ? session.getOutgoingDamageMultiplier(attacker.getUniqueId()) : 1.0;
+        final double skillOutgoingMultiplier = attacker != null && weaponSkillService != null
+                ? weaponSkillService.outgoingDamageMultiplier(attacker) : 1.0;
+        final double outgoingMultiplier = (attacker != null && session != null
+                ? session.getOutgoingDamageMultiplier(attacker.getUniqueId()) : 1.0)
+                * skillOutgoingMultiplier;
         final double scaledAmount = Math.max(0.0, amount) * outgoingMultiplier;
         final double scaledArmorBypass = Math.max(0.0, armorBypassAmount) * outgoingMultiplier;
         final UUID victimId = target.getUniqueId();
@@ -1277,6 +1280,9 @@ public final class RuntimeSupport implements GameContext, GameLifecycleState {
             // Insta Kill kills never carry the critical tag, even when the shot
             // itself was aimed upward.
             sendGoldChat(attacker, instaKillGold, false);
+        }
+        if (attacker != null && weaponSkillService != null) {
+            weaponSkillService.onSessionDamageDealt(attacker);
         }
     }
 

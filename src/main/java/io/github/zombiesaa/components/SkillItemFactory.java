@@ -80,8 +80,12 @@ public final class SkillItemFactory {
             }
             case MAGIC_ARMOR -> {
                 lore.add(Component.text(zh
-                        ? "右键：8 秒下界合金甲 + 保护 IV"
-                        : "Right-click: 8s Netherite armor + Protection IV",
+                        ? "右键：12 秒不灭魔躯（下界合金甲 + 保护 IV）"
+                        : "Right-click: 12s Undying Demonic Form (Netherite armor + Protection IV)",
+                        NamedTextColor.GRAY));
+                lore.add(Component.text(zh
+                        ? "受伤 -30%、造成伤害 +30%；免疫击退与减速"
+                        : "Take 30% less and deal 30% more damage; knockback/slow immune",
                         NamedTextColor.GRAY));
                 lore.add(Component.text(zh
                         ? "近战右键掷出巨剑：100 点无视护甲范围伤害（2 秒 CD）"
@@ -110,12 +114,16 @@ public final class SkillItemFactory {
             }
             case ARROW_BARRAGE -> {
                 lore.add(Component.text(zh
-                        ? "右键：锁定 12 格内区域，连下 7 轮箭雨"
-                        : "Right-click: lock a 12-block area and rain 7 volleys",
+                        ? "右键：跃至空中，向指针所选 150° 扇形连射 8 箭（约 0.15 秒/箭）"
+                        : "Right-click: leap up and fire 8 arrows (~0.15s apart) across the aimed 150° sector",
                         NamedTextColor.GRAY));
                 lore.add(Component.text(zh
-                        ? "每轮 15 伤害、范围 4 格；期间移速 +20%"
-                        : "15 damage per volley in a 4-block area; +20% speed while active",
+                        ? "优先锁定单格内敌人最多的格；每箭范围 3 格、15 伤害（无衰减）"
+                        : "Locks the block cell with the most enemies; 3-block AOE, 15 damage per arrow (no falloff)",
+                        NamedTextColor.GRAY));
+                lore.add(Component.text(zh
+                        ? "落地烟花炸裂；期间移速 +20%"
+                        : "Sparse firework burst on landing; +20% speed while active",
                         NamedTextColor.GRAY));
             }
             case MYRIAD_BEAM -> {
@@ -128,13 +136,73 @@ public final class SkillItemFactory {
                         : "Heroes: pull + energy bolts; normal zombies: beam + laser links",
                         NamedTextColor.GRAY));
             }
+            case TWIN_HUNT -> {
+                lore.add(Component.text(zh
+                        ? "右键：朝准星突进 8 格（约 0.15 秒，路径宽 2 格）"
+                        : "Right-click: dash 8 blocks along your aim (~0.15s, 2-block-wide path)",
+                        NamedTextColor.GRAY));
+                lore.add(Component.text(zh
+                        ? "路径 50 伤害；终点 2.5 格 90 伤害 + 击退 1.0"
+                        : "Path 50 damage; endpoint 2.5-block AOE 90 damage + 1.0 knockback",
+                        NamedTextColor.GRAY));
+                lore.add(Component.text(zh
+                        ? "突进起 0.2 秒内免伤、免击退"
+                        : "0.2s damage and knockback immunity from the dash start",
+                        NamedTextColor.GRAY));
+            }
+            case LINGERING_ECHO -> {
+                lore.add(Component.text(zh
+                        ? "右键：3 秒 +25% 移速，沿准星每 0.25 秒发 1 道音浪，共 8 道"
+                        : "Right-click: 3s +25% speed and 8 sound waves along your aim every 0.25s",
+                        NamedTextColor.GRAY));
+                lore.add(Component.text(zh
+                        ? "每道 10 格长、2.5 格宽：伤敌 8，撞墙反弹 1 次（×0.75）"
+                        : "Each 10 blocks long, 2.5 wide: 8 damage, one wall bounce (×0.75)",
+                        NamedTextColor.GRAY));
+                lore.add(Component.text(zh
+                        ? "命中敌人回自身 1.5 HP；穿过 6 格内队友回 2 HP"
+                        : "Hitting an enemy heals you 1.5 HP; a wave crossing a nearby ally heals them 2 HP",
+                        NamedTextColor.GRAY));
+            }
+            case PRIMORDIAL_SWORD_SURGE -> {
+                lore.add(Component.text(zh
+                        ? "右键：蓄力 2 秒（不可移动、无敌、免击退）"
+                        : "Right-click: 2s wind-up (rooted, invulnerable, knockback-immune)",
+                        NamedTextColor.GRAY));
+                lore.add(Component.text(zh
+                        ? "向准星 100° 扇形（长 10 格）挥砍：120 伤害 + 击退 1.5；Boss ×1.5"
+                        : "Slash a 100° / 10-block sector: 120 damage + 1.5 knockback; Boss ×1.5",
+                        NamedTextColor.GRAY));
+                lore.add(Component.text(zh
+                        ? "挥砍后 3 秒内自身受到的伤害 -20%"
+                        : "Take 20% less damage for 3s after the slash",
+                        NamedTextColor.GRAY));
+            }
+            case RUINOUS_BLADE -> {
+                lore.add(Component.text(zh
+                        ? "右键：需攒满 3 层「极刃涌动」（击杀 +1，Boss +2；命中每 6 次 +1）"
+                        : "Right-click: requires 3 Ruinous Edge stacks (kill +1, Boss +2, every 6 hits +1)",
+                        NamedTextColor.GRAY));
+                lore.add(Component.text(zh
+                        ? "锁定 12 格内最近敌人并突进 10 格：路径 70 伤害 + 终点 3 格 120 伤害"
+                        : "Locks the nearest enemy within 12 blocks and dashes 10 blocks: path 70 + 3-block endpoint 120",
+                        NamedTextColor.GRAY));
+                lore.add(Component.text(zh
+                        ? "全程 0.4 秒免伤免控；终点击退 1.0；Boss ×1.5"
+                        : "0.4s of the dash is invulnerable and knockback-immune; endpoint knockback 1.0; Boss ×1.5",
+                        NamedTextColor.GRAY));
+            }
         }
         lore.add(Component.text(zh
                 ? (type == SkillType.MAGIC_ARMOR
                         ? "冷却：100 → 40 秒（按护甲档；保护 IV 档 30 秒）"
+                        : type == SkillType.RUINOUS_BLADE
+                        ? "无冷却；需 3 层极刃涌动"
                         : "冷却 " + (type.getCooldownMillis() / 1000L) + " 秒")
                 : (type == SkillType.MAGIC_ARMOR
                         ? "Cooldown: 100s → 40s by armor tier (Protection IV tier 30s)"
+                        : type == SkillType.RUINOUS_BLADE
+                        ? "No cooldown; requires 3 Ruinous Edge stacks"
                         : "Cooldown " + (type.getCooldownMillis() / 1000L) + "s"),
                 NamedTextColor.DARK_GRAY));
         meta.lore(ItemLore.plain(lore));
@@ -159,6 +227,10 @@ public final class SkillItemFactory {
             case CRUSHING_LEAP -> Material.MACE;
             case ARROW_BARRAGE -> Material.CROSSBOW;
             case MYRIAD_BEAM -> Material.AMETHYST_SHARD;
+            case TWIN_HUNT -> Material.SHEARS;
+            case LINGERING_ECHO -> Material.GOAT_HORN;
+            case PRIMORDIAL_SWORD_SURGE -> Material.GOLDEN_SWORD;
+            case RUINOUS_BLADE -> Material.NETHERITE_SWORD;
         };
     }
 

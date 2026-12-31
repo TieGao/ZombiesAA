@@ -19,10 +19,18 @@ public enum SkillType {
     METEOR("meteor", "Meteor Strike", 45_000L),
     /** Z1 tank-lane Yuanliu ultimate: leap to a landing point and smash. */
     CRUSHING_LEAP("crushing_leap", "Crushing Leap", 25_000L),
-    /** Z4 archer-lane Yuanliu ultimate: seven-wave targeted arrow rain. */
+    /** Z4 archer-lane Yuanliu ultimate: leap and fire 8 arrow effects into the aimed 150° sector. */
     ARROW_BARRAGE("arrow_barrage", "Arrow Barrage", 25_000L),
     /** Z3 mage-lane Yuanliu ultimate: four-second channeled beam. */
-    MYRIAD_BEAM("myriad_beam", "Myriad Beam", 30_000L);
+    MYRIAD_BEAM("myriad_beam", "Myriad Beam", 30_000L),
+    /** Z2 assassin-lane Yuanliu ultimate: Twin Hunt dash. */
+    TWIN_HUNT("twin_hunt", "Twin Hunt", 20_000L),
+    /** Z5 support-lane Yuanliu ultimate: Lingering Echo sound waves. */
+    LINGERING_ECHO("lingering_echo", "Lingering Echo", 25_000L),
+    /** Z7 World Yuanliu ultimate: Primordial Sword Surge. */
+    PRIMORDIAL_SWORD_SURGE("primordial_sword_surge", "Primordial Sword Surge", 45_000L),
+    /** Z9 World Kai charge skill: Ruinous Blade (3 Ruinous Edge stacks; 1s cast guard only). */
+    RUINOUS_BLADE("ruinous_blade", "Ruinous Blade", 1_000L);
 
     private final String id;
     private final String displayName;

@@ -746,6 +746,20 @@ public final class GamePlayer {
         skillReadyAtMillis = 0L;
     }
 
+    /**
+     * Z6 Convergent Arms: halves the remaining skill cooldown right after a
+     * cast. The shared 1 s cast guard is never cut below its protected floor.
+     */
+    public void halveSkillCooldown(final long now) {
+        if (skill == null || now >= skillReadyAtMillis) {
+            return;
+        }
+        final long remaining = skillReadyAtMillis - now;
+        final long halved = Math.max(SkillRules.SKILL_CAST_INTERVAL_GUARD_MILLIS,
+                (remaining + 1L) / 2L);
+        skillReadyAtMillis = now + halved;
+    }
+
     /** Restores saved counters and progression state (used by /zb continue). */
     public void restoreSavedStats(final long savedGold, final int savedKills,
                                   final int savedKnockedDown, final int savedDeaths,

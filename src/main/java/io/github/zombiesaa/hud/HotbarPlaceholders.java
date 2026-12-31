@@ -160,6 +160,7 @@ public final class HotbarPlaceholders {
             // Map-only Standard30 perks (perk display slot icons).
             case FLAME_BULLETS -> Material.BLAZE_POWDER;
             case EXTRA_WEAPON -> Material.ARROW;
+            case CONVERGENT_ARMS -> Material.AMETHYST_CLUSTER;
         };
     }
 

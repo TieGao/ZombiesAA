@@ -1044,6 +1044,7 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
             case ULTIMATE -> Material.NETHER_STAR;
             case FLAME_BULLETS -> Material.BLAZE_POWDER;
             case EXTRA_WEAPON -> Material.ARROW;
+            case CONVERGENT_ARMS -> Material.AMETHYST_CLUSTER;
         };
     }
 

@@ -8,7 +8,9 @@ import io.github.zombiesaa.core.session.GamePhase;
 import io.github.zombiesaa.core.session.GamePlayer;
 import io.github.zombiesaa.core.session.GameFeedbackText;
 import io.github.zombiesaa.core.session.GameSession;
+import io.github.zombiesaa.core.content.PerkType;
 import io.github.zombiesaa.core.content.SkillType;
+import io.github.zombiesaa.core.content.ZombieKind;
 import io.github.zombiesaa.i18n.LocalizedText;
 import io.github.zombiesaa.i18n.TextLang;
 import io.github.zombiesaa.core.session.TextNames;
@@ -116,18 +118,18 @@ public final class WeaponSkillService {
                         "倾注一击：前方没有可站立的落点。"), NamedTextColor.YELLOW);
                 return;
             }
-            gp.startSkillCooldown(now);
+            startSkillCooldown(gp, now);
             host.refreshHud();
             return;
         }
         if (skill == SkillType.ARROW_BARRAGE) {
             if (!effects.castArrowBarrage(player, gp)) {
                 host.feedback(player, TextLang.pick(LocalizedText.lang(player),
-                        "Arrow Barrage: no valid target area.",
-                        "万箭齐发：没有可锁定的区域。"), NamedTextColor.YELLOW);
+                        "Arrow Barrage: cannot cast right now.",
+                        "万箭齐发：当前无法施放。"), NamedTextColor.YELLOW);
                 return;
             }
-            gp.startSkillCooldown(now);
+            startSkillCooldown(gp, now);
             host.refreshHud();
             return;
         }
@@ -138,7 +140,48 @@ public final class WeaponSkillService {
                         "万妙之法：当前无法引导。"), NamedTextColor.YELLOW);
                 return;
             }
-            gp.startSkillCooldown(now);
+            startSkillCooldown(gp, now);
+            host.refreshHud();
+            return;
+        }
+        if (skill == SkillType.TWIN_HUNT) {
+            if (!effects.castTwinHunt(player, gp)) {
+                host.feedback(player, TextLang.pick(LocalizedText.lang(player),
+                        "Twin Hunt: cannot cast right now.",
+                        "断生双狩：当前无法施放。"), NamedTextColor.YELLOW);
+                return;
+            }
+            startSkillCooldown(gp, now);
+            host.refreshHud();
+            return;
+        }
+        if (skill == SkillType.LINGERING_ECHO) {
+            if (!effects.castLingeringEcho(player, gp)) {
+                host.feedback(player, TextLang.pick(LocalizedText.lang(player),
+                        "Lingering Echo: cannot cast right now.",
+                        "余音绕梁：当前无法施放。"), NamedTextColor.YELLOW);
+                return;
+            }
+            startSkillCooldown(gp, now);
+            host.refreshHud();
+            return;
+        }
+        if (skill == SkillType.PRIMORDIAL_SWORD_SURGE) {
+            if (!effects.castPrimordialSwordSurge(player, gp)) {
+                host.feedback(player, TextLang.pick(LocalizedText.lang(player),
+                        "Primordial Sword Surge: cannot cast right now.",
+                        "原初剑流破：当前无法施放。"), NamedTextColor.YELLOW);
+                return;
+            }
+            startSkillCooldown(gp, now);
+            host.refreshHud();
+            return;
+        }
+        if (skill == SkillType.RUINOUS_BLADE) {
+            if (effects.castRuinousBlade(player, gp)) {
+                // No real cooldown: only the shared 1 s cast guard applies.
+                startSkillCooldown(gp, now);
+            }
             host.refreshHud();
             return;
         }
@@ -149,7 +192,7 @@ public final class WeaponSkillService {
                         "冰封：场上没有可冻结的怪物。"), NamedTextColor.YELLOW);
                 return;
             }
-            gp.startSkillCooldown(now);
+            startSkillCooldown(gp, now);
             host.refreshHud();
             return;
         }
@@ -158,7 +201,7 @@ public final class WeaponSkillService {
             if (cooldown < 0L) {
                 return;
             }
-            gp.startSkillCooldown(now, cooldown);
+            startSkillCooldown(gp, now, cooldown);
             host.refreshHud();
             return;
         }
@@ -169,7 +212,7 @@ public final class WeaponSkillService {
                         "陨星：没有可用的落点。"), NamedTextColor.YELLOW);
                 return;
             }
-            gp.startSkillCooldown(now);
+            startSkillCooldown(gp, now);
             host.refreshHud();
             return;
         }
@@ -181,7 +224,7 @@ public final class WeaponSkillService {
                         "电击棒：前方没有僵尸。"), NamedTextColor.YELLOW);
                 return;
             }
-            gp.startSkillCooldown(now);
+            startSkillCooldown(gp, now);
             // 2026-12-20 in-game screenshots: every successful cast (non-empty
             // targets, at least one struck zombie) pays the caster +50 Gold
             // (Lightning Rod), scaled by Double Gold. It is credited up front,
@@ -239,15 +282,57 @@ public final class WeaponSkillService {
             return;
         }
         if (skill == SkillType.HEAL) {
-            gp.startSkillCooldown(now);
+            startSkillCooldown(gp, now);
             applyHeal(player);
             host.refreshHud();
+        }
+    }
+
+    /** Starts the normal cooldown, then applies the Z6 Convergent Arms perk (halve remaining). */
+    private void startSkillCooldown(final GamePlayer gp, final long now) {
+        gp.startSkillCooldown(now);
+        applyConvergentArms(gp, now);
+    }
+
+    private void startSkillCooldown(final GamePlayer gp, final long now, final long cooldownMillis) {
+        gp.startSkillCooldown(now, cooldownMillis);
+        applyConvergentArms(gp, now);
+    }
+
+    private static void applyConvergentArms(final GamePlayer gp, final long now) {
+        if (gp.hasPerk(PerkType.CONVERGENT_ARMS)) {
+            gp.halveSkillCooldown(now);
         }
     }
 
     /** Cancels pending timed skill effects and restores temporary armor. */
     public void cancelEffects() {
         effects.cancelEffects();
+    }
+
+    /** Skill-granted damage immunity query used by PlayerCombatService (Z2 / Z7 / Z9 / Magic Armor). */
+    public boolean isSkillInvulnerable(final Player player) {
+        return effects.isSkillInvulnerable(player);
+    }
+
+    /** Incoming damage multiplier from active skill forms (Magic Armor ×0.7, Z7 post-slash ×0.8). */
+    public double incomingDamageMultiplier(final Player player) {
+        return effects.incomingDamageMultiplier(player);
+    }
+
+    /** Outgoing damage multiplier from the upgraded Magic Armor form (×1.3). */
+    public double outgoingDamageMultiplier(final Player player) {
+        return effects.outgoingDamageMultiplier(player);
+    }
+
+    /** Kill hook for Ruinous Blade charge stacks (Z9). */
+    public void onZombieKilledForSkill(final Player killer, final ZombieKind kind) {
+        effects.onZombieKilledForSkill(killer, kind);
+    }
+
+    /** Session damage hook for Ruinous Blade hit charges and Magic Armor hit stacks. */
+    public void onSessionDamageDealt(final Player attacker) {
+        effects.onSessionDamageDealt(attacker);
     }
 
     /** Magic Armor special: right-click with a melee weapon throws the giant sword. */

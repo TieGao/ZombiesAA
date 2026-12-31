@@ -166,6 +166,7 @@ public final class TextNames {
             // P7 R7-02 map-only Standard30 perks (Dead End / Bad Blood / Prison).
             case "flame_bullets" -> "火焰子弹";
             case "extra_weapon" -> "额外武器";
+            case "convergent_arms" -> "汇流为兵";
             default -> perk.getDisplayName();
         };
     }
@@ -185,6 +186,7 @@ public final class TextNames {
                 case ULTIMATE -> "Upgrade for a team-size-scaled global damage bonus. Requires full 4/4 diamond armour; survives death.";
                 case FLAME_BULLETS -> "Your bullets set the zombies they hit on fire.";
                 case EXTRA_WEAPON -> "Unlocks a third gun slot.";
+                case CONVERGENT_ARMS -> "After every skill cast, halve the remaining skill cooldown (never below the 1 s cast guard).";
             };
         }
         return switch (perk) {
@@ -196,6 +198,7 @@ public final class TextNames {
             case ULTIMATE -> "升级获得随当前玩家人数缩放的全局伤害加成；需集齐 4/4 钻石套解锁，死亡后保留。";
             case FLAME_BULLETS -> "你的子弹会点燃命中的僵尸。";
             case EXTRA_WEAPON -> "解锁第三个枪械栏位。";
+            case CONVERGENT_ARMS -> "每次施放技能后，剩余冷却立刻减半（不低于 1 秒施放保护）。";
         };
     }
 
@@ -223,6 +226,10 @@ public final class TextNames {
             case "crushing_leap" -> "倾注一击";
             case "arrow_barrage" -> "万箭齐发";
             case "myriad_beam" -> "万妙之法";
+            case "twin_hunt" -> "断生双狩";
+            case "lingering_echo" -> "余音绕梁";
+            case "primordial_sword_surge" -> "原初剑流破";
+            case "ruinous_blade" -> "破灭刃击";
             default -> skill.getDisplayName();
         };
     }

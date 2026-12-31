@@ -1188,9 +1188,11 @@ public void tickWeaponItems() {
         // PERK multiplier here. Puncher splash below still passes the RAW
         // baseMeleeDamage to damageZombieFromSession, where it is scaled once.
         final double scaledMeleeDamage = baseMeleeDamage
-                * session().getOutgoingDamageMultiplier(gp.getUuid());
+                * session().getOutgoingDamageMultiplier(gp.getUuid())
+                * skillService.outgoingDamageMultiplier(player);
         final double damage = host.withInstaKill(primary, scaledMeleeDamage, now);
         event.setDamage(damage);
+        skillService.onSessionDamageDealt(player);
         if (BowlerRules.isBowler(held) && primary.isValid() && !primary.isDead()) {
             // 2024 Prison melee control weapon: hit applies a [remake] heavy
             // Slowness root for the published 1.0 s base / 1.5 s upgraded
