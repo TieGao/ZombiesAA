@@ -43,19 +43,20 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Streamlined single-page preparation settings UI (45 slots, 5x9, press ESC to close).
+ * Categorized 6x9 (54-slot) preparation settings UI with tabs and automatic
+ * pagination per category (press ESC to close).
  *
  * <ul>
  *   <li>Row 0: 3 Game Modes (Official / Enhanced / Enhanced+) | 3 Difficulties (EZ / Normal / RIP)
  *       | Countdown Control (Pause / +30s / Skip) | AI Companions submenu</li>
- *   <li>Row 1: Clean divider + live summary sheet</li>
- *   <li>Row 2: Combat &amp; Weapon options (flat, zero tabs)</li>
- *   <li>Row 3: Economy, Drops &amp; Perk options</li>
- *   <li>Row 4: Enhanced+ Extra Skills</li>
+ *   <li>Row 1: 5 Category Tabs (Combat / Pacing / Economy / Skills &amp; Perks / HUD) + Live Summary</li>
+ *   <li>Rows 2..4: Active category's options (21 inner slots per page; semantic icon when OFF,
+ *       enchanted lime dye when ON)</li>
+ *   <li>Row 5: Category banner &amp; automatic Prev/Next page controls</li>
  * </ul>
  */
 public final class GameSettingsMenu implements Listener {
-    private static final int MENU_SIZE = 45;
+    private static final int MENU_SIZE = 54;
 
     // Row 0: Modes (0..2) | sep (3) | Difficulties (4..6) | Countdown (7) | Companions (8)
     private static final int MODE_OFFICIAL_SLOT = 0;
@@ -67,49 +68,102 @@ public final class GameSettingsMenu implements Listener {
     private static final int COUNTDOWN_CONTROL_SLOT = 7;
     private static final int COMPANION_SLOT = 8;
 
-    // Row 1: Summary
+    // Row 1: Divider + Live Summary centered at 13
     private static final int SUMMARY_SLOT = 13;
 
-    // Rows 2..4: Flat grouped options (label on col 0, options on cols 1..8)
-    private static final int COMBAT_LABEL_SLOT = 18;
-    private static final int COMBAT_START_SLOT = 19;
-    private static final int ECONOMY_LABEL_SLOT = 27;
-    private static final int ECONOMY_START_SLOT = 28;
-    private static final int SKILLS_LABEL_SLOT = 36;
-    private static final int SKILLS_START_SLOT = 37;
+    // Rows 2..4: Full 27-slot item list (slots 18..44, matching zgui list layout)
+    private static final int CONTENT_START_SLOT = 18;
+    private static final int CONTENT_COUNT = 27;
+
+    // Row 5: Bottom navigation bar — Prev (45) | sep (46) | 5 Category Tabs (47..51) | sep (52) | Next (53)
+    private static final int PREV_PAGE_SLOT = 45;
+    private static final int TAB_START_SLOT = 47;
+    private static final int NEXT_PAGE_SLOT = 53;
 
     private static final int COUNTDOWN_EXTEND_SECONDS = 30;
 
-    private static final List<GameplayOption> COMBAT_OPTIONS = List.of(
-            GameplayOption.ENHANCED_SWORD_BLOCK,
-            GameplayOption.ENHANCED_CRIT_DAMAGE,
-            GameplayOption.CRIT_ARMOR_BYPASS,
-            GameplayOption.ZAPPER_REPEAT_HITS,
-            GameplayOption.ZAPPER_AUTO_AIM,
-            GameplayOption.SHOTGUN_AUTO_AIM,
-            GameplayOption.SPACE_BLASTER_TIMER_JITTER,
-            GameplayOption.BLACK_HOLE_HIT_GOLD,
-            GameplayOption.BLACK_HOLE_STRAIGHT_TRAJECTORY
-    );
+    private enum SettingsTab {
+        COMBAT(Material.IRON_SWORD,
+                "Combat & Weapons", "武器与战斗",
+                "Sword block, crits, Zapper & weapon mechanics.", "剑格挡、暴击、电击枪与武器机制。",
+                List.of(
+                        GameplayOption.ENHANCED_SWORD_BLOCK,
+                        GameplayOption.ENHANCED_CRIT_DAMAGE,
+                        GameplayOption.CRIT_ARMOR_BYPASS,
+                        GameplayOption.ZAPPER_REPEAT_HITS,
+                        GameplayOption.ZAPPER_AUTO_AIM,
+                        GameplayOption.SHOTGUN_AUTO_AIM,
+                        GameplayOption.SPACE_BLASTER_TIMER_JITTER,
+                        GameplayOption.BLACK_HOLE_HIT_GOLD,
+                        GameplayOption.BLACK_HOLE_STRAIGHT_TRAJECTORY
+                )),
+        PACING(Material.CLOCK,
+                "Pacing & Waves", "节奏与波次",
+                "Wave advance thresholds & RIP inter-round rest timing.", "波次提前推进与 RIP 切回合休整节奏。",
+                List.of(
+                        GameplayOption.EARLY_WAVE_ADVANCE,
+                        GameplayOption.FAST_ROUND_GAP,
+                        GameplayOption.FAST_ROUND_GAP_WAVE1_GIANT
+                )),
+        ECONOMY(Material.GOLD_INGOT,
+                "Drops & Economy", "掉落与经济",
+                "Power-up drop rules & Lucky Chest conveniences.", "道具掉落规则与幸运箱快捷操作。",
+                List.of(
+                        GameplayOption.REPEAT_ROUND_POWER_UPS,
+                        GameplayOption.LUCKY_CHEST_USES_HINT,
+                        GameplayOption.LUCKY_CHEST_SNEAK_DISCARD
+                )),
+        SKILLS(Material.NETHER_STAR,
+                "Skills & Perks", "技能与 Perk",
+                "Ultimate Perk & Enhanced+ Lucky Chest skills.", "终极 Perk 与 Enhanced+ 专属技能池。",
+                List.of(
+                        GameplayOption.ULTIMATE_PERK,
+                        GameplayOption.SKILL_ICE_BIND,
+                        GameplayOption.SKILL_MAGIC_ARMOR,
+                        GameplayOption.SKILL_METEOR,
+                        GameplayOption.MAGIC_ARMOR_PROTECTION_IV_TIER
+                )),
+        HUD(Material.NAME_TAG,
+                "HUD & Experience", "HUD 与体验",
+                "Sidebar display & visual presentation toggles.", "计分板高亮与界面显示偏好。",
+                List.of(
+                        GameplayOption.SIDEBAR_COMPANION_TIER_HIGHLIGHT
+                ));
 
-    private static final List<GameplayOption> ECONOMY_OPTIONS = List.of(
-            GameplayOption.REPEAT_ROUND_POWER_UPS,
-            GameplayOption.LUCKY_CHEST_USES_HINT,
-            GameplayOption.LUCKY_CHEST_SNEAK_DISCARD,
-            GameplayOption.ULTIMATE_PERK,
-            GameplayOption.SIDEBAR_COMPANION_TIER_HIGHLIGHT
-    );
+        final Material icon;
+        final String enName;
+        final String zhName;
+        final String enDesc;
+        final String zhDesc;
+        final List<GameplayOption> options;
 
-    private static final List<GameplayOption> SKILL_OPTIONS = List.of(
-            GameplayOption.SKILL_ICE_BIND,
-            GameplayOption.SKILL_MAGIC_ARMOR,
-            GameplayOption.SKILL_METEOR,
-            GameplayOption.MAGIC_ARMOR_PROTECTION_IV_TIER
-    );
+        SettingsTab(final Material icon, final String enName, final String zhName,
+                    final String enDesc, final String zhDesc, final List<GameplayOption> options) {
+            this.icon = icon;
+            this.enName = enName;
+            this.zhName = zhName;
+            this.enDesc = enDesc;
+            this.zhDesc = zhDesc;
+            this.options = options;
+        }
+
+        List<GameplayOption> applicableOptions(final String mapId) {
+            final List<GameplayOption> list = new ArrayList<>();
+            for (final GameplayOption opt : options) {
+                if (opt.appliesTo(mapId)) {
+                    list.add(opt);
+                }
+            }
+            return list;
+        }
+    }
 
     private static final class MenuView {
         private final Inventory inventory;
         private final Map<Integer, GameplayOption> optionSlots = new HashMap<>();
+        private final Map<Integer, SettingsTab> tabSlots = new HashMap<>();
+        private SettingsTab activeTab = SettingsTab.COMBAT;
+        private int page = 0;
 
         private MenuView(final Inventory inventory) {
             this.inventory = inventory;
@@ -234,6 +288,7 @@ public final class GameSettingsMenu implements Listener {
                         final Player viewer, final String lang) {
         final Inventory inventory = view.inventory;
         view.optionSlots.clear();
+        view.tabSlots.clear();
         final GameplayOptions options = session.getGameplayOptions();
         final GameplayPreset currentPreset = options.matchingPreset();
         final String mapId = session.getMapId();
@@ -241,7 +296,8 @@ public final class GameSettingsMenu implements Listener {
         final ItemStack bg = filler(Material.GRAY_STAINED_GLASS_PANE);
         final ItemStack sep = filler(Material.BLACK_STAINED_GLASS_PANE);
         for (int slot = 0; slot < MENU_SIZE; slot++) {
-            inventory.setItem(slot, (slot >= 9 && slot <= 17) || slot == 3 ? sep : bg);
+            final boolean isBar = (slot >= 9 && slot <= 17) || slot >= 45 || slot == 3;
+            inventory.setItem(slot, isBar ? sep : bg);
         }
 
         // Row 0: 3 Game Modes
@@ -262,41 +318,82 @@ public final class GameSettingsMenu implements Listener {
             inventory.setItem(COMPANION_SLOT, companionItem(lang));
         }
 
-        // Row 1: Summary
+        // Row 1: Live Summary centered on divider
         inventory.setItem(SUMMARY_SLOT, summaryItem(session, currentPreset, lang));
 
-        // Rows 2..4: Flat grouped options (no tabs!)
-        inventory.setItem(COMBAT_LABEL_SLOT, groupLabel(Material.IRON_SWORD,
-                TextLang.pick(lang, "Combat & Weapons", "武器与战斗"),
-                TextLang.pick(lang, "Sword block, crits, Zapper & gun rules.", "剑格挡、暴击、电击枪与武器规则。")));
-        placeOptions(view, COMBAT_START_SLOT, 8, COMBAT_OPTIONS, mapId, options, lang);
+        // Rows 2..4: Full 27-slot item list for active category (zgui style)
+        final List<GameplayOption> applicable = view.activeTab.applicableOptions(mapId);
+        final int totalPages = Math.max(1, (applicable.size() + CONTENT_COUNT - 1) / CONTENT_COUNT);
+        if (view.page < 0) {
+            view.page = 0;
+        } else if (view.page >= totalPages) {
+            view.page = totalPages - 1;
+        }
+        final int startIndex = view.page * CONTENT_COUNT;
+        final int endIndex = Math.min(applicable.size(), startIndex + CONTENT_COUNT);
+        for (int i = startIndex; i < endIndex; i++) {
+            final GameplayOption opt = applicable.get(i);
+            final int slot = CONTENT_START_SLOT + (i - startIndex);
+            view.optionSlots.put(slot, opt);
+            inventory.setItem(slot, optionItem(opt, options.isEnabled(opt), lang));
+        }
 
-        inventory.setItem(ECONOMY_LABEL_SLOT, groupLabel(Material.GOLD_INGOT,
-                TextLang.pick(lang, "Match & Perks", "对局与增益"),
-                TextLang.pick(lang, "Power-ups, Lucky Chest hint & Ultimate Perk.", "道具掉落、幸运箱提示与终极 Perk。")));
-        placeOptions(view, ECONOMY_START_SLOT, 8, ECONOMY_OPTIONS, mapId, options, lang);
-
-        inventory.setItem(SKILLS_LABEL_SLOT, groupLabel(Material.BLAZE_ROD,
-                TextLang.pick(lang, "Enhanced+ Skills", "新增技能 (Enhanced+)"),
-                TextLang.pick(lang, "Remake-only skills in the Lucky Chest pool.", "Enhanced+ 专属技能池开关。")));
-        placeOptions(view, SKILLS_START_SLOT, 8, SKILL_OPTIONS, mapId, options, lang);
+        // Row 5: Bottom bar — Prev (45) | 5 Category Tabs (47..51) | Next (53)
+        if (totalPages > 1 && view.page > 0) {
+            inventory.setItem(PREV_PAGE_SLOT, menuItem(Material.ARROW,
+                    TextLang.pick(lang, "« Previous Page", "« 上一页"),
+                    NamedTextColor.YELLOW,
+                    List.of(line(TextLang.pick(lang, "Page " + view.page + "/" + totalPages,
+                            "第 " + view.page + "/" + totalPages + " 页"), NamedTextColor.GRAY))));
+        }
+        final SettingsTab[] tabs = SettingsTab.values();
+        for (int i = 0; i < tabs.length; i++) {
+            final SettingsTab tab = tabs[i];
+            final int slot = TAB_START_SLOT + i;
+            view.tabSlots.put(slot, tab);
+            inventory.setItem(slot, tabItem(tab, tab == view.activeTab, mapId, options, lang,
+                    tab == view.activeTab ? view.page : 0, tab == view.activeTab ? totalPages : 1));
+        }
+        if (totalPages > 1 && view.page + 1 < totalPages) {
+            inventory.setItem(NEXT_PAGE_SLOT, menuItem(Material.ARROW,
+                    TextLang.pick(lang, "Next Page »", "下一页 »"),
+                    NamedTextColor.YELLOW,
+                    List.of(line(TextLang.pick(lang, "Page " + (view.page + 2) + "/" + totalPages,
+                            "第 " + (view.page + 2) + "/" + totalPages + " 页"), NamedTextColor.GRAY))));
+        }
     }
 
-    private void placeOptions(final MenuView view, final int startSlot, final int maxCount,
-                              final List<GameplayOption> candidates, final String mapId,
-                              final GameplayOptions options, final String lang) {
-        int offset = 0;
-        for (final GameplayOption option : candidates) {
-            if (offset >= maxCount) {
-                break;
+    private static ItemStack tabItem(final SettingsTab tab, final boolean active, final String mapId,
+                                     final GameplayOptions options, final String lang,
+                                     final int page, final int totalPages) {
+        final List<GameplayOption> applicable = tab.applicableOptions(mapId);
+        int enabledCount = 0;
+        for (final GameplayOption opt : applicable) {
+            if (options.isEnabled(opt)) {
+                enabledCount++;
             }
-            if (!option.appliesTo(mapId)) {
-                continue;
-            }
-            final int slot = startSlot + offset++;
-            view.optionSlots.put(slot, option);
-            view.inventory.setItem(slot, optionItem(option, options.isEnabled(option), lang));
         }
+        final List<Component> lore = new ArrayList<>();
+        lore.add(line(TextLang.pick(lang, tab.enDesc, tab.zhDesc), NamedTextColor.GRAY));
+        lore.add(Component.text(TextLang.pick(lang, "Enabled: ", "已启用："), NamedTextColor.GRAY)
+                .decoration(TextDecoration.ITALIC, false)
+                .append(Component.text(enabledCount + "/" + applicable.size(),
+                        enabledCount > 0 ? NamedTextColor.GREEN : NamedTextColor.DARK_GRAY)));
+        if (active && totalPages > 1) {
+            lore.add(line(TextLang.pick(lang, "Page: ", "当前页：") + (page + 1) + "/" + totalPages,
+                    NamedTextColor.GRAY));
+        }
+        lore.add(line(active
+                        ? TextLang.pick(lang, "● Currently viewing", "● 当前分类")
+                        : TextLang.pick(lang, "Click to switch category", "点击切换分类"),
+                active ? NamedTextColor.AQUA : NamedTextColor.YELLOW));
+        final String name = (active ? "▶ " : "") + TextLang.pick(lang, tab.enName, tab.zhName);
+        final ItemStack stack = menuItem(tab.icon, name,
+                active ? NamedTextColor.AQUA : NamedTextColor.WHITE, lore);
+        if (active) {
+            addGlint(stack);
+        }
+        return stack;
     }
 
     private ItemStack countdownControlItem(final String lang) {
@@ -472,15 +569,34 @@ public final class GameSettingsMenu implements Listener {
         return stack;
     }
 
-    private static ItemStack optionItem(final GameplayOption option, final boolean enabled, final String lang) {
-        final Material material = switch (option) {
-            case ULTIMATE_PERK -> enabled ? Material.NETHER_STAR : Material.GRAY_DYE;
-            case SKILL_ICE_BIND -> enabled ? Material.BLUE_ICE : Material.GRAY_DYE;
-            case SKILL_MAGIC_ARMOR, MAGIC_ARMOR_PROTECTION_IV_TIER ->
-                    enabled ? Material.NETHERITE_CHESTPLATE : Material.GRAY_DYE;
-            case SKILL_METEOR -> enabled ? Material.FIRE_CHARGE : Material.GRAY_DYE;
-            default -> enabled ? Material.LIME_DYE : Material.GRAY_DYE;
+    private static Material disabledIcon(final GameplayOption option) {
+        return switch (option) {
+            case ENHANCED_SWORD_BLOCK -> Material.SHIELD;
+            case ENHANCED_CRIT_DAMAGE -> Material.IRON_SWORD;
+            case CRIT_ARMOR_BYPASS -> Material.SPECTRAL_ARROW;
+            case ZAPPER_REPEAT_HITS -> Material.LIGHTNING_ROD;
+            case ZAPPER_AUTO_AIM -> Material.TARGET;
+            case SHOTGUN_AUTO_AIM -> Material.CROSSBOW;
+            case SPACE_BLASTER_TIMER_JITTER -> Material.BLAZE_POWDER;
+            case BLACK_HOLE_HIT_GOLD -> Material.ENDER_PEARL;
+            case BLACK_HOLE_STRAIGHT_TRAJECTORY -> Material.ENDER_EYE;
+            case EARLY_WAVE_ADVANCE -> Material.SUGAR;
+            case FAST_ROUND_GAP -> Material.CLOCK;
+            case FAST_ROUND_GAP_WAVE1_GIANT -> Material.ZOMBIE_HEAD;
+            case REPEAT_ROUND_POWER_UPS -> Material.GOLD_INGOT;
+            case LUCKY_CHEST_USES_HINT -> Material.CHEST;
+            case LUCKY_CHEST_SNEAK_DISCARD -> Material.LAVA_BUCKET;
+            case ULTIMATE_PERK -> Material.NETHER_STAR;
+            case SKILL_ICE_BIND -> Material.BLUE_ICE;
+            case SKILL_MAGIC_ARMOR -> Material.NETHERITE_CHESTPLATE;
+            case SKILL_METEOR -> Material.FIRE_CHARGE;
+            case MAGIC_ARMOR_PROTECTION_IV_TIER -> Material.ENCHANTED_BOOK;
+            case SIDEBAR_COMPANION_TIER_HIGHLIGHT -> Material.NAME_TAG;
         };
+    }
+
+    private static ItemStack optionItem(final GameplayOption option, final boolean enabled, final String lang) {
+        final Material material = enabled ? Material.LIME_DYE : disabledIcon(option);
         final List<Component> lore = new ArrayList<>();
         final String value = option == GameplayOption.ENHANCED_CRIT_DAMAGE
                 ? (enabled ? "2.0x" : "1.5x")
@@ -491,7 +607,7 @@ public final class GameSettingsMenu implements Listener {
         addLoreLines(lore, optionDescription(option, enabled, lang), NamedTextColor.GRAY);
         lore.add(line(TextLang.pick(lang, "Click to toggle", "点击切换"), NamedTextColor.YELLOW));
         final ItemStack stack = menuItem(material, optionName(option, lang),
-                enabled ? NamedTextColor.GREEN : NamedTextColor.GRAY, lore);
+                enabled ? NamedTextColor.GREEN : NamedTextColor.WHITE, lore);
         if (enabled) {
             addGlint(stack);
         }
@@ -511,6 +627,9 @@ public final class GameSettingsMenu implements Listener {
             case LUCKY_CHEST_USES_HINT -> TextLang.pick(lang, "Show Lucky Chest Draws Left", "显示幸运箱剩余次数");
             case LUCKY_CHEST_SNEAK_DISCARD -> TextLang.pick(lang, "Lucky Chest Shift-Discard", "幸运箱潜行销毁");
             case SIDEBAR_COMPANION_TIER_HIGHLIGHT -> TextLang.pick(lang, "Sidebar Companion Tier Highlight", "计分板陪玩档位高亮");
+            case EARLY_WAVE_ADVANCE -> TextLang.pick(lang, "Early Wave Advance", "波次击杀提前推进");
+            case FAST_ROUND_GAP -> TextLang.pick(lang, "Fast RIP Round Rest (6s)", "RIP 快速切回合休整 (6s)");
+            case FAST_ROUND_GAP_WAVE1_GIANT -> TextLang.pick(lang, "Fast RIP Rest on Wave-1 Giant", "首波巨人也启用 6s 休整");
             case BLACK_HOLE_HIT_GOLD -> TextLang.pick(lang, "Black Hole Hit Gold", "黑洞枪命中金币");
             case BLACK_HOLE_STRAIGHT_TRAJECTORY -> TextLang.pick(lang, "Black Hole Straight Shot", "黑洞枪直线弹道");
             case SPACE_BLASTER_TIMER_JITTER -> TextLang.pick(lang, "Space Blaster Timer Jitter", "太空射手 Timer 浮动");
@@ -556,6 +675,15 @@ public final class GameSettingsMenu implements Listener {
             case SIDEBAR_COMPANION_TIER_HIGHLIGHT -> enabled
                     ? TextLang.pick(lang, "Highlight AI companions on the right sidebar with [IV]/[III]/[II]/[I] colors.", "在右侧计分板用 [Ⅳ]/[Ⅲ]/[Ⅱ]/[Ⅰ] 与颜色高亮 AI 陪玩。")
                     : TextLang.pick(lang, "Default: show AI companions in plain white on the right sidebar.", "默认关闭：右侧计分板按普通白色显示陪玩名字。");
+            case EARLY_WAVE_ADVANCE -> enabled
+                    ? TextLang.pick(lang, "Trigger next wave early once >70% killed (EZ >95%, RIP >50%).", "当前波次击杀超过 70%（简单 95% / RIP 50%）时立刻刷新下一波。")
+                    : TextLang.pick(lang, "Official: waves release strictly on fixed timers.", "官方：按原版固定时间表依次刷新波次。");
+            case FAST_ROUND_GAP -> enabled
+                    ? TextLang.pick(lang, "Shortens inter-round rest from 10s to 6s in RIP mode (Wave-1 Giant stays 10s).", "RIP 模式下切回合休整时间从 10 秒缩短至 6 秒（首波巨人默认保留 10 秒）。")
+                    : TextLang.pick(lang, "Official: 10s inter-round rest on all difficulties.", "官方：全难度保持 10 秒回合休整时间。");
+            case FAST_ROUND_GAP_WAVE1_GIANT -> enabled
+                    ? TextLang.pick(lang, "Also shortens Wave-1 Giant rounds to 6s (clips first 3-beep warning).", "首波刷巨人的回合也缩短至 6 秒（裁掉前 4 秒首组三连音警报）。")
+                    : TextLang.pick(lang, "Default: Wave-1 Giant rounds keep full 10s rest & 9s warning.", "默认关闭：首波刷巨人的回合保留完整 10 秒休整与 9 秒警报。");
             case BLACK_HOLE_HIT_GOLD -> enabled
                     ? TextLang.pick(lang, "Prison: +20 gold per enemy hit by explosion.", "Prison：黑洞爆炸每命中 1 名敌人额外给 20 金币。")
                     : TextLang.pick(lang, "Official: no hit gold.", "官方：黑洞枪不给命中金币。");
@@ -628,6 +756,33 @@ public final class GameSettingsMenu implements Listener {
                     : game.toggleCountdownPause(player);
             if (ok) {
                 player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.55f, 1.3f);
+            }
+            return;
+        }
+
+        if (slot == PREV_PAGE_SLOT && view.page > 0) {
+            view.page--;
+            player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.5f, 1.15f);
+            render(view, session, player, LocalizedText.lang(player));
+            return;
+        }
+        if (slot == NEXT_PAGE_SLOT) {
+            final int total = view.activeTab.applicableOptions(session.getMapId()).size();
+            final int totalPages = Math.max(1, (total + CONTENT_COUNT - 1) / CONTENT_COUNT);
+            if (view.page + 1 < totalPages) {
+                view.page++;
+                player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.5f, 1.25f);
+                render(view, session, player, LocalizedText.lang(player));
+                return;
+            }
+        }
+        final SettingsTab clickedTab = view.tabSlots.get(slot);
+        if (clickedTab != null) {
+            if (view.activeTab != clickedTab) {
+                view.activeTab = clickedTab;
+                view.page = 0;
+                player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.5f, 1.2f);
+                render(view, session, player, LocalizedText.lang(player));
             }
             return;
         }
@@ -762,7 +917,23 @@ public final class GameSettingsMenu implements Listener {
     }
 
     private static ItemStack filler(final Material material) {
-        return menuItem(material, " ", NamedTextColor.GRAY, List.of());
+        final ItemStack stack = new ItemStack(material);
+        hideTooltip(stack);
+        return stack;
+    }
+
+    /** Sets {@code minecraft:tooltip_display{hide_tooltip:true}} so empty filler slots show no hover box. */
+    public static void hideTooltip(final ItemStack stack) {
+        if (stack == null) {
+            return;
+        }
+        try {
+            stack.setData(io.papermc.paper.datacomponent.DataComponentTypes.TOOLTIP_DISPLAY,
+                    io.papermc.paper.datacomponent.item.TooltipDisplay.tooltipDisplay()
+                            .hideTooltip(true)
+                            .build());
+        } catch (final Throwable ignored) {
+        }
     }
 
     private static Component line(final String text, final NamedTextColor color) {

@@ -808,8 +808,10 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
         final Inventory menu = state.inventory;
         state.page = PAGES.clamp(state.page);
         final int page = state.page;
+        final ItemStack fillerPane = new ItemStack(Material.GRAY_STAINED_GLASS_PANE);
+        io.github.zombiesaa.runtime.GameSettingsMenu.hideTooltip(fillerPane);
         for (int slot = 0; slot < MENU_SIZE; slot++) {
-            menu.setItem(slot, menuItem(Material.GRAY_STAINED_GLASS_PANE, Component.text(" "), List.of()));
+            menu.setItem(slot, fillerPane.clone());
         }
         final QuickMenuPages.Category current = PAGES.categoryAt(page);
         for (final QuickMenuPages.Category category : QuickMenuPages.Category.values()) {
@@ -1393,6 +1395,7 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
             meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES);
             item.setItemMeta(meta);
         }
+        io.github.zombiesaa.runtime.GameSettingsMenu.disableTooltipLineWrap(item);
         return item;
     }
 

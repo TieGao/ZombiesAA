@@ -180,6 +180,8 @@ public final class ZombieOperations {
         int spawningWaveIndex();
 
         int spawningWaveAtSeconds();
+
+        void onWaveZombieKilled(final UUID entityId);
     }
 
     /** Operations that GameManager calls on the focused lifecycle service. */

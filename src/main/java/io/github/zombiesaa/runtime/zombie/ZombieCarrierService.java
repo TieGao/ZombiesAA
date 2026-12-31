@@ -89,9 +89,10 @@ public final class ZombieCarrierService implements ZombieOperations.CarrierOpera
                 }
                 return false;
             }
-            // Always an adult: a baby zombie variant (world difficulty / capture
-            // state) would carry the squid far lower than the intended ~2 m.
-            carrier.setAdult();
+            // Baby zombie carrier keeps the riding Chagluglu squid at a natural reachable hover
+            // height (~1.0m lower than an adult zombie); strip the vanilla baby +50% speed modifier
+            // right after so the Chagluglu moves at its exact configured movement speed!
+            carrier.setBaby();
             carrier.setShouldBurnInDay(false);
             carrier.setInvisible(true);
             carrier.setSilent(true);
@@ -125,13 +126,17 @@ public final class ZombieCarrierService implements ZombieOperations.CarrierOpera
                 // authoritative values).
                 carrierAttack.setBaseValue(SpecialMobRules.isMeleeDisabled(kind) ? 0.0 : kind.attackDamage());
             }
+            VanillaMobVariants.sanitize(carrier);
             final AttributeInstance carrierSpeed = carrier.getAttribute(Attribute.MOVEMENT_SPEED);
             if (carrierSpeed != null) {
+                for (final org.bukkit.attribute.AttributeModifier mod
+                        : new java.util.ArrayList<>(carrierSpeed.getModifiers())) {
+                    carrierSpeed.removeModifier(mod);
+                }
                 carrierSpeed.setBaseValue(ZombieRoundStats.movementSpeed(kind,
                         host.session() == null ? 1 : host.session().getRound(),
                         host.spawningWaveIndex(), host.spawningWaveAtSeconds()));
             }
-            VanillaMobVariants.sanitize(carrier);
             carrier.getPersistentDataContainer().set(chaglugluCarrierKey,
                     PersistentDataType.STRING, squid.getUniqueId().toString());
             // The squid rides on the carrier's head; the zombie's pathfinder then
