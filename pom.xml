@@ -5,7 +5,7 @@
 
     <groupId>io.github.zombiesaa</groupId>
     <artifactId>zombies-aa</artifactId>
-    <version>0.5.0</version>
+    <version>1.0.0</version>
     <packaging>jar</packaging>
     <name>ZombiesAA</name>
 
@@ -37,9 +37,9 @@
         <dependency>
             <groupId>io.github.arcadecore</groupId>
             <artifactId>arcadecore</artifactId>
-            <version>0.1.0</version>
+            <version>1.0.0</version>
             <scope>system</scope>
-            <systemPath>${project.basedir}/../../ArcadeCore/dist/ArcadeCore-0.1.0.jar</systemPath>
+            <systemPath>${project.basedir}/../../ArcadeCore/dist/ArcadeCore-1.0.0.jar</systemPath>
         </dependency>
     </dependencies>
 

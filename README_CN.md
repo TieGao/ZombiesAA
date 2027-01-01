@@ -16,7 +16,7 @@
 | 运行 Java | Java 25 |
 | 插件字节码 | Java 25（major 69） |
 | `api-version` | `26.1` |
-| 必需依赖 | **ArcadeCore 0.1.0+**（`depend: [ArcadeCore]`） |
+| 必需依赖 | **ArcadeCore 1.0.0+**（`depend: [ArcadeCore]`） |
 
 最低支持版本为 **26.1.1**；更旧的服务器会以 `Unsupported API version` 拒绝加载。26.1.x 服务器无法读取 26.2+ 保存的世界，请使用目标服务器能读的世界数据。
 
@@ -24,8 +24,8 @@
 
 ## 安装
 
-1. 先在 `plugins/` 安装 **ArcadeCore 0.1.0+**。共享大厅世界、大厅保护/效果/HUD/物品、`/party` 与 `/pc`、全局进服/退服路由、玩家租约与大厅快照均由 ArcadeCore 负责。
-2. 从 [Releases](https://github.com/TieGao/ZombiesAA/releases) 下载 `ZombiesAA-0.5.0.jar`（可选 `ZombiesAACompanion-0.5.0.jar`），放入 `plugins/` 并重启。
+1. 先在 `plugins/` 安装 **ArcadeCore 1.0.0+**。共享大厅世界、大厅保护/效果/HUD/物品、`/party` 与 `/pc`、全局进服/退服路由、玩家租约与大厅快照均由 ArcadeCore 负责。
+2. 从 [Releases](https://github.com/TieGao/ZombiesAA/releases) 下载 `ZombiesAA-1.0.0.jar`（可选 `ZombiesAACompanion-1.0.0.jar`），放入 `plugins/` 并重启。
 3. 首次启动会生成 `plugins/ZombiesAA/config.yml`；共享大厅出生点请在 `plugins/ArcadeCore/config.yml` 配置。
 4. 自行准备竞技场世界（仓库不含地图数据）：ZombiesAA 只从 `worlds` 段加载 `ZombiesAA` 等竞技场世界。旧的 `worlds.lobby` / `main: true` 条目会被忽略（日志会提示），因为所有大厅世界都归 ArcadeCore 所有。详见 [地图与配置](#地图与配置)。
 
@@ -80,10 +80,10 @@
 
 ## 构建
 
-需要 **JDK 25**、Maven 3.9.x、Paper API `26.2.build.135-stable`，以及位于 `../ArcadeCore/dist/ArcadeCore-0.1.0.jar` 的 ArcadeCore API jar（编译期 `system` 依赖，不会被打进 ZombiesAA jar）：
+需要 **JDK 25**、Maven 3.9.x、Paper API `26.2.build.135-stable`，以及位于 `../ArcadeCore/dist/ArcadeCore-1.0.0.jar` 的 ArcadeCore API jar（编译期 `system` 依赖，不会被打进 ZombiesAA jar）：
 
 ```bash
-mvn -DskipTests package     # 生成 target/ZombiesAA-0.5.0.jar
+mvn -DskipTests package     # 生成 target/ZombiesAA-1.0.0.jar
 ```
 
 ## 不再添加 selftest（长期约定）

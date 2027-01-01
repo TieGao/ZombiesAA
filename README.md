@@ -16,7 +16,7 @@ A server-side plugin recreating Hypixel's **Zombies: Alien Arcadium** as a playa
 | Runtime Java | Java 25 |
 | Plugin bytecode | Java 25 (major 69) |
 | `api-version` | `26.1` |
-| Required dependency | **ArcadeCore 0.1.0+** (`depend: [ArcadeCore]`) |
+| Required dependency | **ArcadeCore 1.0.0+** (`depend: [ArcadeCore]`) |
 
 Minimum supported version is **26.1.1**; older servers reject the plugin with `Unsupported API version`. 26.1.x servers cannot read worlds saved by 26.2+, so use world data that the target server can load.
 
@@ -24,8 +24,8 @@ Minimum supported version is **26.1.1**; older servers reject the plugin with `U
 
 ## Installation
 
-1. Install **ArcadeCore 0.1.0+** in `plugins/` first. ArcadeCore owns the shared lobby world(s), lobby protection/buffs/HUD/items, `/party` and `/pc`, global join/quit routing, player leases and lobby snapshots.
-2. Download `ZombiesAA-0.5.0.jar` (and optionally `ZombiesAACompanion-0.5.0.jar`) from [Releases](https://github.com/TieGao/ZombiesAA/releases) and place them in `plugins/`; restart the server.
+1. Install **ArcadeCore 1.0.0+** in `plugins/` first. ArcadeCore owns the shared lobby world(s), lobby protection/buffs/HUD/items, `/party` and `/pc`, global join/quit routing, player leases and lobby snapshots.
+2. Download `ZombiesAA-1.0.0.jar` (and optionally `ZombiesAACompanion-1.0.0.jar`) from [Releases](https://github.com/TieGao/ZombiesAA/releases) and place them in `plugins/`; restart the server.
 3. First start creates `plugins/ZombiesAA/config.yml`. Configure shared lobby spawns in `plugins/ArcadeCore/config.yml`.
 4. Prepare your own arena worlds (no map data is bundled): ZombiesAA only loads arena worlds such as `ZombiesAA` from its `worlds` section. A legacy `worlds.lobby` / `main: true` entry is ignored because ArcadeCore owns every lobby world — see [Maps & configuration](#maps--configuration).
 
@@ -78,10 +78,10 @@ The repository contains **no map data**. The bundled map definition `maps/aa.yml
 
 ## Build
 
-Requires **JDK 25**, Maven 3.9.x, Paper API `26.2.build.135-stable`, and the ArcadeCore API jar at `../ArcadeCore/dist/ArcadeCore-0.1.0.jar` (declared as a compile-time `system` dependency, never shaded):
+Requires **JDK 25**, Maven 3.9.x, Paper API `26.2.build.135-stable`, and the ArcadeCore API jar at `../ArcadeCore/dist/ArcadeCore-1.0.0.jar` (declared as a compile-time `system` dependency, never shaded):
 
 ```bash
-mvn -DskipTests package     # -> target/ZombiesAA-0.5.0.jar
+mvn -DskipTests package     # -> target/ZombiesAA-1.0.0.jar
 ```
 
 ## No selftests (permanent policy)
