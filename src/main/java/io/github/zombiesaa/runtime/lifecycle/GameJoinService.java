@@ -204,8 +204,15 @@ final class GameJoinService {
     }
 
     public boolean canChooseDifficulty(final Player player, final GameDifficulty target) {
-        return player != null && state.session() != null && MapDifficultyRules.canSelect(
-                state.session().getMapId(), target, player.getUniqueId(), difficultyLeaderId,
+        if (player == null || state.session() == null) {
+            return false;
+        }
+        final UUID effectiveLeader = (difficultyLeaderId == null
+                || state.session().getPlayer(difficultyLeaderId) == null
+                || player.hasPermission("zombies.admin"))
+                ? null : difficultyLeaderId;
+        return MapDifficultyRules.canSelect(
+                state.session().getMapId(), target, player.getUniqueId(), effectiveLeader,
                 initialPartySize, state.session().getPlayers().size(), state.session().getDifficulty(),
                 state.session().isDifficultyLocked());
     }
