@@ -31,7 +31,7 @@ import java.util.stream.Collectors;
 public final class ZombiesAdminTabCompleter implements TabCompleter {
 
     private static final List<String> DEBUG_SUBCOMMANDS = List.of(
-            "gold", "killzombies", "down", "revive", "round", "breakwindow", "weapon", "upgrade", "skill",
+            "help", "rng", "gold", "killzombies", "down", "revive", "round", "breakwindow", "weapon", "upgrade", "skill",
             "buyperk", "grantperk", "refill", "powerup", "machine", "drop");
 
     private static final List<String> TEAM_MACHINE_OPTIONS = List.of(
@@ -67,11 +67,17 @@ public final class ZombiesAdminTabCompleter implements TabCompleter {
                 // /zombies debug round <n> takes a round number, not a player.
                 return filter(roundNumbers(), args[2]);
             }
+            if (sub.equals("gold")) {
+                final List<String> targets = new ArrayList<>(List.of("@a", "*", "everyone", "@s"));
+                targets.addAll(playerNames());
+                return filter(targets, args[2]);
+            }
             // Every other debug subcommand takes <player> as its first argument.
             return filter(playerNames(), args[2]);
         }
         if (args.length == 4) {
             return switch (sub) {
+                case "gold" -> filter(List.of("set", "add", "remove", "1000", "5000", "10000"), args[3]);
                 case "weapon" -> filter(weaponIds(), args[3]);
                 case "skill" -> filter(skillIds(), args[3]);
                 case "buyperk", "grantperk" -> filter(perkIds(), args[3]);
@@ -81,6 +87,9 @@ public final class ZombiesAdminTabCompleter implements TabCompleter {
             };
         }
         if (args.length == 5) {
+            if (sub.equals("gold")) {
+                return filter(List.of("100", "1000", "5000", "10000"), args[4]);
+            }
             if (sub.equals("machine")) {
                 return filter(TEAM_MACHINE_OPTIONS, args[4]);
             }

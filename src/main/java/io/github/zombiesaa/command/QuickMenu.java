@@ -1,7 +1,10 @@
 package io.github.zombiesaa.command;
 
+import io.github.zombiesaa.components.LuckyChestMachine;
+import io.github.zombiesaa.components.PowerUpService;
 import io.github.zombiesaa.components.SkillItemFactory;
 import io.github.zombiesaa.core.content.ArmorTier;
+import io.github.zombiesaa.core.content.LuckyReward;
 import io.github.zombiesaa.core.content.PerkType;
 import io.github.zombiesaa.core.content.PowerUpType;
 import io.github.zombiesaa.core.content.SkillType;
@@ -9,13 +12,16 @@ import io.github.zombiesaa.core.content.UltimatePerkRules;
 import io.github.zombiesaa.core.content.WeaponFamily;
 import io.github.zombiesaa.core.content.WeaponType;
 import io.github.zombiesaa.core.map.MapRules;
+import io.github.zombiesaa.core.map.PowerUpPattern;
 import io.github.zombiesaa.core.session.GamePhase;
 import io.github.zombiesaa.core.session.GamePlayer;
 import io.github.zombiesaa.core.session.GameSession;
 import io.github.zombiesaa.core.session.HotbarLayout;
+import io.github.zombiesaa.core.session.SkillAccessRules;
 import io.github.zombiesaa.core.session.TextNames;
 import io.github.zombiesaa.core.session.WeaponSlotRules;
 import io.github.zombiesaa.core.session.WeaponState;
+import io.github.zombiesaa.map.MapDefinition;
 import io.github.zombiesaa.hud.HotbarPlaceholders;
 import io.github.zombiesaa.i18n.LocalizedText;
 import io.github.zombiesaa.i18n.TextLang;
@@ -115,7 +121,8 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
             PowerUpType.values().length,
             ArmorTier.values().length,
             SkillType.values().length,
-            UtilityAction.values().length);
+            UtilityAction.values().length,
+            QuickMenuPages.PAGE_SIZE);
 
     private final GameManager game;
     private final WeaponItemFactory weaponItems;
@@ -301,7 +308,7 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
                     "调试目标已离线或不在当前对局中，调试面板已关闭。");
             return;
         }
-        handleSlotAction(player, target, gp, state, slot, left, right);
+        handleSlotAction(player, target, gp, state, slot, left, right, event.isShiftClick());
         // Re-render only if the menu was not replaced/closed by the action.
         if (openMenus.get(player.getUniqueId()) == state) {
             render(state, gp, LocalizedText.lang(player));
@@ -353,7 +360,8 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
 
     private void handleSlotAction(final Player viewer, final Player target, final GamePlayer gp,
                                   final MenuState state,
-                                  final int slot, final boolean left, final boolean right) {
+                                  final int slot, final boolean left, final boolean right,
+                                  final boolean shift) {
         if (slot == PREVIOUS_PAGE_SLOT) {
             if (left) {
                 stepPage(viewer, state, -1);
@@ -426,6 +434,7 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
                     handleUtility(viewer, target, gp, UtilityAction.values()[index]);
                 }
             }
+            case RNG -> handleRngSlot(viewer, gp, index, left, right, shift);
             default -> {
             }
         }
@@ -822,7 +831,10 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
         final int start = PAGES.itemOffset(page);
         final int end = Math.min(PAGES.itemCount(current), start + PAGE_SIZE);
         for (int index = start; index < end; index++) {
-            menu.setItem(CONTENT_START + (index - start), contentItem(current, index, gp, lang));
+            final ItemStack item = contentItem(current, index, gp, lang);
+            if (item != null) {
+                menu.setItem(CONTENT_START + (index - start), item);
+            }
         }
         menu.setItem(PREVIOUS_PAGE_SLOT, pageArrowItem(false, PAGES.hasPrevious(page), lang));
         menu.setItem(REFILL_SLOT, refillButton(lang));
@@ -844,6 +856,7 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
             case ARMOR -> armorItem(gp, ArmorTier.values()[index], lang);
             case SKILLS -> skillItem(gp, SkillType.values()[index], lang);
             case UTILITY -> utilityItem(UtilityAction.values()[index], gp, lang);
+            case RNG -> rngItem(index, gp, lang);
         };
     }
 
@@ -961,6 +974,7 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
             case ARMOR -> zh ? "盔甲" : "Armor";
             case SKILLS -> zh ? "技能" : "Skills";
             case UTILITY -> zh ? "其他效果" : "Utility";
+            case RNG -> zh ? "RNG 与幸运" : "RNG & Luck";
         };
     }
 
@@ -972,6 +986,7 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
             case ARMOR -> Material.DIAMOND_CHESTPLATE;
             case SKILLS -> Material.BLAZE_ROD;
             case UTILITY -> Material.COMPARATOR;
+            case RNG -> Material.RABBIT_FOOT;
         };
     }
 
@@ -1398,6 +1413,326 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
         }
         io.github.zombiesaa.runtime.GameSettingsMenu.disableTooltipLineWrap(item);
         return item;
+    }
+
+    private List<LuckyReward> currentLuckyPool(final GameSession session) {
+        if (session == null) {
+            return List.of();
+        }
+        final MapDefinition map = game.currentMap();
+        final List<String> pool = SkillAccessRules.augmentLuckyPool(
+                session.getGameplayOptions(), session.getMapId(),
+                map == null ? List.of() : map.luckyChestPool());
+        return LuckyChestMachine.parsePool(pool);
+    }
+
+    private void handleRngSlot(final Player viewer, final GamePlayer gp, final int index,
+                               final boolean left, final boolean right, final boolean shift) {
+        final GameSession session = game.currentSession();
+        if (session == null) {
+            return;
+        }
+        final PowerUpService powerUps = game.m4Runtime().powerUps();
+        final PowerUpPattern pattern = powerUps.currentPattern(session);
+        switch (index) {
+            case 0 -> {
+                if (left) {
+                    game.sendDebugRngInfo(viewer);
+                    viewer.playSound(viewer.getLocation(), Sound.UI_BUTTON_CLICK, 0.55f, 1.2f);
+                }
+            }
+            case 1 -> {
+                final int step = shift ? 25 : 10;
+                final int delta = left ? step : -step;
+                session.addGlobalLuckyChestLuck(delta);
+                viewer.playSound(viewer.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 0.6f,
+                        delta > 0 ? 1.4f : 0.7f);
+                toast(viewer, session.getGlobalLuckyChestLuck() >= 0 ? NamedTextColor.GREEN : NamedTextColor.RED,
+                        "Global Luck Bonus: " + signedInt(session.getGlobalLuckyChestLuck()),
+                        "全局幸运箱 Luck 加成：" + signedInt(session.getGlobalLuckyChestLuck()));
+            }
+            case 2 -> {
+                if (left) {
+                    session.setGlobalLuckyChestLuck(0);
+                    viewer.playSound(viewer.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 0.6f, 1.0f);
+                    toast(viewer, NamedTextColor.YELLOW,
+                            "Global Luck Bonus reset to 0.", "全局幸运箱 Luck 加成已重置为 0。");
+                }
+            }
+            case 3 -> {
+                if (left || right) {
+                    session.setForcedNextLuckyReward(null);
+                    viewer.playSound(viewer.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 0.6f, 0.8f);
+                    toast(viewer, NamedTextColor.YELLOW,
+                            "Cleared forced next Lucky Chest reward.", "已清除抽奖箱下一抽指定物品。");
+                }
+            }
+            case 4 -> {
+                if (pattern != null) {
+                    final int nextInsta = pattern.instaKillPattern() == 1 ? 2 : 1;
+                    powerUps.setPattern(session, new PowerUpPattern(
+                            nextInsta, pattern.maxAmmoPattern(), pattern.shoppingPattern()));
+                    viewer.playSound(viewer.getLocation(), Sound.UI_BUTTON_CLICK, 0.6f, 1.2f);
+                    toast(viewer, NamedTextColor.RED,
+                            "Insta Kill pattern set to Insta " + (nextInsta == 1 ? "2" : "3"),
+                            "一击必杀 Pattern 已切换为 Insta " + (nextInsta == 1 ? "2" : "3"));
+                }
+            }
+            case 5 -> {
+                if (pattern != null) {
+                    final int nextMax = pattern.maxAmmoPattern() == 1 ? 2 : 1;
+                    powerUps.setPattern(session, new PowerUpPattern(
+                            pattern.instaKillPattern(), nextMax, pattern.shoppingPattern()));
+                    viewer.playSound(viewer.getLocation(), Sound.UI_BUTTON_CLICK, 0.6f, 1.2f);
+                    toast(viewer, NamedTextColor.BLUE,
+                            "Max Ammo pattern set to Max " + (nextMax == 1 ? "2 (X1/X6)" : "3 (X2/X7)"),
+                            "弹药补满 Pattern 已切换为 Max " + (nextMax == 1 ? "2 (X1/X6)" : "3 (X2/X7)"));
+                }
+            }
+            case 6 -> {
+                if (pattern != null && pattern.hasShoppingSpree()) {
+                    final int nextShop = (pattern.shoppingPattern() % 3) + 1;
+                    powerUps.setPattern(session, new PowerUpPattern(
+                            pattern.instaKillPattern(), pattern.maxAmmoPattern(), nextShop));
+                    viewer.playSound(viewer.getLocation(), Sound.UI_BUTTON_CLICK, 0.6f, 1.2f);
+                    final String tag = "X" + (nextShop + 4);
+                    toast(viewer, NamedTextColor.DARK_PURPLE,
+                            "Shopping Spree pattern set to " + tag,
+                            "购物狂潮 Pattern 已切换为 " + tag);
+                }
+            }
+            case 7 -> {
+                if (session.isAlienArcadium()) {
+                    if (shift) {
+                        final boolean next = !powerUps.isBonusGoldDoubleGoldTriggered(session);
+                        powerUps.setBonusGoldDoubleGoldTriggered(session, next);
+                        viewer.playSound(viewer.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 0.6f, next ? 1.4f : 0.7f);
+                        toast(viewer, next ? NamedTextColor.GOLD : NamedTextColor.GRAY,
+                                "Bonus Gold + Double Gold pair trigger: " + (next ? "ON" : "OFF"),
+                                "额外金钱伴随双倍金币触发：" + (next ? "开启" : "关闭"));
+                    } else {
+                        final int cur = Math.max(6, Math.min(15, powerUps.scheduledBonusGoldRound(session)));
+                        final int next = left ? (cur >= 15 ? 6 : cur + 1) : (cur <= 6 ? 15 : cur - 1);
+                        powerUps.setScheduledBonusGoldRound(session, next);
+                        viewer.playSound(viewer.getLocation(), Sound.UI_BUTTON_CLICK, 0.6f, 1.2f);
+                        toast(viewer, NamedTextColor.GOLD,
+                                "Bonus Gold scheduled round set to R" + next,
+                                "额外金钱预定回合已设为第 " + next + " 回合");
+                    }
+                }
+            }
+            default -> {
+                if (index >= 9) {
+                    final List<LuckyReward> pool = currentLuckyPool(session);
+                    final int poolIdx = index - 9;
+                    if (poolIdx >= 0 && poolIdx < pool.size()) {
+                        final LuckyReward chosen = pool.get(poolIdx);
+                        if (right || chosen.equals(session.getForcedNextLuckyReward())) {
+                            session.setForcedNextLuckyReward(null);
+                            viewer.playSound(viewer.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 0.6f, 0.8f);
+                            toast(viewer, NamedTextColor.YELLOW,
+                                    "Cleared forced next Lucky Chest reward.",
+                                    "已取消指定抽奖箱下一抽物品。");
+                        } else {
+                            session.setForcedNextLuckyReward(chosen);
+                            viewer.playSound(viewer.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.6f, 1.5f);
+                            final String lang = LocalizedText.lang(viewer);
+                            toast(viewer, NamedTextColor.LIGHT_PURPLE,
+                                    "Next Lucky Chest (global) forced to: " + rewardLabel(chosen, TextLang.EN),
+                                    "全服下一次抽奖箱已指定为：" + rewardLabel(chosen, lang));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private ItemStack rngItem(final int index, final GamePlayer gp, final String lang) {
+        final GameSession session = game.currentSession();
+        if (session == null) {
+            return null;
+        }
+        final boolean zh = TextLang.isChinese(lang);
+        final PowerUpService powerUps = game.m4Runtime().powerUps();
+        final PowerUpPattern pattern = powerUps.currentPattern(session);
+        final MapDefinition map = game.currentMap();
+        final List<String> rawPool = SkillAccessRules.augmentLuckyPool(
+                session.getGameplayOptions(), session.getMapId(),
+                map == null ? List.of() : map.luckyChestPool());
+        final LuckyReward forced = session.getForcedNextLuckyReward();
+        final LuckyReward nextReward = LuckyChestMachine.peekNextReward(session, rawPool);
+        final int globalLuck = session.getGlobalLuckyChestLuck();
+        final int playerLuck = gp.getLuckyChestLuck();
+
+        switch (index) {
+            case 0 -> {
+                final List<Component> lore = new ArrayList<>();
+                lore.add(Component.text((zh ? "抽奖箱下一抽：" : "Next Lucky Chest: ")
+                        + rewardLabel(nextReward, lang)
+                        + (forced != null ? (zh ? " [已指定]" : " [Forced]") : ""),
+                        forced != null ? NamedTextColor.LIGHT_PURPLE : NamedTextColor.AQUA));
+                lore.add(Component.text((zh ? "全局 Luck：" : "Global Luck: ") + signedInt(globalLuck)
+                        + (zh ? " | 目标个人 Luck：" : " | Target Luck: ") + signedInt(playerLuck),
+                        NamedTextColor.YELLOW));
+                lore.add(Component.text((zh ? "RNG 修正：" : "RNG Correction: ")
+                        + (session.getGameplayOptions().luckyChestRngCorrection()
+                                ? (zh ? "开启" : "ON") : (zh ? "关闭" : "OFF")),
+                        NamedTextColor.GRAY));
+                if (pattern != null) {
+                    lore.add(Component.text("Insta " + (pattern.instaKillPattern() == 1 ? "2" : "3")
+                            + " | Max " + (pattern.maxAmmoPattern() == 1 ? "2" : "3")
+                            + (pattern.hasShoppingSpree() ? " | Shop X" + (pattern.shoppingPattern() + 4) : ""),
+                            NamedTextColor.GREEN));
+                }
+                lore.add(Component.empty());
+                lore.add(Component.text(zh ? "左键：在聊天栏输出完整 /zb debug RNG 信息"
+                        : "Left-click: print full /zb debug RNG info to chat", NamedTextColor.YELLOW));
+                return menuItem(Material.COMPASS,
+                        Component.text(zh ? "RNG 信息总览" : "RNG Overview", NamedTextColor.GOLD), lore);
+            }
+            case 1 -> {
+                final NamedTextColor color = globalLuck > 0 ? NamedTextColor.GREEN
+                        : (globalLuck < 0 ? NamedTextColor.RED : NamedTextColor.YELLOW);
+                return menuItem(Material.RABBIT_FOOT,
+                        Component.text((zh ? "全局 Luck 加成：" : "Global Luck Bonus: ") + signedInt(globalLuck), color),
+                        List.of(
+                                Component.text(zh ? "正数 Luck 显著帮助凑齐四件套、避开重复与垃圾；"
+                                        : "Positive Luck strongly favors missing 4-piece kit & avoids dupes/junk;",
+                                        NamedTextColor.GRAY),
+                                Component.text(zh ? "负数 Luck 会提高 Puncher/喷火器及重复物品概率。"
+                                        : "Negative Luck raises Puncher/Flamethrower & duplicate odds.",
+                                        NamedTextColor.GRAY),
+                                Component.text(zh ? "个人 Luck 请在 /zcgui debug 中修改。"
+                                        : "Modify per-player Luck in /zcgui debug.", NamedTextColor.DARK_GRAY),
+                                Component.empty(),
+                                Component.text(zh ? "左键 +10 / Shift+左键 +25" : "Left +10 / Shift+Left +25",
+                                        NamedTextColor.GREEN),
+                                Component.text(zh ? "右键 -10 / Shift+右键 -25" : "Right -10 / Shift+Right -25",
+                                        NamedTextColor.RED)));
+            }
+            case 2 -> {
+                return menuItem(Material.MILK_BUCKET,
+                        Component.text(zh ? "重置全局 Luck 为 0" : "Reset Global Luck to 0", NamedTextColor.YELLOW),
+                        List.of(
+                                Component.text((zh ? "当前全局 Luck：" : "Current Global Luck: ")
+                                        + signedInt(globalLuck), NamedTextColor.GRAY),
+                                Component.text(zh ? "左键：清零全局 Luck" : "Left-click: reset to 0",
+                                        NamedTextColor.GREEN)));
+            }
+            case 3 -> {
+                return menuItem(Material.BARRIER,
+                        Component.text(zh ? "清除下一抽指定物品" : "Clear Forced Next Roll", NamedTextColor.RED),
+                        List.of(
+                                Component.text((zh ? "当前指定：" : "Current override: ")
+                                        + (forced == null ? (zh ? "无（随机）" : "None (Random)")
+                                                : rewardLabel(forced, lang)),
+                                        forced == null ? NamedTextColor.GRAY : NamedTextColor.LIGHT_PURPLE),
+                                Component.text(zh ? "左键：恢复自然随机" : "Left-click: clear override",
+                                        NamedTextColor.YELLOW)));
+            }
+            case 4 -> {
+                final int p = pattern == null ? 1 : pattern.instaKillPattern();
+                return menuItem(Material.SKELETON_SKULL,
+                        Component.text((zh ? "一击必杀 Pattern：Insta " : "Insta Kill Pattern: Insta ")
+                                + (p == 1 ? "2" : "3"), NamedTextColor.RED),
+                        List.of(
+                                Component.text(p == 1 ? "R2, 5, 8, 11, 14, 17, 20, 23"
+                                        : "R3, 6, 9, 12, 15, 18, 21, 24", NamedTextColor.GRAY),
+                                Component.text(zh ? "点击切换 Pattern 1 / 2" : "Click to toggle Pattern 1 / 2",
+                                        NamedTextColor.YELLOW)));
+            }
+            case 5 -> {
+                final int p = pattern == null ? 1 : pattern.maxAmmoPattern();
+                return menuItem(Material.ARROW,
+                        Component.text((zh ? "弹药补满 Pattern：Max " : "Max Ammo Pattern: Max ")
+                                + (p == 1 ? "2 (X1/X6)" : "3 (X2/X7)"), NamedTextColor.BLUE),
+                        List.of(
+                                Component.text(p == 1 ? "R2, 5, 8, 12, 16, X1/X6"
+                                        : "R3, 6, 9, 13, 17, X2/X7", NamedTextColor.GRAY),
+                                Component.text(zh ? "点击切换 Pattern 1 / 2" : "Click to toggle Pattern 1 / 2",
+                                        NamedTextColor.YELLOW)));
+            }
+            case 6 -> {
+                final int p = pattern == null ? 1 : pattern.shoppingPattern();
+                final String tag = p >= 1 && p <= 3 ? ("X" + (p + 4)) : (zh ? "无" : "None");
+                return menuItem(Material.ENDER_CHEST,
+                        Component.text((zh ? "购物狂潮 Pattern：" : "Shopping Spree Pattern: ") + tag,
+                                NamedTextColor.DARK_PURPLE),
+                        List.of(
+                                Component.text(zh ? "决定购物狂潮在 X5 / X6 / X7 回合掉落"
+                                        : "Controls whether Shopping Spree drops on X5 / X6 / X7 rounds",
+                                        NamedTextColor.GRAY),
+                                Component.text(zh ? "点击轮换 X5 → X6 → X7" : "Click to cycle X5 → X6 → X7",
+                                        NamedTextColor.YELLOW)));
+            }
+            case 7 -> {
+                final int r = powerUps.scheduledBonusGoldRound(session);
+                final boolean pair = powerUps.isBonusGoldDoubleGoldTriggered(session);
+                return menuItem(Material.GOLD_BLOCK,
+                        Component.text((zh ? "额外金钱回合：" : "Bonus Gold Round: ")
+                                + (r > 0 ? "R" + r : "N/A"), NamedTextColor.GOLD),
+                        List.of(
+                                Component.text((zh ? "伴随双倍金币触发：" : "Paired Double Gold: ")
+                                        + (pair ? (zh ? "是" : "YES") : (zh ? "否" : "NO")),
+                                        pair ? NamedTextColor.GREEN : NamedTextColor.GRAY),
+                                Component.text(zh ? "左键 +1 回合 / 右键 -1 回合（R6–R15）"
+                                        : "Left +1 round / Right -1 round (R6–R15)", NamedTextColor.YELLOW),
+                                Component.text(zh ? "Shift+点击：切换伴随双倍金币触发"
+                                        : "Shift-click: toggle paired Double Gold", NamedTextColor.AQUA)));
+            }
+            case 8 -> {
+                return null;
+            }
+            default -> {
+                final List<LuckyReward> pool = currentLuckyPool(session);
+                final int poolIdx = index - 9;
+                if (poolIdx < 0 || poolIdx >= pool.size()) {
+                    return null;
+                }
+                final LuckyReward reward = pool.get(poolIdx);
+                final boolean selected = reward.equals(forced);
+                final ItemStack base;
+                if (reward.kind() == LuckyReward.Kind.WEAPON) {
+                    final WeaponType wt = WeaponType.byId(reward.id());
+                    base = wt != null ? weaponItems.create(wt, lang) : new ItemStack(Material.IRON_HOE);
+                } else {
+                    final SkillType st = SkillType.byId(reward.id());
+                    base = st != null ? skillItems.create(st, lang) : new ItemStack(Material.BLAZE_ROD);
+                }
+                final ItemStack item = appendLore(base, List.of(
+                        Component.empty(),
+                        Component.text(selected
+                                ? (zh ? "▶ 已指定为全服下一抽物品" : "▶ FORCED as global next roll")
+                                : (zh ? "左键：指定为全服下一次抽奖箱物品" : "Left-click: force as global next roll"),
+                                selected ? NamedTextColor.LIGHT_PURPLE : NamedTextColor.GREEN),
+                        Component.text(zh ? "右键：取消指定" : "Right-click: clear override",
+                                NamedTextColor.GRAY)));
+                if (selected) {
+                    final ItemMeta meta = item.getItemMeta();
+                    if (meta != null) {
+                        meta.setEnchantmentGlintOverride(Boolean.TRUE);
+                        item.setItemMeta(meta);
+                    }
+                }
+                return item;
+            }
+        }
+    }
+
+    private static String signedInt(final int v) {
+        return v > 0 ? "+" + v : Integer.toString(v);
+    }
+
+    private static String rewardLabel(final LuckyReward reward, final String lang) {
+        if (reward == null) {
+            return TextLang.pick(lang, "None", "无");
+        }
+        if (reward.kind() == LuckyReward.Kind.WEAPON) {
+            final WeaponType wt = WeaponType.byId(reward.id());
+            return wt == null ? reward.id() : TextNames.weapon(wt, lang);
+        }
+        final SkillType st = SkillType.byId(reward.id());
+        return st == null ? reward.id() : TextNames.skill(st, lang);
     }
 
     /** Per-player view state; the mutable page index is advanced by tabs / the corner arrows. */

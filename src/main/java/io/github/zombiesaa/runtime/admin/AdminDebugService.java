@@ -9,7 +9,12 @@ import io.github.zombiesaa.runtime.RuntimeSupport.TrackedZombie;
 import io.github.zombiesaa.runtime.RuntimeSupport.WindowRuntime;
 import io.github.zombiesaa.core.session.HotbarLayout;
 import io.github.zombiesaa.core.session.WeaponSlotRules;
+import io.github.zombiesaa.components.LuckyChestMachine;
 import io.github.zombiesaa.components.M4Runtime;
+import io.github.zombiesaa.components.PowerUpService;
+import io.github.zombiesaa.core.content.LuckyReward;
+import io.github.zombiesaa.core.content.PowerUpType;
+import io.github.zombiesaa.core.map.PowerUpPattern;
 
 import io.github.zombiesaa.core.content.PerkType;
 import io.github.zombiesaa.components.SkillItemFactory;
@@ -126,37 +131,286 @@ public final class AdminDebugService {
     // ----------------------------------------------------- test/admin helpers
 
     /**
-     * Admin-only M2 verification helper: adds gold directly. This exists so a
-     * short test session can exercise the 1500 G door without grinding 150
-     * kills before the M5 round table is available.
+     * Admin-only M2 verification helper: adds gold directly (legacy 3-arg overload).
      */
     public void debugGold(final CommandSender sender, final String playerName, final long amount) {
-        if (host.session() == null || host.session().getPhase() != GamePhase.RUNNING) {
+        debugGold(sender, playerName, "add", Long.toString(amount));
+    }
+
+    /**
+     * Reworked {@code /zb debug gold} &amp; {@code /gold} command:
+     * supports target selectors ({@code @a}, {@code *}, {@code everyone}, {@code @s},
+     * {@code @p}, {@code @r}, or Bukkit entity selectors) and player names, plus
+     * explicit {@code set} / {@code add} / {@code remove} actions or legacy direct amount
+     * (treated as {@code add}).
+     */
+    public void debugGold(final CommandSender sender, final String targetArg,
+                          final String actionOrAmount, final String maybeAmount) {
+        final GameSession session = host.session();
+        if (session == null || session.getPhase() != GamePhase.RUNNING) {
             i18nSend(sender, NamedTextColor.RED,
-                    "No RUNNING game to add gold to.", "当前没有进行中的对局，无法添加金币。");
+                    "No RUNNING game to modify gold in.", "当前没有进行中的对局，无法修改金币。");
             return;
         }
-        if (amount <= 0L || amount > 1_000_000L) {
-            i18nSend(sender, NamedTextColor.RED,
-                    "Amount must be between 1 and 1000000.", "数量必须在 1 到 1000000 之间。");
+        final String action;
+        final String amountRaw;
+        if (maybeAmount == null) {
+            action = "add";
+            amountRaw = actionOrAmount;
+        } else {
+            action = actionOrAmount == null ? "" : actionOrAmount.trim().toLowerCase(Locale.ROOT);
+            amountRaw = maybeAmount;
+        }
+        if (!action.equals("set") && !action.equals("add") && !action.equals("remove")) {
+            i18nSend(sender, NamedTextColor.YELLOW,
+                    "Usage: /gold <target|@a|*|everyone> [set|add|remove] <amount>",
+                    "用法：/gold <目标|@a|*|everyone> [set|add|remove] <数量>");
             return;
         }
-        final Player target = Bukkit.getPlayerExact(playerName);
-        final GamePlayer gp = target == null ? null : host.session().getPlayer(target.getUniqueId());
-        if (target == null || gp == null) {
+        final long amount;
+        try {
+            amount = Long.parseLong(amountRaw == null ? "" : amountRaw.trim());
+        } catch (final NumberFormatException ex) {
+            i18nSend(sender, NamedTextColor.RED,
+                    "Gold amount must be an integer.", "金币数量必须是整数。");
+            return;
+        }
+        final long minAmount = action.equals("set") ? 0L : 1L;
+        if (amount < minAmount || amount > 10_000_000L) {
             i18nSendf(sender, NamedTextColor.RED,
-                    "Not a player in the active game: {0}",
-                    "{0} 不是当前对局中的玩家。", playerName);
+                    "Amount must be between {0} and 10000000.",
+                    "数量必须在 {0} 到 10000000 之间。", minAmount);
             return;
         }
-        gp.addGold(amount);
-        i18nFeedbackf(target, NamedTextColor.GOLD,
-                "+{0} G (admin test grant)", "+{0} 金币（管理员测试发放）", amount);
-        i18nSendf(sender, NamedTextColor.GREEN,
-                "Added {0} G to {1} (now {2} G).",
-                "已向 {1} 添加 {0} 金币（当前 {2} 金币）。",
-                amount, target.getName(), gp.getGold());
+        final List<GamePlayer> targets = resolveGoldTargets(sender, session, targetArg);
+        if (targets.isEmpty()) {
+            i18nSendf(sender, NamedTextColor.RED,
+                    "No active game player matched target: {0}",
+                    "当前对局中没有匹配到目标玩家：{0}", targetArg);
+            return;
+        }
+        for (final GamePlayer gp : targets) {
+            switch (action) {
+                case "set" -> gp.setGold(amount);
+                case "add" -> gp.addGold(amount);
+                case "remove" -> gp.removeGold(amount);
+                default -> { }
+            }
+            final Player online = Bukkit.getPlayer(gp.getUuid());
+            if (online != null && online.isOnline()) {
+                switch (action) {
+                    case "set" -> i18nFeedbackf(online, NamedTextColor.GOLD,
+                            "Gold set to {0} G (admin)", "金币已设为 {0} 金币（管理员）", gp.getGold());
+                    case "add" -> i18nFeedbackf(online, NamedTextColor.GOLD,
+                            "+{0} G (admin)", "+{0} 金币（管理员）", amount);
+                    case "remove" -> i18nFeedbackf(online, NamedTextColor.GOLD,
+                            "-{0} G (admin)", "-{0} 金币（管理员）", amount);
+                    default -> { }
+                }
+            }
+        }
+        if (targets.size() == 1) {
+            final GamePlayer gp = targets.get(0);
+            switch (action) {
+                case "set" -> i18nSendf(sender, NamedTextColor.GREEN,
+                        "Set {0}'s gold to {1} G.", "已将 {0} 的金币设为 {1} 金币。",
+                        gp.getName(), gp.getGold());
+                case "add" -> i18nSendf(sender, NamedTextColor.GREEN,
+                        "Added {0} G to {1} (now {2} G).", "已向 {1} 添加 {0} 金币（当前 {2} 金币）。",
+                        amount, gp.getName(), gp.getGold());
+                case "remove" -> i18nSendf(sender, NamedTextColor.GREEN,
+                        "Removed {0} G from {1} (now {2} G).", "已从 {1} 扣除 {0} 金币（当前 {2} 金币）。",
+                        amount, gp.getName(), gp.getGold());
+                default -> { }
+            }
+        } else {
+            switch (action) {
+                case "set" -> i18nSendf(sender, NamedTextColor.GREEN,
+                        "Set gold of {0} player(s) to {1} G.", "已将 {0} 名玩家的金币设为 {1} 金币。",
+                        targets.size(), amount);
+                case "add" -> i18nSendf(sender, NamedTextColor.GREEN,
+                        "Added {0} G to {1} player(s).", "已向 {1} 名玩家各添加 {0} 金币。",
+                        amount, targets.size());
+                case "remove" -> i18nSendf(sender, NamedTextColor.GREEN,
+                        "Removed {0} G from {1} player(s).", "已从 {1} 名玩家各扣除 {0} 金币。",
+                        amount, targets.size());
+                default -> { }
+            }
+        }
         host.refreshHud();
+    }
+
+    private static List<GamePlayer> resolveGoldTargets(final CommandSender sender,
+                                                       final GameSession session,
+                                                       final String rawTarget) {
+        if (rawTarget == null || rawTarget.isBlank()) {
+            return List.of();
+        }
+        final String token = rawTarget.trim();
+        final String lower = token.toLowerCase(Locale.ROOT);
+        if (lower.equals("*") || lower.equals("everyone") || lower.equals("@a")) {
+            return new ArrayList<>(session.getPlayers());
+        }
+        if (lower.equals("@s")) {
+            if (sender instanceof Player p) {
+                final GamePlayer gp = session.getPlayer(p.getUniqueId());
+                return gp == null ? List.of() : List.of(gp);
+            }
+            return List.of();
+        }
+        if (token.startsWith("@")) {
+            final List<GamePlayer> matched = new ArrayList<>();
+            final Set<UUID> seen = new HashSet<>();
+            try {
+                for (final Entity entity : Bukkit.selectEntities(sender, token)) {
+                    if (entity instanceof Player p && seen.add(p.getUniqueId())) {
+                        final GamePlayer gp = session.getPlayer(p.getUniqueId());
+                        if (gp != null) {
+                            matched.add(gp);
+                        }
+                    }
+                }
+            } catch (final IllegalArgumentException ignored) {
+                // Invalid vanilla selector syntax: fall through to empty list.
+            }
+            return matched;
+        }
+        final Player exact = Bukkit.getPlayerExact(token);
+        if (exact != null) {
+            final GamePlayer gp = session.getPlayer(exact.getUniqueId());
+            if (gp != null) {
+                return List.of(gp);
+            }
+        }
+        for (final GamePlayer gp : session.getPlayers()) {
+            if (gp.getName().equalsIgnoreCase(token)) {
+                return List.of(gp);
+            }
+        }
+        return List.of();
+    }
+
+    /**
+     * Default {@code /zb debug} output: displays live session RNG state
+     * (next Lucky Chest reward, global &amp; personal Luck, RNG correction toggle,
+     * Power-Up patterns for Insta Kill / Max Ammo / Shopping Spree, Bonus Gold round,
+     * and pending scheduled drops for the current round).
+     */
+    public void sendDebugRngInfo(final CommandSender sender) {
+        final GameSession session = host.session();
+        if (session == null || session.getPhase() != GamePhase.RUNNING) {
+            i18nSend(sender, NamedTextColor.RED,
+                    "No RUNNING game to inspect RNG for. Use /zb help for command usage.",
+                    "当前没有进行中的对局，无法查看 RNG 信息。可使用 /zb help 查看指令帮助。");
+            return;
+        }
+        final String lang = LocalizedText.lang(sender);
+        final boolean zh = TextLang.isChinese(lang);
+        final MapDefinition map = host.activeMap();
+        final List<String> pool = SkillAccessRules.augmentLuckyPool(
+                session.getGameplayOptions(), session.getMapId(),
+                map == null ? List.of() : map.luckyChestPool());
+        final LuckyReward forced = session.getForcedNextLuckyReward();
+        final LuckyReward nextReward = LuckyChestMachine.peekNextReward(session, pool);
+        final String nextLabel = formatLuckyReward(nextReward, lang);
+        final String nextTag = forced != null
+                ? (zh ? " [管理员已指定]" : " [Forced]")
+                : (zh ? " [下一抽预览]" : " [Queued]");
+
+        final PowerUpService powerUps = host.m4Runtime().powerUps();
+        final PowerUpPattern pattern = powerUps.currentPattern(session);
+        final int bonusGoldRound = powerUps.scheduledBonusGoldRound(session);
+        final boolean bonusDoubleTriggered = powerUps.isBonusGoldDoubleGoldTriggered(session);
+        final boolean bonusDoubleOption = session.getGameplayOptions().bonusGoldDoubleGoldPair();
+        final boolean rngCorrection = session.getGameplayOptions().luckyChestRngCorrection();
+
+        sender.sendMessage(Component.text(
+                zh ? "=== ZombiesAA RNG 调试信息（第 " + session.getRound() + " 回合）==="
+                        : "=== ZombiesAA RNG Debug Info (Round " + session.getRound() + ") ===",
+                NamedTextColor.GOLD));
+        sender.sendMessage(Component.text(
+                (zh ? "抽奖箱下一抽：" : "Next Lucky Chest: ") + nextLabel + nextTag,
+                forced != null ? NamedTextColor.LIGHT_PURPLE : NamedTextColor.AQUA));
+        final StringBuilder luckLine = new StringBuilder();
+        luckLine.append(zh ? "全局 Luck：" : "Global Luck: ")
+                .append(formatSigned(session.getGlobalLuckyChestLuck()))
+                .append(zh ? " | RNG修正：" : " | RNG Correction: ")
+                .append(rngCorrection ? (zh ? "开启" : "ON") : (zh ? "关闭" : "OFF"));
+        if (sender instanceof Player p) {
+            final GamePlayer gp = session.getPlayer(p.getUniqueId());
+            if (gp != null) {
+                final int effective = Math.max(-100, Math.min(100,
+                        session.getGlobalLuckyChestLuck() + gp.getLuckyChestLuck()));
+                luckLine.append(zh ? " | 你的 Luck：" : " | Your Luck: ")
+                        .append(formatSigned(gp.getLuckyChestLuck()))
+                        .append(zh ? " (总计 " : " (Effective ")
+                        .append(formatSigned(effective)).append(")");
+            }
+        }
+        sender.sendMessage(Component.text(luckLine.toString(), NamedTextColor.YELLOW));
+
+        if (pattern != null) {
+            final String instaText = pattern.instaKillPattern() == 1
+                    ? (zh ? "Insta 2 (R2,5,8,11,14,17,20,23)" : "Insta 2 (R2,5,8,11,14,17,20,23)")
+                    : (zh ? "Insta 3 (R3,6,9,12,15,18,21,24)" : "Insta 3 (R3,6,9,12,15,18,21,24)");
+            final String maxText = pattern.maxAmmoPattern() == 1
+                    ? (zh ? "Max 2 (R2,5,8,12,16, X1/X6)" : "Max 2 (R2,5,8,12,16, X1/X6)")
+                    : (zh ? "Max 3 (R3,6,9,13,17, X2/X7)" : "Max 3 (R3,6,9,13,17, X2/X7)");
+            final String shopText = switch (pattern.shoppingPattern()) {
+                case 1 -> "X5 (R5,15,45,55...)";
+                case 2 -> "X6 (R6,16,26,36...)";
+                case 3 -> "X7 (R7,17,27,37...)";
+                default -> zh ? "无" : "None";
+            };
+            sender.sendMessage(Component.text(
+                    (zh ? "道具 Pattern：" : "Power-Up Pattern: ")
+                            + instaText + " | " + maxText,
+                    NamedTextColor.GREEN));
+            sender.sendMessage(Component.text(
+                    (zh ? "购物狂潮掉落：" : "Shopping Spree: ") + shopText,
+                    NamedTextColor.DARK_PURPLE));
+        }
+        if (bonusGoldRound > 0) {
+            final String bgStatus = session.hasUsedBonusGold()
+                    ? (zh ? "本局已使用" : "Already used")
+                    : ("R" + bonusGoldRound
+                            + (bonusDoubleOption
+                                    ? (bonusDoubleTriggered
+                                            ? (zh ? " (+必定双倍金币)" : " (+Guaranteed Double Gold)")
+                                            : (zh ? " (未触发伴随双倍金币)" : " (No paired Double Gold)"))
+                                    : ""));
+            sender.sendMessage(Component.text(
+                    (zh ? "额外金钱回合：" : "Bonus Gold Round: ") + bgStatus,
+                    NamedTextColor.GOLD));
+        }
+        final List<PowerUpType> pending = powerUps.pendingRoundScheduledDrops();
+        final StringBuilder pendingText = new StringBuilder();
+        for (int i = 0; i < pending.size(); i++) {
+            if (i > 0) {
+                pendingText.append(", ");
+            }
+            pendingText.append(TextNames.powerUp(pending.get(i), lang));
+        }
+        sender.sendMessage(Component.text(
+                (zh ? "本回合待掉落计划道具：" : "Pending Round Drops: ")
+                        + (pending.isEmpty() ? (zh ? "无" : "None") : pendingText),
+                NamedTextColor.GRAY));
+    }
+
+    private static String formatSigned(final int value) {
+        return value > 0 ? "+" + value : Integer.toString(value);
+    }
+
+    private static String formatLuckyReward(final LuckyReward reward, final String lang) {
+        if (reward == null) {
+            return TextLang.pick(lang, "None", "无");
+        }
+        if (reward.kind() == LuckyReward.Kind.WEAPON) {
+            final WeaponType wt = WeaponType.byId(reward.id());
+            return (wt == null ? reward.id() : TextNames.weapon(wt, lang)) + " (" + reward.token() + ")";
+        }
+        final SkillType st = SkillType.byId(reward.id());
+        return (st == null ? reward.id() : TextNames.skill(st, lang)) + " (" + reward.token() + ")";
     }
 
     /**

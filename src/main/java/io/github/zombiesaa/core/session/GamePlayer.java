@@ -107,6 +107,8 @@ public final class GamePlayer {
     private boolean firearmNoCooldownMode;
     /** /zgui debug toggle: skill cooldowns are reduced to the 1s cast guard. */
     private boolean skillNoCooldownMode;
+    /** Per-player Lucky Chest Luck bonus/penalty in [-100, 100] (also adjusted by Enhanced RNG Correction). */
+    private int luckyChestLuck;
 
     /**
      * Creates a player with 0 gold, 0 kills, not downed, and full weapon
@@ -179,6 +181,34 @@ public final class GamePlayer {
         }
         gold -= amount;
         return true;
+    }
+
+    /** Sets gold directly (clamped to >= 0). Used by admin /zb debug gold set. */
+    public void setGold(final long amount) {
+        this.gold = Math.max(0L, amount);
+    }
+
+    /** Subtracts gold, clamping at 0 so balance never goes negative. Used by admin /zb debug gold remove. */
+    public void removeGold(final long amount) {
+        if (amount <= 0L) {
+            return;
+        }
+        this.gold = amount >= this.gold ? 0L : (this.gold - amount);
+    }
+
+    /** Per-player Lucky Chest Luck bonus/penalty in [-100, 100]. */
+    public int getLuckyChestLuck() {
+        return luckyChestLuck;
+    }
+
+    /** Sets this player's Lucky Chest Luck bonus/penalty, clamped to [-100, 100]. */
+    public void setLuckyChestLuck(final int luck) {
+        this.luckyChestLuck = Math.max(-100, Math.min(100, luck));
+    }
+
+    /** Adjusts this player's Lucky Chest Luck by {@code delta}, clamped to [-100, 100]. */
+    public void addLuckyChestLuck(final int delta) {
+        setLuckyChestLuck(this.luckyChestLuck + delta);
     }
 
     /**

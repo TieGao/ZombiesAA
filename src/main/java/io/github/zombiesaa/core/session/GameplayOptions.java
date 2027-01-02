@@ -11,7 +11,8 @@ import java.util.EnumSet;
  */
 public record GameplayOptions(
         boolean enhancedSwordBlock, boolean zapperRepeatHits, boolean shotgunAutoAim,
-        boolean repeatRoundPowerUps, boolean zapperAutoAim, boolean ultimatePerk,
+        boolean repeatRoundPowerUps, boolean bonusGoldDoubleGoldPair,
+        boolean luckyChestRngCorrection, boolean zapperAutoAim, boolean ultimatePerk,
         boolean enhancedCritDamage, boolean critArmorBypass, boolean luckyChestUsesHint,
         boolean luckyChestSneakDiscard, boolean sidebarCompanionTierHighlight,
         boolean earlyWaveAdvance, boolean fastRoundGap, boolean fastRoundGapWave1Giant,
@@ -46,6 +47,8 @@ public record GameplayOptions(
             case ZAPPER_REPEAT_HITS -> zapperRepeatHits;
             case SHOTGUN_AUTO_AIM -> shotgunAutoAim;
             case REPEAT_ROUND_POWER_UPS -> repeatRoundPowerUps;
+            case BONUS_GOLD_DOUBLE_GOLD_PAIR -> bonusGoldDoubleGoldPair;
+            case LUCKY_CHEST_RNG_CORRECTION -> luckyChestRngCorrection;
             case ZAPPER_AUTO_AIM -> zapperAutoAim;
             case ULTIMATE_PERK -> ultimatePerk;
             case ENHANCED_CRIT_DAMAGE -> enhancedCritDamage;
@@ -92,6 +95,8 @@ public record GameplayOptions(
                 enabled.contains(GameplayOption.ZAPPER_REPEAT_HITS),
                 enabled.contains(GameplayOption.SHOTGUN_AUTO_AIM),
                 enabled.contains(GameplayOption.REPEAT_ROUND_POWER_UPS),
+                enabled.contains(GameplayOption.BONUS_GOLD_DOUBLE_GOLD_PAIR),
+                enabled.contains(GameplayOption.LUCKY_CHEST_RNG_CORRECTION),
                 enabled.contains(GameplayOption.ZAPPER_AUTO_AIM),
                 enabled.contains(GameplayOption.ULTIMATE_PERK),
                 enabled.contains(GameplayOption.ENHANCED_CRIT_DAMAGE),

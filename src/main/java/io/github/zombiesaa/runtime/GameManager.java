@@ -643,9 +643,20 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
         return Collections.unmodifiableMap(support.windowRuntimes);
     }
 
-    /** Admin-only M2 verification helper: adds gold directly. */
+    /** Admin-only M2 verification helper: adds gold directly (legacy overload). */
     public void debugGold(final CommandSender sender, final String playerName, final long amount) {
         adminDebugService.debugGold(sender, playerName, amount);
+    }
+
+    /** Reworked /zb debug gold and /gold: supports target selectors + set/add/remove. */
+    public void debugGold(final CommandSender sender, final String targetArg,
+                          final String actionOrAmount, final String maybeAmount) {
+        adminDebugService.debugGold(sender, targetArg, actionOrAmount, maybeAmount);
+    }
+
+    /** Default /zb debug output: live RNG state (next chest roll, Luck, Power-Up pattern). */
+    public void sendDebugRngInfo(final CommandSender sender) {
+        adminDebugService.sendDebugRngInfo(sender);
     }
 
     /** Admin-only M3 verification helper: gives a specific weapon form into a weapon slot. */
@@ -1969,11 +1980,27 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
     }
 
     public boolean pauseGame(final CommandSender sender) {
-        return lifecycleService.pauseGame(sender);
+        return lifecycleService.pauseGame(sender, null);
+    }
+
+    public boolean pauseGame(final CommandSender sender, final String saveName) {
+        return lifecycleService.pauseGame(sender, saveName);
     }
 
     public boolean continueGame(final CommandSender sender) {
-        return lifecycleService.continueGame(sender);
+        return lifecycleService.continueGame(sender, null);
+    }
+
+    public boolean continueGame(final CommandSender sender, final String saveName) {
+        return lifecycleService.continueGame(sender, saveName);
+    }
+
+    public boolean purgeSaves(final CommandSender sender, final String targetArg) {
+        return lifecycleService.purgeSaves(sender, targetArg);
+    }
+
+    public List<String> listSaveNames() {
+        return lifecycleService.listSaveNames();
     }
 
     public void shutdown() {

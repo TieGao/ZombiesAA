@@ -1,6 +1,7 @@
 package io.github.zombiesaa.core.session;
 
 import io.github.zombiesaa.core.content.ArmorTier;
+import io.github.zombiesaa.core.content.LuckyReward;
 import io.github.zombiesaa.core.content.PerkType;
 import io.github.zombiesaa.core.content.UltimatePerkRules;
 import io.github.zombiesaa.core.content.PowerUpType;
@@ -1787,5 +1788,44 @@ public final class GameSession {
             return Long.MAX_VALUE;
         }
         return now + duration;
+    }
+
+    // ------------------------------------------------------------------
+    // Lucky Chest RNG & Global Luck state (session-wide)
+    // ------------------------------------------------------------------
+
+    /** Session-wide admin Luck bonus/penalty in [-100, 100] (modified via /zbgui). */
+    private int globalLuckyChestLuck;
+    /** Session-wide admin-forced next Lucky Chest reward (applies to the very next roll by any player). */
+    private LuckyReward forcedNextLuckyReward;
+    /** Pre-rolled natural next Lucky Chest reward (shown by /zb debug when no override is set). */
+    private LuckyReward queuedNextLuckyReward;
+
+    public int getGlobalLuckyChestLuck() {
+        return globalLuckyChestLuck;
+    }
+
+    public void setGlobalLuckyChestLuck(final int luck) {
+        this.globalLuckyChestLuck = Math.max(-100, Math.min(100, luck));
+    }
+
+    public void addGlobalLuckyChestLuck(final int delta) {
+        setGlobalLuckyChestLuck(this.globalLuckyChestLuck + delta);
+    }
+
+    public LuckyReward getForcedNextLuckyReward() {
+        return forcedNextLuckyReward;
+    }
+
+    public void setForcedNextLuckyReward(final LuckyReward reward) {
+        this.forcedNextLuckyReward = reward;
+    }
+
+    public LuckyReward getQueuedNextLuckyReward() {
+        return queuedNextLuckyReward;
+    }
+
+    public void setQueuedNextLuckyReward(final LuckyReward reward) {
+        this.queuedNextLuckyReward = reward;
     }
 }

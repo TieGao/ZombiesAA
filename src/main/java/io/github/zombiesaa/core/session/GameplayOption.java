@@ -22,6 +22,10 @@ public enum GameplayOption {
     SHOTGUN_AUTO_AIM("shotgun_auto_aim", false, true),
     /** Enhanced allows Double Gold / Carpenter to drop repeatedly in one round. */
     REPEAT_ROUND_POWER_UPS("repeat_round_power_ups", false, false),
+    /** Enhanced: 50% chance on the Bonus Gold round to also guarantee a Double Gold drop. */
+    BONUS_GOLD_DOUBLE_GOLD_PAIR("bonus_gold_double_gold_pair", false, true),
+    /** Enhanced: adaptive Lucky Chest RNG correction (bad streaks raise personal Luck; good streaks lower it). */
+    LUCKY_CHEST_RNG_CORRECTION("lucky_chest_rng_correction", false, true),
     /** Off in all three presets; restores the legacy 25-degree Zapper auto-lock. */
     ZAPPER_AUTO_AIM("zapper_auto_aim", false, false),
     /** Enhanced enables the custom ULTIMATE PERK purchase and its damage bonus. */
@@ -152,7 +156,8 @@ public enum GameplayOption {
     /** Exactly one settings-menu category for this option. */
     public GameplayOptionCategory category() {
         return switch (this) {
-            case REPEAT_ROUND_POWER_UPS, ENHANCED_CRIT_DAMAGE, CRIT_ARMOR_BYPASS,
+            case REPEAT_ROUND_POWER_UPS, BONUS_GOLD_DOUBLE_GOLD_PAIR,
+                    LUCKY_CHEST_RNG_CORRECTION, ENHANCED_CRIT_DAMAGE, CRIT_ARMOR_BYPASS,
                     LUCKY_CHEST_USES_HINT, LUCKY_CHEST_SNEAK_DISCARD,
                     SIDEBAR_COMPANION_TIER_HIGHLIGHT,
                     EARLY_WAVE_ADVANCE, FAST_ROUND_GAP,

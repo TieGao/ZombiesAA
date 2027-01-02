@@ -198,15 +198,13 @@ public final class GameLifecycleService {
     public void cancelLobbyReturnTask(final UUID id) { joins.cancelLobbyReturnTask(id); }
     public io.github.arcadecore.api.JoinResult startGame(final CommandSender sender, final String rawKey,
                                                          final List<UUID> requested) {
-        final io.github.arcadecore.api.JoinResult result = sessionService.startGame(sender, rawKey, requested);
-        if (result != null && result.accepted()) {
-            saveService.clearSavedSession();
-        }
-        return result;
+        return sessionService.startGame(sender, rawKey, requested);
     }
     public void stopGame(final CommandSender sender) { sessionService.stopGame(sender); }
-    public boolean pauseGame(final CommandSender sender) { return saveService.pauseGame(sender); }
-    public boolean continueGame(final CommandSender sender) { return saveService.continueGame(sender); }
+    public boolean pauseGame(final CommandSender sender, final String saveName) { return saveService.pauseGame(sender, saveName); }
+    public boolean continueGame(final CommandSender sender, final String saveName) { return saveService.continueGame(sender, saveName); }
+    public boolean purgeSaves(final CommandSender sender, final String targetArg) { return saveService.purgeSaves(sender, targetArg); }
+    public List<String> listSaveNames() { return saveService.listSaveNames(); }
     public void shutdown() { sessionService.shutdown(); }
     public void cleanupSession(final String reason) { sessionService.cleanupSession(reason); }
     public void abortSetup() { sessionService.abortSetup(); }
