@@ -5,6 +5,7 @@ import io.github.arcadecore.api.LeaseState;
 import io.github.zombiesaa.runtime.PracticeDummyManager;
 import io.github.zombiesaa.runtime.GameSettingsMenu;
 import io.github.zombiesaa.runtime.GameManager;
+import io.github.zombiesaa.runtime.HealthRegenManager;
 import io.github.zombiesaa.api.CompanionStartRequest;
 import io.github.zombiesaa.runtime.GameViewImpl;
 
@@ -285,6 +286,13 @@ final class GameSessionService {
             // Core captures the lobby baseline once, before ZombiesAA touches
             // the player. All players (including companions) are leased
             // atomically; any denial leaves no partial lease behind.
+            // Strip any stale AA infinite effects first: an earlier build could
+            // leave Regeneration/Mining Fatigue (and EZ Resistance) on a player,
+            // and Core's snapshot would otherwise capture and re-apply them on
+            // every future exit.
+            for (final Player player : players) {
+                HealthRegenManager.clearStaleGameEffects(player);
+            }
             host.arcadeLeases().beginNewTicket();
             final List<UUID> participantIds = players.stream().map(Player::getUniqueId).toList();
             final LeaseAcquireResult acquired = host.arcadeLeases()
@@ -405,6 +413,7 @@ final class GameSessionService {
 
     public void cleanupSession(final String reason) {
         final UUID previousSessionId = state.session() == null ? null : state.session().getId();
+        final List<UUID> previousParticipants = participantIds();
         restoreWorldDifficulty();
         joins.resetSessionState();
         practiceDummies.removeAll();
@@ -419,11 +428,13 @@ final class GameSessionService {
         // the lobby they came from and re-applies lobby HUD/items/buffs. Do
         // this after ZombiesAA has cancelled its tasks and cleared its HUD.
         host.arcadeLeases().releaseAll();
+        clearStaleGameEffects(previousParticipants);
         host.companionBridge().notifySessionEnded(previousSessionId);
     }
 
     public void abortSetup() {
         final UUID previousSessionId = state.session() == null ? null : state.session().getId();
+        final List<UUID> previousParticipants = participantIds();
         restoreWorldDifficulty();
         joins.resetSessionState();
         practiceDummies.removeAll();
@@ -432,7 +443,31 @@ final class GameSessionService {
         host.restoreTabNames();
         host.performAbortSetup();
         host.arcadeLeases().releaseAll();
+        clearStaleGameEffects(previousParticipants);
         host.companionBridge().notifySessionEnded(previousSessionId);
+    }
+
+    private List<UUID> participantIds() {
+        final GameSession session = state.session();
+        if (session == null) {
+            return List.of();
+        }
+        final List<UUID> ids = new ArrayList<>();
+        for (final GamePlayer player : session.getPlayers()) {
+            if (player != null && player.getUuid() != null) {
+                ids.add(player.getUuid());
+            }
+        }
+        return ids;
+    }
+
+    private static void clearStaleGameEffects(final List<UUID> participantIds) {
+        for (final UUID id : participantIds) {
+            final Player online = Bukkit.getPlayer(id);
+            if (online != null) {
+                HealthRegenManager.clearStaleGameEffects(online);
+            }
+        }
     }
 
     void readTimingConfig() {

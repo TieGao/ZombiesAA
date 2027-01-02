@@ -3,6 +3,7 @@ import io.github.arcadecore.api.LeaseAcquireResult;
 import io.github.arcadecore.api.LeaseState;
 import io.github.zombiesaa.runtime.GameSettingsMenu;
 import io.github.zombiesaa.runtime.GameManager;
+import io.github.zombiesaa.runtime.HealthRegenManager;
 import io.github.zombiesaa.core.session.PreGameRules;
 import io.github.zombiesaa.core.session.MapDifficultyRules;
 
@@ -309,6 +310,7 @@ final class GameJoinService {
             state.plugin().getLogger().warning("[zombies] Countdown leaver " + player.getName()
                     + " had no ArcadeCore lease to release.");
         }
+        HealthRegenManager.clearStaleGameEffects(player);
         player.sendMessage(Component.text(TextLang.pick(LocalizedText.lang(player),
                 "Returned to the lobby.", "已返回大厅。"), NamedTextColor.GREEN));
         if (enforceHumanPresence("all human players returned to lobby during preparation")) {
@@ -368,6 +370,7 @@ final class GameJoinService {
         cancelLobbyReturnTask(id);
         if (state.session() == null) {
             if (host.arcadeLeases().isLeased(id) && host.arcadeLeases().releasePlayer(id)) {
+                HealthRegenManager.clearStaleGameEffects(target);
                 reply(sender, NamedTextColor.GREEN,
                         "Returned to the lobby.", "已返回大厅。");
                 return true;
@@ -380,6 +383,7 @@ final class GameJoinService {
         if (gp == null) {
             if (host.arcadeLeases().isLeased(id)) {
                 host.arcadeLeases().releasePlayer(id);
+                HealthRegenManager.clearStaleGameEffects(target);
             }
             replyf(sender, NamedTextColor.YELLOW,
                     "{0} is not a participant in the current game.", "{0} 不在当前对局里。", target.getName());
@@ -401,6 +405,7 @@ final class GameJoinService {
         gp.markQuit();
         host.restoreTabNames();
         host.arcadeLeases().releasePlayer(id);
+        HealthRegenManager.clearStaleGameEffects(target);
         reply(sender, NamedTextColor.GREEN, "Returned to the lobby.", "已返回大厅。");
         if (!enforceHumanPresence("all human players left the game")) {
             host.broadcast(lang -> Component.text(TextLang.fmt(lang,
@@ -487,6 +492,7 @@ final class GameJoinService {
                     "The game arena is not ready yet.", "游戏场地尚未就绪。");
             return false;
         }
+        HealthRegenManager.clearStaleGameEffects(player);
         final LeaseAcquireResult acquired = host.arcadeLeases()
                 .acquireSolo(player.getUniqueId(), LeaseState.PREPARING);
         if (!acquired.success()) {
@@ -496,6 +502,7 @@ final class GameJoinService {
         }
         if (!host.arcadeLeases().markPlaying()) {
             host.arcadeLeases().releasePlayer(player.getUniqueId());
+            HealthRegenManager.clearStaleGameEffects(player);
             reply(sender, NamedTextColor.RED,
                     "Could not restore your game session; please try again.",
                     "无法恢复对局会话，请重试。");
@@ -564,6 +571,7 @@ final class GameJoinService {
                         "The game arena is not ready yet.", "游戏场地尚未就绪。");
                 return false;
             }
+            HealthRegenManager.clearStaleGameEffects(target);
             final LeaseAcquireResult acquired = host.arcadeLeases()
                     .acquireSolo(id, LeaseState.PREPARING);
             if (!acquired.success()) {
@@ -574,6 +582,7 @@ final class GameJoinService {
             }
             if (!host.arcadeLeases().markPlaying()) {
                 host.arcadeLeases().releasePlayer(id);
+                HealthRegenManager.clearStaleGameEffects(target);
                 reply(sender, NamedTextColor.RED,
                         "Could not restore the game session; please try again.",
                         "无法恢复对局会话，请重试。");
@@ -603,6 +612,7 @@ final class GameJoinService {
                     "The game arena is not ready yet.", "游戏场地尚未就绪。");
             return false;
         }
+        HealthRegenManager.clearStaleGameEffects(target);
         final boolean humanJoiner = !host.companionBridge().isCompanion(id);
         final boolean inPreparation = phaseAtJoin == GamePhase.COUNTDOWN;
         if (inPreparation
@@ -621,6 +631,7 @@ final class GameJoinService {
         }
         if (phaseAtJoin == GamePhase.RUNNING && !host.arcadeLeases().markPlaying()) {
             host.arcadeLeases().releasePlayer(id);
+            HealthRegenManager.clearStaleGameEffects(target);
             reply(sender, NamedTextColor.RED,
                     "Could not restore the game session; please try again.",
                     "无法恢复对局会话，请重试。");
@@ -629,6 +640,7 @@ final class GameJoinService {
         final GamePlayer joined = new GamePlayer(id, target.getName());
         if (!state.session().addPlayer(joined)) {
             host.arcadeLeases().releasePlayer(id);
+            HealthRegenManager.clearStaleGameEffects(target);
             replyf(sender, NamedTextColor.RED,
                     "{0} could not be added to the game.",
                     "无法将 {0} 加入游戏。", target.getName());

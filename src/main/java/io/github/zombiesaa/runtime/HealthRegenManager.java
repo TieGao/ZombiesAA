@@ -140,7 +140,19 @@ public final class HealthRegenManager implements Listener {
         final Set<UUID> tracked = new HashSet<>();
         for (final Player player : Bukkit.getOnlinePlayers()) {
             final UUID id = player.getUniqueId();
-            if (!gameManager.isParticipant(id)) {
+            final io.github.zombiesaa.core.session.GamePlayer participant = session.getPlayer(id);
+            if (participant == null) {
+                continue;
+            }
+            if (participant.isQuit()) {
+                // A quitter stays in the session record while the others keep
+                // playing, but is back in the lobby (no ArcadeCore lease).
+                // Never re-apply AA's infinite effects to them there: they
+                // would be saved into playerdata and captured as the baseline
+                // of every later game. Strip any stale ones instead.
+                livingAdventure.remove(id);
+                lastDamageAt.remove(id);
+                clearStaleGameEffects(player);
                 continue;
             }
             tracked.add(id);
@@ -241,6 +253,35 @@ public final class HealthRegenManager implements Listener {
     }
 
     /**
+     * Removes the infinite potion effects ZombiesAA adds to living participants
+     * (Mining Fatigue V, infinite Regeneration and EZ infinite Resistance I).
+     * {@link org.bukkit.attribute.Attribute MAX_HEALTH} and finite potion effects
+     * are untouched. Called on every game exit path and lobby entry so a
+     * baseline snapshot can never capture these effects and leak them into the
+     * lobby or the next match.
+     */
+    public static void clearStaleGameEffects(final Player player) {
+        if (player == null || !player.isOnline()) {
+            return;
+        }
+        removeIfInfinite(player, PotionEffectType.MINING_FATIGUE, MINING_FATIGUE_AMPLIFIER);
+        removeIfInfinite(player, PotionEffectType.REGENERATION, -1);
+        removeIfInfinite(player, PotionEffectType.RESISTANCE, 0);
+    }
+
+    private static void removeIfInfinite(final Player player, final PotionEffectType type,
+                                         final int requiredAmplifier) {
+        final PotionEffect current = player.getPotionEffect(type);
+        if (current == null || current.getDuration() != PotionEffect.INFINITE_DURATION) {
+            return;
+        }
+        if (requiredAmplifier >= 0 && current.getAmplifier() != requiredAmplifier) {
+            return;
+        }
+        player.removePotionEffect(type);
+    }
+
+    /**
      * Handles all {@link EntityDamageEvent} damage types (melee, projectile,
      * explosion, fire/lava, fall, poison, drowning, ...). Only hits where the
      * player actually loses HP — event not cancelled and
@@ -265,7 +306,7 @@ public final class HealthRegenManager implements Listener {
                 session == null ? null : session.getPlayer(id);
         if (session == null || gameManager.cleaningUp()
                 || session.getPhase() != io.github.zombiesaa.core.session.GamePhase.RUNNING
-                || gp == null || gp.isDowned()) {
+                || gp == null || gp.isQuit() || gp.isDowned()) {
             return;
         }
         if (!DifficultyRules.isCombatHit(event.getFinalDamage(), event.isCancelled())) {

@@ -12,6 +12,7 @@ import io.github.zombiesaa.i18n.LocalizedText;
 import io.github.zombiesaa.i18n.TextLang;
 import io.github.zombiesaa.map.MapDefinition;
 import io.github.zombiesaa.runtime.GameManager;
+import io.github.zombiesaa.runtime.HealthRegenManager;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
@@ -233,6 +234,17 @@ public final class ZombiesArcadeGame implements ArcadeGame {
     @Override
     public void onPlayerQuit(final UUID playerId, final PlayerLease lease) {
         gameManager.handleArcadePlayerQuit(playerId, lease);
+    }
+
+    /**
+     * Core has already restored any pending lobby snapshot and applied lobby
+     * presentation before calling this. Strip ZombiesAA's own infinite
+     * effects when they were captured by an older, polluted baseline snapshot
+     * so they cannot stay on a lobby player or enter the next match baseline.
+     */
+    @Override
+    public void onLobbyJoin(final Player player) {
+        HealthRegenManager.clearStaleGameEffects(player);
     }
 
     @Override

@@ -28,6 +28,7 @@ import io.github.zombiesaa.map.SpawnPointDefinition;
 import io.github.zombiesaa.map.SpawnPos;
 import io.github.zombiesaa.runtime.GameManager;
 import io.github.zombiesaa.runtime.GameViewImpl;
+import io.github.zombiesaa.runtime.HealthRegenManager;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
@@ -428,6 +429,11 @@ final class GameSaveService {
             world.getChunkAt(spawn);
             for (final SpawnPointDefinition point : definition.spawnPoints()) {
                 world.getChunkAt(new Location(world, point.x(), point.y(), point.z()));
+            }
+            // Never capture a polluted baseline into the snapshot: strip any
+            // stale AA infinite effects before Core captures the lobby state.
+            for (final Player player : players) {
+                HealthRegenManager.clearStaleGameEffects(player);
             }
             host.arcadeLeases().beginNewTicket();
             final LeaseAcquireResult acquired = host.arcadeLeases().acquireParticipants(
