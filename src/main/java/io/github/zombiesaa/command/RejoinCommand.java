@@ -19,14 +19,16 @@ import java.util.List;
  * Player-facing commands for getting back into the active Zombies game:
  *
  * <ul>
- *   <li>{@code /rejoin} — a participant who quit during RUNNING comes back
- *       with their saved loadout (see {@link GameManager#rejoin});</li>
  *   <li>{@code /forcejoin [player]} — join the active game mid-session
  *       (COUNTDOWN or RUNNING), or restore a participant who quit earlier
  *       (see {@link GameManager#forceJoin}).</li>
+ *   <li>{@code /rejoin} is now owned by ArcadeCore: Core's unified command
+ *       calls {@code ZombiesArcadeGame.requestRejoin}, which delegates to
+ *       {@link GameManager#rejoin}. The branch below is kept only for
+ *       direct/legacy invocation of an executor bound to a rejoin command.</li>
  * </ul>
  *
- * <p>Both commands are registered in {@code plugin.yml} with permission
+ * <p>{@code /forcejoin} is registered in {@code plugin.yml} with permission
  * {@code zombies.play}, so Bukkit refuses players without it before the
  * executor runs. Targeting another online player with {@code /forcejoin
  * <player>} additionally requires {@code zombies.admin} for player senders;

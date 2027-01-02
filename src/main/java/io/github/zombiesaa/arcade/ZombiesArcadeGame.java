@@ -4,9 +4,11 @@ import io.github.arcadecore.api.ArcadeGame;
 import io.github.arcadecore.api.GameMapOption;
 import io.github.arcadecore.api.GameJoinRequest;
 import io.github.arcadecore.api.JoinResult;
+import io.github.arcadecore.api.LeaveLobbyResult;
 import io.github.arcadecore.api.PartySnapshot;
 import io.github.arcadecore.api.PlayerLease;
 import io.github.arcadecore.api.ReconnectDecision;
+import io.github.arcadecore.api.RejoinResult;
 import io.github.zombiesaa.core.session.GameSession;
 import io.github.zombiesaa.i18n.LocalizedText;
 import io.github.zombiesaa.i18n.TextLang;
@@ -256,6 +258,47 @@ public final class ZombiesArcadeGame implements ArcadeGame {
         logger.info("[zombies] Reconnect with an existing lease for " + player.getName()
                 + " (" + lease.state() + "); abandoning the lease so the player can use /rejoin.");
         return ReconnectDecision.ABANDON;
+    }
+
+    /**
+     * Unified return-to-lobby hook used by ArcadeCore's /lobby, /zoo and /hub.
+     * Delegates to ZombiesAA's existing /zleave pipeline so every cleanup
+     * step runs: preparation/return-bed handling, loadout + rejoin snapshot
+     * save, quit marking, HUD/boss-bar/tab-name cleanup, zero-human session
+     * cleanup, stale-effect stripping and the Core lease release (which
+     * restores the lobby baseline and returns the player to the lobby).
+     */
+    @Override
+    public LeaveLobbyResult leaveToLobby(final Player player, final PlayerLease lease) {
+        if (player == null || !player.isOnline()) {
+            return LeaveLobbyResult.REFUSED;
+        }
+        final boolean left = gameManager.leaveGame(player, null);
+        // leaveGame covers every ZombiesAA state and releases the Core lease;
+        // if it declined because the player is not in an active game and the
+        // lease is still present, let Core's expected-value safety net run.
+        if (!left && gameManager.arcadeApi().leases().leaseOf(player.getUniqueId()).isPresent()) {
+            return LeaveLobbyResult.UNSUPPORTED;
+        }
+        return LeaveLobbyResult.HANDLED;
+    }
+
+    /**
+     * Unified /rejoin hook: delegates to ZombiesAA's in-game rejoin flow, which
+     * re-acquires a fresh lease, restores the saved loadout/perks and returns
+     * false (after sending its own localized reason) when the player cannot
+     * rejoin the current session.
+     */
+    @Override
+    public RejoinResult requestRejoin(final Player player) {
+        if (player == null || !player.isOnline()) {
+            return RejoinResult.notEligible();
+        }
+        final GameSession session = gameManager.session();
+        if (session == null || session.getPlayer(player.getUniqueId()) == null) {
+            return RejoinResult.notEligible();
+        }
+        return gameManager.rejoin(player) ? RejoinResult.rejoined() : RejoinResult.rejected();
     }
 
     private static JoinResult reject(final Player requester, final String en, final String zh,

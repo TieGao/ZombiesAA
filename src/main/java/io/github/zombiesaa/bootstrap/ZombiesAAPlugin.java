@@ -117,16 +117,15 @@ public final class ZombiesAAPlugin extends JavaPlugin {
         final PluginCommand forceStart = requireCommand("forcestart");
         forceStart.setExecutor((sender, command, label, args) -> gameManager.forceStart(sender));
 
-        // 2026-12-20 feedback ("加入 forcejoin 和 rejoin 功能"): /rejoin puts a
-        // participant who quit during RUNNING back into the game with their
-        // saved loadout; /forcejoin [player] joins the active session mid-game
-        // (or restores a quitter through the same path). Permission zombies.play
-        // is enforced by plugin.yml; targeting another player with /forcejoin
-        // needs zombies.admin for player senders (checked in GameManager).
-        final PluginCommand rejoin = requireCommand("rejoin");
+        // Unified /rejoin is owned by ArcadeCore and routed through
+        // ZombiesArcadeGame.requestRejoin (which calls gameManager.rejoin), so
+        // ZombiesAA no longer registers a competing /rejoin command.
+        // /forcejoin [player] joins the active session mid-game (or restores a
+        // quitter through the same path). Permission zombies.play is enforced
+        // by plugin.yml; targeting another player with /forcejoin needs
+        // zombies.admin for player senders (checked in GameManager).
         final PluginCommand forceJoin = requireCommand("forcejoin");
         final RejoinCommand rejoinExecutor = new RejoinCommand(gameManager);
-        rejoin.setExecutor(rejoinExecutor);
         forceJoin.setExecutor(rejoinExecutor);
         forceJoin.setTabCompleter(rejoinExecutor);
 
@@ -175,7 +174,7 @@ public final class ZombiesAAPlugin extends JavaPlugin {
         zombiesMark.setExecutor(markExecutor);
         zombiesMark.setTabCompleter(markExecutor);
 
-        getLogger().info("ZombiesAA enabled; commands: /zombies (alias /zb), /forcestart (alias /fs), /rejoin, /forcejoin [player], /skipround [round], /zgui (aliases /zg, /zmenu), /zombiesmark (alias /zm); loaded worlds: "
+        getLogger().info("ZombiesAA enabled; commands: /zombies (alias /zb), /forcestart (alias /fs), /forcejoin [player], /skipround [round], /zgui (aliases /zg, /zmenu), /zombiesmark (alias /zm); /rejoin is provided by ArcadeCore; loaded worlds: "
                 + worldManager.loadedWorldKeys() + "; AA gameplay=" + gameManager.isGameMap("aa"));
     }
 
