@@ -60,8 +60,9 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
             case "tp" -> teleport(sender, args);
             case "start" -> start(sender, args);
             case "stop" -> gameManager.stopGame(sender);
-            case "pause" -> gameManager.pauseGame(sender);
-            case "continue", "resume" -> gameManager.continueGame(sender);
+            case "pause" -> gameManager.pauseGame(sender, args.length > 1 ? args[1] : null);
+            case "continue", "resume" -> gameManager.continueGame(sender, args.length > 1 ? args[1] : null);
+            case "purge" -> gameManager.purgeSaves(sender, args.length > 1 ? args[1] : null);
             case "forcestart" -> gameManager.forceStart(sender);
             case "rejoin" -> gameManager.rejoin(sender);
             case "forcejoin" -> gameManager.forceJoin(sender, args.length > 1 ? args[1] : null);
@@ -76,6 +77,7 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
                             "陪玩插件未安装或未启用。");
                 }
             }
+            case "help" -> sendHelp(sender);
             case "debug" -> debug(sender, args);
             case "reload" -> reload(sender);
             default -> replyf(sender, NamedTextColor.RED,
@@ -212,8 +214,13 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
 
     private static void sendUsage(final CommandSender sender) {
         reply(sender, NamedTextColor.YELLOW,
-                "Usage: /zombies <worlds|tp <player> <key>|spawn <key>|start <map> [player...]  (empty = your party)|stop|pause|continue|forcestart|rejoin|forcejoin [player]|leave [player]|skip [round]|status|gui [player]|companion ...|reload|debug ...>",
-                "用法：/zombies <worlds|tp <玩家> <世界key>|spawn <世界key>|start <地图> [玩家…]（留空 = 你的队伍）|stop|pause|continue|forcestart|rejoin|forcejoin [玩家]|leave [玩家]|skip [回合]|status|gui [玩家]|companion ...|reload|debug ...>");
+                "Usage: /zombies <help|worlds|tp <player> <key>|spawn <key>|start <map> [player...]  (empty = your party)|stop|pause [name]|continue [name]|purge [name|all]|forcestart|rejoin|forcejoin [player]|leave [player]|skip [round]|status|gui [player]|companion ...|reload|debug ...>",
+                "用法：/zombies <help|worlds|tp <玩家> <世界key>|spawn <世界key>|start <地图> [玩家…]（留空 = 你的队伍）|stop|pause [存档名]|continue [存档名]|purge [存档名|all]|forcestart|rejoin|forcejoin [玩家]|leave [玩家]|skip [回合]|status|gui [玩家]|companion ...|reload|debug ...>");
+    }
+
+    private static void sendHelp(final CommandSender sender) {
+        sendUsage(sender);
+        sendDebugUsage(sender);
     }
 
     /** {@code /zombies skip [round]}: same semantics as {@code /skipround [round]}. */
@@ -247,21 +254,20 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
 
     private void debug(final CommandSender sender, final String[] args) {
         if (args.length < 2) {
-            sendDebugUsage(sender);
+            gameManager.sendDebugRngInfo(sender);
             return;
         }
         switch (args[1].toLowerCase(Locale.ROOT)) {
+            case "help" -> sendDebugUsage(sender);
+            case "rng" -> gameManager.sendDebugRngInfo(sender);
             case "gold" -> {
-                if (args.length != 4) {
-                    sendDebugUsage(sender);
+                if (args.length != 4 && args.length != 5) {
+                    reply(sender, NamedTextColor.YELLOW,
+                            "Usage: /zb debug gold <target|@a|*|everyone> [set|add|remove] <amount>",
+                            "用法：/zb debug gold <目标|@a|*|everyone> [set|add|remove] <数量>");
                     return;
                 }
-                try {
-                    gameManager.debugGold(sender, args[2], Long.parseLong(args[3]));
-                } catch (final NumberFormatException ex) {
-                    reply(sender, NamedTextColor.RED,
-                            "Gold amount must be an integer.", "金币数量必须是整数。");
-                }
+                gameManager.debugGold(sender, args[2], args[3], args.length == 5 ? args[4] : null);
             }
             case "killzombies" -> {
                 if (args.length != 3) {
@@ -387,7 +393,8 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
 
     private static void sendDebugUsage(final CommandSender sender) {
         reply(sender, NamedTextColor.YELLOW,
-                "Usage: /zombies debug gold <player> <amount> | killzombies <player> | down <player> | revive [player]"
+                "Usage: /zombies debug (RNG info) | gold <target|@a|*|everyone> [set|add|remove] <amount> (alias /gold)"
+                        + " | killzombies <player> | down <player> | revive [player]"
                         + " | round <n>"
                         + " | breakwindow [windowId] | weapon <player> <weaponId> [1-4]"
                         + " | upgrade <player> | skill <player> <skillId>"
@@ -395,7 +402,8 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
                         + " | powerup <player> <insta_kill|max_ammo|double_gold|shopping_spree|carpenter|bonus_gold>"
                         + " | machine <player> <componentId> [ammo_supply|full_revive|dragons_wrath]"
                         + " | drop <player> <powerUpId>",
-                "用法：/zombies debug gold <玩家> <数量> | killzombies <玩家> | down <玩家> | revive [玩家]"
+                "用法：/zombies debug（查看 RNG 信息） | gold <目标|@a|*|everyone> [set|add|remove] <数量>（别名 /gold）"
+                        + " | killzombies <玩家> | down <玩家> | revive [玩家]"
                         + " | round <回合>"
                         + " | breakwindow [窗口id] | weapon <玩家> <武器id> [1-4]"
                         + " | upgrade <玩家> | skill <玩家> <skillId>"
@@ -421,8 +429,17 @@ public final class ZombiesCommand implements CommandExecutor, TabCompleter {
     public List<String> onTabComplete(final CommandSender sender, final Command command,
                                       final String alias, final String[] args) {
         if (args.length == 1) {
-            return filter(List.of("worlds", "spawn", "tp", "start", "stop", "pause", "continue", "forcestart",
-                    "status", "gui", "companion", "rejoin", "forcejoin", "leave", "skip", "reload", "debug"), args[0]);
+            return filter(List.of("help", "worlds", "spawn", "tp", "start", "stop", "pause", "continue", "purge",
+                    "forcestart", "status", "gui", "companion", "rejoin", "forcejoin", "leave", "skip", "reload", "debug"), args[0]);
+        }
+        if (args.length == 2 && (args[0].equalsIgnoreCase("continue") || args[0].equalsIgnoreCase("resume"))) {
+            return filter(gameManager.listSaveNames(), args[1]);
+        }
+        if (args.length == 2 && args[0].equalsIgnoreCase("purge")) {
+            final List<String> opts = new ArrayList<>();
+            opts.add("all");
+            opts.addAll(gameManager.listSaveNames());
+            return filter(opts, args[1]);
         }
         if (args.length == 2 && (args[0].equalsIgnoreCase("forcejoin") || args[0].equalsIgnoreCase("leave"))) {
             return filter(Bukkit.getOnlinePlayers().stream().map(Player::getName).toList(), args[1]);

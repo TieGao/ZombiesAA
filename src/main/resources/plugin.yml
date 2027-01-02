@@ -39,6 +39,10 @@ commands:
     usage: /zgui [target]
     aliases: [zg, zmenu, zbgui]
     permission: zombies.admin
+  gold:
+    description: Alias for /zb debug gold — set, add, or remove gold for targeted players in the active game
+    usage: /gold <target|@a|*|everyone> [set|add|remove] <amount>
+    permission: zombies.admin
   hidetutorials:
     description: Toggle the preparation-phase Guide book
     usage: /hidetutorials

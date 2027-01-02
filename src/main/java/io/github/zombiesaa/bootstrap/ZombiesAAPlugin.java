@@ -170,6 +170,39 @@ public final class ZombiesAAPlugin extends JavaPlugin {
         zgui.setExecutor(quickMenu);
         zgui.setTabCompleter(quickMenu);
 
+        final PluginCommand gold = requireCommand("gold");
+        gold.setExecutor((sender, command, label, args) -> {
+            if (args.length != 2 && args.length != 3) {
+                sender.sendMessage(Component.text(TextLang.pick(LocalizedText.lang(sender),
+                        "Usage: /gold <target|@a|*|everyone> [set|add|remove] <amount>",
+                        "用法：/gold <目标|@a|*|everyone> [set|add|remove] <数量>"), NamedTextColor.YELLOW));
+                return true;
+            }
+            gameManager.debugGold(sender, args[0], args[1], args.length == 3 ? args[2] : null);
+            return true;
+        });
+        gold.setTabCompleter((sender, command, alias, args) -> {
+            if (args.length == 1) {
+                final java.util.ArrayList<String> list = new java.util.ArrayList<>(List.of("@a", "*", "everyone", "@s"));
+                for (final Player online : getServer().getOnlinePlayers()) {
+                    list.add(online.getName());
+                }
+                final String p = args[0].toLowerCase(java.util.Locale.ROOT);
+                return list.stream().filter(v -> v.toLowerCase(java.util.Locale.ROOT).startsWith(p)).toList();
+            }
+            if (args.length == 2) {
+                final String p = args[1].toLowerCase(java.util.Locale.ROOT);
+                return List.of("set", "add", "remove", "1000", "5000", "10000").stream()
+                        .filter(v -> v.startsWith(p)).toList();
+            }
+            if (args.length == 3) {
+                final String p = args[2].toLowerCase(java.util.Locale.ROOT);
+                return List.of("100", "1000", "5000", "10000").stream()
+                        .filter(v -> v.startsWith(p)).toList();
+            }
+            return List.of();
+        });
+
         final PluginCommand zombiesMark = requireCommand("zombiesmark");
         final MarkCommand markExecutor = new MarkCommand(markManager);
         zombiesMark.setExecutor(markExecutor);

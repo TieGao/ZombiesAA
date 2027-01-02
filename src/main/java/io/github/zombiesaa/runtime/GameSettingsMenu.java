@@ -110,6 +110,8 @@ public final class GameSettingsMenu implements Listener {
                 "Power-up drop rules & Lucky Chest conveniences.", "道具掉落规则与幸运箱快捷操作。",
                 List.of(
                         GameplayOption.REPEAT_ROUND_POWER_UPS,
+                        GameplayOption.BONUS_GOLD_DOUBLE_GOLD_PAIR,
+                        GameplayOption.LUCKY_CHEST_RNG_CORRECTION,
                         GameplayOption.LUCKY_CHEST_USES_HINT,
                         GameplayOption.LUCKY_CHEST_SNEAK_DISCARD
                 )),
@@ -584,6 +586,8 @@ public final class GameSettingsMenu implements Listener {
             case FAST_ROUND_GAP -> Material.CLOCK;
             case FAST_ROUND_GAP_WAVE1_GIANT -> Material.ZOMBIE_HEAD;
             case REPEAT_ROUND_POWER_UPS -> Material.GOLD_INGOT;
+            case BONUS_GOLD_DOUBLE_GOLD_PAIR -> Material.SUNFLOWER;
+            case LUCKY_CHEST_RNG_CORRECTION -> Material.RABBIT_FOOT;
             case LUCKY_CHEST_USES_HINT -> Material.CHEST;
             case LUCKY_CHEST_SNEAK_DISCARD -> Material.LAVA_BUCKET;
             case ULTIMATE_PERK -> Material.NETHER_STAR;
@@ -620,6 +624,8 @@ public final class GameSettingsMenu implements Listener {
             case ZAPPER_REPEAT_HITS -> TextLang.pick(lang, "Zapper Repeat Hits", "电击枪弹射补足");
             case SHOTGUN_AUTO_AIM -> TextLang.pick(lang, "Shotgun Auto-Targeting", "霰弹枪自瞄");
             case REPEAT_ROUND_POWER_UPS -> TextLang.pick(lang, "Repeat Double Gold / Carpenter", "双倍金币/木匠可重复掉落");
+            case BONUS_GOLD_DOUBLE_GOLD_PAIR -> TextLang.pick(lang, "Bonus Gold + Double Gold Pair", "额外金钱伴随双倍金币");
+            case LUCKY_CHEST_RNG_CORRECTION -> TextLang.pick(lang, "Lucky Chest RNG Correction", "幸运箱 RNG 修正");
             case ZAPPER_AUTO_AIM -> TextLang.pick(lang, "Zapper Auto-Aim", "电击枪自瞄");
             case ULTIMATE_PERK -> TextLang.pick(lang, "Ultimate Perk", "终极 Perk");
             case ENHANCED_CRIT_DAMAGE -> TextLang.pick(lang, "Critical Damage 2.0x", "暴击伤害 2.0x");
@@ -654,6 +660,12 @@ public final class GameSettingsMenu implements Listener {
             case REPEAT_ROUND_POWER_UPS -> enabled
                     ? TextLang.pick(lang, "Double Gold / Carpenter can drop multiple times/round.", "同回合可多次掉落双倍金币与木匠。")
                     : TextLang.pick(lang, "Official: max once per round each.", "官方：双倍金币与木匠每回合各最多掉落一次。");
+            case BONUS_GOLD_DOUBLE_GOLD_PAIR -> enabled
+                    ? TextLang.pick(lang, "50% chance on the Bonus Gold round to also guarantee a Double Gold drop.", "额外金钱回合有 50% 概率触发，必定同时伴随一个双倍金币掉落。")
+                    : TextLang.pick(lang, "Official: Bonus Gold does not guarantee Double Gold.", "官方：额外金钱回合不额外绑定双倍金币。");
+            case LUCKY_CHEST_RNG_CORRECTION -> enabled
+                    ? TextLang.pick(lang, "Repeated junk/duplicates raise your personal Luck; good streaks lower it.", "反复开到垃圾或重复物品会显著提高个人 Luck；连续出好东西会降低 Luck。")
+                    : TextLang.pick(lang, "Official: pure uniform Lucky Chest RNG with no Luck correction.", "官方：纯均匀随机抽奖箱，无 Luck 修正。");
             case ZAPPER_AUTO_AIM -> enabled
                     ? TextLang.pick(lang, "Locks nearest zombie in 25° cone on crosshair miss.", "准星未命中时自动锁定前方 25° 内最近目标。")
                     : TextLang.pick(lang, "Official: direct crosshair hits only.", "官方：仅准星直接命中触发。");

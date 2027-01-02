@@ -114,6 +114,11 @@ public final class M4Runtime implements Listener {
         powerUps.sweepStaleMarkers();
     }
 
+    /** Exposes the live PowerUpService for RNG inspection/admin controls (/zb debug & /zbgui). */
+    public PowerUpService powerUps() {
+        return powerUps;
+    }
+
     // ------------------------------------------------------------------
     // Machine / switch routing
     // ------------------------------------------------------------------
@@ -254,6 +259,22 @@ public final class M4Runtime implements Listener {
     public void onDamageCorpse(final org.bukkit.event.entity.EntityDamageByEntityEvent event) {
         if (event.getDamager() instanceof Player attacker
                 && revives.onInteractCorpse(attacker, event.getEntity())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onDownedSpectatorTeleport(final org.bukkit.event.player.PlayerTeleportEvent event) {
+        if (event.getCause() == org.bukkit.event.player.PlayerTeleportEvent.TeleportCause.SPECTATE
+                && revives.isDownedAnchored(event.getPlayer().getUniqueId())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onDownedStartSpectating(
+            final com.destroystokyo.paper.event.player.PlayerStartSpectatingEntityEvent event) {
+        if (revives.isDownedAnchored(event.getPlayer().getUniqueId())) {
             event.setCancelled(true);
         }
     }

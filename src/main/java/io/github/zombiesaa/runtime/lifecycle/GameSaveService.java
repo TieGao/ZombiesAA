@@ -46,7 +46,12 @@ import org.bukkit.inventory.ItemStack;
 
 import java.io.File;
 import java.io.IOException;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -70,7 +75,10 @@ import static io.github.zombiesaa.runtime.GameManager.replyf;
  * even after a full server restart.</p>
  */
 final class GameSaveService {
-    private static final String SAVE_FILE_NAME = "paused-session.yml";
+    private static final String LEGACY_SAVE_FILE_NAME = "paused-session.yml";
+    private static final String SAVES_DIR_NAME = "saves";
+    private static final DateTimeFormatter AUTO_NAME_FORMAT =
+            DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").withZone(ZoneId.systemDefault());
 
     private final GameManager host;
     private final GameLifecycleState state;
@@ -88,18 +96,140 @@ final class GameSaveService {
         this.sessionService = java.util.Objects.requireNonNull(sessionService, "sessionService");
     }
 
-    private File saveFile() {
-        return new File(state.plugin().getDataFolder(), SAVE_FILE_NAME);
+    private File savesDir() {
+        return new File(state.plugin().getDataFolder(), SAVES_DIR_NAME);
     }
 
-    void clearSavedSession() {
-        final File file = saveFile();
-        if (file.isFile() && !file.delete()) {
-            state.plugin().getLogger().warning("Could not delete stale paused-session.yml");
+    private File legacySaveFile() {
+        return new File(state.plugin().getDataFolder(), LEGACY_SAVE_FILE_NAME);
+    }
+
+    private static String sanitizeSaveName(final String raw) {
+        if (raw == null) {
+            return "";
         }
+        String trimmed = raw.trim();
+        if (trimmed.toLowerCase(Locale.ROOT).endsWith(".yml")) {
+            trimmed = trimmed.substring(0, trimmed.length() - 4);
+        }
+        final StringBuilder sb = new StringBuilder(trimmed.length());
+        for (int i = 0; i < trimmed.length(); i++) {
+            final char c = trimmed.charAt(i);
+            if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+                    || (c >= '0' && c <= '9') || c == '-' || c == '_') {
+                sb.append(c);
+            }
+        }
+        return sb.toString();
     }
 
-    boolean pauseGame(final CommandSender sender) {
+    /** Lists all saved session names (newest first), including legacy paused-session if present. */
+    List<String> listSaveNames() {
+        final List<File> files = collectSaveFilesSorted();
+        final List<String> names = new ArrayList<>(files.size());
+        for (final File f : files) {
+            names.add(stripYml(f.getName()));
+        }
+        return names;
+    }
+
+    private List<File> collectSaveFilesSorted() {
+        final List<File> out = new ArrayList<>();
+        final File dir = savesDir();
+        if (dir.isDirectory()) {
+            final File[] listed = dir.listFiles((d, name) -> name.toLowerCase(Locale.ROOT).endsWith(".yml"));
+            if (listed != null) {
+                out.addAll(Arrays.asList(listed));
+            }
+        }
+        final File legacy = legacySaveFile();
+        if (legacy.isFile()) {
+            out.add(legacy);
+        }
+        out.sort(Comparator.comparingLong(File::lastModified).reversed());
+        return out;
+    }
+
+    private static String stripYml(final String fileName) {
+        return fileName.toLowerCase(Locale.ROOT).endsWith(".yml")
+                ? fileName.substring(0, fileName.length() - 4)
+                : fileName;
+    }
+
+    private File resolveSaveFile(final String requestedName) {
+        final List<File> all = collectSaveFilesSorted();
+        if (requestedName == null || requestedName.isBlank()) {
+            return all.isEmpty() ? null : all.get(0);
+        }
+        final String clean = sanitizeSaveName(requestedName);
+        if (clean.isEmpty()) {
+            return null;
+        }
+        for (final File f : all) {
+            if (stripYml(f.getName()).equalsIgnoreCase(clean)) {
+                return f;
+            }
+        }
+        return null;
+    }
+
+    boolean purgeSaves(final CommandSender sender, final String targetArg) {
+        final List<File> all = collectSaveFilesSorted();
+        if (targetArg == null || targetArg.isBlank()) {
+            if (all.isEmpty()) {
+                reply(sender, NamedTextColor.YELLOW,
+                        "No saved sessions found.", "当前没有任何已保存的对局存档。");
+                return true;
+            }
+            replyf(sender, NamedTextColor.GOLD,
+                    "Saved sessions ({0}) — use /zb purge <name|all> to delete:",
+                    "已保存的对局存档（{0} 个）—— 使用 /zb purge <存档名|all> 删除：", all.size());
+            for (final File f : all) {
+                final YamlConfiguration cfg = YamlConfiguration.loadConfiguration(f);
+                final String name = stripYml(f.getName());
+                final String mapId = cfg.getString("mapId", "?");
+                final int round = cfg.getInt("round", 0);
+                replyf(sender, NamedTextColor.GRAY,
+                        " - {0} (map={1}, round={2})",
+                        " - {0}（地图={1}，第 {2} 回合）", name, mapId, round);
+            }
+            return true;
+        }
+        final String trimmed = targetArg.trim();
+        if (trimmed.equalsIgnoreCase("all") || trimmed.equals("*")) {
+            if (all.isEmpty()) {
+                reply(sender, NamedTextColor.YELLOW,
+                        "No saved sessions to purge.", "当前没有可删除的对局存档。");
+                return true;
+            }
+            int deleted = 0;
+            for (final File f : all) {
+                if (f.delete()) {
+                    deleted++;
+                }
+            }
+            replyf(sender, NamedTextColor.GREEN,
+                    "Purged {0} saved session(s).", "已清除 {0} 个已保存的对局存档。", deleted);
+            return true;
+        }
+        final File target = resolveSaveFile(trimmed);
+        if (target == null || !target.isFile()) {
+            replyf(sender, NamedTextColor.RED,
+                    "Saved session not found: {0}", "未找到名为“{0}”的对局存档。", trimmed);
+            return false;
+        }
+        final String name = stripYml(target.getName());
+        if (!target.delete()) {
+            replyf(sender, NamedTextColor.RED,
+                    "Failed to delete saved session: {0}", "删除对局存档失败：{0}", name);
+            return false;
+        }
+        replyf(sender, NamedTextColor.GREEN,
+                "Deleted saved session '{0}'.", "已删除对局存档“{0}”。", name);
+        return true;
+    }
+
+    boolean pauseGame(final CommandSender sender, final String requestedName) {
         final GameSession session = state.session();
         if (session == null || session.getPhase() != GamePhase.RUNNING) {
             reply(sender, NamedTextColor.RED,
@@ -107,11 +237,26 @@ final class GameSaveService {
             return false;
         }
         final long now = System.currentTimeMillis();
+        final String saveName;
+        if (requestedName != null && !requestedName.isBlank()) {
+            saveName = sanitizeSaveName(requestedName);
+            if (saveName.isEmpty()) {
+                reply(sender, NamedTextColor.RED,
+                        "Invalid save name. Use letters, digits, '-' or '_'.",
+                        "存档名无效，请仅使用字母、数字、'-' 或 '_'。");
+                return false;
+            }
+        } else {
+            saveName = session.getMapId() + "-r" + session.getDisplayRound()
+                    + "-" + AUTO_NAME_FORMAT.format(Instant.ofEpochMilli(now));
+        }
         final YamlConfiguration cfg = new YamlConfiguration();
-        cfg.set("version", 1);
+        cfg.set("version", 2);
+        cfg.set("saveName", saveName);
         cfg.set("savedAtMillis", now);
         cfg.set("mapId", session.getMapId());
         cfg.set("round", session.getRound());
+        cfg.set("globalLuckyChestLuck", session.getGlobalLuckyChestLuck());
         final long elapsed = session.getStartedAtMillis() > 0L
                 ? Math.max(0L, now - session.getStartedAtMillis()) : 0L;
         cfg.set("elapsedMillis", elapsed);
@@ -229,10 +374,11 @@ final class GameSaveService {
             }
         }
 
-        final File file = saveFile();
-        if (file.getParentFile() != null && !file.getParentFile().exists()) {
-            file.getParentFile().mkdirs();
+        final File dir = savesDir();
+        if (!dir.exists()) {
+            dir.mkdirs();
         }
+        final File file = new File(dir, saveName + ".yml");
         try {
             cfg.save(file);
         } catch (final IOException ex) {
@@ -246,18 +392,18 @@ final class GameSaveService {
         final int savedDisplayRound = session.getDisplayRound();
         final String savedMap = session.getMapId();
         host.broadcast(lang -> Component.text(TextLang.fmt(lang,
-                "Game paused and saved (map {0}, round {1}). Use /zb continue to resume, even after restart!",
-                "对局已暂停并保存（地图 {0}，第 {1} 回合）。重启后也可使用 /zb continue 恢复！",
-                savedMap, savedDisplayRound), NamedTextColor.GOLD));
+                "Game paused and saved as '{0}' (map {1}, round {2}). Use /zb continue {0} to resume!",
+                "对局已暂停并保存为“{0}”（地图 {1}，第 {2} 回合）。随时可使用 /zb continue {0} 恢复！",
+                saveName, savedMap, savedDisplayRound), NamedTextColor.GOLD));
         replyf(sender, NamedTextColor.GREEN,
-                "Saved paused session to {0} (round {1}).",
-                "已将暂停对局保存至 {0}（第 {1} 回合）。",
-                SAVE_FILE_NAME, savedDisplayRound);
+                "Saved paused session '{0}' (round {1}). /zb start or /zb stop will NOT delete it; use /zb purge to remove saves.",
+                "已保存暂停存档“{0}”（第 {1} 回合）。/zb start 或 /zb stop 不会清空存档；如需删除请用 /zb purge。",
+                saveName, savedDisplayRound);
         sessionService.cleanupSession("paused");
         return true;
     }
 
-    boolean continueGame(final CommandSender sender) {
+    boolean continueGame(final CommandSender sender, final String requestedName) {
         if (state.session() != null) {
             replyf(sender, NamedTextColor.RED,
                     "A game is already running ({0}, round {1}). Use /zb stop or /zb pause first.",
@@ -265,13 +411,20 @@ final class GameSaveService {
                     state.session().getMapId(), state.session().getDisplayRound());
             return false;
         }
-        final File file = saveFile();
-        if (!file.isFile()) {
-            reply(sender, NamedTextColor.RED,
-                    "No paused game save found. Use /zb pause during a game first.",
-                    "未找到暂停的对局存档。请先在对局中使用 /zb pause。");
+        final File file = resolveSaveFile(requestedName);
+        if (file == null || !file.isFile()) {
+            if (requestedName != null && !requestedName.isBlank()) {
+                replyf(sender, NamedTextColor.RED,
+                        "Saved session not found: {0}. Use /zb purge to list available saves.",
+                        "未找到名为“{0}”的存档。可使用 /zb purge 查看所有可用存档。", requestedName);
+            } else {
+                reply(sender, NamedTextColor.RED,
+                        "No paused game save found. Use /zb pause [name] during a game first.",
+                        "未找到暂停的对局存档。请先在对局中使用 /zb pause [存档名]。");
+            }
             return false;
         }
+        final String loadedSaveName = stripYml(file.getName());
         final YamlConfiguration cfg = YamlConfiguration.loadConfiguration(file);
         final String mapId = cfg.getString("mapId", "").trim().toLowerCase(Locale.ROOT);
         final MapDefinition definition = state.maps().get(mapId);
@@ -462,6 +615,7 @@ final class GameSaveService {
             session.markRunning();
             session.restoreSavedState(now - elapsedMillis, goldMultiplier, powerOn, bonusGoldUsed,
                     dragonsWrathUses, openedDoors, windowBroken, luckyUses, powerUpRem, now);
+            session.setGlobalLuckyChestLuck(cfg.getInt("globalLuckyChestLuck", 0));
             state.setSession(session);
             sessionService.setWorldDifficultyBeforeSession(previousWorldDifficulty);
             sessionService.applySessionWorldDifficulty();
@@ -543,13 +697,12 @@ final class GameSaveService {
             }
             host.updateHud();
 
-            // Per user rule: /zb continue KEEPS paused-session.yml as a reusable checkpoint.
-            // It is only overwritten by a later /zb pause or cleared when a brand-new game starts.
-
+            // Saves are preserved as reusable named checkpoints; never deleted by /zb start or /zb stop.
+            // Use /zb purge <name|all> to explicitly delete saved sessions.
             host.broadcast(players, lang -> Component.text(TextLang.fmt(lang,
-                    "Resumed paused game (map {0}, round {1})!",
-                    "已恢复暂停的对局（地图 {0}，第 {1} 回合）！",
-                    mapId, session.getDisplayRound()), NamedTextColor.GREEN));
+                    "Resumed saved game '{0}' (map {1}, round {2})!",
+                    "已恢复存档“{0}”（地图 {1}，第 {2} 回合）！",
+                    loadedSaveName, mapId, session.getDisplayRound()), NamedTextColor.GREEN));
             if (!skippedOfflineHumans.isEmpty()) {
                 replyf(sender, NamedTextColor.YELLOW,
                         "Offline players skipped: {0}. The save was kept; use /zb stop then /zb continue once they are online to include them.",

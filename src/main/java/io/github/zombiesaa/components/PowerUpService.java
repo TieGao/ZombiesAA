@@ -212,6 +212,8 @@ public final class PowerUpService {
     private int lastScheduledRound = -1;
     /** AA-only: guaranteed once-per-game Bonus Gold round rolled uniformly in [6, 15]. */
     private int scheduledBonusGoldRound = -1;
+    /** Enhanced+ BONUS_GOLD_DOUBLE_GOLD_PAIR: 50% per-session roll to pair Double Gold on the Bonus Gold round. */
+    private boolean bonusGoldDoubleGoldTriggered = false;
 
     /** Runtime data for one unclaimed drop: its type, expiry and current blink phase. */
     private static final class DropState {
@@ -1304,6 +1306,7 @@ public final class PowerUpService {
             scheduledBonusGoldRound = session.isAlienArcadium()
                     ? (6 + ThreadLocalRandom.current().nextInt(10))
                     : -1;
+            bonusGoldDoubleGoldTriggered = ThreadLocalRandom.current().nextDouble() < 0.50;
             lastScheduledRound = -1;
             dropAssignments.reset();
             randomDropLimit.reset();
@@ -1311,9 +1314,76 @@ public final class PowerUpService {
                     + ": instaKillPattern=" + schedulePattern.instaKillPattern()
                     + " maxAmmoPattern=" + schedulePattern.maxAmmoPattern()
                     + " shoppingPattern=" + schedulePattern.shoppingPattern()
-                    + (scheduledBonusGoldRound > 0 ? " bonusGoldRound=" + scheduledBonusGoldRound : ""));
+                    + (scheduledBonusGoldRound > 0
+                            ? " bonusGoldRound=" + scheduledBonusGoldRound
+                                    + " bonusGoldDoubleGold=" + bonusGoldDoubleGoldTriggered
+                            : ""));
         }
         return schedulePattern;
+    }
+
+    /** Returns the locked power-up pattern for the active session (rolling it if not yet locked). */
+    public PowerUpPattern currentPattern(final GameSession session) {
+        if (session == null) {
+            return null;
+        }
+        return ensurePatternLocked(session);
+    }
+
+    /** Admin RNG override: updates the locked power-up pattern for the current session. */
+    public void setPattern(final GameSession session, final PowerUpPattern pattern) {
+        if (session == null || pattern == null) {
+            return;
+        }
+        ensurePatternLocked(session);
+        this.schedulePattern = pattern;
+    }
+
+    /** Returns the scheduled AA Bonus Gold round (6..15), or -1 if non-AA. */
+    public int scheduledBonusGoldRound(final GameSession session) {
+        if (session == null) {
+            return -1;
+        }
+        ensurePatternLocked(session);
+        return scheduledBonusGoldRound;
+    }
+
+    /** Admin RNG override: sets the scheduled AA Bonus Gold round (clamped to 6..15). */
+    public void setScheduledBonusGoldRound(final GameSession session, final int round) {
+        if (session == null) {
+            return;
+        }
+        ensurePatternLocked(session);
+        this.scheduledBonusGoldRound = Math.max(6, Math.min(15, round));
+    }
+
+    /** Returns whether the 50% Bonus Gold + Double Gold pairing rolled true for this session. */
+    public boolean isBonusGoldDoubleGoldTriggered(final GameSession session) {
+        if (session == null) {
+            return false;
+        }
+        ensurePatternLocked(session);
+        return bonusGoldDoubleGoldTriggered;
+    }
+
+    /** Admin RNG override: toggles the Bonus Gold + Double Gold pairing trigger. */
+    public void setBonusGoldDoubleGoldTriggered(final GameSession session, final boolean triggered) {
+        if (session == null) {
+            return;
+        }
+        ensurePatternLocked(session);
+        this.bonusGoldDoubleGoldTriggered = triggered;
+    }
+
+    /** Returns the pending/undropped scheduled power-ups for the current round. */
+    public List<PowerUpType> pendingRoundScheduledDrops() {
+        final List<PowerUpType> out = new ArrayList<>();
+        for (final PowerUpDropAssignments.Assignment a : dropAssignments.assignments()) {
+            if (!a.dropped()) {
+                out.add(a.type());
+            }
+        }
+        return out;
     }
 
     /**
@@ -1355,6 +1425,11 @@ public final class PowerUpService {
                     && !session.hasUsedBonusGold()
                     && !scheduled.contains(PowerUpType.BONUS_GOLD)) {
                 scheduled.add(PowerUpType.BONUS_GOLD);
+                if (session.getGameplayOptions().bonusGoldDoubleGoldPair()
+                        && bonusGoldDoubleGoldTriggered
+                        && !scheduled.contains(PowerUpType.DOUBLE_GOLD)) {
+                    scheduled.add(PowerUpType.DOUBLE_GOLD);
+                }
             }
             // Per-round independent probability rolls for AA (10% Double Gold, 5% Carpenter),
             // disabled only if the server explicitly sets power-up-drop-chance <= 0.

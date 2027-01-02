@@ -52,8 +52,9 @@ import java.util.UUID;
  */
 public final class PerkVendingMachine implements MachineHandler {
     static final int MENU_SIZE = 27;
-    /** Slots 11..15 (second row, centred) hold the five perks. */
+    /** Slots 11..15 (second row, centred) hold the five standard perks; slot 4 (first row, col 5) holds Ultimate Perk. */
     static final int FIRST_PERK_SLOT = 11;
+    static final int ULTIMATE_PERK_SLOT = 4;
     static final int INFO_SLOT = 22;
     private static final PerkType[] MENU_PERKS = {
             PerkType.SPEED,
@@ -62,6 +63,9 @@ public final class PerkVendingMachine implements MachineHandler {
             PerkType.QUICK_REVIVE,
             PerkType.EXTRA_HEALTH,
             PerkType.ULTIMATE
+    };
+    private static final int[] MENU_SLOTS = {
+            11, 12, 13, 14, 15, ULTIMATE_PERK_SLOT
     };
 
     record VendingMenu(ComponentDefinition definition, Inventory inventory) {
@@ -94,7 +98,7 @@ public final class PerkVendingMachine implements MachineHandler {
                                     final GameSession session, final String lang) {
         final Inventory inv = menu.inventory();
         for (int i = 0; i < MENU_PERKS.length; i++) {
-            inv.setItem(FIRST_PERK_SLOT + i, perkItem(MENU_PERKS[i], gp, session, lang));
+            inv.setItem(MENU_SLOTS[i], perkItem(MENU_PERKS[i], gp, session, lang));
         }
         inv.setItem(INFO_SLOT, infoItem(menu.definition(), lang));
     }
@@ -286,7 +290,13 @@ public final class PerkVendingMachine implements MachineHandler {
             return;
         }
         final int slot = event.getRawSlot();
-        final int index = slot - FIRST_PERK_SLOT;
+        int index = -1;
+        for (int i = 0; i < MENU_SLOTS.length; i++) {
+            if (MENU_SLOTS[i] == slot) {
+                index = i;
+                break;
+            }
+        }
         if (index < 0 || index >= MENU_PERKS.length) {
             return;
         }

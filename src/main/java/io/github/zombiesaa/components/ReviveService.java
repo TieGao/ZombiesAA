@@ -145,6 +145,8 @@ public final class ReviveService {
     private final Map<UUID, Mannequin> downedMarkers = new HashMap<>();
     /** downed player UUID -> locked spectator anchor at (deathX, deathY - 1.0, deathZ). */
     private final Map<UUID, Location> downedAnchors = new HashMap<>();
+    /** downed player UUID -> fly speed saved before locking spectator speed to 0.0f. */
+    private final Map<UUID, Float> savedFlySpeeds = new HashMap<>();
     /** downed player UUID -> shared floating revive hologram. */
     private final Map<UUID, TextDisplay> downedHolograms = new HashMap<>();
     /** downed player UUID -> server-tick deadline of the 25 s revive window. */
@@ -219,6 +221,9 @@ public final class ReviveService {
             final Location anchor = deathSpot.clone();
             anchor.setY(anchor.getY() - 1.0);
             downedAnchors.put(targetId, anchor);
+            savedFlySpeeds.putIfAbsent(targetId, player.getFlySpeed());
+            player.setFlySpeed(0.0f);
+            player.setSpectatorTarget(null);
             player.teleport(anchor);
             final long expiresAtTick = Bukkit.getCurrentTick() + REVIVE_WINDOW_TICKS;
             spawnHologram(deathSpot.clone(), targetId, LocalizedText.lang(player),
@@ -558,6 +563,7 @@ public final class ReviveService {
         removeHologram(targetId);
         cancelProgressForTarget(targetId);
         downedAnchors.remove(targetId);
+        restoreFlySpeed(targetId);
         final Player player = Bukkit.getPlayer(targetId);
         final String deadLang = player == null ? TextLang.EN : LocalizedText.lang(player);
         if (player != null && player.isOnline()) {
@@ -622,12 +628,16 @@ public final class ReviveService {
             clearAllReviveActionBars();
             reviveProgress.clear();
             downedAnchors.clear();
+            restoreAllFlySpeeds();
             stopTickTask();
             return;
         }
         final long now = System.currentTimeMillis();
-        // Keep downed (not permanently dead) spectators anchored at deathPos.y - 1.0
-        // without locking their yaw/pitch so they can look around freely while awaiting revive.
+        // Keep downed (not permanently dead) spectators locked at deathPos.y - 1.0:
+        // flySpeed=0.0f prevents client-side WASD/Space/Shift movement without sending
+        // redundant teleport packets (keeping head rotation 100% smooth). If the client
+        // scrolls wheel up or otherwise drifts > 0.001 blocks, snap back on the very
+        // next tick and re-send abilities (flySpeed=0.0f) to re-zero client speed.
         final Iterator<Map.Entry<UUID, Location>> anchorIt = downedAnchors.entrySet().iterator();
         while (anchorIt.hasNext()) {
             final Map.Entry<UUID, Location> aEntry = anchorIt.next();
@@ -636,16 +646,30 @@ public final class ReviveService {
             final Player dPlayer = Bukkit.getPlayer(dId);
             if (dGp == null || !dGp.isDowned() || dGp.isDead()) {
                 anchorIt.remove();
+                restoreFlySpeed(dId);
                 continue;
             }
             if (dPlayer != null && dPlayer.isOnline()) {
+                if (dPlayer.getSpectatorTarget() != null) {
+                    dPlayer.setSpectatorTarget(null);
+                }
                 final Location anchor = aEntry.getValue();
                 final Location cur = dPlayer.getLocation();
-                if (!cur.getWorld().equals(anchor.getWorld()) || cur.distanceSquared(anchor) > 0.04) {
+                final boolean moved = !cur.getWorld().equals(anchor.getWorld())
+                        || Math.abs(cur.getX() - anchor.getX()) > 1.0e-3
+                        || Math.abs(cur.getY() - anchor.getY()) > 1.0e-3
+                        || Math.abs(cur.getZ() - anchor.getZ()) > 1.0e-3;
+                if (moved) {
                     final Location locked = anchor.clone();
                     locked.setYaw(cur.getYaw());
                     locked.setPitch(cur.getPitch());
+                    dPlayer.setVelocity(new org.bukkit.util.Vector(0.0, 0.0, 0.0));
+                    // Re-send abilities packet to reset client scroll-wheel spectator speed back to 0.
+                    dPlayer.setFlySpeed(0.01f);
+                    dPlayer.setFlySpeed(0.0f);
                     dPlayer.teleport(locked);
+                } else if (dPlayer.getFlySpeed() != 0.0f) {
+                    dPlayer.setFlySpeed(0.0f);
                 }
             }
         }
@@ -1185,9 +1209,33 @@ public final class ReviveService {
         }
     }
 
+    /** True while {@code playerId} is downed (not yet DEAD) and locked to their death anchor. */
+    boolean isDownedAnchored(final UUID playerId) {
+        return playerId != null && downedAnchors.containsKey(playerId);
+    }
+
+    private void restoreFlySpeed(final UUID playerId) {
+        final Float prev = savedFlySpeeds.remove(playerId);
+        if (prev == null) {
+            return;
+        }
+        final Player p = Bukkit.getPlayer(playerId);
+        if (p != null && p.isOnline()) {
+            p.setFlySpeed(Math.max(0.05f, Math.min(1.0f, prev)));
+        }
+    }
+
+    private void restoreAllFlySpeeds() {
+        for (final UUID id : new ArrayList<>(savedFlySpeeds.keySet())) {
+            restoreFlySpeed(id);
+        }
+        savedFlySpeeds.clear();
+    }
+
     private void removeMarker(final UUID targetId) {
         removeHologram(targetId);
         downedAnchors.remove(targetId);
+        restoreFlySpeed(targetId);
         final Mannequin marker = downedMarkers.remove(targetId);
         if (marker != null) {
             markerToDowned.remove(marker.getUniqueId());
@@ -1255,5 +1303,6 @@ public final class ReviveService {
         downedMarkers.clear();
         markerToDowned.clear();
         downedAnchors.clear();
+        restoreAllFlySpeeds();
     }
 }

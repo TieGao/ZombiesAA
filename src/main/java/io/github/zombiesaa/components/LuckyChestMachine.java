@@ -1,10 +1,14 @@
 package io.github.zombiesaa.components;
 import io.github.zombiesaa.core.content.LuckyReward;
+import io.github.zombiesaa.core.content.SkillType;
+import io.github.zombiesaa.core.content.WeaponFamily;
+import io.github.zombiesaa.core.content.WeaponType;
 import io.github.zombiesaa.components.M4Runtime;
 
 import io.github.zombiesaa.core.session.GamePlayer;
 import io.github.zombiesaa.core.session.GameFeedbackText;
 import io.github.zombiesaa.core.session.GameSession;
+import io.github.zombiesaa.core.session.HotbarLayout;
 import io.github.zombiesaa.core.session.SkillAccessRules;
 import io.github.zombiesaa.i18n.TextLang;
 import io.github.zombiesaa.map.ComponentDefinition;
@@ -13,31 +17,29 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.entity.Player;
 
+import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * Lucky Chest: 1000 G per roll (100 G under Shopping Spree), one reward from
  * the map's lucky-chest pool: a skill or a weapon (Puncher family or a
- * firearm). Enhanced+ switches additionally append their enabled new-skill
- * tokens through {@link SkillAccessRules}; the configured pool is not mutated.
- *
- * <p>Opening a chest only pays for and rolls the reward; the reward is then
- * handed to {@link LuckyChestClaimService}, which floats it over the chest
- * mouth for a 10 s pickup window. Claiming (right-click the floating reward,
- * or the chest again as a fallback) is what actually grants the item — an
- * empty gun slot, a held-gun replacement, an ammo refill for a duplicate, or
- * the skill slot. A duplicate Puncher is refused and left to vanish. Those
- * decisions live in the dependency-free {@link LuckyChestClaimRules}.</p>
- *
- * <p>{@code uses} is the per-session cap configured on the component: a
- * positive value keeps the finite {@code EMPTY} behaviour (demo chest, 5
- * uses), while {@code uses: 0} marks the official AA Lucky Chest as unlimited
- * — draws are never exhausted. Both halves of the double chest route here
- * through the component's extra trigger, and one chest can only be opened by
- * one player at a time (roll + 10 s claim window).</p>
+ * firearm). Supports admin forced next-roll override, global &amp; per-player
+ * Luck weighting, pre-rolled next-item inspection, and Enhanced RNG Correction.
  */
 public final class LuckyChestMachine implements MachineHandler {
+    private static final Set<WeaponFamily> CORE_FOUR_KIT = EnumSet.of(
+            WeaponFamily.ZAPPER,
+            WeaponFamily.RAINBOW_RIFLE,
+            WeaponFamily.GOLD_DIGGER,
+            WeaponFamily.DOUBLE_BARREL_SHOTGUN);
+
+    private static final Set<WeaponFamily> JUNK_FAMILIES = EnumSet.of(
+            WeaponFamily.PUNCHER,
+            WeaponFamily.FLAMETHROWER);
+
     @Override
     public void handle(final M4Runtime host, final Player player, final GamePlayer gp,
                        final GameSession session, final ComponentDefinition definition) {
@@ -63,7 +65,7 @@ public final class LuckyChestMachine implements MachineHandler {
                 final List<String> pool = SkillAccessRules.augmentLuckyPool(
                         session.getGameplayOptions(), session.getMapId(),
                         map == null ? List.of() : map.luckyChestPool());
-                final LuckyReward reward = rollReward(pool);
+                final LuckyReward reward = rollForPlayer(host, player, gp, session, pool);
                 if (reward == null) {
                     M4Runtime.message(player, lang -> Component.text(TextLang.pick(lang,
                             "The Lucky Chest has no available reward.",
@@ -84,19 +86,205 @@ public final class LuckyChestMachine implements MachineHandler {
         }
     }
 
-    private LuckyReward rollReward(final List<String> pool) {
+    /**
+     * Parses all valid rewards in {@code pool}.
+     */
+    public static List<LuckyReward> parsePool(final List<String> pool) {
         if (pool == null || pool.isEmpty()) {
-            return null;
+            return List.of();
         }
-        final int start = ThreadLocalRandom.current().nextInt(pool.size());
-        for (int i = 0; i < pool.size(); i++) {
+        final List<LuckyReward> parsed = new ArrayList<>(pool.size());
+        for (final String token : pool) {
             try {
-                return LuckyReward.parse(pool.get((start + i) % pool.size()));
+                parsed.add(LuckyReward.parse(token));
             } catch (final IllegalArgumentException ignored) {
-                // A later M3 catalog change may invalidate a configured token;
-                // try the remaining pool rather than charging for nothing.
+                // Skip invalid tokens.
             }
         }
-        return null;
+        return parsed;
+    }
+
+    /**
+     * Peeks the next Lucky Chest reward for {@code /zb debug} and {@code /zbgui}:
+     * returns the admin-forced reward if set, otherwise ensures a natural queued
+     * reward is pre-rolled and returns it.
+     */
+    public static LuckyReward peekNextReward(final GameSession session, final List<String> pool) {
+        if (session == null) {
+            return null;
+        }
+        if (session.getForcedNextLuckyReward() != null) {
+            return session.getForcedNextLuckyReward();
+        }
+        final List<LuckyReward> candidates = parsePool(pool);
+        if (candidates.isEmpty()) {
+            return null;
+        }
+        LuckyReward queued = session.getQueuedNextLuckyReward();
+        if (queued == null || !candidates.contains(queued)) {
+            queued = rollUniform(candidates);
+            session.setQueuedNextLuckyReward(queued);
+        }
+        return queued;
+    }
+
+    private LuckyReward rollForPlayer(final M4Runtime host, final Player player, final GamePlayer gp,
+                                      final GameSession session, final List<String> pool) {
+        final List<LuckyReward> candidates = parsePool(pool);
+        if (candidates.isEmpty()) {
+            return null;
+        }
+        // 1. Admin forced override (global, consumes once)
+        final LuckyReward forced = session.getForcedNextLuckyReward();
+        if (forced != null) {
+            session.setForcedNextLuckyReward(null);
+            return forced;
+        }
+
+        final Set<WeaponFamily> ownedFamilies = ownedWeaponFamilies(host, player, gp);
+        final SkillType ownedSkill = gp.getSkill();
+        final int effectiveLuck = Math.max(-100, Math.min(100,
+                session.getGlobalLuckyChestLuck() + gp.getLuckyChestLuck()));
+
+        final LuckyReward chosen;
+        if (effectiveLuck == 0) {
+            final LuckyReward queued = session.getQueuedNextLuckyReward();
+            if (queued != null && candidates.contains(queued)) {
+                chosen = queued;
+            } else {
+                chosen = rollUniform(candidates);
+            }
+        } else {
+            chosen = rollWeighted(candidates, ownedFamilies, ownedSkill, effectiveLuck);
+        }
+        // Pre-roll the next natural item so /zb debug always has a concrete preview.
+        session.setQueuedNextLuckyReward(rollUniform(candidates));
+
+        // 2. Enhanced RNG Correction (per-player Luck adjustment)
+        if (session.getGameplayOptions().luckyChestRngCorrection() && chosen != null) {
+            applyRngCorrection(gp, chosen, ownedFamilies, ownedSkill);
+        }
+        return chosen;
+    }
+
+    private static Set<WeaponFamily> ownedWeaponFamilies(final M4Runtime host, final Player player,
+                                                         final GamePlayer gp) {
+        final Set<WeaponFamily> owned = EnumSet.noneOf(WeaponFamily.class);
+        if (player != null) {
+            for (int slot = HotbarLayout.MELEE_SLOT; slot <= HotbarLayout.LAST_GUN_SLOT; slot++) {
+                final WeaponType wt = host.weaponItems.weaponOf(player.getInventory().getItem(slot));
+                if (wt != null) {
+                    owned.add(wt.getFamily());
+                }
+            }
+        }
+        return owned;
+    }
+
+    private static boolean isJunk(final LuckyReward reward) {
+        if (reward == null || reward.kind() != LuckyReward.Kind.WEAPON) {
+            return false;
+        }
+        final WeaponType wt = WeaponType.byId(reward.id());
+        return wt != null && JUNK_FAMILIES.contains(wt.getFamily());
+    }
+
+    private static boolean isCoreFourKit(final LuckyReward reward) {
+        if (reward == null || reward.kind() != LuckyReward.Kind.WEAPON) {
+            return false;
+        }
+        final WeaponType wt = WeaponType.byId(reward.id());
+        return wt != null && CORE_FOUR_KIT.contains(wt.getFamily());
+    }
+
+    private static boolean isDuplicate(final LuckyReward reward, final Set<WeaponFamily> ownedFamilies,
+                                       final SkillType ownedSkill) {
+        if (reward == null) {
+            return false;
+        }
+        if (reward.kind() == LuckyReward.Kind.WEAPON) {
+            final WeaponType wt = WeaponType.byId(reward.id());
+            return wt != null && ownedFamilies.contains(wt.getFamily());
+        }
+        final SkillType st = SkillType.byId(reward.id());
+        return st != null && st == ownedSkill;
+    }
+
+    private static LuckyReward rollWeighted(final List<LuckyReward> candidates,
+                                            final Set<WeaponFamily> ownedFamilies,
+                                            final SkillType ownedSkill,
+                                            final int effectiveLuck) {
+        final double[] weights = new double[candidates.size()];
+        double totalWeight = 0.0;
+        for (int i = 0; i < candidates.size(); i++) {
+            final LuckyReward c = candidates.get(i);
+            final boolean junk = isJunk(c);
+            final boolean dup = isDuplicate(c, ownedFamilies, ownedSkill);
+            final boolean core = isCoreFourKit(c);
+            double w = 100.0;
+            if (effectiveLuck > 0) {
+                final double t = effectiveLuck / 100.0;
+                if (junk && dup) {
+                    w = Math.max(1.0, 100.0 * (1.0 - 0.98 * t));
+                } else if (junk || dup) {
+                    w = Math.max(2.0, 100.0 * (1.0 - 0.95 * t));
+                } else if (core) {
+                    // Strongly help complete the 4-piece meta kit
+                    w = 100.0 * (1.0 + 6.5 * t);
+                } else if (c.kind() == LuckyReward.Kind.SKILL && ownedSkill == null) {
+                    w = 100.0 * (1.0 + 2.5 * t);
+                } else {
+                    w = 100.0 * (1.0 + 1.5 * t);
+                }
+            } else {
+                final double t = -effectiveLuck / 100.0;
+                if (junk && dup) {
+                    w = 100.0 * (1.0 + 7.0 * t);
+                } else if (junk) {
+                    w = 100.0 * (1.0 + 5.0 * t);
+                } else if (dup) {
+                    w = 100.0 * (1.0 + 4.0 * t);
+                } else if (core) {
+                    w = Math.max(4.0, 100.0 * (1.0 - 0.92 * t));
+                } else {
+                    w = Math.max(15.0, 100.0 * (1.0 - 0.65 * t));
+                }
+            }
+            weights[i] = w;
+            totalWeight += w;
+        }
+        if (totalWeight <= 0.0) {
+            return rollUniform(candidates);
+        }
+        double pick = ThreadLocalRandom.current().nextDouble(totalWeight);
+        for (int i = 0; i < candidates.size(); i++) {
+            pick -= weights[i];
+            if (pick <= 0.0) {
+                return candidates.get(i);
+            }
+        }
+        return candidates.get(candidates.size() - 1);
+    }
+
+    private static void applyRngCorrection(final GamePlayer gp, final LuckyReward rolled,
+                                           final Set<WeaponFamily> ownedFamilies,
+                                           final SkillType ownedSkill) {
+        final boolean junk = isJunk(rolled);
+        final boolean dup = isDuplicate(rolled, ownedFamilies, ownedSkill);
+        final boolean core = isCoreFourKit(rolled);
+        if (junk || dup) {
+            // Bad roll (junk or duplicate): significantly increase personal Luck
+            gp.addLuckyChestLuck(junk && dup ? 25 : 18);
+        } else if (core) {
+            // Rolled an unowned 4-piece meta weapon: lower personal Luck
+            gp.addLuckyChestLuck(-20);
+        } else {
+            // Rolled an unowned non-junk item (e.g. skill): slightly lower Luck
+            gp.addLuckyChestLuck(-10);
+        }
+    }
+
+    private static LuckyReward rollUniform(final List<LuckyReward> candidates) {
+        return candidates.get(ThreadLocalRandom.current().nextInt(candidates.size()));
     }
 }

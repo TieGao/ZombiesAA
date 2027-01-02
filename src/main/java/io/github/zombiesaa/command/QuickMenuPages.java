@@ -23,7 +23,8 @@ public final class QuickMenuPages {
         POWER_UPS,
         ARMOR,
         SKILLS,
-        UTILITY
+        UTILITY,
+        RNG
     }
 
     private final int[] itemCounts;
