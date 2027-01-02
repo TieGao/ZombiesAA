@@ -57,7 +57,7 @@ public final class ReloadFeedbackRules {
      */
     public static boolean magazineIsFull(final WeaponType type, final WeaponState state) {
         return type != null && state != null && type.isFirearm() && state.getType() == type
-                && state.getAmmoInMagazine() >= type.getMagazineSize();
+                && state.getAmmoInMagazine() >= state.getMaxMagazineSize();
     }
 
     /**

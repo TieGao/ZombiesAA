@@ -650,6 +650,12 @@ public final class ReviveService {
                 continue;
             }
             if (dPlayer != null && dPlayer.isOnline()) {
+                // Respect manual gamemode changes (e.g. admin /gamemode creative or survival):
+                // release flySpeed & position lock whenever the player is no longer in SPECTATOR.
+                if (dPlayer.getGameMode() != org.bukkit.GameMode.SPECTATOR) {
+                    restoreFlySpeed(dId);
+                    continue;
+                }
                 if (dPlayer.getSpectatorTarget() != null) {
                     dPlayer.setSpectatorTarget(null);
                 }

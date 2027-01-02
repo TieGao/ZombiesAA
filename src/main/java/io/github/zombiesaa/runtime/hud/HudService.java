@@ -187,9 +187,8 @@ public final class HudService {
             // Downed players are represented by a lying Mannequin corpse; the
             // real player is hidden in spectator (2026-12-19 corpse feedback).
             // This also covers a reconnect that restored the old lobby mode.
-            if (gp.isDowned() && player.getGameMode() != GameMode.SPECTATOR) {
-                player.setGameMode(GameMode.SPECTATOR);
-            }
+            // Note: downed/dead players are placed into SPECTATOR once on down/death/rejoin.
+            // Do not re-force SPECTATOR every HUD tick so admins can manually switch gamemode.
             // task-43: participants never go hungry during the match; every
             // 0.5 s HUD tick re-pins foodLevel=20 / saturation=20. Lobby players
             // are not in a session, so updateHud() returns above and never
