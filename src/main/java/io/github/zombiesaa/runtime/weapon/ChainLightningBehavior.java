@@ -169,25 +169,23 @@ public final class ChainLightningBehavior implements WeaponBehavior {
                     splashTargets.sort((a, b) -> Double.compare(a.getKey(), b.getKey()));
                     final double splashDamage = type.getDamage() * 0.65;
                     final long perGold = CombatRules.hitGold(type.getHitGold(), false, false, rules);
-                    long totalGold = 0L;
-                    boolean anyInsta = false;
                     final int cap = Math.min(3, splashTargets.size());
                     for (int i = 0; i < cap; i++) {
                         final LivingEntity target = splashTargets.get(i).getValue();
                         final Location center = target.getLocation().clone().add(0.0, target.getHeight() * 0.55, 0.0);
-                        anyInsta |= ctx.instaKillActiveFor(target, now);
-                        totalGold += ctx.awardHitGold(player, target, perGold, now);
+                        final boolean insta = ctx.instaKillActiveFor(target, now);
+                        final long gold = ctx.awardHitGold(player, target, perGold, now);
                         ctx.damageZombieFromSession(target, player, splashDamage, 0.0);
                         if (target.isValid() && !target.isDead() && target.getHealth() > 0.0) {
                             ctx.applyBulletEffects(target, gp, type, now);
+                        }
+                        if (!insta && gold > 0L) {
+                            ctx.goldFeedback(player, gold, false);
                         }
                         ctx.drawParticleLine(impact, center, 0.42, Particle.ENCHANTED_HIT);
                         ctx.spawnImpactParticles(type, center, true);
                     }
                     ctx.playChainLightningSound(impact);
-                    if (!anyInsta || totalGold > 0L) {
-                        ctx.goldFeedback(player, totalGold, false);
-                    }
                     ShotStats.record(ctx, player, true, false);
                     return;
                 }
@@ -305,6 +303,9 @@ public final class ChainLightningBehavior implements WeaponBehavior {
             acc.killed |= killed;
             acc.critical |= critical;
             totalGold += gold;
+            if (!instaKill && gold > 0L) {
+                ctx.goldFeedback(player, gold, critical);
+            }
             ctx.drawParticleLine(previous, center, 0.42, Particle.ENCHANTED_HIT);
             ctx.spawnImpactParticles(type, center, true);
             previous = center;
@@ -317,13 +318,6 @@ public final class ChainLightningBehavior implements WeaponBehavior {
             // 2026-12-20 task-47: same ENTITY_LIGHTNING_BOLT_IMPACT (0.55 / 1.35)
             // through the context so the behavior stays pure-test friendly.
             ctx.playChainLightningSound(primaryLocation);
-            // Insta Kill kills already printed their own "+50 Gold" lines; the
-            // aggregated hit-gold line is suppressed for them (no "+0 Gold", no
-            // "(Critical Hit)"). A mixed volley with a non-Insta-Kill target
-            // still reports the regular hit gold it actually paid.
-            if (!anyInstaKill || totalGold > 0L) {
-                ctx.goldFeedback(player, totalGold, critical);
-            }
         }
         ShotStats.record(ctx, player, true, critical);
     }
