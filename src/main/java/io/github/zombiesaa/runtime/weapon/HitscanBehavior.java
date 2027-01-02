@@ -8,8 +8,10 @@ import io.github.zombiesaa.core.content.WeaponType;
 import io.github.zombiesaa.core.content.ZombieSoakerRules;
 
 import io.github.zombiesaa.core.session.CombatRules;
+import io.github.zombiesaa.core.session.GamePhase;
 import io.github.zombiesaa.core.session.GamePlayer;
 import io.github.zombiesaa.core.session.GameplayOptions;
+import io.github.zombiesaa.core.session.WeaponState;
 import io.github.zombiesaa.runtime.RuntimeSupport.HitAccumulator;
 import io.github.zombiesaa.runtime.RuntimeSupport.PelletTrace;
 import io.github.zombiesaa.runtime.RuntimeSupport.TrackedZombie;
@@ -19,12 +21,14 @@ import org.bukkit.Sound;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
+import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.util.Vector;
 
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 
 import static io.github.zombiesaa.runtime.RuntimeSupport.WEAPON_RANGE;
 
@@ -60,6 +64,67 @@ public final class HitscanBehavior implements WeaponBehavior {
     public void fire(final WeaponContext ctx, final Player player, final GamePlayer gp,
                      final WeaponType type, final Location eye, final Vector aim,
                      final Location muzzle, final long now, final int firedRounds) {
+        fireSingleHitscan(ctx, player, gp, type, eye, aim, muzzle, now);
+
+        // Gold Digger V Overclock burst & 50% free bonus shot mechanics:
+        // - OC I: 50% chance free 2nd shot (0 extra ammo)
+        // - OC II: guaranteed 2nd shot (1 extra ammo) + 50% chance free 3rd shot
+        // - OC III: guaranteed 2nd & 3rd shot (2 extra ammo) + 50% chance free 4th shot
+        if (type == WeaponType.GOLD_DIGGER_V && gp != null) {
+            final WeaponState st = gp.getWeaponForSlot(player.getInventory().getHeldItemSlot(), type);
+            final int oc = st == null ? 0 : st.getOverclockLevel();
+            if (oc > 0) {
+                final int paidFollowups = oc == 1 ? 0 : (oc == 2 ? 1 : 2);
+                final boolean freeBonus = ThreadLocalRandom.current().nextBoolean();
+                final int totalFollowups = paidFollowups + (freeBonus ? 1 : 0);
+                if (totalFollowups > 0) {
+                    final UUID playerId = player.getUniqueId();
+                    if (!ctx.beginBurst(playerId)) {
+                        return;
+                    }
+                    final int[] step = {0};
+                    final BukkitTask[] holder = new BukkitTask[1];
+                    holder[0] = ctx.scheduleBurst(() -> {
+                        if (!MultiHitscanBehavior.shouldContinueBurst(
+                                ctx.session() != null && ctx.session().getPhase() == GamePhase.RUNNING,
+                                ctx.isCleaningUp(), player.isOnline(), gp.isDowned())) {
+                            ctx.cancelBurstTask(holder[0]);
+                            ctx.endBurst(playerId);
+                            return;
+                        }
+                        step[0]++;
+                        final WeaponState cur = st;
+                        final boolean consumes = step[0] <= paidFollowups;
+                        if (consumes && (cur == null || cur.consumeAmmo(1, !gp.isInfiniteAmmoMode()) != 1)) {
+                            ctx.cancelBurstTask(holder[0]);
+                            ctx.endBurst(playerId);
+                            ctx.autoReloadAfterEmpty(player, gp, type);
+                            return;
+                        }
+                        final Location e2 = player.getEyeLocation();
+                        final Vector a2 = e2.getDirection().normalize();
+                        final Location m2 = e2.clone().add(a2.clone().multiply(0.75));
+                        ctx.playGunSound(player, e2, type,
+                                BurstSoundRules.burstVolumeScale(step[0] + 1),
+                                BurstSoundRules.burstPitchScale(step[0] + 1));
+                        ctx.spawnMuzzleEffect(m2, a2, type);
+                        fireSingleHitscan(ctx, player, gp, type, e2, a2, m2, System.currentTimeMillis());
+                        if (step[0] >= totalFollowups) {
+                            ctx.cancelBurstTask(holder[0]);
+                            ctx.endBurst(playerId);
+                            if (cur != null && cur.getAmmoInMagazine() <= 0) {
+                                ctx.autoReloadAfterEmpty(player, gp, type);
+                            }
+                        }
+                    });
+                }
+            }
+        }
+    }
+
+    private void fireSingleHitscan(final WeaponContext ctx, final Player player, final GamePlayer gp,
+                                   final WeaponType type, final Location eye, final Vector aim,
+                                   final Location muzzle, final long now) {
         final boolean elder = type.getFamily() == WeaponFamily.ELDER_GUN;
         final boolean soaker = type.getFamily() == WeaponFamily.ZOMBIE_SOAKER;
         final boolean blowDart = type.getFamily() == WeaponFamily.BLOW_DART;

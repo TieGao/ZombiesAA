@@ -106,7 +106,7 @@ public final class AmmoRefillRules {
             return false;
         }
         final WeaponType type = state.getType();
-        return state.getAmmoInMagazine() < type.getMagazineSize()
-                || state.getReserveAmmo() < type.getReserveAmmo();
+        return state.getAmmoInMagazine() < state.getMaxMagazineSize()
+                || state.getReserveAmmo() < state.getMaxReserveAmmo();
     }
 }

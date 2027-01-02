@@ -362,6 +362,9 @@ public final class TextNames {
             case "da_bomb" -> "炸弹僵尸";
             case "guardian_zombie" -> "守卫者僵尸";
             case "world_ender" -> "灭世者";
+            case "herobrine" -> "Herobrine";
+            case "herobrine_minion" -> "Herobrine 的仆从";
+            case "invisible_zombie" -> "隐身僵尸";
             default -> kind.displayName();
         };
     }

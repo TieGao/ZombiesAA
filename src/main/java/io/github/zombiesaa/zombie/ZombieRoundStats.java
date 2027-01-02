@@ -426,6 +426,12 @@ public static double effectiveAttackDamage(final ZombieKind kind) {
                 return 0.42;
             case WORLD_ENDER:
                 return 0.25;
+            case HEROBRINE:
+                return EndgameRules.HEROBRINE_BASE_SPEED;
+            case HEROBRINE_MINION:
+                return 0.37;
+            case INVISIBLE_ZOMBIE:
+                return 0.36;
             case CHAGLUGLU:
                 // Task-21: 0.37→0.38→0.39 (step rounds aligned to HP anchors
                 // R19/R40/R49; the user gave the sequence only — documented).
@@ -756,6 +762,12 @@ public static double effectiveAttackDamage(final ZombieKind kind) {
                 return anchoredHealth(kind, roundNumber, 35, 900.0);
             case WORLD_ENDER:
                 return anchoredHealth(kind, roundNumber, 101, EndgameRules.WORLD_ENDER_HEALTH);
+            case HEROBRINE:
+                return EndgameRules.HEROBRINE_BASE_HEALTH;
+            case HEROBRINE_MINION:
+                return anchoredHealth(kind, roundNumber, 104, 140.0, 120, 180.0, 135, 220.0);
+            case INVISIBLE_ZOMBIE:
+                return anchoredHealth(kind, roundNumber, 104, 90.0, 120, 120.0, 135, 150.0);
             default:
                 return kind.maxHealth();
         }

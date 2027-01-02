@@ -107,6 +107,7 @@ public final class ZombieAiService implements ZombieOperations.AiOperations {
             return true;
         }
         return kind == ZombieKind.WORLD_ENDER
+                || kind == ZombieKind.HEROBRINE
                 || kind == ZombieKind.MEGA_BLOB
                 || kind == ZombieKind.MEGA_MAGMA;
     }

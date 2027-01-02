@@ -73,6 +73,8 @@ public final class MapDefinition {
     private final List<StartArea> startAreas;
     /** Effective round tables for EZ/NORMAL/RIP (base rounds fill undeclared tiers). */
     private final Map<GameDifficulty, List<RoundDefinition>> roundsByDifficulty;
+    /** Pre-built AA RIP Extended R1-R135 round table (used when RIP_EXTENDED_ROUNDS option is ON). */
+    private final List<RoundDefinition> ripExtendedRounds;
     private final Map<String, ZombieStatOverride> zombieStats;
     private final Map<GameDifficulty, Map<String, ZombieStatOverride>> zombieStatsByDifficulty;
     private final Map<String, String> zombieSkins;
@@ -213,11 +215,16 @@ public final class MapDefinition {
         for (final GameDifficulty difficulty : GameDifficulty.values()) {
             final List<RoundDefinition> declared = roundsByDifficulty == null
                     ? null : roundsByDifficulty.get(difficulty);
-            effective.put(difficulty, declared == null
-                    ? this.rounds
-                    : copyRounds(declared, "rounds-by-difficulty." + difficulty.getId()));
+            if (declared != null) {
+                effective.put(difficulty, copyRounds(declared, "rounds-by-difficulty." + difficulty.getId()));
+            } else {
+                effective.put(difficulty, this.rounds);
+            }
         }
         this.roundsByDifficulty = Collections.unmodifiableMap(effective);
+        this.ripExtendedRounds = (this.kind == MapKind.AA && !this.rounds.isEmpty() && maxRoundOf(this.rounds) >= 60)
+                ? RipExtendedRoundTable.build(this.rounds)
+                : effective.get(GameDifficulty.RIP);
 
         final Map<String, ZombieStatOverride> stats = new LinkedHashMap<>();
         if (zombieStats != null) {
@@ -612,15 +619,33 @@ public final class MapDefinition {
 
     /** Rounds that apply at {@code difficulty}: its declared table, else the base table. */
     public List<RoundDefinition> rounds(final GameDifficulty difficulty) {
-        return roundsByDifficulty.get(requireDifficulty(difficulty));
+        return rounds(difficulty, false);
+    }
+
+    /** Rounds that apply at {@code difficulty}, optionally using AA RIP Extended R61-R135. */
+    public List<RoundDefinition> rounds(final GameDifficulty difficulty, final boolean ripExtended) {
+        final GameDifficulty req = requireDifficulty(difficulty);
+        if (ripExtended && req == GameDifficulty.RIP && ripExtendedRounds != null) {
+            return ripExtendedRounds;
+        }
+        return roundsByDifficulty.get(req);
     }
 
     public Optional<RoundDefinition> round(final int number, final GameDifficulty difficulty) {
-        return findRound(rounds(difficulty), number);
+        return round(number, difficulty, false);
+    }
+
+    public Optional<RoundDefinition> round(final int number, final GameDifficulty difficulty,
+                                           final boolean ripExtended) {
+        return findRound(rounds(difficulty, ripExtended), number);
     }
 
     public int maxRound(final GameDifficulty difficulty) {
-        return maxRoundOf(rounds(difficulty));
+        return maxRound(difficulty, false);
+    }
+
+    public int maxRound(final GameDifficulty difficulty, final boolean ripExtended) {
+        return maxRoundOf(rounds(difficulty, ripExtended));
     }
 
     /** Ordered list of configured rounds (by number) for {@code difficulty}. */

@@ -159,14 +159,14 @@ final class PlayerStatusHudService {
             }
             return;
         }
-        final WeaponState state = gp.getWeapon(held);
+        final WeaponState state = gp.getWeaponForSlot(player.getInventory().getHeldItemSlot(), held);
         if (state == null) {
             return;
         }
         // Original server shows the gun's TOTAL remaining ammo on the XP level
         // (magazine + reserve), not just the magazine count.
         final int level = Math.max(0, state.getAmmoInMagazine() + state.getReserveAmmo());
-        final long interval = Math.max(1L, gp.getFireIntervalMillis(held));
+        final long interval = Math.max(1L, gp.getFireIntervalMillis(held, state));
         final long next = state.getNextFireAtMillis();
         final float progress;
         if (next == Long.MIN_VALUE || now >= next) {

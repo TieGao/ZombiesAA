@@ -1216,9 +1216,27 @@ public final class RuntimeSupport implements GameContext, GameLifecycleState {
         // detection are untouched.
         final double skillOutgoingMultiplier = attacker != null && weaponSkillService != null
                 ? weaponSkillService.outgoingDamageMultiplier(attacker) : 1.0;
+        double overclockMultiplier = 1.0;
+        if (attacker != null && session != null && weaponItems != null) {
+            final ItemStack mainHand = attacker.getInventory().getItemInMainHand();
+            final int itemOc = weaponItems.overclockOf(mainHand);
+            if (itemOc > 0) {
+                overclockMultiplier = 1.0 + 0.15 * itemOc;
+            } else {
+                final GamePlayer gp = session.getPlayer(attacker.getUniqueId());
+                final WeaponType held = weaponItems.weaponOf(mainHand);
+                if (gp != null && held != null) {
+                    final io.github.zombiesaa.core.session.WeaponState ws = gp.getWeapon(held);
+                    if (ws != null) {
+                        overclockMultiplier = ws.getOverclockDamageMultiplier();
+                    }
+                }
+            }
+        }
         final double outgoingMultiplier = (attacker != null && session != null
                 ? session.getOutgoingDamageMultiplier(attacker.getUniqueId()) : 1.0)
-                * skillOutgoingMultiplier;
+                * skillOutgoingMultiplier
+                * overclockMultiplier;
         final double scaledAmount = Math.max(0.0, amount) * outgoingMultiplier;
         final double scaledArmorBypass = Math.max(0.0, armorBypassAmount) * outgoingMultiplier;
         final UUID victimId = target.getUniqueId();

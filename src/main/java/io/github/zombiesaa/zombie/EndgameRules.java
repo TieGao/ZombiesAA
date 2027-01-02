@@ -83,6 +83,28 @@ public final class EndgameRules {
     /** Archived NamuWiki cross-check: 20 armour. Applied as the vanilla ARMOR attribute [remake: plain attribute]. */
     public static final double WORLD_ENDER_ARMOR = 20.0;
 
+    // ---------------------------------------------------------------
+    // R135 RIP Final Boss: Herobrine (Bad Blood reimagined, Omega tier)
+    // ---------------------------------------------------------------
+
+    /** Base Herobrine HP per effective player (4 players = 7200 HP). */
+    public static final double HEROBRINE_BASE_HEALTH = 1800.0;
+    /** Herobrine boss armor attribute (matching World Ender's 20 armor). */
+    public static final double HEROBRINE_ARMOR = 20.0;
+    /** Initial Herobrine movement speed (escalates over time like Bad Blood). */
+    public static final double HEROBRINE_BASE_SPEED = 0.30;
+    /** Maximum escalated Herobrine movement speed. */
+    public static final double HEROBRINE_MAX_SPEED = 0.46;
+    /** Speed added every 15 seconds Herobrine stays alive. */
+    public static final double HEROBRINE_SPEED_STEP = 0.025;
+    /** Last round of RIP Extended Alien Arcadium (R135 Herobrine). */
+    public static final int RIP_EXTENDED_FINAL_ROUND = 135;
+
+    /** Scales Herobrine HP by effective player count (min 1800, 4p = 7200). */
+    public static double herobrineMaxHealth(final int playerCount) {
+        return HEROBRINE_BASE_HEALTH * Math.max(1, playerCount);
+    }
+
     /**
      * Fixed R101 World Ender spawn point [remake]: midfield plaza centre at
      * {@code (0.5, 72.0, 12.5)} — the existing "Mid" landmark
@@ -162,9 +184,23 @@ public final class EndgameRules {
     private EndgameRules() {
     }
 
-    /** True for R102-R105 (inclusive): the Old One is the paper-holding 900 HP variant. */
+    /** True for R102-R105 (inclusive) in Normal/EZ; in RIP Extended only R102's wave-1 Old One is the paper refill variant. */
     public static boolean isPaperOldOneRound(final int round) {
         return round >= PAPER_OLD_ONE_FIRST_ROUND && round <= FINAL_ROUND;
+    }
+
+    /** Difficulty-aware paper Old One check: RIP Extended turns R103-R105 into real escalating combat rounds. */
+    public static boolean isPaperOldOneRound(final int round, final GameDifficulty difficulty) {
+        return isPaperOldOneRound(round, difficulty, false);
+    }
+
+    /** Difficulty & RIP-Extended aware paper Old One check. */
+    public static boolean isPaperOldOneRound(final int round, final GameDifficulty difficulty,
+                                             final boolean ripExtended) {
+        if (difficulty == GameDifficulty.RIP && ripExtended) {
+            return round == PAPER_OLD_ONE_FIRST_ROUND;
+        }
+        return isPaperOldOneRound(round);
     }
 
     /** True for R102 only: the reward round that refills the whole team's ammo. */

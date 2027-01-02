@@ -31,7 +31,7 @@ public final class AaDamageRules {
             case GIANT_IRON -> 14;
             case GIANT_DIAMOND -> round >= 42 ? 18 : round >= 38 ? 21 : round >= 36 ? 18 : 16;
             case RAINBOW_GIANT -> "DIAMOND_SWORD".equals(hand) ? 26 : 23;
-            case THE_OLD_ONE -> EndgameRules.isPaperOldOneRound(round) ? EndgameRules.PAPER_OLD_ONE_ATTACK
+            case THE_OLD_ONE -> "PAPER".equals(hand) ? EndgameRules.PAPER_OLD_ONE_ATTACK
                     : "DIAMOND_AXE".equals(hand) ? 20 : 18;
             case ZOMBIE_WOLF -> late(round, 61, 9, 10, 11, 12);
             case BLAZE -> 6;
@@ -39,6 +39,9 @@ public final class AaDamageRules {
             case MOLTEN_ZOMBIE -> late(round, 65, 13, 15, 17, 19);
             case DA_BOMB -> late(round, 66, 8, 9, 10, 11);
             case GUARDIAN_ZOMBIE -> round >= 99 ? 13 : 11;
+            case HEROBRINE -> 22;
+            case HEROBRINE_MINION -> 14;
+            case INVISIBLE_ZOMBIE -> 11;
             case EYE_HUNTER, SPACE_BLASTER, MINI_SPACE_BLASTER, RAINBOW_ZOMBIE, CLOWN,
                     CHAGLUGLU, GHAST, CHARGED_CREEPER, IRON_GOLEM, BLOB, MAGMA_BLOB,
                     MEGA_BLOB, MEGA_MAGMA, WORLD_ENDER -> 0;

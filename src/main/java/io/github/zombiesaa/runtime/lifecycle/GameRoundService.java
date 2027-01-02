@@ -411,7 +411,8 @@ final class GameRoundService {
         }
         final int currentSource = state.session().getRound();
         final int current = state.session().getDisplayRound();
-        final int max = state.activeMap() == null ? 0 : state.activeMap().maxRound(state.session().getDifficulty());
+        final boolean ripExt = state.session().isRipExtendedActive();
+        final int max = state.activeMap() == null ? 0 : state.activeMap().maxRound(state.session().getDifficulty(), ripExt);
         final int maxDisplay = DifficultyRoundRules.maxDisplayRound(
                 state.session().getMapId(), state.session().getDifficulty(), max);
         final int targetSource;
@@ -423,7 +424,7 @@ final class GameRoundService {
                     : DifficultyRoundRules.nextSourceRound(state.session().getMapId(),
                             state.session().getDifficulty(), currentSource, max);
             if (targetSource < 0 || state.activeMap() == null
-                    || state.activeMap().round(targetSource, state.session().getDifficulty()).isEmpty()) {
+                    || state.activeMap().round(targetSource, state.session().getDifficulty(), ripExt).isEmpty()) {
                 if (state.activeMap() != null && currentSource >= max) {
                     replyf(sender, NamedTextColor.RED,
                             "Round {0} is the last round; there is no round to skip to.",
@@ -442,7 +443,7 @@ final class GameRoundService {
             targetSource = DifficultyRoundRules.sourceRoundForDisplay(state.session().getMapId(),
                     state.session().getDifficulty(), targetRound, max);
             if (targetSource < 0 || state.activeMap() == null
-                    || state.activeMap().round(targetSource, state.session().getDifficulty()).isEmpty()) {
+                    || state.activeMap().round(targetSource, state.session().getDifficulty(), ripExt).isEmpty()) {
                 replyf(sender, NamedTextColor.RED,
                         "No such round: {0} (configured 1..{1}).",
                         "不存在该回合：{0}（已配置 1..{1}）。", targetRound, maxDisplay);

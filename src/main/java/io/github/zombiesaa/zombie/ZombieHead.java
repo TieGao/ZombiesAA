@@ -67,7 +67,11 @@ public enum ZombieHead {
      * invisible-zombie look). */
     SENTINEL("Sentinel",
             null,
-            "eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvZTE3YTU1ODI1YjI4NWFlZDI1YTY1M2VkZjI1YjBhZDVkNmM1ODE2ZjBhZTE2YmY0YWFmZDNjMWE3MWNjYjkifX19");
+            "eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvZTE3YTU1ODI1YjI4NWFlZDI1YTY1M2VkZjI1YjBhZDVkNmM1ODE2ZjBhZTE2YmY0YWFmZDNjMWE3MWNjYjkifX19"),
+    /** Bad Blood Herobrine head (minecraft-heads #319). */
+    HEROBRINE("Herobrine",
+            null,
+            "eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvOThiN2NhM2M3ZDMxNGE2MWFiZWQ4ZmMxOGQ3OTdmYzMwYjZlZmM4NDQ1NDI1YzRlMjUwOTk3ZTUyZTZjYiJ9fX0=");
 
     private final String displayName;
     private final UUID ownerId;

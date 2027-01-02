@@ -51,7 +51,8 @@ public final class InstaKillRules {
             ZombieKind.RAINBOW_GIANT,
             ZombieKind.MEGA_BLOB,
             ZombieKind.MEGA_MAGMA,
-            ZombieKind.WORLD_ENDER));
+            ZombieKind.WORLD_ENDER,
+            ZombieKind.HEROBRINE));
 
     private InstaKillRules() {
     }

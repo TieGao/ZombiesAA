@@ -6,6 +6,7 @@ import io.github.zombiesaa.core.session.CombatRules;
 import io.github.zombiesaa.core.session.GamePhase;
 import io.github.zombiesaa.core.session.GamePlayer;
 import io.github.zombiesaa.core.session.GameplayOptions;
+import io.github.zombiesaa.core.session.WeaponState;
 import io.github.zombiesaa.runtime.RuntimeSupport;
 import io.github.zombiesaa.runtime.RuntimeSupport.HitAccumulator;
 import io.github.zombiesaa.runtime.RuntimeSupport.PelletTrace;
@@ -16,6 +17,7 @@ import org.bukkit.Particle;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
+import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.util.Vector;
 
 import java.util.ArrayList;
@@ -72,6 +74,48 @@ public final class ChainLightningBehavior implements WeaponBehavior {
     public void fire(final WeaponContext ctx, final Player player, final GamePlayer gp,
                      final WeaponType type, final Location eye, final Vector aim,
                      final Location muzzle, final long now, final int firedRounds) {
+        final int heldSlot = player.getInventory().getHeldItemSlot();
+        final WeaponState state = gp == null ? null : gp.getWeaponForSlot(heldSlot, type);
+        final int ocLevel = (type == WeaponType.ZAPPER_ULTIMATE && state != null) ? state.getOverclockLevel() : 0;
+        fireSingleBolt(ctx, player, gp, type, eye, aim, muzzle, now, ocLevel);
+
+        // Zapper Overclock III: 2-round burst like Ultimate Pistol!
+        if (ocLevel >= 3 && gp != null) {
+            final UUID playerId = player.getUniqueId();
+            if (!ctx.beginBurst(playerId)) {
+                return;
+            }
+            final BukkitTask[] holder = new BukkitTask[1];
+            holder[0] = ctx.scheduleBurst(() -> {
+                ctx.cancelBurstTask(holder[0]);
+                ctx.endBurst(playerId);
+                if (!MultiHitscanBehavior.shouldContinueBurst(
+                        ctx.session() != null && ctx.session().getPhase() == GamePhase.RUNNING,
+                        ctx.isCleaningUp(), player.isOnline(), gp.isDowned())) {
+                    return;
+                }
+                final WeaponState st = state;
+                if (st == null || st.consumeAmmo(1, !gp.isInfiniteAmmoMode()) != 1) {
+                    ctx.autoReloadAfterEmpty(player, gp, type);
+                    return;
+                }
+                final Location e2 = player.getEyeLocation();
+                final Vector a2 = e2.getDirection().normalize();
+                final Location m2 = e2.clone().add(a2.clone().multiply(0.75));
+                ctx.playGunSound(player, e2, type,
+                        BurstSoundRules.burstVolumeScale(2), BurstSoundRules.burstPitchScale(2));
+                ctx.spawnMuzzleEffect(m2, a2, type);
+                fireSingleBolt(ctx, player, gp, type, e2, a2, m2, System.currentTimeMillis(), ocLevel);
+                if (st.getAmmoInMagazine() <= 0) {
+                    ctx.autoReloadAfterEmpty(player, gp, type);
+                }
+            });
+        }
+    }
+
+    private void fireSingleBolt(final WeaponContext ctx, final Player player, final GamePlayer gp,
+                                final WeaponType type, final Location eye, final Vector aim,
+                                final Location muzzle, final long now, final int ocLevel) {
         final GameplayOptions rules = ctx.gameplayOptions();
         final PelletTrace primaryTrace = ctx.tracePellet(eye, aim);
         LivingEntity primary = null;
@@ -83,10 +127,6 @@ public final class ChainLightningBehavior implements WeaponBehavior {
             primaryHitPoint = primaryTrace.endpoint();
         }
         if (primary == null && rules.zapperAutoAim()) {
-            // Optional legacy fallback (off in all three presets): if the crosshair
-            // ray misses, lock the nearest visible zombie inside a 25-degree
-            // frontal cone. findConeTargets sorts by angle, so pick nearest by
-            // its returned eye-to-hit distance explicitly.
             ShotgunTarget nearest = null;
             final List<ShotgunTarget> candidates = ctx.findConeTargets(eye, aim,
                     ChainLightningRules.AUTO_AIM_HALF_ANGLE_DEGREES,
@@ -102,18 +142,62 @@ public final class ChainLightningBehavior implements WeaponBehavior {
             }
         }
         if (primary == null || !primary.isValid() || primary.isDead() || primary.getHealth() <= 0.0) {
-            // No zombie under the crosshair and auto-aim is off (or found
-            // nothing): no damage/gold/chain, only the aim ray's tracer.
             ctx.drawWeaponTracer(type, muzzle, primaryTrace.endpoint(), 0.65);
+            // Zapper Overclock II+: hitting wall/block/floor triggers small-radius electric splash + sizzle FX!
+            if (ocLevel >= 2 && primaryTrace.blockHit() != null
+                    && primaryTrace.blockHit().getHitPosition() != null) {
+                final Location impact = primaryTrace.endpoint();
+                if (impact.getWorld() != null) {
+                    impact.getWorld().spawnParticle(Particle.ELECTRIC_SPARK, impact, 24, 0.75, 0.55, 0.75, 0.12);
+                    impact.getWorld().spawnParticle(Particle.ENCHANTED_HIT, impact, 14, 0.65, 0.45, 0.65, 0.08);
+                    impact.getWorld().playSound(impact, org.bukkit.Sound.BLOCK_REDSTONE_TORCH_BURNOUT, 0.65f, 1.85f);
+                    impact.getWorld().playSound(impact, org.bukkit.Sound.ENTITY_LIGHTNING_BOLT_IMPACT, 0.30f, 1.9f);
+                }
+                final double splashRadiusSq = 3.5 * 3.5;
+                final List<Map.Entry<Double, LivingEntity>> splashTargets = new ArrayList<>();
+                for (final TrackedZombie tracked : ctx.zombies().values()) {
+                    final LivingEntity other = tracked.entity();
+                    if (other == null || !other.isValid() || other.isDead() || other.getHealth() <= 0.0) {
+                        continue;
+                    }
+                    final double dSq = other.getLocation().distanceSquared(impact);
+                    if (dSq <= splashRadiusSq) {
+                        splashTargets.add(Map.entry(dSq, other));
+                    }
+                }
+                if (!splashTargets.isEmpty()) {
+                    splashTargets.sort((a, b) -> Double.compare(a.getKey(), b.getKey()));
+                    final double splashDamage = type.getDamage() * 0.65;
+                    final long perGold = CombatRules.hitGold(type.getHitGold(), false, false, rules);
+                    long totalGold = 0L;
+                    boolean anyInsta = false;
+                    final int cap = Math.min(3, splashTargets.size());
+                    for (int i = 0; i < cap; i++) {
+                        final LivingEntity target = splashTargets.get(i).getValue();
+                        final Location center = target.getLocation().clone().add(0.0, target.getHeight() * 0.55, 0.0);
+                        anyInsta |= ctx.instaKillActiveFor(target, now);
+                        totalGold += ctx.awardHitGold(player, target, perGold, now);
+                        ctx.damageZombieFromSession(target, player, splashDamage, 0.0);
+                        if (target.isValid() && !target.isDead() && target.getHealth() > 0.0) {
+                            ctx.applyBulletEffects(target, gp, type, now);
+                        }
+                        ctx.drawParticleLine(impact, center, 0.42, Particle.ENCHANTED_HIT);
+                        ctx.spawnImpactParticles(type, center, true);
+                    }
+                    ctx.playChainLightningSound(impact);
+                    if (!anyInsta || totalGold > 0L) {
+                        ctx.goldFeedback(player, totalGold, false);
+                    }
+                    ShotStats.record(ctx, player, true, false);
+                    return;
+                }
+            }
             ShotStats.record(ctx, player, false, false);
             return;
         }
 
-        // 2026-12-20 task-47: pool = primary + nearest living zombies inside the
-        // chain radius, capped at the Zapper's total hit count (4 base / 5
-        // ultimate). The loop below keeps bouncing over this pool until that
-        // many hits have landed or every candidate is dead.
-        final int totalHits = ChainLightningRules.hitCount(type.getSpecialTargets());
+        // OC III boosts chain target count from 5 -> 6.
+        final int totalHits = ChainLightningRules.hitCount(type.getSpecialTargets()) + (ocLevel >= 3 ? 1 : 0);
         final List<LivingEntity> pool = new ArrayList<>();
         pool.add(primary);
         final Location primaryLocation = primary.getLocation().clone();

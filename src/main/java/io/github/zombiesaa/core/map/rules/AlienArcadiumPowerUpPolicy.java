@@ -87,8 +87,8 @@ public final class AlienArcadiumPowerUpPolicy implements PowerUpPolicy {
 
     /** First round of an AA game. */
     public static final int MIN_ROUND = 1;
-    /** Full-run last round of AA. */
-    public static final int MAX_ROUND = 105;
+    /** Full-run last round of AA (105 Normal, 135 RIP Extended). */
+    public static final int MAX_ROUND = 135;
 
     /**
      * Creates an immutable, stateless policy instance. There is deliberately
@@ -101,8 +101,8 @@ public final class AlienArcadiumPowerUpPolicy implements PowerUpPolicy {
         return new AlienArcadiumPowerUpPolicy();
     }
 
-    /** AA archive boss rounds; see the class Javadoc. Sorted ascending. */
-    public static final List<Integer> BOSS_ROUNDS = List.of(25, 35, 56, 57, 101);
+    /** AA boss rounds (R25/35/56/57/101 + RIP Extended R110/115/120/125/135). Sorted ascending. */
+    public static final List<Integer> BOSS_ROUNDS = List.of(25, 35, 56, 57, 101, 110, 115, 120, 125, 135);
 
     /**
      * Per-kill random drop candidates, in the historical roll order:
@@ -133,30 +133,19 @@ public final class AlienArcadiumPowerUpPolicy implements PowerUpPolicy {
      */
     private static final List<Integer> MAX_AMMO_PATTERN_1 = List.of(
             2, 5, 8, 12, 16, 21, 26, 31, 36, 41, 46, 51,
-            61, 66, 71, 76, 81, 86, 91, 96, 102);
-    /**
-     * Max Ammo, pattern 2: early R3, 6, 9, 13, 17, then every round ending in
-     * 2 or 7: 22, 27, 32, 37, 42, 47, 52, 62, 67, 72, 77, 82, 87, 92, 97,
-     * 102. R102 is both the natural +5 continuation and the table's explicit
-     * {@code 刷新弹药补给} round. Boss rounds (57, 101) are skipped.
-     */
+            61, 66, 71, 76, 81, 86, 91, 96, 102, 106, 111, 116, 121, 126, 131);
     private static final List<Integer> MAX_AMMO_PATTERN_2 = List.of(
             3, 6, 9, 13, 17, 22, 27, 32, 37, 42, 47, 52,
-            62, 67, 72, 77, 82, 87, 92, 97, 102);
+            62, 67, 72, 77, 82, 87, 92, 97, 102, 107, 112, 117, 122, 127, 132);
 
-    /**
-     * Shopping Spree, variant 1 (first appears on R5): rounds ending in 5,
-     * except R25/R35 (boss) → 5, 15, 45 from the table, 55..105 extrapolated
-     * [remake per the Fandom "rounds ending with the respective number" rule].
-     */
     private static final List<Integer> SHOPPING_PATTERN_1 =
             List.of(5, 15, 45, 55, 65, 75, 85, 95, 105);
     /** Shopping Spree, variant 2 (first appears on R6): rounds ending in 6; R56 is boss. */
     private static final List<Integer> SHOPPING_PATTERN_2 =
-            List.of(6, 16, 26, 36, 46, 66, 76, 86, 96);
+            List.of(6, 16, 26, 36, 46, 66, 76, 86, 96, 106, 116, 126);
     /** Shopping Spree, variant 3 (first appears on R7): rounds ending in 7; R57 is boss. */
     private static final List<Integer> SHOPPING_PATTERN_3 =
-            List.of(7, 17, 27, 37, 47, 67, 77, 87, 97);
+            List.of(7, 17, 27, 37, 47, 67, 77, 87, 97, 107, 117, 127);
 
     /**
      * All 12 lock combinations, Insta Kill 1–2 × Max Ammo 1–2 × Shopping

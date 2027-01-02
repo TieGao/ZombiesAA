@@ -789,14 +789,15 @@ public final class AdminDebugService {
                     "当前没有进行中的对局，无法更改回合。");
             return;
         }
-        final int maxRound = host.activeMap() == null ? 0 : host.activeMap().maxRound(host.session().getDifficulty());
+        final boolean ripExt = host.session().isRipExtendedActive();
+        final int maxRound = host.activeMap() == null ? 0 : host.activeMap().maxRound(host.session().getDifficulty(), ripExt);
         final int maxDisplay = DifficultyRoundRules.maxDisplayRound(
                 host.session().getMapId(), host.session().getDifficulty(), maxRound);
         final int sourceRound = host.activeMap() == null ? -1
                 : DifficultyRoundRules.sourceRoundForDisplay(host.session().getMapId(),
                         host.session().getDifficulty(), roundNumber, maxRound);
         final RoundDefinition target = sourceRound < 1 ? null
-                : host.activeMap().round(sourceRound, host.session().getDifficulty()).orElse(null);
+                : host.activeMap().round(sourceRound, host.session().getDifficulty(), ripExt).orElse(null);
         if (target == null) {
             i18nSendf(sender, NamedTextColor.RED,
                     "No such round: {0} (configured 1..{1}).",

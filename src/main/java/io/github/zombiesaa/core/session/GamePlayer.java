@@ -461,7 +461,31 @@ public final class GamePlayer {
     }
 
     public boolean hasPerk(final PerkType perk) {
-        return perk != null && perks.contains(perk);
+        return perk != null && (perks.contains(perk) || perk == hiddenPerk);
+    }
+
+    /** R106+ 4th hidden perk (not shown on hotbar, immutable once chosen, lost on death). */
+    private PerkType hiddenPerk;
+
+    public PerkType getHiddenPerk() {
+        return hiddenPerk;
+    }
+
+    public boolean hasHiddenPerk() {
+        return hiddenPerk != null;
+    }
+
+    public boolean grantHiddenPerk(final PerkType perk) {
+        if (perk == null || hiddenPerk != null || perks.contains(perk) || perk.isTiered()) {
+            return false;
+        }
+        this.hiddenPerk = perk;
+        return true;
+    }
+
+    /** Restores saved hidden perk (used by /zb continue). */
+    public void setHiddenPerk(final PerkType perk) {
+        this.hiddenPerk = (perk != null && !perk.isTiered() && !perks.contains(perk)) ? perk : null;
     }
 
     /**
@@ -621,24 +645,24 @@ public final class GamePlayer {
      * @return {@code true} if any perk state was removed
      */
     public boolean clearPerks() {
-        if (perks.isEmpty() && extraHealthTier == 0 && ultimatePerkTier == 0) {
+        if (perks.isEmpty() && extraHealthTier == 0 && ultimatePerkTier == 0 && hiddenPerk == null) {
             return false;
         }
         perks.clear();
         extraHealthTier = 0;
         ultimatePerkTier = 0;
+        hiddenPerk = null;
         return true;
     }
 
     /**
-     * Bleed-out / clean-revive wipe: ordinary perks and Extra Health are
-     * removed, but the ULTIMATE PERK and its whole tier survive. Its set
-     * membership is restored defensively from {@link #ultimatePerkTier}.
+     * Bleed-out / clean-revive wipe: ordinary perks, Extra Health, and the
+     * R106+ 4th hidden perk are removed, while the ULTIMATE PERK survives.
      *
      * @return {@code true} if any perk state was removed
      */
     public boolean clearPerksOnDeath() {
-        boolean changed = extraHealthTier > 0;
+        boolean changed = extraHealthTier > 0 || hiddenPerk != null;
         for (final PerkType perk : perks) {
             if (perk != PerkType.ULTIMATE) {
                 changed = true;
@@ -650,6 +674,7 @@ public final class GamePlayer {
         }
         perks.removeIf(perk -> perk != PerkType.ULTIMATE);
         extraHealthTier = 0;
+        hiddenPerk = null;
         if (ultimatePerkTier > 0) {
             perks.add(PerkType.ULTIMATE);
         }
@@ -676,10 +701,34 @@ public final class GamePlayer {
 
     /** Quick Fire raises fire rate by 25%: base interval / 1.25 = 80%. */
     public long getFireIntervalMillis(final WeaponType type) {
+        return getFireIntervalMillis(type, getWeapon(type));
+    }
+
+    /** Per-slot aware fire interval (uses that specific slot's Overclock level). */
+    public long getFireIntervalMillis(final WeaponType type, final WeaponState state) {
         if (type == null) {
             return 0L;
         }
-        final long base = type.getFireIntervalMillis();
+        long base = type.getFireIntervalMillis();
+        final int oc = state == null ? 0 : state.getOverclockLevel();
+        if (oc > 0) {
+            if (type == WeaponType.ZAPPER_ULTIMATE) {
+                base = switch (oc) {
+                    case 1 -> 440L;
+                    case 2 -> 380L;
+                    default -> 340L;
+                };
+            } else if (type == WeaponType.GOLD_DIGGER_V) {
+                base = switch (oc) {
+                    case 1 -> 215L;
+                    case 2 -> 185L;
+                    default -> 160L;
+                };
+            } else if (type == WeaponType.RAINBOW_RIFLE_III && oc >= 3) {
+                // Overclock III Rainbow Rifle: Gatling 1-tick (50ms) continuous fire!
+                return 50L;
+            }
+        }
         if (!type.isFirearm() || !hasPerk(PerkType.QUICK_FIRE)) {
             return base;
         }
@@ -903,13 +952,38 @@ public final class GamePlayer {
      * four plus lazily-created forms), in catalog order for the original four
      * and creation order for the rest.
      */
+    /** Per-hotbar-slot independent weapon states so duplicate weapons never share CD/ammo/reload/OC. */
+    private final Map<Integer, WeaponState> slotWeaponStates = new java.util.LinkedHashMap<>();
+
+    /**
+     * Returns the independent {@link WeaponState} bound to hotbar {@code slot} (0..8)
+     * for {@code type}. When two hotbar slots hold the exact same {@link WeaponType},
+     * each slot gets its own magazine, reserve, fire cooldown, reload timer, and Overclock tier.
+     */
+    public WeaponState getWeaponForSlot(final int slot, final WeaponType type) {
+        if (type == null) {
+            return null;
+        }
+        if (slot < 0 || slot > 8) {
+            return getWeapon(type);
+        }
+        final WeaponState existing = slotWeaponStates.get(slot);
+        if (existing != null && existing.getType() == type) {
+            return existing;
+        }
+        final WeaponState created = new WeaponState(type);
+        slotWeaponStates.put(slot, created);
+        return created;
+    }
+
     public Collection<WeaponState> getOwnedWeaponStates() {
-        final List<WeaponState> states = new ArrayList<>(4 + extraWeaponStates.size());
+        final List<WeaponState> states = new ArrayList<>(4 + extraWeaponStates.size() + slotWeaponStates.size());
         states.add(knife);
         states.add(pistol);
         states.add(rifle);
         states.add(shotgun);
         states.addAll(extraWeaponStates.values());
+        states.addAll(slotWeaponStates.values());
         return Collections.unmodifiableList(states);
     }
 

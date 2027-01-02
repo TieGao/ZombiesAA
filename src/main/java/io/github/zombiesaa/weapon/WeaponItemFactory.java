@@ -83,13 +83,28 @@ import java.util.Objects;
  */
 public final class WeaponItemFactory {
     private final NamespacedKey weaponKey;
+    private final NamespacedKey overclockKey;
 
     public WeaponItemFactory(final Plugin plugin) {
         this.weaponKey = new NamespacedKey(plugin, "weapon");
+        this.overclockKey = new NamespacedKey(plugin, "overclock");
     }
 
     public NamespacedKey weaponKey() {
         return weaponKey;
+    }
+
+    /** Returns the item's PDC Overclock tier (0..3), or 0 when absent. */
+    public int overclockOf(final ItemStack item) {
+        if (item == null || !item.hasItemMeta()) {
+            return 0;
+        }
+        final ItemMeta meta = item.getItemMeta();
+        if (meta == null) {
+            return 0;
+        }
+        final Integer val = meta.getPersistentDataContainer().get(overclockKey, PersistentDataType.INTEGER);
+        return val == null ? 0 : Math.max(0, Math.min(3, val));
     }
 
     /**
@@ -159,6 +174,38 @@ public final class WeaponItemFactory {
         return create(type, TextLang.EN);
     }
 
+    private static String overclockSpecialLore(final WeaponType type, final int oc, final boolean zh) {
+        if (type == WeaponType.ZAPPER_ULTIMATE) {
+            return switch (oc) {
+                case 1 -> zh ? "特性：攻速提升 (0.44s)" : "Perk: Faster fire rate (0.44s)";
+                case 2 -> zh ? "特性：攻速再升 (0.38s) + 击中墙面/地板小范围电弧溅射"
+                        : "Perk: Faster fire (0.38s) + wall/floor arc splash";
+                default -> zh ? "特性：全属性强化 (0.34s/6链) + 双发电击连射"
+                        : "Perk: Enhanced stats (0.34s/6 chains) + 2-round burst";
+            };
+        }
+        if (type == WeaponType.GOLD_DIGGER_V) {
+            return switch (oc) {
+                case 1 -> zh ? "特性：攻速提升 (0.215s) + 50% 概率免费追加第 2 发"
+                        : "Perk: Faster fire (0.215s) + 50% free 2nd shot";
+                case 2 -> zh ? "特性：攻速再升 (0.185s) + 必定二连发 + 50% 免费第 3 发"
+                        : "Perk: Faster fire (0.185s) + 2-burst + 50% free 3rd";
+                default -> zh ? "特性：全属性强化 (0.16s) + 基础三连发 + 50% 免费第 4 发"
+                        : "Perk: Enhanced (0.16s) + 3-burst + 50% free 4th";
+            };
+        }
+        if (type == WeaponType.RAINBOW_RIFLE_III) {
+            return switch (oc) {
+                case 1 -> zh ? "特性：伤害小幅强化（保持 4 连发）" : "Perk: Boosted damage (4-round burst)";
+                case 2 -> zh ? "特性：3 发对称扇形多重射击 (-2.5°/0°/+2.5°，耗 2 弹)"
+                        : "Perk: 3-way fan multishot (-2.5°/0°/+2.5°, 2 ammo)";
+                default -> zh ? "特性：加特林 1-tick 连续扫射 · 5 发扇形 (-5°~+5°，耗 3 弹)"
+                        : "Perk: 1-tick Gatling · 5-way fan (-5°..+5°, 3 ammo)";
+            };
+        }
+        return null;
+    }
+
     /**
      * task-49: per-player localised weapon item. The PDC id, materials,
      * max stack size, glint, durability-bar contract and consumable data are
@@ -167,22 +214,57 @@ public final class WeaponItemFactory {
      * because weapon stacks belong to one player's hotbar.
      */
     public ItemStack create(final WeaponType type, final String lang) {
+        return create(type, lang, 0);
+    }
+
+    /** Creates a weapon item stack with optional RIP R106+ Overclock tier (0..3). */
+    public ItemStack create(final WeaponType type, final String lang, final int overclockLevel) {
         final ItemStack item = new ItemStack(materialFor(type));
         final ItemMeta meta = item.getItemMeta();
         if (meta == null) {
             return item;
         }
+        final int clampedOc = Math.max(0, Math.min(3, overclockLevel));
         // 2026-12-22 user: all gun item display names are upright, bold, gold;
         // the two melee forms (Knife / Puncher) are upright, bold, green.
         final NamedTextColor nameColor = type.isMelee() ? NamedTextColor.GREEN : NamedTextColor.GOLD;
-        meta.displayName(Component.text(TextNames.weapon(type, lang), nameColor)
+        final Component baseName = Component.text(TextNames.weapon(type, lang), nameColor)
                 .decoration(TextDecoration.BOLD, true)
-                .decoration(TextDecoration.ITALIC, false));
-        meta.lore(lore(type, lang));
+                .decoration(TextDecoration.ITALIC, false);
+        if (clampedOc > 0) {
+            final String roman = switch (clampedOc) {
+                case 1 -> "I";
+                case 2 -> "II";
+                default -> "III";
+            };
+            final String suffix = TextLang.isChinese(lang)
+                    ? " [超限 " + roman + "]"
+                    : " [OC " + roman + "]";
+            meta.displayName(baseName.append(Component.text(suffix, NamedTextColor.LIGHT_PURPLE)
+                    .decoration(TextDecoration.BOLD, true)
+                    .decoration(TextDecoration.ITALIC, false)));
+        } else {
+            meta.displayName(baseName);
+        }
+        final List<Component> lines = new ArrayList<>(lore(type, lang));
+        if (clampedOc > 0) {
+            final int dmgPct = clampedOc * 15;
+            final int ammoPct = clampedOc * 20;
+            final boolean zh = TextLang.isChinese(lang);
+            lines.add(Component.text(
+                    zh
+                            ? "超限强化 " + clampedOc + "/3：伤害 +" + dmgPct + "%，弹匣与备弹 +" + ammoPct + "%"
+                            : "Overclock " + clampedOc + "/3: +" + dmgPct + "% DMG, +" + ammoPct + "% Mag & Reserve",
+                    NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false));
+            final String perkLine = overclockSpecialLore(type, clampedOc, zh);
+            if (perkLine != null) {
+                lines.add(Component.text(perkLine, NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false));
+            }
+        }
+        meta.lore(lines);
         // Magazine ammo is rendered as the item stack count on the hotbar
-        // (Flamethrower 50, Rainbow III 42, ...). Vanilla tools normally cap
-        // at 1, so allow a 64 stack for our tagged weapon items.
-        meta.setMaxStackSize(64);
+        // (supports up to 99 via modern max_stack_size component for Overclock III).
+        meta.setMaxStackSize(99);
         // Do NOT set Unbreakable: that hides the durability bar which M3 uses
         // for the reload fill animation. Actual item damage is cancelled in
         // GameManager#handlePlayerItemDamage.
@@ -197,6 +279,11 @@ public final class WeaponItemFactory {
             meta.setEnchantmentGlintOverride(Boolean.TRUE);
         }
         meta.getPersistentDataContainer().set(weaponKey, PersistentDataType.STRING, type.getId());
+        if (clampedOc > 0) {
+            meta.getPersistentDataContainer().set(overclockKey, PersistentDataType.INTEGER, clampedOc);
+        } else {
+            meta.getPersistentDataContainer().remove(overclockKey);
+        }
         item.setItemMeta(meta);
         if (type.isFirearm()) {
             // Silent "using item" state for hold-to-fire. Data is set after
