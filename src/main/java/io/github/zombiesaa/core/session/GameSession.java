@@ -454,7 +454,7 @@ public final class GameSession {
      * difficulty by {@link #removePlayer(UUID)}.
      */
     public boolean setDifficulty(final GameDifficulty difficulty) {
-        if (difficulty == null || phase != GamePhase.COUNTDOWN || difficultyLocked
+        if (difficulty == null || phase != GamePhase.COUNTDOWN
                 || !MapDifficultyRules.supportsDifficultySelection(mapId)) {
             return false;
         }
@@ -586,11 +586,6 @@ public final class GameSession {
         final GamePlayer removed = playersByUuid.remove(playerUuid);
         if (removed != null) {
             players.remove(removed);
-            if (ruleSet.difficulty() != GameDifficulty.EZ && players.size() < 3) {
-                // Official rule: keep the chosen Normal/RIP tier, but no further
-                // difficulty changes are allowed after the party drops < 3.
-                difficultyLocked = true;
-            }
         }
         return removed;
     }
