@@ -318,6 +318,27 @@ public final class ZombieAppearance {
                 .leggings(Material.DIAMOND_LEGGINGS).boots(Material.DIAMOND_BOOTS)
                 .mainHand(Material.DIAMOND_SWORD)
                 .note("§3 wither skeleton + enchanted diamond armor + diamond sword (R101 boss)").build());
+        register(new Builder("herobrine", "Herobrine", EntityType.ZOMBIE)
+                .head(ZombieHead.HEROBRINE)
+                .enchantedGear(true)
+                .chestplate(Material.DIAMOND_CHESTPLATE)
+                .leggings(Material.DIAMOND_LEGGINGS)
+                .boots(Material.DIAMOND_BOOTS)
+                .mainHand(Material.DIAMOND_SWORD)
+                .note("RIP R135 Final Boss: Herobrine head (#319) + enchanted diamond armor + diamond sword").build());
+        register(new Builder("herobrine_minion", "Herobrine's Minion", EntityType.ZOMBIE)
+                .head(ZombieHead.HEROBRINE)
+                .chestplate(Material.LEATHER_CHESTPLATE)
+                .leggings(Material.LEATHER_LEGGINGS)
+                .boots(Material.LEATHER_BOOTS)
+                .leatherColor(0x1B1B2F)
+                .enchantedGear(true)
+                .mainHand(Material.DIAMOND_SWORD)
+                .note("Herobrine's fast diamond-sword minion").build());
+        register(new Builder("invisible_zombie", "Invisible Zombie", EntityType.ZOMBIE)
+                .invisible(true)
+                .mainHand(Material.IRON_SWORD)
+                .note("Invisible zombie summoned by Herobrine (iron sword visible cue)").build());
         register(new Builder("blob", "Slime Blob", EntityType.SLIME)
                 .slimeSize(9).note("§3 slime (normal blob) — full NBT Size 9 per 2026-12-20 capture (Slime size itself [remake])").build(), "slime_blob", "slime");
         register(new Builder("mega_blob", "Mega Blob", EntityType.SLIME)

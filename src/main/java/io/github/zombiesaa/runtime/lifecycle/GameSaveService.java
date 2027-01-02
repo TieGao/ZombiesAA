@@ -318,6 +318,9 @@ final class GameSaveService {
             cfg.set(pKey + ".perks", perkIds);
             cfg.set(pKey + ".extraHealthTier", gp.getExtraHealthTier());
             cfg.set(pKey + ".ultimatePerkTier", gp.getUltimatePerkTier());
+            if (gp.getHiddenPerk() != null) {
+                cfg.set(pKey + ".hiddenPerk", gp.getHiddenPerk().getId());
+            }
             cfg.set(pKey + ".skill", gp.getSkill() == null ? "" : gp.getSkill().getId());
             cfg.set(pKey + ".skillCooldownMillis", gp.getSkillCooldownRemainingMillis(now));
             for (final WeaponFamily family : WeaponFamily.values()) {
@@ -331,12 +334,15 @@ final class GameSaveService {
             cfg.set(pKey + ".skillNoCooldown", gp.isSkillNoCooldownMode());
 
             for (final WeaponState ws : gp.getOwnedWeaponStates()) {
-                if (ws.getType().isMelee()) {
+                if (ws.getType().isMelee() && ws.getOverclockLevel() <= 0) {
                     continue;
                 }
                 final String wKey = pKey + ".weapons." + ws.getType().getId();
                 cfg.set(wKey + ".mag", ws.getAmmoInMagazine());
                 cfg.set(wKey + ".reserve", ws.getReserveAmmo());
+                if (ws.getOverclockLevel() > 0) {
+                    cfg.set(wKey + ".overclock", ws.getOverclockLevel());
+                }
             }
 
             final Player online = Bukkit.getPlayer(gp.getUuid());
@@ -741,6 +747,9 @@ final class GameSaveService {
                 sp.doorsOpened, sp.shotsFired, sp.shotsHit, sp.headshots);
         gp.setArmorTier(sp.armorTier);
         gp.restorePerks(sp.perks, sp.extraHealthTier, sp.ultimatePerkTier);
+        if (sp.hiddenPerk != null) {
+            gp.setHiddenPerk(sp.hiddenPerk);
+        }
         gp.restoreWeaponFormMemory(sp.weaponForms);
         gp.setSkill(sp.skill);
         if (sp.skill != null && sp.skillCooldownMillis > 0L) {
@@ -753,11 +762,15 @@ final class GameSaveService {
         gp.setFirearmNoCooldownMode(sp.firearmNoCooldown);
         gp.setSkillNoCooldownMode(sp.skillNoCooldown);
 
-        // Restore exact ammo for every saved weapon
+        // Restore exact ammo & Overclock level for every saved weapon
         for (final Map.Entry<WeaponType, int[]> entry : sp.weaponAmmo.entrySet()) {
             final WeaponState ws = gp.getWeapon(entry.getKey());
             if (ws != null) {
-                ws.restoreAmmo(entry.getValue()[0], entry.getValue()[1]);
+                final int[] vals = entry.getValue();
+                if (vals.length >= 3 && vals[2] > 0) {
+                    ws.setOverclockLevel(vals[2]);
+                }
+                ws.restoreAmmo(vals[0], vals[1]);
             }
         }
 
@@ -781,9 +794,10 @@ final class GameSaveService {
                 if (spec.startsWith("weapon:")) {
                     final WeaponType wt = parseWeapon(spec.substring("weapon:".length()));
                     if (wt != null) {
-                        gp.getWeapon(wt);
+                        final WeaponState ws = gp.getWeapon(wt);
                         gp.rememberWeaponForm(wt);
-                        player.getInventory().setItem(slot, state.weaponItems().create(wt, lang));
+                        final int oc = ws == null ? 0 : ws.getOverclockLevel();
+                        player.getInventory().setItem(slot, state.weaponItems().create(wt, lang, oc));
                     }
                 } else if (spec.startsWith("skill:")) {
                     final SkillType st = parseSkill(spec.substring("skill:".length()));
@@ -930,6 +944,7 @@ final class GameSaveService {
         final List<PerkType> perks = new ArrayList<>();
         int extraHealthTier;
         int ultimatePerkTier;
+        PerkType hiddenPerk;
         SkillType skill;
         long skillCooldownMillis;
         final Map<WeaponFamily, Long> specialCooldowns = new LinkedHashMap<>();
@@ -977,6 +992,15 @@ final class GameSaveService {
             }
             sp.extraHealthTier = ps.getInt("extraHealthTier", 0);
             sp.ultimatePerkTier = ps.getInt("ultimatePerkTier", 0);
+            final String hpId = ps.getString("hiddenPerk", null);
+            if (hpId != null && !hpId.isBlank()) {
+                for (final PerkType pt : PerkType.values()) {
+                    if (pt.getId().equalsIgnoreCase(hpId)) {
+                        sp.hiddenPerk = pt;
+                        break;
+                    }
+                }
+            }
             sp.skill = parseSkill(ps.getString("skill", ""));
             sp.skillCooldownMillis = ps.getLong("skillCooldownMillis", 0L);
             final ConfigurationSection scSec = ps.getConfigurationSection("specialCooldowns");
@@ -1023,7 +1047,8 @@ final class GameSaveService {
                     if (wt != null && ws != null) {
                         sp.weaponAmmo.put(wt, new int[]{
                                 ws.getInt("mag", wt.getMagazineSize()),
-                                ws.getInt("reserve", wt.getReserveAmmo())
+                                ws.getInt("reserve", wt.getReserveAmmo()),
+                                ws.getInt("overclock", 0)
                         });
                     }
                 }

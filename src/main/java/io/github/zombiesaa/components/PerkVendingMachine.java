@@ -150,6 +150,20 @@ public final class PerkVendingMachine implements MachineHandler {
 
         final List<Component> lore = new ArrayList<>();
         lore.add(Component.text(TextNames.perkDescription(perk, lang), NamedTextColor.GRAY));
+        final boolean isHiddenOwned = gp != null && gp.getHiddenPerk() == perk;
+        final boolean canBuyHidden = !owned && atCap && !tiered
+                && session.isHiddenPerkUnlocked() && gp != null && !gp.hasHiddenPerk();
+        if (isHiddenOwned) {
+            lore.add(Component.text(zh
+                    ? "✦ 第 4 隐藏 Perk 槽（生效中 · 不可替换 · 死亡丢失）"
+                    : "✦ 4th Hidden Perk Slot (Active · Locked · Lost on death)",
+                    NamedTextColor.LIGHT_PURPLE));
+        } else if (canBuyHidden) {
+            lore.add(Component.text(zh
+                    ? "✦ 可直接购入第 4 隐藏 Perk 槽（选定不可更改，死亡丢失）"
+                    : "✦ Click to claim 4th Hidden Perk Slot (Immutable, lost on death)",
+                    NamedTextColor.LIGHT_PURPLE));
+        }
         if (perk == PerkType.ULTIMATE) {
             final int currentBonus = UltimatePerkRules.bonusPercent(playerCount, tier);
             final int nextBonus = UltimatePerkRules.bonusPercent(playerCount, Math.min(tier + 1, perk.maxTier()));
@@ -331,13 +345,13 @@ public final class PerkVendingMachine implements MachineHandler {
         switch (result.outcome()) {
             case PURCHASED -> {
                 host.game.syncPerkEffects(player, gp);
-                // 2026-12-20 in-game chat screen: "You activated <Perk> Perk!"
-                // (same helper as the single-perk machine).
                 PerkMachine.sendActivated(player, perk, result.tier());
-                // [remake] §3C: the vending machine's success sound is the
-                // firework crackle (blast + delayed twinkle), not a ding. Only
-                // the PURCHASED branch plays it; failed purchases stay silent
-                // or use ENTITY_VILLAGER_NO below.
+                if (gp.getHiddenPerk() == perk) {
+                    M4Runtime.message(player, lang -> Component.text(TextLang.fmt(lang,
+                            "✦ {0} is now active in your 4th Hidden Perk slot (immutable, lost on death).",
+                            "✦ {0} 已激活至第 4 隐藏 Perk 槽（不在快捷栏显示，不可更改，死亡后丢失）。",
+                            TextNames.perk(perk, lang)), NamedTextColor.LIGHT_PURPLE));
+                }
                 host.playVendingPurchaseSound(player);
                 host.game.refreshHud();
             }

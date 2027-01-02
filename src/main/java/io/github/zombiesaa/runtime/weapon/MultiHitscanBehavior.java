@@ -72,6 +72,83 @@ public final class MultiHitscanBehavior implements WeaponBehavior {
     public void fire(final WeaponContext ctx, final Player player, final GamePlayer gp,
                      final WeaponType type, final Location eye, final Vector aim,
                      final Location muzzle, final long now, final int firedRounds) {
+        final WeaponState ocState = gp == null ? null
+                : gp.getWeaponForSlot(player.getInventory().getHeldItemSlot(), type);
+        final int ocLevel = (type == WeaponType.RAINBOW_RIFLE_III && ocState != null) ? ocState.getOverclockLevel() : 0;
+        // Rainbow Rifle Overclock III: 1-tick Gatling 5-way fan (-5, -2.5, 0, +2.5, +5 deg), side rays 50% DMG, consumes 3 ammo total.
+        if (ocLevel >= 3 && gp != null && ocState != null) {
+            ocState.consumeAmmo(2, !gp.isInfiniteAmmoMode());
+            final double[] fanAngles = {-5.0, -2.5, 0.0, 2.5, 5.0};
+            for (final double angleDeg : fanAngles) {
+                final Vector dir = rotateHorizontal(aim, angleDeg);
+                final double dmgScale = Math.abs(angleDeg) < 0.01 ? 1.0 : 0.5;
+                fireSingleRay(ctx, player, gp, type, eye, dir, muzzle, now, dmgScale);
+            }
+            if (ocState.getAmmoInMagazine() <= 0) {
+                ctx.autoReloadAfterEmpty(player, gp, type);
+            }
+            return;
+        }
+        // Rainbow Rifle Overclock II: inherits 4-round burst, each burst shot fires a 3-way symmetric fan
+        // (-2.5, 0, +2.5 deg; center 100%, sides 50%) and consumes 2 ammo per burst shot.
+        if (ocLevel == 2 && gp != null && ocState != null) {
+            final UUID playerId = player.getUniqueId();
+            if (!ctx.beginBurst(playerId)) {
+                return;
+            }
+            final int shots = Math.max(1, type.getPellets());
+            ocState.consumeAmmo(1, !gp.isInfiniteAmmoMode()); // +1 on top of tryFire's 1 = 2 ammo
+            for (final double angleDeg : new double[]{-2.5, 0.0, 2.5}) {
+                fireSingleRay(ctx, player, gp, type, eye, rotateHorizontal(aim, angleDeg), muzzle,
+                        now, Math.abs(angleDeg) < 0.01 ? 1.0 : 0.5);
+            }
+            if (shots <= 1 || ocState.getAmmoInMagazine() <= 0) {
+                ctx.endBurst(playerId);
+                if (ocState.getAmmoInMagazine() <= 0) {
+                    ctx.autoReloadAfterEmpty(player, gp, type);
+                }
+                return;
+            }
+            final int[] fired = {1};
+            final BukkitTask[] holder = new BukkitTask[1];
+            holder[0] = ctx.scheduleBurst(() -> {
+                if (!shouldContinueBurst(
+                        ctx.session() != null && ctx.session().getPhase() == GamePhase.RUNNING,
+                        ctx.isCleaningUp(), player.isOnline(), gp.isDowned())) {
+                    ctx.cancelBurstTask(holder[0]);
+                    ctx.endBurst(playerId);
+                    return;
+                }
+                final WeaponState st = ocState;
+                if (st == null || st.consumeAmmo(2, !gp.isInfiniteAmmoMode()) <= 0) {
+                    ctx.cancelBurstTask(holder[0]);
+                    ctx.endBurst(playerId);
+                    ctx.autoReloadAfterEmpty(player, gp, type);
+                    return;
+                }
+                fired[0]++;
+                final Location e2 = player.getEyeLocation();
+                final Vector a2 = e2.getDirection().normalize();
+                final Location m2 = e2.clone().add(a2.clone().multiply(0.75));
+                ctx.playGunSound(player, e2, type,
+                        BurstSoundRules.burstVolumeScale(fired[0]),
+                        BurstSoundRules.burstPitchScale(fired[0]));
+                ctx.spawnMuzzleEffect(m2, a2, type);
+                final long shotNow = System.currentTimeMillis();
+                for (final double angleDeg : new double[]{-2.5, 0.0, 2.5}) {
+                    fireSingleRay(ctx, player, gp, type, e2, rotateHorizontal(a2, angleDeg), m2,
+                            shotNow, Math.abs(angleDeg) < 0.01 ? 1.0 : 0.5);
+                }
+                if (fired[0] >= shots || st.getAmmoInMagazine() <= 0) {
+                    ctx.cancelBurstTask(holder[0]);
+                    ctx.endBurst(playerId);
+                    if (st.getAmmoInMagazine() <= 0) {
+                        ctx.autoReloadAfterEmpty(player, gp, type);
+                    }
+                }
+            });
+            return;
+        }
         final UUID playerId = player.getUniqueId();
         if (!ctx.beginBurst(playerId)) {
             return;
@@ -97,7 +174,7 @@ public final class MultiHitscanBehavior implements WeaponBehavior {
             // 2026-12-19: one magazine round is consumed per projectile, right
             // before it fires. A dry magazine stops the burst and starts the
             // normal auto-reload (only the rounds actually fired are spent).
-            final WeaponState state = gp.getWeapon(type);
+            final WeaponState state = ocState;
             if (state == null || state.consumeAmmo(1, !gp.isInfiniteAmmoMode()) != 1) {
                 ctx.cancelBurstTask(holder[0]);
                 ctx.endBurst(playerId);
@@ -201,6 +278,57 @@ public final class MultiHitscanBehavior implements WeaponBehavior {
             }
             // Insta Kill kills printed their own "+50 Gold" line already; no
             // "+0 Gold" and no "(Critical Hit)" tag for them.
+            if (!instaKill) {
+                ctx.goldFeedback(player, gold, critical);
+            }
+        } else if (trace.blockHit() != null && trace.blockHit().getHitPosition() != null
+                && trace.blockDistance() > 0.3) {
+            ctx.spawnImpactParticles(type, trace.endpoint(), false);
+            player.playSound(trace.endpoint(), Sound.BLOCK_STONE_HIT, 0.4f, 1.8f);
+        }
+        ctx.drawWeaponTracer(type, muzzle, trace.endpoint(), 0.65);
+        ShotStats.record(ctx, player, shotHit, shotCritical);
+    }
+
+    private static Vector rotateHorizontal(final Vector aim, final double degrees) {
+        if (Math.abs(degrees) < 1e-6) {
+            return aim.clone().normalize();
+        }
+        final double rad = Math.toRadians(degrees);
+        final double cos = Math.cos(rad);
+        final double sin = Math.sin(rad);
+        final double nx = aim.getX() * cos - aim.getZ() * sin;
+        final double nz = aim.getX() * sin + aim.getZ() * cos;
+        return new Vector(nx, aim.getY(), nz).normalize();
+    }
+
+    private void fireSingleRay(final WeaponContext ctx, final Player player, final GamePlayer gp,
+                               final WeaponType type, final Location eye, final Vector direction,
+                               final Location muzzle, final long now, final double damageScale) {
+        final PelletTrace trace = ctx.tracePellet(eye, direction);
+        final Entity hitEntity = trace.entityHit() == null ? null : trace.entityHit().getHitEntity();
+        final boolean shotHit = hitEntity instanceof LivingEntity shotTarget && shotTarget.isValid()
+                && !shotTarget.isDead() && shotTarget.getHealth() > 0.0;
+        boolean shotCritical = false;
+        if (hitEntity instanceof LivingEntity target && target.isValid()
+                && !target.isDead() && target.getHealth() > 0.0) {
+            final boolean critical = CriticalHitResolver.isCriticalShot(target, eye, direction,
+                    trace.endpoint(), io.github.zombiesaa.runtime.RuntimeSupport.WEAPON_RANGE);
+            shotCritical = critical;
+            final GameplayOptions rules = ctx.gameplayOptions();
+            final double baseDmg = type.getDamage() * damageScale;
+            final double damage = critical ? CombatRules.criticalDamage(baseDmg, rules) : baseDmg;
+            final long perGold = CombatRules.hitGold(type.getHitGold(), critical, false, rules);
+            final boolean instaKill = ctx.instaKillActiveFor(target, now);
+            final long gold = ctx.awardHitGold(player, target, perGold, now);
+            ctx.damageZombieFromSession(target, player, damage,
+                    CombatRules.armorBypassDamage(damage, critical, rules));
+            final boolean killed = !target.isValid() || target.isDead() || target.getHealth() <= 0.0;
+            if (!killed) {
+                ctx.applyBulletEffects(target, gp, type, now);
+                ctx.playHitSound(player, type, critical);
+            }
+            ctx.spawnImpactParticles(type, trace.endpoint(), true);
             if (!instaKill) {
                 ctx.goldFeedback(player, gold, critical);
             }

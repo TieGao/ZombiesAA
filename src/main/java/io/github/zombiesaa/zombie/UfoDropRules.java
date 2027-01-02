@@ -89,7 +89,7 @@ public final class UfoDropRules {
     public static boolean isFixedSpawnKind(final ZombieKind kind) {
         return kind == ZombieKind.GHAST || kind == ZombieKind.BLAZE
                 || kind == ZombieKind.MEGA_BLOB || kind == ZombieKind.MEGA_MAGMA
-                || kind == ZombieKind.WORLD_ENDER
+                || kind == ZombieKind.WORLD_ENDER || kind == ZombieKind.HEROBRINE
                 || kind == ZombieKind.GIANT || kind == ZombieKind.GIANT_IRON
                 || kind == ZombieKind.GIANT_DIAMOND || kind == ZombieKind.RAINBOW_GIANT
                 || kind == ZombieKind.BLOB || kind == ZombieKind.MAGMA_BLOB;

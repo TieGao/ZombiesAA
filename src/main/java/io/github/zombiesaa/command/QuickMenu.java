@@ -109,14 +109,29 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
     private static final int PAGE_SIZE = QuickMenuPages.PAGE_SIZE;
     private static final int PREVIOUS_PAGE_SLOT = 36;
     private static final int REFILL_SLOT = 37;
+    private static final int OVERCLOCK_SLOT = 38;
     private static final int CLEAR_PERKS_SLOT = 39;
     private static final int CLOSE_SLOT = 40;
     private static final int NEXT_PAGE_SLOT = 44;
     private static final String ADMIN_PERMISSION = "zombies.admin";
     private static final long UTILITY_GOLD_AMOUNT = 1_000L;
     private static final List<WeaponType> WEAPON_ORDER = weaponDisplayOrder();
+    private record OverclockPreset(WeaponType type, int level) {
+    }
+
+    /** All 3 Overclock tiers (I/II/III) for the 3 core Ultimate firearms appended after Weapons page 2. */
+    private static final List<OverclockPreset> OVERCLOCK_WEAPON_PRESETS = List.of(
+            new OverclockPreset(WeaponType.ZAPPER_ULTIMATE, 1),
+            new OverclockPreset(WeaponType.ZAPPER_ULTIMATE, 2),
+            new OverclockPreset(WeaponType.ZAPPER_ULTIMATE, 3),
+            new OverclockPreset(WeaponType.GOLD_DIGGER_V, 1),
+            new OverclockPreset(WeaponType.GOLD_DIGGER_V, 2),
+            new OverclockPreset(WeaponType.GOLD_DIGGER_V, 3),
+            new OverclockPreset(WeaponType.RAINBOW_RIFLE_III, 1),
+            new OverclockPreset(WeaponType.RAINBOW_RIFLE_III, 2),
+            new OverclockPreset(WeaponType.RAINBOW_RIFLE_III, 3));
     private static final QuickMenuPages PAGES = new QuickMenuPages(
-            WEAPON_ORDER.size(),
+            WEAPON_ORDER.size() + OVERCLOCK_WEAPON_PRESETS.size(),
             PerkType.values().length,
             PowerUpType.values().length,
             ArmorTier.values().length,
@@ -385,6 +400,14 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
             refillFirearms(viewer, gp);
             return;
         }
+        if (slot == OVERCLOCK_SLOT) {
+            if (left) {
+                overclockHeldWeapon(viewer, target, gp, false);
+            } else if (right) {
+                overclockHeldWeapon(viewer, target, gp, true);
+            }
+            return;
+        }
         if (slot == CLEAR_PERKS_SLOT && left) {
             clearPerks(viewer, target, gp);
             return;
@@ -400,7 +423,15 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
         switch (category) {
             case WEAPONS -> {
                 if (left) {
-                    giveWeapon(viewer, target, gp, WEAPON_ORDER.get(index));
+                    if (index < WEAPON_ORDER.size()) {
+                        giveWeapon(viewer, target, gp, WEAPON_ORDER.get(index), 0);
+                    } else {
+                        final int ocIdx = index - WEAPON_ORDER.size();
+                        if (ocIdx >= 0 && ocIdx < OVERCLOCK_WEAPON_PRESETS.size()) {
+                            final OverclockPreset preset = OVERCLOCK_WEAPON_PRESETS.get(ocIdx);
+                            giveWeapon(viewer, target, gp, preset.type(), preset.level());
+                        }
+                    }
                 }
             }
             case PERKS -> {
@@ -481,17 +512,22 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
     // ------------------------------------------------------------------
 
     private void giveWeapon(final Player player, final Player target, final GamePlayer gp,
-                            final WeaponType type) {
+                            final WeaponType type, final int overclockLevel) {
         final int slot = findWeaponSlot(target, gp, type);
         final String lang = LocalizedText.lang(player);
-        target.getInventory().setItem(slot, weaponItems.create(type, LocalizedText.lang(target)));
-        gp.getWeapon(type);
+        final WeaponState ws = gp.getWeaponForSlot(slot, type);
+        final int clampedOc = Math.max(0, Math.min(WeaponState.MAX_OVERCLOCK_LEVEL, overclockLevel));
+        if (ws != null) {
+            ws.setOverclockLevel(clampedOc);
+        }
+        target.getInventory().setItem(slot, weaponItems.create(type, LocalizedText.lang(target), clampedOc));
         gp.rememberWeaponForm(type);
         player.playSound(player.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.55f, 1.45f);
+        final String ocTag = clampedOc > 0 ? " [OC " + clampedOc + "]" : "";
         toast(player, NamedTextColor.GREEN,
-                "Gave " + TextNames.weapon(type, TextLang.EN) + " to " + target.getName()
+                "Gave " + TextNames.weapon(type, TextLang.EN) + ocTag + " to " + target.getName()
                         + " (hotbar slot " + (slot + 1) + ").",
-                "已给予 " + target.getName() + " " + TextNames.weapon(type, lang)
+                "已给予 " + target.getName() + " " + TextNames.weapon(type, lang) + ocTag
                         + "（快捷栏第 " + (slot + 1) + " 格）");
     }
 
@@ -566,9 +602,17 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
             return;
         }
         if (!gp.hasPerkSlotFor(perk)) {
+            if (!gp.hasHiddenPerk() && !perk.isTiered() && gp.grantHiddenPerk(perk)) {
+                game.syncPerkEffects(target, gp);
+                player.playSound(player.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.65f, 1.5f);
+                toast(player, NamedTextColor.LIGHT_PURPLE,
+                        "Granted " + TextNames.perk(perk, TextLang.EN) + " into 4th Hidden Perk slot.",
+                        "已将" + TextNames.perk(perk, lang) + "赋予第 4 隐藏 Perk 槽。");
+                return;
+            }
             // The debug panel is free, but it still enforces the same 3-perk
-            // cap: choose one of the currently owned perks to replace. The
-            // callback returns to this exact flattened page.
+            // cap once the 4th hidden slot is already filled: choose one of the
+            // currently owned visible perks to replace.
             game.m4Runtime().openFreePerkReplacementMenu(player, gp, perk,
                     () -> openAt(player, target.getName(), returnPage));
             return;
@@ -689,6 +733,110 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
         toast(player, NamedTextColor.GREEN,
                 "Refilled ammo for all owned firearms (" + refilled + ").",
                 "已补满已拥有的枪械弹药（" + refilled + " 把）。");
+    }
+
+    private ItemStack overclockButton(final Player target, final GamePlayer gp, final String lang) {
+        final boolean zh = TextLang.isChinese(lang);
+        final WeaponType held = target == null ? null
+                : weaponItems.weaponOf(target.getInventory().getItemInMainHand());
+        final int heldSlot = target == null ? -1 : target.getInventory().getHeldItemSlot();
+        final WeaponState state = (gp != null && held != null) ? gp.getWeaponForSlot(heldSlot, held) : null;
+        final int ocLevel = state == null ? 0 : state.getOverclockLevel();
+        final boolean isMaxUlt = held != null && held.nextUpgrade() == null && held.getUpgradeLevel() > 0;
+        final List<Component> lore = new ArrayList<>();
+        lore.add(Component.text(
+                zh ? "调试菜单：随时可用（实机为 AA RIP R106+ 解锁）"
+                        : "Debug menu: always available (in-game: AA RIP R106+)",
+                NamedTextColor.GREEN));
+        lore.add(Component.text(
+                zh ? "每阶效果：伤害 +15%，弹匣与备弹上限 +20%（最高 III 阶）"
+                        : "Per tier: +15% DMG, +20% Mag & Reserve (max III)",
+                NamedTextColor.LIGHT_PURPLE));
+        lore.add(Component.text(
+                zh ? "终极机器费用：10,000 / 20,000 / 35,000 G"
+                        : "Ultimate Machine cost: 10,000 / 20,000 / 35,000 G",
+                NamedTextColor.GOLD));
+        if (held != null) {
+            lore.add(Component.text(
+                    (zh ? "主手武器：" : "Held weapon: ") + TextNames.weapon(held, lang)
+                            + (isMaxUlt ? " [OC " + ocLevel + "/3]"
+                                    : (zh ? "（需先升至满阶终极）" : " (upgrade to max Ultimate first)")),
+                    isMaxUlt ? NamedTextColor.AQUA : NamedTextColor.YELLOW));
+        } else {
+            lore.add(Component.text(zh ? "主手武器：无" : "Held weapon: None", NamedTextColor.GRAY));
+        }
+        lore.add(Component.empty());
+        lore.add(Component.text(
+                zh ? "左键：为主手满阶武器 +1 超限"
+                        : "Left-click: +1 Overclock to held max weapon",
+                NamedTextColor.GREEN));
+        lore.add(Component.text(
+                zh ? "右键：重置主手武器超限等级为 0"
+                        : "Right-click: reset held weapon Overclock to 0",
+                NamedTextColor.YELLOW));
+        final ItemStack icon = menuItem(Material.AMETHYST_CLUSTER,
+                Component.text(zh ? "超限强化 (Overclock)" : "Overclock Upgrade", NamedTextColor.LIGHT_PURPLE),
+                lore);
+        final ItemMeta meta = icon.getItemMeta();
+        if (meta != null) {
+            meta.setEnchantmentGlintOverride(Boolean.TRUE);
+            icon.setItemMeta(meta);
+        }
+        return icon;
+    }
+
+    private void overclockHeldWeapon(final Player viewer, final Player target, final GamePlayer gp,
+                                     final boolean resetToZero) {
+        final GameSession session = game.currentSession();
+        if (session == null || target == null || gp == null) {
+            return;
+        }
+        final WeaponType held = weaponItems.weaponOf(target.getInventory().getItemInMainHand());
+        if (held == null) {
+            toast(viewer, NamedTextColor.RED,
+                    "Target must hold a max-tier Ultimate weapon.",
+                    "目标玩家需手持满阶终极武器。");
+            return;
+        }
+        final int heldSlot = target.getInventory().getHeldItemSlot();
+        if (resetToZero) {
+            final WeaponState ws = gp.getWeaponForSlot(heldSlot, held);
+            if (ws != null) {
+                ws.setOverclockLevel(0);
+                target.getInventory().setItem(heldSlot,
+                        weaponItems.create(held, LocalizedText.lang(target), 0));
+                viewer.playSound(viewer.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 0.7f, 0.7f);
+                toast(viewer, NamedTextColor.YELLOW,
+                        "Reset Overclock on " + TextNames.weapon(held, LocalizedText.lang(viewer)) + " to 0.",
+                        "已将 " + TextNames.weapon(held, LocalizedText.lang(viewer)) + " 的超限等级重置为 0。");
+                game.refreshHud();
+            }
+            return;
+        }
+        final GameSession.OverclockResult res = session.tryOverclockWeapon(gp.getUuid(), heldSlot, held, true);
+        switch (res.outcome()) {
+            case OVERCLOCKED -> {
+                final String targetLang = LocalizedText.lang(target);
+                target.getInventory().setItem(target.getInventory().getHeldItemSlot(),
+                        weaponItems.create(held, targetLang, res.newLevel()));
+                viewer.playSound(viewer.getLocation(), Sound.BLOCK_BEACON_POWER_SELECT, 0.85f, 1.25f);
+                toast(viewer, NamedTextColor.LIGHT_PURPLE,
+                        "Overclocked " + TextNames.weapon(held, LocalizedText.lang(viewer))
+                                + " to Tier " + res.newLevel() + "/3!",
+                        "已将 " + TextNames.weapon(held, LocalizedText.lang(viewer))
+                                + " 超限强化至 " + res.newLevel() + "/3 阶！");
+                game.refreshHud();
+            }
+            case NOT_MAX_ULTIMATE -> toast(viewer, NamedTextColor.YELLOW,
+                    "Weapon must be upgraded to max Ultimate tier first.",
+                    "该武器需先升至满阶终极形态才能超限强化。");
+            case MAX_OVERCLOCK -> toast(viewer, NamedTextColor.YELLOW,
+                    "Weapon is already at max Overclock (III/III).",
+                    "该武器已达到最高超限强化（III/III）。");
+            default -> toast(viewer, NamedTextColor.RED,
+                    "Unable to overclock this weapon.",
+                    "无法对该武器进行超限强化。");
+        }
     }
 
     private static int refillOwnedFirearms(final GamePlayer gp) {
@@ -838,6 +986,7 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
         }
         menu.setItem(PREVIOUS_PAGE_SLOT, pageArrowItem(false, PAGES.hasPrevious(page), lang));
         menu.setItem(REFILL_SLOT, refillButton(lang));
+        menu.setItem(OVERCLOCK_SLOT, overclockButton(Bukkit.getPlayer(state.targetId), gp, lang));
         menu.setItem(CLEAR_PERKS_SLOT, clearPerksButton(lang));
         menu.setItem(CLOSE_SLOT, closeButton(lang));
         menu.setItem(NEXT_PAGE_SLOT, pageArrowItem(true, PAGES.hasNext(page), lang));
@@ -846,7 +995,13 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
     private ItemStack contentItem(final QuickMenuPages.Category category, final int index,
                                   final GamePlayer gp, final String lang) {
         return switch (category) {
-            case WEAPONS -> weaponItem(WEAPON_ORDER.get(index), lang);
+            case WEAPONS -> {
+                if (index < WEAPON_ORDER.size()) {
+                    yield weaponItem(WEAPON_ORDER.get(index), lang, 0);
+                }
+                final OverclockPreset preset = OVERCLOCK_WEAPON_PRESETS.get(index - WEAPON_ORDER.size());
+                yield weaponItem(preset.type(), lang, preset.level());
+            }
             case PERKS -> {
                 final GameSession current = game.currentSession();
                 yield perkItem(gp, PerkType.values()[index],
@@ -1235,13 +1390,14 @@ public final class QuickMenu implements Listener, CommandExecutor, TabCompleter 
         return appendLore(skillItems.create(skill, lang), extra);
     }
 
-    private ItemStack weaponItem(final WeaponType type, final String lang) {
-        return appendLore(weaponItems.create(type, lang), List.of(
+    private ItemStack weaponItem(final WeaponType type, final String lang, final int overclockLevel) {
+        return appendLore(weaponItems.create(type, lang, overclockLevel), List.of(
                 Component.empty(),
                 Component.text(TextLang.pick(lang,
                         "Left-click: take directly (auto-placed into the matching weapon slot)",
                         "左键：直接拿（自动放入对应武器槽）"), NamedTextColor.GREEN),
-                Component.text("ID: " + type.getId(), NamedTextColor.DARK_GRAY)));
+                Component.text("ID: " + type.getId() + (overclockLevel > 0 ? " (oc=" + overclockLevel + ")" : ""),
+                        NamedTextColor.DARK_GRAY)));
     }
 
     private static ItemStack utilityItem(final UtilityAction action, final GamePlayer gp, final String lang) {

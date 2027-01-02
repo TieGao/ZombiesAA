@@ -57,12 +57,18 @@ public final class WeaponState {
         EMPTY
     }
 
+    public static final int MAX_OVERCLOCK_LEVEL = 3;
+    public static final int OVERCLOCK_UNLOCK_ROUND = 106;
+    private static final long[] OVERCLOCK_COSTS = {10_000L, 20_000L, 35_000L};
+
     private static final long NOT_FIRED_YET = Long.MIN_VALUE;
 
     private final WeaponType type;
 
     private int ammoInMagazine;
     private int reserveAmmo;
+    /** RIP R106+ Overclock tier (0..3): +15% damage & +20% max reserve ammo per tier. */
+    private int overclockLevel;
 
     /** Absolute time at which the next shot becomes legal; NOT_FIRED_YET initially. */
     private long nextFireAtMillis = NOT_FIRED_YET;
@@ -107,6 +113,74 @@ public final class WeaponState {
         return reserveAmmo;
     }
 
+    /** Current Overclock level (0..3). */
+    public int getOverclockLevel() {
+        return overclockLevel;
+    }
+
+    /** Sets Overclock level (clamped to 0..3) and refills ammo when upgraded. */
+    public void setOverclockLevel(final int level) {
+        this.overclockLevel = Math.max(0, Math.min(MAX_OVERCLOCK_LEVEL, level));
+        if (!type.isInfiniteAmmo()) {
+            this.ammoInMagazine = getMaxMagazineSize();
+            this.reserveAmmo = getMaxReserveAmmo();
+            this.reloading = false;
+            this.reloadCompleteAtMillis = 0L;
+        }
+    }
+
+    /** Updates Overclock level from held item PDC without resetting cooldown or refilling ammo. */
+    public void syncOverclockLevelWithoutRefill(final int level) {
+        this.overclockLevel = Math.max(0, Math.min(MAX_OVERCLOCK_LEVEL, level));
+        if (!type.isInfiniteAmmo()) {
+            this.ammoInMagazine = Math.min(this.ammoInMagazine, getMaxMagazineSize());
+            this.reserveAmmo = Math.min(this.reserveAmmo, getMaxReserveAmmo());
+        }
+    }
+
+    /** Gold cost to upgrade from {@code currentLevel} to {@code currentLevel + 1}. */
+    public static long overclockCostForNextLevel(final int currentLevel) {
+        if (currentLevel < 0 || currentLevel >= OVERCLOCK_COSTS.length) {
+            return 0L;
+        }
+        return OVERCLOCK_COSTS[currentLevel];
+    }
+
+    /** Outgoing weapon damage multiplier from Overclock (1.0 / 1.15 / 1.30 / 1.45). */
+    public double getOverclockDamageMultiplier() {
+        return 1.0 + 0.15 * overclockLevel;
+    }
+
+    /** Effective magazine capacity including Overclock (+20% per tier, Rainbow Rifle III: 60/80/99). */
+    public int getMaxMagazineSize() {
+        if (type.isInfiniteAmmo()) {
+            return 0;
+        }
+        if (overclockLevel <= 0) {
+            return type.getMagazineSize();
+        }
+        if (type == WeaponType.RAINBOW_RIFLE_III) {
+            return switch (overclockLevel) {
+                case 1 -> 60;
+                case 2 -> 80;
+                default -> 99;
+            };
+        }
+        final int scaled = (int) Math.round(type.getMagazineSize() * (1.0 + 0.20 * overclockLevel));
+        return Math.min(99, Math.max(type.getMagazineSize() + overclockLevel, scaled));
+    }
+
+    /** Effective maximum reserve ammo including Overclock (+20% per tier, Rainbow Rifle III: 480/640/792). */
+    public int getMaxReserveAmmo() {
+        if (type.isInfiniteAmmo()) {
+            return 0;
+        }
+        if (type == WeaponType.RAINBOW_RIFLE_III && overclockLevel > 0) {
+            return getMaxMagazineSize() * 8;
+        }
+        return (int) Math.round(type.getReserveAmmo() * (1.0 + 0.20 * overclockLevel));
+    }
+
     /**
      * Absolute timestamp at which the next shot becomes legal, or
      * {@link Long#MIN_VALUE} if this weapon has not fired yet. Firing,
@@ -128,8 +202,8 @@ public final class WeaponState {
             this.ammoInMagazine = 0;
             this.reserveAmmo = 0;
         } else {
-            this.ammoInMagazine = Math.max(0, Math.min(type.getMagazineSize(), magazine));
-            this.reserveAmmo = Math.max(0, Math.min(type.getReserveAmmo(), reserve));
+            this.ammoInMagazine = Math.max(0, Math.min(getMaxMagazineSize(), magazine));
+            this.reserveAmmo = Math.max(0, Math.min(getMaxReserveAmmo(), reserve));
         }
         this.reloading = false;
         this.reloadCompleteAtMillis = 0L;
@@ -241,9 +315,9 @@ public final class WeaponState {
             }
             // The reload is due: evaluate the state as it will be after settlement.
             final int moved = Math.min(magazineSpace(), Math.max(reserveAmmo, 0));
-            return ammoInMagazine + moved < type.getMagazineSize() && reserveAmmo - moved > 0;
+            return ammoInMagazine + moved < getMaxMagazineSize() && reserveAmmo - moved > 0;
         }
-        return ammoInMagazine < type.getMagazineSize() && reserveAmmo > 0;
+        return ammoInMagazine < getMaxMagazineSize() && reserveAmmo > 0;
     }
 
     /**
@@ -327,8 +401,8 @@ public final class WeaponState {
         if (type.isInfiniteAmmo()) {
             return;
         }
-        ammoInMagazine = type.getMagazineSize();
-        reserveAmmo = type.getReserveAmmo();
+        ammoInMagazine = getMaxMagazineSize();
+        reserveAmmo = getMaxReserveAmmo();
         reloading = false;
         reloadCompleteAtMillis = 0L;
     }
@@ -381,6 +455,6 @@ public final class WeaponState {
     }
 
     private int magazineSpace() {
-        return Math.max(type.getMagazineSize() - ammoInMagazine, 0);
+        return Math.max(getMaxMagazineSize() - ammoInMagazine, 0);
     }
 }

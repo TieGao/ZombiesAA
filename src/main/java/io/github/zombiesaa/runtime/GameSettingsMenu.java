@@ -103,7 +103,8 @@ public final class GameSettingsMenu implements Listener {
                 List.of(
                         GameplayOption.EARLY_WAVE_ADVANCE,
                         GameplayOption.FAST_ROUND_GAP,
-                        GameplayOption.FAST_ROUND_GAP_WAVE1_GIANT
+                        GameplayOption.FAST_ROUND_GAP_WAVE1_GIANT,
+                        GameplayOption.RIP_EXTENDED_ROUNDS
                 )),
         ECONOMY(Material.GOLD_INGOT,
                 "Drops & Economy", "掉落与经济",
@@ -556,6 +557,8 @@ public final class GameSettingsMenu implements Listener {
                 lore.add(line(TextLang.pick(lang, "• Enraged Pig Zombies & strafing Eye Hunters", "• 猪人半血激怒 / 眼球怪走射"), NamedTextColor.GRAY));
                 lore.add(line(TextLang.pick(lang, "• Lethal Charged Creepers & Axe Old One", "• 高压苦力怕中心秒杀 / 钻斧长者"), NamedTextColor.GRAY));
                 lore.add(line(TextLang.pick(lang, "• Enhanced & Enhanced+: multi-mob window assault & Speed I", "• 增强模式独占：多怪破窗、钻窗与窗内速度 I"), NamedTextColor.GOLD));
+                lore.add(line(TextLang.pick(lang, "• AA RIP: Reworked R61–100 + Abyssal R106–135", "• AA RIP 专属：R61–100 重做 + R106–135 深渊加时"), NamedTextColor.LIGHT_PURPLE));
+                lore.add(line(TextLang.pick(lang, "  (Abyssal Affixes, Overclock, 4th Perk & Herobrine)", "  （含深渊词条、超限强化、隐藏 Perk 与 Herobrine）"), NamedTextColor.LIGHT_PURPLE));
             }
         }
         final NamedTextColor titleColor = switch (target) {
@@ -585,6 +588,7 @@ public final class GameSettingsMenu implements Listener {
             case EARLY_WAVE_ADVANCE -> Material.SUGAR;
             case FAST_ROUND_GAP -> Material.CLOCK;
             case FAST_ROUND_GAP_WAVE1_GIANT -> Material.ZOMBIE_HEAD;
+            case RIP_EXTENDED_ROUNDS -> Material.WITHER_SKELETON_SKULL;
             case REPEAT_ROUND_POWER_UPS -> Material.GOLD_INGOT;
             case BONUS_GOLD_DOUBLE_GOLD_PAIR -> Material.SUNFLOWER;
             case LUCKY_CHEST_RNG_CORRECTION -> Material.RABBIT_FOOT;
@@ -636,6 +640,7 @@ public final class GameSettingsMenu implements Listener {
             case EARLY_WAVE_ADVANCE -> TextLang.pick(lang, "Early Wave Advance", "波次击杀提前推进");
             case FAST_ROUND_GAP -> TextLang.pick(lang, "Fast RIP Round Rest (6s)", "RIP 快速切回合休整 (6s)");
             case FAST_ROUND_GAP_WAVE1_GIANT -> TextLang.pick(lang, "Fast RIP Rest on Wave-1 Giant", "首波巨人也启用 6s 休整");
+            case RIP_EXTENDED_ROUNDS -> TextLang.pick(lang, "RIP Rework & Abyssal R106–135", "RIP 回合重做与 R106–135 深渊加时");
             case BLACK_HOLE_HIT_GOLD -> TextLang.pick(lang, "Black Hole Hit Gold", "黑洞枪命中金币");
             case BLACK_HOLE_STRAIGHT_TRAJECTORY -> TextLang.pick(lang, "Black Hole Straight Shot", "黑洞枪直线弹道");
             case SPACE_BLASTER_TIMER_JITTER -> TextLang.pick(lang, "Space Blaster Timer Jitter", "太空射手 Timer 浮动");
@@ -696,6 +701,9 @@ public final class GameSettingsMenu implements Listener {
             case FAST_ROUND_GAP_WAVE1_GIANT -> enabled
                     ? TextLang.pick(lang, "Also shortens Wave-1 Giant rounds to 6s (clips first 3-beep warning).", "首波刷巨人的回合也缩短至 6 秒（裁掉前 4 秒首组三连音警报）。")
                     : TextLang.pick(lang, "Default: Wave-1 Giant rounds keep full 10s rest & 9s warning.", "默认关闭：首波刷巨人的回合保留完整 10 秒休整与 9 秒警报。");
+            case RIP_EXTENDED_ROUNDS -> enabled
+                    ? TextLang.pick(lang, "AA RIP: Reworked R61–100 & R106–135 Abyssal Overtime.\nIncludes Affixes, Overclock, 4th Perk & Herobrine.", "AA RIP：启用 R61–100 重做与 R106–135 深渊加时。\n含深渊词条、超限强化、第 4 隐藏 Perk 与 Herobrine。")
+                    : TextLang.pick(lang, "Official AA RIP: Classic R1–105 wave table.\nNo Abyssal Overtime, Overclock or Herobrine.", "官方原版 AA RIP：使用经典 R1–105 波次表。\n无深渊加时、超限强化与 Herobrine。");
             case BLACK_HOLE_HIT_GOLD -> enabled
                     ? TextLang.pick(lang, "Prison: +20 gold per enemy hit by explosion.", "Prison：黑洞爆炸每命中 1 名敌人额外给 20 金币。")
                     : TextLang.pick(lang, "Official: no hit gold.", "官方：黑洞枪不给命中金币。");

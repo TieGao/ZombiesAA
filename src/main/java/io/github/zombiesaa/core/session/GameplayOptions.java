@@ -16,6 +16,7 @@ public record GameplayOptions(
         boolean enhancedCritDamage, boolean critArmorBypass, boolean luckyChestUsesHint,
         boolean luckyChestSneakDiscard, boolean sidebarCompanionTierHighlight,
         boolean earlyWaveAdvance, boolean fastRoundGap, boolean fastRoundGapWave1Giant,
+        boolean ripExtendedRounds,
         boolean blackHoleHitGold, boolean blackHoleStraightTrajectory,
         boolean spaceBlasterTimerJitter, boolean skillIceBind, boolean skillMagicArmor,
         boolean skillMeteor, boolean magicArmorProtectionIvTier) {
@@ -59,6 +60,7 @@ public record GameplayOptions(
             case EARLY_WAVE_ADVANCE -> earlyWaveAdvance;
             case FAST_ROUND_GAP -> fastRoundGap;
             case FAST_ROUND_GAP_WAVE1_GIANT -> fastRoundGapWave1Giant;
+            case RIP_EXTENDED_ROUNDS -> ripExtendedRounds;
             case BLACK_HOLE_HIT_GOLD -> blackHoleHitGold;
             case BLACK_HOLE_STRAIGHT_TRAJECTORY -> blackHoleStraightTrajectory;
             case SPACE_BLASTER_TIMER_JITTER -> spaceBlasterTimerJitter;
@@ -107,6 +109,7 @@ public record GameplayOptions(
                 enabled.contains(GameplayOption.EARLY_WAVE_ADVANCE),
                 enabled.contains(GameplayOption.FAST_ROUND_GAP),
                 enabled.contains(GameplayOption.FAST_ROUND_GAP_WAVE1_GIANT),
+                enabled.contains(GameplayOption.RIP_EXTENDED_ROUNDS),
                 enabled.contains(GameplayOption.BLACK_HOLE_HIT_GOLD),
                 enabled.contains(GameplayOption.BLACK_HOLE_STRAIGHT_TRAJECTORY),
                 enabled.contains(GameplayOption.SPACE_BLASTER_TIMER_JITTER),

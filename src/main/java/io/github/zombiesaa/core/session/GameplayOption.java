@@ -54,6 +54,9 @@ public enum GameplayOption {
     FAST_ROUND_GAP("fast_round_gap", false, true),
     /** Optional RIP pace toggle: also apply 6s rest to Wave-1 Giant rounds (clips first 3-beep warning). Off by default. */
     FAST_ROUND_GAP_WAVE1_GIANT("fast_round_gap_wave1_giant", false, false, false),
+    /** AA RIP reworked R61-R100 + Abyssal Overtime R106-R135 (Herobrine & Overclock). On in Enhanced+, off in Official (toggleable). */
+    RIP_EXTENDED_ROUNDS("rip_extended_rounds", false, true,
+            MapDifficultyRules.MapKind.ALIEN_ARCARDIUM),
     /**
      * <b>REMAKE-ONLY</b> Prison option: the Black Hole Gun's explosion awards
      * {@link io.github.zombiesaa.core.content.BlackHoleRules#REMAKE_HIT_GOLD_PER_TARGET}
@@ -161,7 +164,8 @@ public enum GameplayOption {
                     LUCKY_CHEST_USES_HINT, LUCKY_CHEST_SNEAK_DISCARD,
                     SIDEBAR_COMPANION_TIER_HIGHLIGHT,
                     EARLY_WAVE_ADVANCE, FAST_ROUND_GAP,
-                    FAST_ROUND_GAP_WAVE1_GIANT -> GameplayOptionCategory.GAMEPLAY;
+                    FAST_ROUND_GAP_WAVE1_GIANT,
+                    RIP_EXTENDED_ROUNDS -> GameplayOptionCategory.GAMEPLAY;
             case ENHANCED_SWORD_BLOCK, ZAPPER_REPEAT_HITS, SHOTGUN_AUTO_AIM,
                     ZAPPER_AUTO_AIM, BLACK_HOLE_HIT_GOLD, BLACK_HOLE_STRAIGHT_TRAJECTORY,
                     SPACE_BLASTER_TIMER_JITTER -> GameplayOptionCategory.WEAPON;

@@ -171,6 +171,41 @@ public final class GameSession {
                                 long cost, long remainingGold) {
     }
 
+    /** Outcome of {@link #tryOverclockWeapon(UUID, WeaponType, boolean)}. */
+    public enum OverclockOutcome {
+        OVERCLOCKED,
+        LOCKED_BEFORE_R106,
+        NOT_MAX_ULTIMATE,
+        MAX_OVERCLOCK,
+        INSUFFICIENT_GOLD,
+        NOT_RUNNING,
+        UNKNOWN_PLAYER,
+        INVALID
+    }
+
+    /** Result of {@link #tryOverclockWeapon(UUID, WeaponType, boolean)}. */
+    public record OverclockResult(OverclockOutcome outcome, WeaponType weapon, int newLevel,
+                                  long cost, long remainingGold) {
+    }
+
+    /** True when AA RIP reworked R61-R100 & R106-R135 Abyssal Overtime are active for this session. */
+    public boolean isRipExtendedActive() {
+        return isAlienArcadium()
+                && getDifficulty() == GameDifficulty.RIP
+                && getGameplayOptions().ripExtendedRounds();
+    }
+
+    /** True when RIP R106+ Overclock upgrades are unlocked for this session. */
+    public boolean isOverclockUnlocked() {
+        return isRipExtendedActive()
+                && round >= WeaponState.OVERCLOCK_UNLOCK_ROUND;
+    }
+
+    /** True when the R106+ 4th Hidden Perk slot is unlocked for this session. */
+    public boolean isHiddenPerkUnlocked() {
+        return isOverclockUnlocked();
+    }
+
     /**
      * Result of {@link #tryBuyWeapon(UUID, WeaponType, long)} (Park Entrance
      * Rifle / Shotgun shops). Uses the shared {@link PurchaseOutcome} values
@@ -1368,7 +1403,9 @@ public final class GameSession {
             return new PerkPurchaseResult(PurchaseOutcome.INSUFFICIENT_GOLD, perk, currentTier,
                     cost, player.getGold());
         }
-        if (needsSlot && replacedPerk == null) {
+        final boolean useHiddenSlot = needsSlot && replacedPerk == null
+                && isHiddenPerkUnlocked() && !player.hasHiddenPerk() && !perk.isTiered();
+        if (needsSlot && replacedPerk == null && !useHiddenSlot) {
             // Do not charge yet: the caller shows the replacement picker and
             // only a confirmed replacement pays the new perk's price.
             return new PerkPurchaseResult(PurchaseOutcome.SLOTS_FULL, perk, currentTier,
@@ -1378,9 +1415,9 @@ public final class GameSession {
             return new PerkPurchaseResult(PurchaseOutcome.INSUFFICIENT_GOLD, perk, currentTier,
                     cost, player.getGold());
         }
-        final boolean granted = needsSlot
-                ? player.replacePerk(replacedPerk, perk)
-                : player.grantPerk(perk);
+        final boolean granted = useHiddenSlot
+                ? player.grantHiddenPerk(perk)
+                : (needsSlot ? player.replacePerk(replacedPerk, perk) : player.grantPerk(perk));
         if (!granted) {
             // State changed between validation and grant (not possible in the
             // single-threaded core); restore the paid amount.
@@ -1430,6 +1467,53 @@ public final class GameSession {
         }
         player.upgradeWeapon(current);
         return new UpgradeResult(UpgradeOutcome.UPGRADED, current, next, cost, player.getGold());
+    }
+
+    /**
+     * Attempts to Overclock a max-tier Ultimate weapon (+1 tier up to III).
+     * When {@code freeDebug} is false, requires {@link #isOverclockUnlocked()}
+     * (AA RIP R106+) and charges 10,000 / 20,000 / 35,000 G.
+     */
+    public OverclockResult tryOverclockWeapon(final UUID playerUuid, final WeaponType held,
+                                              final boolean freeDebug) {
+        return tryOverclockWeapon(playerUuid, -1, held, freeDebug);
+    }
+
+    public OverclockResult tryOverclockWeapon(final UUID playerUuid, final int slot,
+                                              final WeaponType held, final boolean freeDebug) {
+        final GamePlayer player = getPlayer(playerUuid);
+        if (held == null) {
+            return new OverclockResult(OverclockOutcome.INVALID, null, 0, 0L,
+                    player == null ? 0L : player.getGold());
+        }
+        if (phase != GamePhase.RUNNING) {
+            return new OverclockResult(OverclockOutcome.NOT_RUNNING, held, 0, 0L,
+                    player == null ? 0L : player.getGold());
+        }
+        if (player == null) {
+            return new OverclockResult(OverclockOutcome.UNKNOWN_PLAYER, held, 0, 0L, 0L);
+        }
+        if (!freeDebug && !isOverclockUnlocked()) {
+            return new OverclockResult(OverclockOutcome.LOCKED_BEFORE_R106, held, 0, 0L, player.getGold());
+        }
+        if (held.nextUpgrade() != null || held.getUpgradeLevel() <= 0) {
+            return new OverclockResult(OverclockOutcome.NOT_MAX_ULTIMATE, held, 0, 0L, player.getGold());
+        }
+        final WeaponState state = slot >= 0 ? player.getWeaponForSlot(slot, held) : player.getWeapon(held);
+        if (state == null) {
+            return new OverclockResult(OverclockOutcome.INVALID, held, 0, 0L, player.getGold());
+        }
+        final int currentLevel = state.getOverclockLevel();
+        if (currentLevel >= WeaponState.MAX_OVERCLOCK_LEVEL) {
+            return new OverclockResult(OverclockOutcome.MAX_OVERCLOCK, held, currentLevel, 0L, player.getGold());
+        }
+        final long cost = freeDebug ? 0L : WeaponState.overclockCostForNextLevel(currentLevel);
+        if (cost > 0L && !player.spendGold(cost)) {
+            return new OverclockResult(OverclockOutcome.INSUFFICIENT_GOLD, held, currentLevel, cost, player.getGold());
+        }
+        final int nextLevel = currentLevel + 1;
+        state.setOverclockLevel(nextLevel);
+        return new OverclockResult(OverclockOutcome.OVERCLOCKED, held, nextLevel, cost, player.getGold());
     }
 
     /**

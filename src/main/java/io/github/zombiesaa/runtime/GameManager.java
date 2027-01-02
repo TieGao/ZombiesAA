@@ -1010,12 +1010,20 @@ public final class GameManager implements GameContext, AdminDebugHost, HudHost, 
         bossOperations.onWorldEnderSpawned(boss);
     }
 
+    public void onHerobrineSpawned(final LivingEntity boss) {
+        bossOperations.onHerobrineSpawned(boss);
+    }
+
     public void tickWorldEnderWarning(final long now) {
         bossOperations.tickWorldEnderWarning(now);
     }
 
     public void onWorldEnderSlain() {
         bossOperations.onWorldEnderSlain();
+    }
+
+    public void onHerobrineSlain(final UUID entityId) {
+        bossOperations.onHerobrineSlain(entityId);
     }
 
     /** Install the R4-03b ranged/special-mob service once from the GameManager constructor. */

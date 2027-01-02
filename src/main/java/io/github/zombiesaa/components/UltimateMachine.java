@@ -46,9 +46,16 @@ public final class UltimateMachine implements MachineHandler {
                 player.playSound(player.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 1.0f, 1.0f);
                 host.game.refreshHud();
             }
-            case MAX_TIER -> M4Runtime.message(player, lang -> Component.text(TextLang.fmt(lang,
-                    "{0} is already at its maximum tier.", "{0}已达到最高阶。",
-                    TextNames.weapon(held, lang)), NamedTextColor.YELLOW));
+            case MAX_TIER -> {
+                if (session.isOverclockUnlocked()) {
+                    handleOverclock(host, player, gp, session, held);
+                    return;
+                }
+                M4Runtime.message(player, lang -> Component.text(TextLang.fmt(lang,
+                        "{0} is already at its maximum tier. (Overclock unlocks at RIP R106+)",
+                        "{0}已达到最高阶。（RIP 第 106 回合后可在此进行超限强化）",
+                        TextNames.weapon(held, lang)), NamedTextColor.YELLOW));
+            }
             case NOT_UPGRADABLE -> M4Runtime.message(player, lang -> Component.text(TextLang.fmt(lang,
                     "{0} cannot be upgraded.", "{0}无法升级。",
                     TextNames.weapon(held, lang)), NamedTextColor.YELLOW));
@@ -62,6 +69,42 @@ public final class UltimateMachine implements MachineHandler {
             default -> M4Runtime.message(player, lang -> Component.text(TextLang.pick(lang,
                     "You cannot use the Ultimate Machine now.",
                     "你现在无法使用终极机器。"), NamedTextColor.RED));
+        }
+    }
+
+    private void handleOverclock(final M4Runtime host, final Player player, final GamePlayer gp,
+                                 final GameSession session, final WeaponType held) {
+        final int heldSlot = player.getInventory().getHeldItemSlot();
+        final GameSession.OverclockResult res = session.tryOverclockWeapon(gp.getUuid(), heldSlot, held, false);
+        switch (res.outcome()) {
+            case OVERCLOCKED -> {
+                final String lang = LocalizedText.lang(player);
+                player.getInventory().setItem(player.getInventory().getHeldItemSlot(),
+                        host.weaponItems.create(held, lang, res.newLevel()));
+                final int dmgPct = res.newLevel() * 15;
+                final int ammoPct = res.newLevel() * 20;
+                player.sendMessage(Component.text(TextLang.fmt(lang,
+                        "Overclocked {0} to Tier {1}/3! (+{2}% DMG, +{3}% Mag & Reserve)",
+                        "已将 {0} 超限强化至 {1}/3 阶！（伤害 +{2}%，弹匣与备弹上限 +{3}%）",
+                        TextNames.weapon(held, lang), res.newLevel(), dmgPct, ammoPct),
+                        NamedTextColor.LIGHT_PURPLE, TextDecoration.BOLD));
+                player.playSound(player.getLocation(), Sound.BLOCK_BEACON_POWER_SELECT, 0.9f, 1.25f);
+                host.game.refreshHud();
+            }
+            case MAX_OVERCLOCK -> M4Runtime.message(player, lang -> Component.text(TextLang.fmt(lang,
+                    "{0} is already at maximum Overclock (III/III).",
+                    "{0} 已达到最高超限强化（III/III）。",
+                    TextNames.weapon(held, lang)), NamedTextColor.YELLOW));
+            case INSUFFICIENT_GOLD -> {
+                M4Runtime.message(player, lang -> Component.text(TextLang.fmt(lang,
+                        "Not enough Gold for Overclock! Required: {0} G",
+                        "金币不足，超限强化需要 {0} 金币！",
+                        res.cost()), NamedTextColor.RED));
+                player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.7f, 1.0f);
+            }
+            default -> M4Runtime.message(player, lang -> Component.text(TextLang.pick(lang,
+                    "This weapon cannot be Overclocked.",
+                    "该武器无法进行超限强化。"), NamedTextColor.YELLOW));
         }
     }
 

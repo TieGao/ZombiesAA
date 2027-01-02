@@ -131,7 +131,8 @@ public final class ZombieLifecycleService implements ZombieOperations.LifecycleO
         if (victory) {
             final int rounds = host.activeMap() == null ? 0
                     : DifficultyRoundRules.maxDisplayRound(host.activeMap().id(),
-                            host.session().getDifficulty(), host.activeMap().maxRound(host.session().getDifficulty()));
+                            host.session().getDifficulty(),
+                            host.activeMap().maxRound(host.session().getDifficulty(), host.session().isRipExtendedActive()));
             // 2026-12-20 endgame G-01 (R105): the final victory banner is
             // "You Win!" (gold bold) over the cleared-round subtitle; the
             // VICTORY sidebar status, chat broadcast, cleanup delay and lobby
@@ -184,7 +185,7 @@ public final class ZombieLifecycleService implements ZombieOperations.LifecycleO
         // it). Keep the configured delay as a floor, but never return to the
         // lobby before the sound is done.
         final int delayTicks = Math.max(Math.max(0, host.gameOverDelaySeconds()) * 20,
-                EndgameRules.ENDER_DRAGON_DEATH_SOUND_TICKS + 10);
+                EndgameRules.ENDER_DRAGON_DEATH_SOUND_TICKS + 110);
         host.setGameOverTask(Bukkit.getScheduler().runTaskLater(host.plugin(), () -> {
             host.setGameOverTask(null);
             host.cleanupSession("game over");
@@ -426,6 +427,8 @@ public final class ZombieLifecycleService implements ZombieOperations.LifecycleO
         // enters either branch.
         if (tracked.kind() == ZombieKind.WORLD_ENDER && host.currentMapRules().endgameEnabled()) {
             host.onWorldEnderSlain();
+        } else if (tracked.kind() == ZombieKind.HEROBRINE) {
+            host.onHerobrineSlain(entityId);
         } else if (tracked.kind() == ZombieKind.THE_OLD_ONE
                 && host.currentMapRules().endgameEnabled()
                 && EndgameRules.isAmmoRefillRound(host.session().getRound())) {
@@ -758,7 +761,7 @@ public final class ZombieLifecycleService implements ZombieOperations.LifecycleO
         // R101 wipe into the intermission / next round.
         host.resetWorldEnderState();
         final int current = host.session().getRound();
-        if (current >= host.activeMap().maxRound(host.session().getDifficulty())) {
+        if (current >= host.activeMap().maxRound(host.session().getDifficulty(), host.session().isRipExtendedActive())) {
             if (host.session().markGameOver(true)) {
                 handleGameOverAfterState(true);
             }
@@ -791,15 +794,17 @@ public final class ZombieLifecycleService implements ZombieOperations.LifecycleO
             return;
         }
         host.setRoundTransitionPending(false);
+        final boolean ripExt = host.session().isRipExtendedActive();
         final int next = DifficultyRoundRules.nextSourceRound(host.activeMap().id(),
-                host.session().getDifficulty(), host.session().getRound(), host.activeMap().maxRound(host.session().getDifficulty()));
+                host.session().getDifficulty(), host.session().getRound(),
+                host.activeMap().maxRound(host.session().getDifficulty(), ripExt));
         if (next < 1) {
             if (host.session().markGameOver(true)) {
                 handleGameOverAfterState(true);
             }
             return;
         }
-        final RoundDefinition round = host.activeMap().round(next, host.session().getDifficulty()).orElse(null);
+        final RoundDefinition round = host.activeMap().round(next, host.session().getDifficulty(), ripExt).orElse(null);
         if (round == null) {
             if (host.session().markGameOver(true)) {
                 handleGameOverAfterState(true);
@@ -1243,7 +1248,8 @@ public final class ZombieLifecycleService implements ZombieOperations.LifecycleO
         if (host.session() == null || host.session().getPhase() != GamePhase.RUNNING || host.activeMap() == null) {
             return false;
         }
-        final RoundDefinition target = host.activeMap().round(roundNumber, host.session().getDifficulty()).orElse(null);
+        final RoundDefinition target = host.activeMap().round(roundNumber, host.session().getDifficulty(),
+                host.session().isRipExtendedActive()).orElse(null);
         if (target == null) {
             return false;
         }

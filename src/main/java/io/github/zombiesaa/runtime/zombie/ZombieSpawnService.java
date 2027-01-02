@@ -78,6 +78,8 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
     private int roundSpawnIndex;
     private int spawningWaveIndex = -1;
     private int spawningWaveAtSeconds = -1;
+    /** Active RIP R106-R135 round affixes rolled once at the start of the round. */
+    private List<io.github.zombiesaa.zombie.RipRoundAffix> activeRipAffixes = List.of();
     /** Shuffled Giant spawn points for the currently releasing wave (prevents stacking 2+ Giants on one spot). */
     private List<io.github.zombiesaa.map.SpawnPos> waveGiantSpawnDeck = List.of();
     private int waveGiantSpawnCursor;
@@ -335,7 +337,8 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
                 || generation != host.waveGeneration() || host.session().getRound() != roundNumber) {
             return;
         }
-        final RoundDefinition round = host.activeMap().round(roundNumber, host.session().getDifficulty()).orElse(null);
+        final RoundDefinition round = host.activeMap().round(roundNumber, host.session().getDifficulty(),
+                host.session().isRipExtendedActive()).orElse(null);
         if (round == null || waveIndex < 0 || waveIndex >= round.waveCount()
                 || waveIndex >= host.wavesReleased().length || host.wavesReleased()[waveIndex]) {
             return;
@@ -441,6 +444,11 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
         if (!host.session().getGameplayOptions().earlyWaveAdvance()) {
             return;
         }
+        // R135 Herobrine boss round never triggers early wave advance so O1 waves keep their scheduled timing.
+        if (host.session().isRipExtendedActive()
+                && activeRoundNumber == io.github.zombiesaa.zombie.EndgameRules.RIP_EXTENDED_FINAL_ROUND) {
+            return;
+        }
         activeWaveKilled++;
         final double threshold = switch (host.session().getDifficulty()) {
             case EZ -> 0.95;
@@ -462,7 +470,8 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
         if (generation != host.waveGeneration() || host.session().getRound() != roundNumber) {
             return;
         }
-        final RoundDefinition round = host.activeMap().round(roundNumber, host.session().getDifficulty()).orElse(null);
+        final RoundDefinition round = host.activeMap().round(roundNumber, host.session().getDifficulty(),
+                host.session().isRipExtendedActive()).orElse(null);
         if (round == null) {
             return;
         }
@@ -643,7 +652,7 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
         // and is gated by the active rules' endgame flag.
         final boolean paperOldOne = kind == ZombieKind.THE_OLD_ONE
                 && host.currentMapRules().endgameEnabled()
-                && EndgameRules.isPaperOldOneRound(round);
+                && EndgameRules.isPaperOldOneRound(round, difficulty, host.session().isRipExtendedActive());
         LivingEntity spawned = null;
         try {
             // 2026-12-22 user: remove every vanilla special variant (chicken
@@ -700,19 +709,35 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
             // Mode- & difficulty-aware World Ender max HP:
             // - Vanilla Normal/EZ: fixed 500 HP; Vanilla RIP: fixed 1000 HP
             // - Enhanced+ Normal/EZ: 1000 * 0.5 * players; Enhanced+ RIP: 1000 * 1.0 * players
-            final double maxHp = (kind == ZombieKind.WORLD_ENDER && healthOverride <= 0.0)
+            // RIP R135 Final Boss: Herobrine scales with player count (1800 * players).
+            double maxHp = (kind == ZombieKind.WORLD_ENDER && healthOverride <= 0.0)
                     ? EndgameRules.worldEnderMaxHealth(
                             host.session().getRuleSet(), host.session().getPlayers().size())
-                    : resolvedMaxHp;
+                    : ((kind == ZombieKind.HEROBRINE && healthOverride <= 0.0)
+                            ? EndgameRules.herobrineMaxHealth(host.session().getPlayers().size())
+                            : resolvedMaxHp);
             // Resolve the rolled hand after the loadout callback, including the
             // RIP axe and the per-wave Rainbow Giant sword. Preserve map overrides.
             final double baseAttack = host.session().isAlienArcadium()
                     ? AaDamageRules.attack(kind, round, equippedHand(living))
                     : paperOldOne ? EndgameRules.PAPER_OLD_ONE_ATTACK : ZombieRoundStats.effectiveAttackDamage(kind);
-            final double attack = attackOverride > 0.0
+            double attack = attackOverride > 0.0
                     ? attackOverride
                     : (paperOldOne ? baseAttack
                             : ZombieOverridePolicy.attackDamage(mapRules, difficulty, kind, baseAttack));
+            // RIP R106-R135 round affixes apply to non-boss wave mobs.
+            final boolean applyRipAffixes = !activeRipAffixes.isEmpty()
+                    && kind != ZombieKind.WORLD_ENDER
+                    && kind != ZombieKind.HEROBRINE
+                    && healthOverride <= 0.0;
+            if (applyRipAffixes) {
+                if (activeRipAffixes.contains(io.github.zombiesaa.zombie.RipRoundAffix.FORTIFIED)) {
+                    maxHp *= 1.15;
+                }
+                if (activeRipAffixes.contains(io.github.zombiesaa.zombie.RipRoundAffix.FRENZY)) {
+                    attack *= 1.20;
+                }
+            }
             final AttributeInstance maxHealth = living.getAttribute(Attribute.MAX_HEALTH);
             if (maxHealth != null) {
                 maxHealth.setBaseValue(maxHp);
@@ -752,7 +777,10 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
                                 ? CubeSplitRules.growthSpeed(kind, finalCubeSize)
                                 : ZombieRoundStats.movementSpeed(kind, round,
                                         spawningWaveIndex, spawningWaveAtSeconds));
-                final double spawnSpeed = ZombieOverridePolicy.movementSpeed(mapRules, difficulty, kind, round, baseSpeed);
+                double spawnSpeed = ZombieOverridePolicy.movementSpeed(mapRules, difficulty, kind, round, baseSpeed);
+                if (applyRipAffixes && activeRipAffixes.contains(io.github.zombiesaa.zombie.RipRoundAffix.SWIFT)) {
+                    spawnSpeed *= 1.15;
+                }
                 movementSpeed.setBaseValue(spawnSpeed);
                 if (kind == ZombieKind.PIG_ZOMBIE) {
                     host.pigZombieBaseSpeed().put(living.getUniqueId(), spawnSpeed);
@@ -808,6 +836,31 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
                 final AttributeInstance armor = living.getAttribute(Attribute.ARMOR);
                 if (armor != null) {
                     armor.setBaseValue(EndgameRules.WORLD_ENDER_ARMOR);
+                }
+            }
+            if (kind == ZombieKind.HEROBRINE && host.currentMapRules().endgameEnabled()) {
+                final AttributeInstance armor = living.getAttribute(Attribute.ARMOR);
+                if (armor != null) {
+                    armor.setBaseValue(EndgameRules.HEROBRINE_ARMOR);
+                }
+                final AttributeInstance kb = living.getAttribute(Attribute.KNOCKBACK_RESISTANCE);
+                if (kb != null) {
+                    kb.setBaseValue(0.85);
+                }
+                final AttributeInstance stepHeight = living.getAttribute(Attribute.STEP_HEIGHT);
+                if (stepHeight != null) {
+                    stepHeight.setBaseValue(1.0);
+                }
+                final AttributeInstance followRange = living.getAttribute(Attribute.FOLLOW_RANGE);
+                if (followRange != null) {
+                    followRange.setBaseValue(64.0);
+                }
+            }
+            if (applyRipAffixes && activeRipAffixes.contains(io.github.zombiesaa.zombie.RipRoundAffix.ARMORED)
+                    && kind != ZombieKind.MEGA_MAGMA) {
+                final AttributeInstance armor = living.getAttribute(Attribute.ARMOR);
+                if (armor != null) {
+                    armor.setBaseValue(Math.min(20.0, armor.getBaseValue() + 4.0));
                 }
             }
             // P7 R7-02 DE profiles: bosses are explicitly knockback-immune
@@ -1220,6 +1273,16 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
             host.onWorldEnderSpawned(boss);
             return;
         }
+        if (kind == ZombieKind.HEROBRINE && host.currentMapRules().endgameEnabled()) {
+            final LivingEntity boss = spawnWaveZombieAt(kind, host.worldEnderSpawnLocation());
+            if (boss == null) {
+                host.plugin().getLogger().warning("[endgame] Failed to spawn Herobrine at the midfield point");
+                host.session().discardRemainingZombie();
+                return;
+            }
+            host.onHerobrineSpawned(boss);
+            return;
+        }
         final List<SpawnPointDefinition> allPoints = host.activeMap().spawnPoints();
         if (allPoints.isEmpty()) {
             host.session().discardRemainingZombie();
@@ -1336,7 +1399,8 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
         // 2026-12-20 endgame G-01: a new round always starts with no pending
         // R101 wipe (a stale one-shot from an aborted / jumped round is cancelled).
         host.resetWorldEnderState();
-        final RoundDefinition round = host.activeMap().round(roundNumber, host.session().getDifficulty()).orElse(null);
+        final RoundDefinition round = host.activeMap().round(roundNumber, host.session().getDifficulty(),
+                host.session().isRipExtendedActive()).orElse(null);
         if (round == null) {
             if (host.session().markGameOver(true)) {
                 host.handleGameOverAfterState(true);
@@ -1368,6 +1432,34 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
         if (revivedAtRoundStart > 0) {
             host.broadcastLocalized(lang -> Component.text(EndgameRules.roundAutoRevivedBroadcast(
                     round.number(), revivedAtRoundStart, lang), NamedTextColor.GREEN));
+        }
+        // Roll RIP R106-R135 round affixes (1 affix R106-R115, 2 affixes R116-R135).
+        if (host.session().isRipExtendedActive() && round.number() >= 106) {
+            if (round.number() == io.github.zombiesaa.core.session.WeaponState.OVERCLOCK_UNLOCK_ROUND) {
+                host.broadcastLocalized(lang -> Component.text(
+                        io.github.zombiesaa.i18n.TextLang.pick(lang,
+                                "§d§l[ABYSSAL UNLOCK] §5Overclock (Ultimate Machine) & 4th Hidden Perk (Perk Vending) are now unlocked!",
+                                "§d§l[深渊解封] §5超限强化（终极机器）与第 4 隐藏 Perk 槽（增益售货机）现已解锁！")));
+            }
+            activeRipAffixes = io.github.zombiesaa.zombie.RipRoundAffix.rollForRound(
+                    round.number(), activeRipAffixes, ThreadLocalRandom.current());
+            if (!activeRipAffixes.isEmpty()) {
+                final List<io.github.zombiesaa.zombie.RipRoundAffix> announced = activeRipAffixes;
+                for (final io.github.zombiesaa.zombie.RipRoundAffix affix : announced) {
+                    host.broadcastLocalized(lang -> {
+                        final Component tooltip = Component.text(affix.displayName(lang), NamedTextColor.LIGHT_PURPLE)
+                                .append(Component.newline())
+                                .append(Component.text(affix.description(lang), NamedTextColor.GRAY));
+                        return Component.text(
+                                        io.github.zombiesaa.i18n.TextLang.pick(lang, "[Abyssal Affix] ", "[深渊词条] "),
+                                        NamedTextColor.DARK_PURPLE)
+                                .append(Component.text(affix.displayName(lang), NamedTextColor.YELLOW)
+                                        .hoverEvent(net.kyori.adventure.text.event.HoverEvent.showText(tooltip)));
+                    });
+                }
+            }
+        } else {
+            activeRipAffixes = List.of();
         }
         host.cancelWaveTasks();
         host.cancelRoundTask();
@@ -1428,6 +1520,8 @@ public final class ZombieSpawnService implements ZombieOperations.SpawnOperation
         final boolean fastRipRest = host.session() != null
                 && host.session().getGameplayOptions().fastRoundGap()
                 && host.session().getDifficulty() == io.github.zombiesaa.core.session.GameDifficulty.RIP
+                && !(host.session().isRipExtendedActive()
+                        && round.number() == io.github.zombiesaa.zombie.EndgameRules.RIP_EXTENDED_FINAL_ROUND)
                 && !UfoOpeningAnimation.playsOpeningAnimation(round.number())
                 && !round.waves().isEmpty()
                 && round.waves().get(0).atSeconds() >= 10

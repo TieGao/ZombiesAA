@@ -66,7 +66,7 @@ public final class ZombieOperations {
         void tickUfoVisuals();
     }
 
-    /** Operations that GameManager calls on the focused World Ender boss service. */
+    /** Operations that GameManager calls on the focused boss service (World Ender & Herobrine). */
     public interface BossOperations {
         void resetWorldEnderState();
 
@@ -74,9 +74,13 @@ public final class ZombieOperations {
 
         void onWorldEnderSpawned(LivingEntity boss);
 
+        void onHerobrineSpawned(LivingEntity boss);
+
         void tickWorldEnderWarning(long now);
 
         void onWorldEnderSlain();
+
+        void onHerobrineSlain(UUID entityId);
     }
 
     /** Operations that GameManager calls on the focused ranged/special-mob service. */

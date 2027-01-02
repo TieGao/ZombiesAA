@@ -265,7 +265,17 @@ public enum ZombieKind {
      * below is now only the no-round-context fallback default; real spawns go
      * through {@link ZombieRoundStats#movementSpeed(ZombieKind, int, int, int)}.</p>
      */
-    EARTHWORM("earthworm", "Earthworm", 8.0, 3.0, 0.465, false);
+    EARTHWORM("earthworm", "Earthworm", 8.0, 3.0, 0.465, false),
+    /**
+     * Bad Blood Herobrine reimagined as the RIP R135 Abyssal Final Boss (non-stationary,
+     * active pursuit, escalating speed, shadow teleport, minion summons, 75%/50%/25% lightning,
+     * P2 shadow anchors, and P3 shadow clone).
+     */
+    HEROBRINE("herobrine", "Herobrine", 1800.0, 22.0, 0.30, true),
+    /** Fast diamond-sword minion summoned by Herobrine (and R104 vanguard). */
+    HEROBRINE_MINION("herobrine_minion", "Herobrine's Minion", 140.0, 14.0, 0.37, false),
+    /** Invisible zombie summoned by Herobrine (and R104 vanguard). */
+    INVISIBLE_ZOMBIE("invisible_zombie", "Invisible Zombie", 90.0, 11.0, 0.36, false);
 
     private final String id;
     private final String displayName;

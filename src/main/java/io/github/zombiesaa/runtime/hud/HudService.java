@@ -227,7 +227,8 @@ public final class HudService {
             // reloading..." after another left click) owns the actionbar for
             // its hold window; RELOADING resumes right after it expires.
             final WeaponType heldNow = weaponItems.weaponOf(player.getInventory().getItemInMainHand());
-            final WeaponState heldState = heldNow == null ? null : gp.getWeapon(heldNow);
+            final WeaponState heldState = heldNow == null ? null
+                    : gp.getWeaponForSlot(player.getInventory().getHeldItemSlot(), heldNow);
             final boolean showReloading = ReloadFeedbackRules.showsReloadingIndicator(
                     session.getPhase() == GamePhase.RUNNING, gp.isDowned(), heldNow, heldState, now);
             final Long feedbackUntil = host.actionBarUntil(gp.getUuid());

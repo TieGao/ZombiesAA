@@ -374,9 +374,14 @@ public void tickWeaponItems() {
         if (host.weaponItems().weaponOf(player.getInventory().getItemInMainHand()) != type) {
             return;
         }
-        final WeaponState state = gp.getWeapon(type);
+        final int heldSlot = player.getInventory().getHeldItemSlot();
+        final WeaponState state = gp.getWeaponForSlot(heldSlot, type);
         if (state == null || type.isInfiniteAmmo()) {
             return;
+        }
+        final int heldOc = host.weaponItems().overclockOf(player.getInventory().getItemInMainHand());
+        if (heldOc != state.getOverclockLevel()) {
+            state.syncOverclockLevelWithoutRefill(heldOc);
         }
         if (state.isReloading(now) || host.activeBursts().contains(player.getUniqueId())) {
             return;
@@ -391,7 +396,7 @@ public void tickWeaponItems() {
         if (due > now) {
             return;
         }
-        final long interval = gp.getFireIntervalMillis(type);
+        final long interval = gp.getFireIntervalMillis(type, state);
         final long fireAt = HeldFireCadence.logicalFireTime(now, due, interval);
         handleFire(player, gp, type, fireAt);
     }
@@ -426,9 +431,13 @@ public void tickWeaponItems() {
             if (type == null) {
                 continue;
             }
-            final WeaponState state = gp.getWeapon(type);
+            final WeaponState state = gp.getWeaponForSlot(slot, type);
             if (state == null) {
                 continue;
+            }
+            final int itemOc = host.weaponItems().overclockOf(item);
+            if (itemOc != state.getOverclockLevel()) {
+                state.syncOverclockLevelWithoutRefill(itemOc);
             }
             // Defensive migration: items created by the 2026-12-22 morning
             // build still carry the removed minecraft:use_cooldown component
@@ -437,9 +446,9 @@ public void tickWeaponItems() {
             // use again.
             final boolean legacyUseCooldown = item.hasData(DataComponentTypes.USE_COOLDOWN);
             final int desiredAmount = type.isInfiniteAmmo()
-                    ? 1 : Math.max(1, Math.min(64, state.getAmmoInMagazine()));
+                    ? 1 : Math.max(1, Math.min(99, state.getAmmoInMagazine()));
             final int desiredDamage = weaponBarDamage(type, state, now, item,
-                    gp.getFireIntervalMillis(type));
+                    gp.getFireIntervalMillis(type, state));
             if (item.getAmount() == desiredAmount && currentItemDamage(item) == desiredDamage
                     && !legacyUseCooldown) {
                 continue;
@@ -803,7 +812,8 @@ public void tickWeaponItems() {
         if (host.session() == null || !weaponUsableNow(type) || gp.isDowned()) {
             return;
         }
-        final WeaponState state = gp.getWeapon(type);
+        final int heldSlot = player.getInventory().getHeldItemSlot();
+        final WeaponState state = gp.getWeaponForSlot(heldSlot, type);
         if (state == null || !type.isFirearm()) {
             return;
         }
@@ -815,7 +825,11 @@ public void tickWeaponItems() {
         if (host.activeBursts().contains(player.getUniqueId())) {
             return;
         }
-        final long interval = gp.isFirearmNoCooldownMode() ? 0L : gp.getFireIntervalMillis(type);
+        final int heldItemOc = host.weaponItems().overclockOf(player.getInventory().getItemInMainHand());
+        if (heldItemOc != state.getOverclockLevel()) {
+            state.syncOverclockLevelWithoutRefill(heldItemOc);
+        }
+        final long interval = gp.isFirearmNoCooldownMode() ? 0L : gp.getFireIntervalMillis(type, state);
         final WeaponState.FireResult result = state.tryFire(now, interval,
                 !gp.isInfiniteAmmoMode());
         // Diagnostic for gun-swap / per-weapon cooldown reports (FINE, off by
@@ -869,7 +883,7 @@ public void tickWeaponItems() {
      *         if it is empty with no reserve (cannot auto-reload)
      */
     public boolean maybeAutoReload(final Player player, final GamePlayer gp, final WeaponType type, final long now) {
-        final WeaponState state = gp.getWeapon(type);
+        final WeaponState state = gp.getWeaponForSlot(player.getInventory().getHeldItemSlot(), type);
         if (state == null) {
             return false;
         }
@@ -1094,7 +1108,7 @@ public void tickWeaponItems() {
         if (host.session() == null || !weaponUsableNow(type) || gp.isDowned()) {
             return;
         }
-        final WeaponState state = gp.getWeapon(type);
+        final WeaponState state = gp.getWeaponForSlot(player.getInventory().getHeldItemSlot(), type);
         if (state == null || !type.isFirearm()) {
             return;
         }
@@ -1194,8 +1208,8 @@ public void tickWeaponItems() {
             return;
         }
         final long now = System.currentTimeMillis();
-        final WeaponState state = gp.getWeapon(held);
-        final WeaponState.FireResult result = state.tryFire(now, gp.getFireIntervalMillis(held));
+        final WeaponState state = gp.getWeaponForSlot(player.getInventory().getHeldItemSlot(), held);
+        final WeaponState.FireResult result = state.tryFire(now, gp.getFireIntervalMillis(held, state));
         if (result != WeaponState.FireResult.FIRED) {
             event.setCancelled(true);
             return;
@@ -1208,7 +1222,8 @@ public void tickWeaponItems() {
         // baseMeleeDamage to damageZombieFromSession, where it is scaled once.
         final double scaledMeleeDamage = baseMeleeDamage
                 * session().getOutgoingDamageMultiplier(gp.getUuid())
-                * skillService.outgoingDamageMultiplier(player);
+                * skillService.outgoingDamageMultiplier(player)
+                * state.getOverclockDamageMultiplier();
         final double damage = host.withInstaKill(primary, scaledMeleeDamage, now);
         event.setDamage(damage);
         skillService.onSessionDamageDealt(player);
