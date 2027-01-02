@@ -136,8 +136,8 @@ public final class WeaponSkillService {
         if (skill == SkillType.MYRIAD_BEAM) {
             if (!effects.castMyriadBeam(player, gp)) {
                 host.feedback(player, TextLang.pick(LocalizedText.lang(player),
-                        "Myriad Beam: cannot channel now.",
-                        "万妙之法：当前无法引导。"), NamedTextColor.YELLOW);
+                        "Myriad Beam: cannot cast right now.",
+                        "万妙之法：当前无法施放。"), NamedTextColor.YELLOW);
                 return;
             }
             startSkillCooldown(gp, now);
@@ -310,6 +310,11 @@ public final class WeaponSkillService {
         effects.cancelEffects();
     }
 
+    /** Ends Magic Armor (armor + melee blade) before a quitting player's inventory is snapshotted. */
+    public void endMagicArmorForQuit(final Player player) {
+        effects.endMagicArmorForPlayer(player);
+    }
+
     /** Skill-granted damage immunity query used by PlayerCombatService (Z2 / Z7 / Z9 / Magic Armor). */
     public boolean isSkillInvulnerable(final Player player) {
         return effects.isSkillInvulnerable(player);
@@ -335,10 +340,14 @@ public final class WeaponSkillService {
         effects.onSessionDamageDealt(attacker);
     }
 
-    /** Magic Armor special: right-click with a melee weapon throws the giant sword. */
-    public boolean tryUseGiantSword(final Player player, final GamePlayer gp,
-                                    final io.github.zombiesaa.core.content.WeaponType weapon) {
-        return effects.tryUseGiantSword(player, gp, weapon);
+    /** Magic Armor's replaced melee blade: right-click triggers stack-free Ruinous Blade. */
+    public boolean tryUseMagicArmorBlade(final Player player, final GamePlayer gp) {
+        return effects.tryUseMagicArmorBlade(player, gp);
+    }
+
+    /** Base melee type saved behind Magic Armor's temporary blade item (for left-click swings). */
+    public io.github.zombiesaa.core.content.WeaponType magicArmorBladeBaseWeapon(final Player player) {
+        return effects.magicArmorBladeBaseWeapon(player);
     }
 
     /** Frozen Bullets hit rider: start/refresh the continuous slow-phase ice particles. */

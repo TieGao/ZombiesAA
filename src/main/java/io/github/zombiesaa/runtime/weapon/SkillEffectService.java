@@ -18,6 +18,7 @@ import io.github.zombiesaa.core.session.GamePhase;
 import io.github.zombiesaa.core.session.GamePlayer;
 import io.github.zombiesaa.core.session.GameSession;
 import io.github.zombiesaa.core.session.GameplayOption;
+import io.github.zombiesaa.core.session.HotbarLayout;
 import io.github.zombiesaa.i18n.LocalizedText;
 import io.github.zombiesaa.i18n.TextLang;
 import io.github.zombiesaa.runtime.RuntimeSupport.TrackedZombie;
@@ -64,6 +65,13 @@ import java.util.concurrent.ThreadLocalRandom;
  * Cast-time effects for the three Enhanced+ remake-only skills plus the
  * Yuanliu Z1 Crushing Leap, Z4 Arrow Barrage and Z3 Myriad Beam.
  *
+ * <p>2027-01-02 tuning: Arrow Barrage locks the caster's view while allowing
+ * horizontal air movement and fires straight (non-arcing) arrow lines; Magic
+ * Armor replaces the melee weapon with a stack-free Ruinous Blade (1.5 s CD)
+ * and restores the original melee item when the form ends; Myriad Beam is an
+ * instant 150-degree / 6-block sector AOE with sky-blue laser links and no
+ * self-slow.</p>
+ *
  * <p>Every timed effect owns a Bukkit task tracked here, separate from the
  * weapon burst set. {@link #cancelEffects()} is the single cleanup hook used
  * by session teardown: it cancels all pending skill work and restores every
@@ -79,11 +87,8 @@ final class SkillEffectService {
     private final Set<BukkitTask> tasks = new HashSet<>();
     private final Map<UUID, ArmorBuff> armorBuffs = new HashMap<>();
     private final Map<UUID, FrozenBulletAura> frozenBulletAuras = new HashMap<>();
-    private final Map<UUID, Long> swordReadyAtMillis = new HashMap<>();
-    /** Active Myriad Beam channel task per caster. */
-    private final Map<UUID, BukkitTask> channelTasks = new HashMap<>();
-    /** Active Myriad Beam self-slow modifier key per caster. */
-    private final Map<UUID, NamespacedKey> channelSlowKeys = new HashMap<>();
+    /** Per-player cooldown deadline for the Magic Armor form's stack-free Ruinous Blade. */
+    private final Map<UUID, Long> magicArmorBladeReadyAtMillis = new HashMap<>();
     /** Active Arrow Barrage leaps, keyed by caster, so cleanup can land the player. */
     private final Map<UUID, ArrowBarrageCast> arrowBarrages = new HashMap<>();
     /** [remake] Vanilla player collision box used for the Arrow Barrage leap ceiling check. */
@@ -121,16 +126,21 @@ final class SkillEffectService {
         private final int castRound;
         private final ArmorTier armorTierAtCast;
         private final ItemStack[] savedArmor;
+        private ItemStack savedMelee;
+        private WeaponType savedMeleeType;
         private BukkitTask task;
         private int ticksRemaining;
 
         private ArmorBuff(final UUID playerId, final int castRound,
                           final ArmorTier armorTierAtCast, final ItemStack[] savedArmor,
+                          final ItemStack savedMelee, final WeaponType savedMeleeType,
                           final int durationTicks) {
             this.playerId = playerId;
             this.castRound = castRound;
             this.armorTierAtCast = armorTierAtCast;
             this.savedArmor = savedArmor;
+            this.savedMelee = savedMelee;
+            this.savedMeleeType = savedMeleeType;
             this.ticksRemaining = durationTicks;
         }
     }
@@ -155,14 +165,23 @@ final class SkillEffectService {
         private final Location sectorOrigin;
         private final Vector aimDirection;
         private final double leapHeight;
+        private final float lockedYaw;
+        private final float lockedPitch;
+        private final boolean originalAllowFlight;
+        private final boolean originalFlying;
         private final List<ArrowFlight> flights = new ArrayList<>();
+        private final List<Location> fallbackTargets = new ArrayList<>();
         private BukkitTask task;
         private int elapsed;
         private int fired;
+        private boolean flightEngaged;
+        private boolean flightRestored;
 
         private ArrowBarrageCast(final UUID playerId, final int castRound, final World world,
                                  final Location start, final Vector aimDirection,
-                                 final double leapHeight) {
+                                 final double leapHeight, final float lockedYaw,
+                                 final float lockedPitch, final boolean originalAllowFlight,
+                                 final boolean originalFlying) {
             this.playerId = playerId;
             this.castRound = castRound;
             this.world = world;
@@ -170,38 +189,35 @@ final class SkillEffectService {
             this.sectorOrigin = start.clone();
             this.aimDirection = aimDirection;
             this.leapHeight = leapHeight;
+            this.lockedYaw = lockedYaw;
+            this.lockedPitch = lockedPitch;
+            this.originalAllowFlight = originalAllowFlight;
+            this.originalFlying = originalFlying;
         }
     }
 
-    /** One purely visual arrow flying along a quadratic arc to its locked cell. */
+    /** One purely visual arrow flying along a straight line to its locked cell. */
     private static final class ArrowFlight {
         private final World world;
         private final Location from;
         private final Location to;
         private final int startTick;
         private final int durationTicks;
-        private final double arcHeight;
         private double lastProgress;
 
         private ArrowFlight(final World world, final Location from, final Location to,
-                            final int startTick, final int durationTicks,
-                            final double arcHeight) {
+                            final int startTick, final int durationTicks) {
             this.world = world;
             this.from = from;
             this.to = to;
             this.startTick = startTick;
             this.durationTicks = durationTicks;
-            this.arcHeight = arcHeight;
         }
 
         private Location pointAt(final double progress) {
             final double t = Math.max(0.0, Math.min(1.0, progress));
-            final double rest = 1.0 - t;
-            final Vector control = from.toVector().add(to.toVector()).multiply(0.5);
-            control.setY(control.getY() + arcHeight);
-            final Vector point = from.toVector().multiply(rest * rest)
-                    .add(control.multiply(2.0 * rest * t))
-                    .add(to.toVector().multiply(t * t));
+            final Vector point = from.toVector().add(
+                    to.toVector().subtract(from.toVector()).multiply(t));
             return new Location(world, point.getX(), point.getY(), point.getZ());
         }
     }
@@ -388,11 +404,12 @@ final class SkillEffectService {
     // ------------------------------------------------------------------
 
     /**
-     * Z4 Arrow Barrage (2026-12-30 remake): the caster leaps into the air and
-     * fires eight arrow effects into the 150-degree sector selected by the
+     * Z4 Arrow Barrage (2026-12-30 remake; 2027-01-02 user tuning): the caster
+     * leaps into the air and fires twelve straight arrow effects into the
+     * 150-degree sector selected by the
      * crosshair, one every ~0.15 s. Each arrow re-locks the single block cell
-     * holding the most enemies inside the sector (falling back to the sector
-     * centre when the sector is empty). On landing it deals full, non-decayed
+     * holding the most enemies inside the sector (falling back to random spread
+     * points across the sector when it is empty). On landing it deals full, non-decayed
      * AOE damage to every live session zombie within
      * {@link ArrowBarrageRules#AOE_RADIUS} and ends in a sparse firework burst.
      *
@@ -420,9 +437,19 @@ final class SkillEffectService {
         }
         look.normalize();
         final double leapHeight = freeArrowLeapHeight(world, start);
+        final float lockedYaw = start.getYaw();
+        final float lockedPitch = ArrowBarrageRules.LOCKED_PITCH_DEGREES;
+        final boolean originalAllowFlight = player.getAllowFlight();
+        final boolean originalFlying = player.isFlying();
         final ArrowBarrageCast cast = new ArrowBarrageCast(playerId, session.getRound(),
-                world, start, look, leapHeight);
+                world, start, look, leapHeight, lockedYaw, lockedPitch,
+                originalAllowFlight, originalFlying);
         arrowBarrages.put(playerId, cast);
+        if (leapHeight > 0.0) {
+            cast.flightEngaged = true;
+            player.setAllowFlight(true);
+            player.setFlying(true);
+        }
         player.addPotionEffect(new PotionEffect(PotionEffectType.SPEED,
                 ArrowBarrageRules.SPEED_DURATION_TICKS, 0, false, false, false));
         player.setFallDistance(0.0f);
@@ -430,8 +457,8 @@ final class SkillEffectService {
         world.playSound(start, Sound.ENTITY_ARROW_SHOOT, 0.8f, 0.85f);
         world.spawnParticle(Particle.CLOUD, center(player), 8, 0.3, 0.1, 0.3, 0.02);
         host.feedback(player, TextLang.pick(LocalizedText.lang(player),
-                "Arrow Barrage: leap and fire 8 arrows across the 150° sector.",
-                "万箭齐发：跃起向 150° 扇形区域连射 8 箭。"), NamedTextColor.AQUA);
+                "Arrow Barrage: view locked (pitch 15° down), move in the air, and fire 12 straight arrows across the 150° sector.",
+                "万箭齐发：视角锁定（头朝下 15°）、可空中移动，向 150° 扇形区域连射 12 支直线箭。"), NamedTextColor.AQUA);
         cast.task = schedule(() -> tickArrowBarrage(cast), 1L);
         return true;
     }
@@ -450,8 +477,11 @@ final class SkillEffectService {
         final int lastShotTick = ArrowBarrageRules.FIRST_SHOT_TICK
                 + (ArrowBarrageRules.ARROW_COUNT - 1) * ArrowBarrageRules.SHOT_INTERVAL_TICKS;
         final int landingTick = lastShotTick + ArrowBarrageRules.LEAP_FALL_TICKS;
-        if (cast.elapsed <= landingTick && cast.leapHeight > 0.0) {
+        if (cast.elapsed <= landingTick) {
             holdArrowLeap(cast, player);
+        }
+        if (cast.elapsed >= landingTick) {
+            restoreArrowFlight(cast, player);
         }
         while (cast.fired < ArrowBarrageRules.ARROW_COUNT
                 && cast.elapsed >= ArrowBarrageRules.FIRST_SHOT_TICK
@@ -462,24 +492,80 @@ final class SkillEffectService {
         advanceArrowFlights(cast);
         if (cast.fired >= ArrowBarrageRules.ARROW_COUNT && cast.flights.isEmpty()
                 && cast.elapsed >= landingTick) {
-            // The leap already landed the caster at landingTick; never yank them
-            // back if they walked away while the last arrows were still flying.
             stopArrowBarrage(cast.playerId, false);
         }
     }
 
-    /** [remake] Holds the caster on the leap arc: X/Z locked to the cast spot, Y follows the arc. */
+    /**
+     * [remake] Locks the camera to the cast view and keeps the caster on the
+     * leap arc while allowing horizontal WASD movement in the air. The client
+     * moves a flying player freely; only Y and the locked yaw/pitch are
+     * re-applied here, so the caster can reposition without turning the view.
+     */
     private static void holdArrowLeap(final ArrowBarrageCast cast, final Player player) {
-        final double lift = arrowLeapLift(cast.elapsed, cast.leapHeight);
-        final Location destination = cast.start.clone();
-        destination.setY(cast.start.getY() + lift);
-        destination.setYaw(player.getLocation().getYaw());
-        destination.setPitch(player.getLocation().getPitch());
-        if (player.getLocation().distanceSquared(destination) > 1.0e-6) {
+        final Location current = player.getLocation();
+        final Vector velocity = player.getVelocity();
+        final Location destination = current.clone();
+        final boolean leaping = cast.leapHeight > 0.0;
+        if (leaping) {
+            final Location probe = new Location(cast.world,
+                    current.getX(), cast.start.getY(), current.getZ());
+            final double arcY = cast.start.getY()
+                    + Math.min(arrowLeapLift(cast.elapsed, cast.leapHeight),
+                    freeArrowLeapHeight(cast.world, probe));
+            final double groundY = arrowGroundTopY(cast.world, current.getX(), current.getZ(),
+                    Math.max(current.getY(), arcY) + 3.0);
+            destination.setY(Math.max(arcY, groundY));
+            if (!player.getAllowFlight()) {
+                player.setAllowFlight(true);
+            }
+            if (!player.isFlying()) {
+                player.setFlying(true);
+            }
+        }
+        destination.setYaw(cast.lockedYaw);
+        destination.setPitch(cast.lockedPitch);
+        final boolean viewChanged = Math.abs(Math.IEEEremainder(
+                current.getYaw() - cast.lockedYaw, 360.0)) > 0.01
+                || Math.abs(current.getPitch() - cast.lockedPitch) > 0.01f;
+        final boolean heightChanged = leaping
+                && Math.abs(current.getY() - destination.getY()) > 1.0e-4;
+        if (viewChanged || heightChanged) {
             player.teleport(destination);
         }
+        if (leaping) {
+            if (!player.isFlying()) {
+                player.setFlying(true);
+            }
+            player.setFallDistance(0.0f);
+            player.setVelocity(new Vector(velocity.getX(), 0.0, velocity.getZ()));
+        }
+    }
+
+    /** Restores the caster's original flight state when the leap ends or is cancelled. */
+    private static void restoreArrowFlight(final ArrowBarrageCast cast, final Player player) {
+        if (!cast.flightEngaged || cast.flightRestored) {
+            return;
+        }
+        if (player == null || !player.isOnline()) {
+            return;
+        }
+        player.setAllowFlight(cast.originalAllowFlight);
+        player.setFlying(cast.originalAllowFlight && cast.originalFlying);
         player.setFallDistance(0.0f);
-        player.setVelocity(new Vector(0.0, 0.0, 0.0));
+        cast.flightRestored = true;
+    }
+
+    /** Top solid-block Y under the caster's current X/Z, or -infinity when there is no ground. */
+    private static double arrowGroundTopY(final World world, final double x, final double z,
+                                          final double fromY) {
+        final RayTraceResult hit = world.rayTraceBlocks(
+                new Location(world, x, fromY, z), new Vector(0.0, -1.0, 0.0), 48.0,
+                FluidCollisionMode.NEVER, true);
+        if (hit != null && hit.getHitBlock() != null) {
+            return hit.getHitBlock().getY() + 1.0;
+        }
+        return Double.NEGATIVE_INFINITY;
     }
 
     private static double arrowLeapLift(final int elapsed, final double leapHeight) {
@@ -567,14 +653,11 @@ final class SkillEffectService {
         final double dx = target.getX() - launch.getX();
         final double dy = target.getY() - launch.getY();
         final double dz = target.getZ() - launch.getZ();
-        final double horizontal = Math.sqrt(dx * dx + dz * dz);
         final double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
-        final double arc = ArrowBarrageRules.ARROW_ARC_BASE
-                + horizontal * ArrowBarrageRules.ARROW_ARC_PER_BLOCK;
         final int duration = (int) Math.max(ArrowBarrageRules.ARROW_FLIGHT_MIN_TICKS,
                 Math.min(ArrowBarrageRules.ARROW_FLIGHT_MAX_TICKS,
                         Math.ceil(distance / ArrowBarrageRules.ARROW_FLIGHT_SPEED)));
-        cast.flights.add(new ArrowFlight(world, launch, target, cast.elapsed, duration, arc));
+        cast.flights.add(new ArrowFlight(world, launch, target, cast.elapsed, duration));
         world.playSound(eye, Sound.ENTITY_ARROW_SHOOT, 0.9f, 0.9f + 0.04f * cast.fired);
         world.spawnParticle(Particle.CRIT, launch, 2, 0.05, 0.05, 0.05, 0.01);
         world.spawnParticle(Particle.END_ROD, launch, 1, 0.02, 0.02, 0.02, 0.0);
@@ -725,22 +808,43 @@ final class SkillEffectService {
         return cosine >= ArrowBarrageRules.SECTOR_HALF_ANGLE_COSINE;
     }
 
-    /** [remake] Sector-centre landing point used when the sector holds no zombies. */
+    /**
+     * [remake] Random spread landing point used when the sector holds no
+     * zombies. Each of the twelve arrows takes the next angle slice of the
+     * 150-degree fan and a random distance, so the empty-sector volley lands
+     * across multiple positions instead of stacking on the centre line.
+     */
     private static Location fallbackArrowSectorPoint(final ArrowBarrageCast cast) {
-        final double x = cast.sectorOrigin.getX()
-                + cast.aimDirection.getX() * ArrowBarrageRules.DEFAULT_TARGET_DISTANCE;
-        final double z = cast.sectorOrigin.getZ()
-                + cast.aimDirection.getZ() * ArrowBarrageRules.DEFAULT_TARGET_DISTANCE;
+        final int count = Math.max(1, ArrowBarrageRules.ARROW_COUNT);
+        final int index = cast.fallbackTargets.size() % count;
+        final double slice = Math.toRadians(ArrowBarrageRules.SECTOR_ANGLE_DEGREES / count);
+        final double halfAngle = Math.toRadians(ArrowBarrageRules.SECTOR_ANGLE_DEGREES * 0.5);
+        final double baseAngle = Math.atan2(cast.aimDirection.getZ(), cast.aimDirection.getX());
+        final ThreadLocalRandom random = ThreadLocalRandom.current();
+        final double jitter = (random.nextDouble() * 2.0 - 1.0)
+                * slice * ArrowBarrageRules.FALLBACK_SLICE_JITTER;
+        final double angle = baseAngle - halfAngle + slice * (index + 0.5) + jitter;
+        final double distance = ArrowBarrageRules.FALLBACK_MIN_DISTANCE
+                + random.nextDouble() * (ArrowBarrageRules.FALLBACK_MAX_DISTANCE
+                - ArrowBarrageRules.FALLBACK_MIN_DISTANCE);
+        final double x = cast.sectorOrigin.getX() + Math.cos(angle) * distance;
+        final double z = cast.sectorOrigin.getZ() + Math.sin(angle) * distance;
         final RayTraceResult groundHit = cast.world.rayTraceBlocks(
-                new Location(cast.world, x, cast.sectorOrigin.getY() + 4.0, z),
-                new Vector(0.0, -1.0, 0.0), 20.0, FluidCollisionMode.NEVER, true);
+                new Location(cast.world, x,
+                        cast.sectorOrigin.getY() + ArrowBarrageRules.FALLBACK_GROUND_PROBE_HEIGHT, z),
+                new Vector(0.0, -1.0, 0.0),
+                ArrowBarrageRules.FALLBACK_GROUND_PROBE_DEPTH, FluidCollisionMode.NEVER, true);
+        final Location point;
         if (groundHit != null && groundHit.getHitBlock() != null) {
-            return new Location(cast.world, x, groundHit.getHitBlock().getY() + 1.15, z);
+            point = new Location(cast.world, x, groundHit.getHitBlock().getY() + 1.15, z);
+        } else {
+            point = new Location(cast.world, x, cast.sectorOrigin.getY() + 0.15, z);
         }
-        return new Location(cast.world, x, cast.sectorOrigin.getY() + 0.15, z);
+        cast.fallbackTargets.add(point.clone());
+        return point;
     }
 
-    /** Ends one Arrow Barrage, optionally landing the caster back at the cast spot. */
+    /** Ends one Arrow Barrage and releases the temporary flight state. */
     private void stopArrowBarrage(final UUID playerId, final boolean restorePlayer) {
         final ArrowBarrageCast cast = arrowBarrages.remove(playerId);
         if (cast == null) {
@@ -748,298 +852,232 @@ final class SkillEffectService {
         }
         finishTask(cast.task);
         cast.flights.clear();
-        if (!restorePlayer) {
-            return;
-        }
-        if (cast.leapHeight <= 0.0) {
-            // No leap was possible (low ceiling); the caster was never moved.
-            return;
-        }
         final Player player = Bukkit.getPlayer(playerId);
-        if (player == null || !player.isOnline() || player.getWorld() != cast.world) {
-            return;
-        }
-        // Round teardown moves players itself; a downed/dead caster is anchored
-        // by the revive flow, so stepping in here would only fight it.
-        if (host.cleaningUp() || player.isDead() || player.getHealth() <= 0.0) {
-            return;
-        }
-        final GameSession session = host.session();
-        final GamePlayer gp = session == null ? null : session.getPlayer(playerId);
-        if (gp != null && gp.isDowned()) {
-            return;
-        }
-        final Location destination = cast.start.clone();
-        destination.setYaw(player.getLocation().getYaw());
-        destination.setPitch(player.getLocation().getPitch());
-        if (player.getLocation().distanceSquared(destination) > 1.0e-6) {
-            player.teleport(destination);
-        }
-        player.setFallDistance(0.0f);
-        player.setVelocity(new Vector(0.0, 0.0, 0.0));
+        // Never yank a caster who moved in the air back to the cast spot; just
+        // release the temporary flight state. Round teardown / revive flows
+        // handle positioning themselves.
+        restoreArrowFlight(cast, player);
     }
 
 
     // ------------------------------------------------------------------
-    // Myriad Beam (Yuanliu Z3, mage lane, second-generation structure)
+    // Myriad Beam (Yuanliu Z3, mage lane — 2027-01-02 sector AOE rework)
     // ------------------------------------------------------------------
 
     /**
-     * Z3 Myriad Beam: four-second channeled beam. A hero-class target within
-     * 8 blocks is pulled toward the beam and hit by five energy bolts (40 to
-     * the hero, 25 splash to ordinary zombies); ordinary zombies take 12 per
-     * 0.5 s beam pulse plus 8 from each of up to six side laser links.
+     * Z3 Myriad Beam: instant 150-degree, 6-block sector AOE. Every live
+     * session zombie in the fan takes {@link MyriadBeamRules#AOE_DAMAGE}
+     * (hero-class targets take {@link MyriadBeamRules#HERO_AOE_DAMAGE}) and
+     * is linked to the caster (and to the other targets) by sky-blue laser
+     * lines for a short visual pulse. There is no channel and no self-slow.
      *
-     * @return true when the channel started
+     * @return true when the AOE was cast
      */
     boolean castMyriadBeam(final Player player, final GamePlayer gp) {
         final GameSession session = host.session();
         final World world = host.activeWorld();
         if (player == null || gp == null || session == null || world == null
                 || session.getPhase() != GamePhase.RUNNING || host.cleaningUp()
-                || gp.isDowned()) {
+                || gp.isDowned() || player.getWorld() != world) {
             return false;
         }
-        final UUID playerId = player.getUniqueId();
-        stopMyriadBeam(playerId);
-        final NamespacedKey slowKey = nextSlowKey("skill_myriad_beam_slow");
-        applySlow(player, slowKey, MyriadBeamRules.SELF_SLOW_SCALAR);
-        channelSlowKeys.put(playerId, slowKey);
         final int castRound = session.getRound();
-        final int[] elapsed = {0};
-        final LivingEntity[] lockedHero = {findNearestHeroTarget(player, world)};
-        final BukkitTask[] task = new BukkitTask[1];
-        world.playSound(player.getLocation(), Sound.ENTITY_EVOKER_CAST_SPELL, 1.0f, 0.8f);
-        host.feedback(player, TextLang.pick(LocalizedText.lang(player),
-                "Myriad Beam: channeling for 4s.",
-                "万妙之法：引导光束 4 秒。"), NamedTextColor.AQUA);
-        task[0] = schedule(() -> {
-            elapsed[0]++;
-            if (!roundActive(castRound, world) || !player.isOnline()
-                    || player.getWorld() != world || gp.isDowned()) {
-                stopMyriadBeam(playerId);
-                return;
+        final Location origin = player.getEyeLocation().clone();
+        final Location sectorOrigin = player.getLocation().clone();
+        final Vector direction = horizontalAim(player);
+        final List<LivingEntity> targets = myriadSectorTargets(world, sectorOrigin, direction);
+        targets.sort((a, b) -> Double.compare(
+                a.getLocation().distanceSquared(sectorOrigin),
+                b.getLocation().distanceSquared(sectorOrigin)));
+        final List<UUID> linkTargetIds = new ArrayList<>();
+        final Map<UUID, Location> linkFallbacks = new HashMap<>();
+        int hits = 0;
+        for (final LivingEntity target : targets) {
+            final TrackedZombie tracked = host.zombies().get(target.getUniqueId());
+            final double damage = tracked != null && MyriadBeamRules.isHeroKind(tracked.kind())
+                    ? MyriadBeamRules.HERO_AOE_DAMAGE : MyriadBeamRules.AOE_DAMAGE;
+            final Location targetCenter = center(target);
+            host.damageZombieFromSession(target, player, damage);
+            world.spawnParticle(Particle.ENCHANTED_HIT, targetCenter, 6, 0.3, 0.3, 0.3, 0.03);
+            world.spawnParticle(Particle.ELECTRIC_SPARK, targetCenter, 8, 0.25, 0.3, 0.25, 0.05);
+            if (linkTargetIds.size() < MyriadBeamRules.MAX_LINK_VISUALS) {
+                linkTargetIds.add(target.getUniqueId());
+                linkFallbacks.put(target.getUniqueId(), targetCenter.clone());
             }
-            final Location origin = player.getEyeLocation();
-            final Vector direction = origin.getDirection().clone().normalize();
-            final Location end = origin.clone().add(direction.clone()
-                    .multiply(MyriadBeamRules.BEAM_LENGTH));
-            drawMyriadBeam(world, origin, end);
-            if (lockedHero[0] == null || !isLive(lockedHero[0])
-                    || lockedHero[0].getWorld() != world) {
-                lockedHero[0] = findNearestHeroTarget(player, world);
-            }
-            if (lockedHero[0] != null && isLive(lockedHero[0])) {
-                pullHeroTowardBeam(lockedHero[0], origin, direction);
-                if (elapsed[0] % MyriadBeamRules.ENERGY_BOLT_INTERVAL_TICKS == 0
-                        && elapsed[0] <= MyriadBeamRules.ENERGY_BOLT_INTERVAL_TICKS
-                        * MyriadBeamRules.ENERGY_BOLT_COUNT) {
-                    fireMyriadEnergyBolt(world, player, lockedHero[0], origin, direction);
-                }
-            }
-            if (elapsed[0] % MyriadBeamRules.NORMAL_PULSE_INTERVAL_TICKS == 0) {
-                final List<LivingEntity> beamTargets = normalTargetsInBeam(world, origin, direction);
-                for (final LivingEntity target : beamTargets) {
-                    host.damageZombieFromSession(target, player,
-                            MyriadBeamRules.NORMAL_BEAM_DAMAGE);
-                }
-                fireMyriadLaserLinks(world, player, origin, direction, beamTargets);
-            }
-            if (elapsed[0] >= MyriadBeamRules.DURATION_TICKS) {
-                stopMyriadBeam(playerId);
-            }
-        }, 1L);
-        channelTasks.put(playerId, task[0]);
+            hits++;
+        }
+        spawnMyriadSectorOutline(world, sectorOrigin, direction);
+        startMyriadLinkVisuals(player, world, castRound, origin, linkTargetIds, linkFallbacks);
+        world.playSound(sectorOrigin, Sound.ENTITY_EVOKER_CAST_SPELL, 1.0f, 0.8f);
+        if (!linkTargetIds.isEmpty()) {
+            world.playSound(sectorOrigin, Sound.BLOCK_CONDUIT_ACTIVATE, 0.6f, 1.6f);
+        }
+        host.feedback(player, TextLang.fmt(LocalizedText.lang(player),
+                "Myriad Beam: 150° / 6-block AOE hit {0} targets.",
+                "万妙之法：150° / 6 格扇形 AOE，命中 {0} 个目标。", hits), NamedTextColor.AQUA);
         return true;
     }
 
-    private LivingEntity findNearestHeroTarget(final Player player, final World world) {
-        if (player == null || world == null) {
-            return null;
-        }
-        final Location eye = player.getEyeLocation();
-        double best = MyriadBeamRules.HERO_LOCK_RADIUS * MyriadBeamRules.HERO_LOCK_RADIUS;
-        LivingEntity result = null;
-        for (final TrackedZombie tracked : host.zombies().values()) {
+    /** Live session zombies inside the horizontal 150-degree, 6-block fan. */
+    private List<LivingEntity> myriadSectorTargets(final World world, final Location origin,
+                                                   final Vector direction) {
+        final List<LivingEntity> result = new ArrayList<>();
+        final double rangeSquared = MyriadBeamRules.SECTOR_RADIUS
+                * MyriadBeamRules.SECTOR_RADIUS;
+        for (final TrackedZombie tracked : new ArrayList<>(host.zombies().values())) {
             final LivingEntity entity = tracked.entity();
-            if (!isLive(entity) || entity.getWorld() != world
-                    || !MyriadBeamRules.isHeroKind(tracked.kind())) {
+            if (!isLive(entity) || entity.getWorld() != world) {
                 continue;
             }
-            final double distance = entity.getLocation().distanceSquared(eye);
-            if (distance <= best) {
-                best = distance;
-                result = entity;
+            final Location location = entity.getLocation();
+            final double dx = location.getX() - origin.getX();
+            final double dz = location.getZ() - origin.getZ();
+            final double distanceSquared = dx * dx + dz * dz;
+            if (distanceSquared > rangeSquared
+                    || Math.abs(location.getY() - origin.getY())
+                    > MyriadBeamRules.SECTOR_VERTICAL_TOLERANCE) {
+                continue;
             }
+            if (distanceSquared > 1.0e-4) {
+                final double cosine = (dx * direction.getX() + dz * direction.getZ())
+                        / Math.sqrt(distanceSquared);
+                if (cosine < MyriadBeamRules.SECTOR_HALF_ANGLE_COSINE) {
+                    continue;
+                }
+            }
+            result.add(entity);
         }
         return result;
     }
 
-    private void pullHeroTowardBeam(final LivingEntity target, final Location origin,
-                                    final Vector direction) {
-        if (!isLive(target)) {
-            return;
-        }
-        final Location targetCenter = center(target);
-        final Location beamPoint = closestPointOnBeam(origin, direction, targetCenter);
-        final Vector pull = beamPoint.toVector().subtract(target.getLocation().toVector());
-        pull.setY(0.0);
-        if (pull.lengthSquared() < 1.0e-6) {
-            return;
-        }
-        if (pull.length() > MyriadBeamRules.HERO_PULL_PER_TICK) {
-            pull.normalize().multiply(MyriadBeamRules.HERO_PULL_PER_TICK);
-        }
-        final Location moved = target.getLocation().clone().add(pull);
-        moved.setYaw(target.getLocation().getYaw());
-        moved.setPitch(target.getLocation().getPitch());
-        target.teleport(moved);
-    }
-
-    private void fireMyriadEnergyBolt(final World world, final Player player,
-                                      final LivingEntity hero, final Location origin,
-                                      final Vector direction) {
-        final Location impact = center(hero);
-        final Location beamPoint = closestPointOnBeam(origin, direction, impact);
-        drawMyriadTrail(world, beamPoint, impact);
-        world.spawnParticle(Particle.EXPLOSION, impact, 3, 0.8, 0.35, 0.8, 0.0);
-        world.spawnParticle(Particle.FLASH, impact, 1, 0.0, 0.0, 0.0, 0.0);
-        world.playSound(impact, Sound.ENTITY_GENERIC_EXPLODE, 0.7f, 1.2f);
-        host.damageZombieFromSession(hero, player, MyriadBeamRules.ENERGY_BOLT_HERO_DAMAGE);
-        final double radiusSquared = MyriadBeamRules.ENERGY_BOLT_AOE_RADIUS
-                * MyriadBeamRules.ENERGY_BOLT_AOE_RADIUS;
-        for (final TrackedZombie tracked : new ArrayList<>(host.zombies().values())) {
-            final LivingEntity target = tracked.entity();
-            if (target == hero || !isLive(target) || target.getWorld() != world
-                    || MyriadBeamRules.isHeroKind(tracked.kind())) {
-                continue;
-            }
-            if (target.getLocation().distanceSquared(impact) <= radiusSquared) {
-                host.damageZombieFromSession(target, player,
-                        MyriadBeamRules.ENERGY_BOLT_NORMAL_DAMAGE);
-            }
-        }
-    }
-
-    private static void drawMyriadBeam(final World world, final Location origin,
-                                       final Location end) {
-        final Vector delta = end.toVector().subtract(origin.toVector());
-        final double length = delta.length();
-        if (length < 0.05) {
-            return;
-        }
-        final Vector step = delta.clone().normalize().multiply(0.45);
-        final Location point = origin.clone();
-        final int count = (int) Math.floor(length / 0.45);
-        for (int i = 0; i <= count; i++) {
-            point.add(step);
-            world.spawnParticle(Particle.DUST_COLOR_TRANSITION, point, 1, 0.0, 0.0, 0.0, 0.0,
+    /** [remake] Draws the 150-degree outer arc and both boundary spokes. */
+    private static void spawnMyriadSectorOutline(final World world, final Location origin,
+                                                 final Vector direction) {
+        final double baseAngle = Math.atan2(direction.getZ(), direction.getX());
+        final double halfAngle = Math.toRadians(MyriadBeamRules.SECTOR_ANGLE_DEGREES * 0.5);
+        final double radius = MyriadBeamRules.SECTOR_RADIUS;
+        final double y = origin.getY() + 0.35;
+        for (int i = 0; i <= MyriadBeamRules.SECTOR_ARC_SAMPLES; i++) {
+            final double angle = baseAngle - halfAngle
+                    + (2.0 * halfAngle) * i / (double) MyriadBeamRules.SECTOR_ARC_SAMPLES;
+            final Location at = new Location(world,
+                    origin.getX() + Math.cos(angle) * radius, y,
+                    origin.getZ() + Math.sin(angle) * radius);
+            world.spawnParticle(Particle.DUST_COLOR_TRANSITION, at, 1, 0.0, 0.0, 0.0, 0.0,
                     new Particle.DustTransition(Color.fromRGB(0x5FD8FF),
-                            Color.fromRGB(0xB8F3FF), 1.0f));
-            if ((i & 1) == 0) {
-                world.spawnParticle(Particle.END_ROD, point, 1, 0.02, 0.02, 0.02, 0.01);
+                            Color.fromRGB(0xB8F3FF), 0.95f));
+            if (i % 4 == 0) {
+                world.spawnParticle(Particle.END_ROD, at, 1, 0.02, 0.03, 0.02, 0.0);
+            }
+        }
+        for (final double side : new double[]{-1.0, 1.0}) {
+            final double angle = baseAngle + side * halfAngle;
+            final int steps = 14;
+            for (int i = 1; i <= steps; i++) {
+                final double r = radius * i / (double) steps;
+                final Location at = new Location(world,
+                        origin.getX() + Math.cos(angle) * r, y,
+                        origin.getZ() + Math.sin(angle) * r);
+                world.spawnParticle(Particle.DUST_COLOR_TRANSITION, at, 1, 0.0, 0.0, 0.0, 0.0,
+                        new Particle.DustTransition(Color.fromRGB(0x5FD8FF),
+                                Color.fromRGB(0xB8F3FF), 0.8f));
             }
         }
     }
 
-    private static void drawMyriadTrail(final World world, final Location from,
-                                        final Location to) {
+    /**
+     * Starts the short-lived laser-link pulse. The caster is linked to every
+     * hit target and the targets are linked in a chain, so the 150-degree AOE
+     * reads as a connected network rather than isolated explosions.
+     */
+    private void startMyriadLinkVisuals(final Player player, final World world,
+                                        final int castRound, final Location origin,
+                                        final List<UUID> targetIds,
+                                        final Map<UUID, Location> fallbackAnchors) {
+        if (targetIds.isEmpty()) {
+            return;
+        }
+        final UUID playerId = player.getUniqueId();
+        drawMyriadLinks(world, origin, myriadLinkPoints(world, targetIds, fallbackAnchors), 0);
+        final int[] tick = {0};
+        final BukkitTask[] task = new BukkitTask[1];
+        task[0] = schedule(() -> {
+            tick[0]++;
+            if (!roundActive(castRound, world)) {
+                finishTask(task[0]);
+                return;
+            }
+            final Player online = Bukkit.getPlayer(playerId);
+            final Location from = online != null && online.isOnline()
+                    && online.getWorld() == world ? online.getEyeLocation() : origin;
+            drawMyriadLinks(world, from,
+                    myriadLinkPoints(world, targetIds, fallbackAnchors), tick[0]);
+            if (tick[0] >= MyriadBeamRules.LINK_VISUAL_TICKS) {
+                finishTask(task[0]);
+            }
+        }, 1L);
+    }
+
+    /** Current link endpoints; moving targets follow their entity, dead ones keep the cast snapshot. */
+    private List<Location> myriadLinkPoints(final World world, final List<UUID> targetIds,
+                                            final Map<UUID, Location> fallbackAnchors) {
+        final List<Location> points = new ArrayList<>(targetIds.size());
+        for (final UUID id : targetIds) {
+            final TrackedZombie tracked = host.zombies().get(id);
+            final LivingEntity entity = tracked == null ? null : tracked.entity();
+            if (entity != null && isLive(entity) && entity.getWorld() == world) {
+                points.add(center(entity));
+            } else {
+                final Location fallback = fallbackAnchors.get(id);
+                if (fallback != null) {
+                    points.add(fallback.clone());
+                }
+            }
+        }
+        return points;
+    }
+
+    private static void drawMyriadLinks(final World world, final Location origin,
+                                        final List<Location> points, final int tick) {
+        for (final Location point : points) {
+            drawMyriadLink(world, origin, point, tick);
+        }
+        for (int i = 1; i < points.size(); i++) {
+            drawMyriadLink(world, points.get(i - 1), points.get(i), tick + i);
+        }
+    }
+
+    /** [remake] Sky-blue laser link with END_ROD cores and travelling sparks. */
+    private static void drawMyriadLink(final World world, final Location from,
+                                       final Location to, final int tick) {
         final Vector delta = to.toVector().subtract(from.toVector());
         final double length = delta.length();
         if (length < 0.05) {
             return;
         }
-        final Vector step = delta.clone().normalize().multiply(0.35);
+        final double spacing = MyriadBeamRules.LINK_SAMPLE_SPACING;
+        final Vector step = delta.clone().normalize().multiply(spacing);
         final Location point = from.clone();
-        final int count = (int) Math.floor(length / 0.35);
+        final int count = (int) Math.floor(length / spacing);
         for (int i = 0; i <= count; i++) {
-            point.add(step);
             world.spawnParticle(Particle.DUST_COLOR_TRANSITION, point, 1, 0.0, 0.0, 0.0, 0.0,
                     new Particle.DustTransition(Color.fromRGB(0x5FD8FF),
-                            Color.fromRGB(0xFFFFFF), 0.9f));
+                            Color.fromRGB(0xFFFFFF), 1.0f));
             if ((i & 1) == 0) {
-                world.spawnParticle(Particle.DRAGON_BREATH, point, 1, 0.02, 0.02, 0.02, 0.01);
+                world.spawnParticle(Particle.END_ROD, point, 1, 0.01, 0.01, 0.01, 0.0);
             }
-        }
-        world.spawnParticle(Particle.FIREWORK, to, 12, 0.3, 0.3, 0.3, 0.02);
-    }
-
-    private void fireMyriadLaserLinks(final World world, final Player player,
-                                      final Location origin, final Vector direction,
-                                      final List<LivingEntity> beamTargets) {
-        final List<LivingEntity> candidates = new ArrayList<>();
-        for (final TrackedZombie tracked : new ArrayList<>(host.zombies().values())) {
-            final LivingEntity entity = tracked.entity();
-            if (!isLive(entity) || entity.getWorld() != world
-                    || MyriadBeamRules.isHeroKind(tracked.kind())
-                    || beamTargets.contains(entity)) {
-                continue;
+            if ((i + tick) % 4 == 0) {
+                world.spawnParticle(Particle.ELECTRIC_SPARK, point, 1,
+                        0.04, 0.04, 0.04, 0.02);
             }
-            if (distanceToBeam(center(entity), origin, direction) <= MyriadBeamRules.LINK_RANGE) {
-                candidates.add(entity);
-            }
+            point.add(step);
         }
-        candidates.sort((a, b) -> Double.compare(distanceToBeam(center(a), origin, direction),
-                distanceToBeam(center(b), origin, direction)));
-        final int count = Math.min(MyriadBeamRules.MAX_LINK_TARGETS, candidates.size());
-        for (int i = 0; i < count; i++) {
-            final LivingEntity target = candidates.get(i);
-            final Location from = closestPointOnBeam(origin, direction, center(target));
-            drawMyriadTrail(world, from, center(target));
-            host.damageZombieFromSession(target, player, MyriadBeamRules.NORMAL_LINK_DAMAGE);
-        }
-        if (count > 0) {
-            world.playSound(origin, Sound.BLOCK_CONDUIT_ACTIVATE, 0.5f, 1.6f);
-        }
-    }
-
-    private List<LivingEntity> normalTargetsInBeam(final World world, final Location origin,
-                                                   final Vector direction) {
-        final List<LivingEntity> result = new ArrayList<>();
-        for (final TrackedZombie tracked : new ArrayList<>(host.zombies().values())) {
-            final LivingEntity entity = tracked.entity();
-            if (!isLive(entity) || entity.getWorld() != world
-                    || MyriadBeamRules.isHeroKind(tracked.kind())) {
-                continue;
-            }
-            final double distance = distanceToBeam(center(entity), origin, direction);
-            if (distance <= MyriadBeamRules.BEAM_WIDTH * 0.5) {
-                result.add(entity);
-            }
-        }
-        return result;
-    }
-
-    private static double distanceToBeam(final Location point, final Location origin,
-                                         final Vector direction) {
-        final Vector unit = direction.clone().normalize();
-        final Vector relative = point.toVector().subtract(origin.toVector());
-        final double t = Math.max(0.0, Math.min(MyriadBeamRules.BEAM_LENGTH,
-                relative.dot(unit)));
-        final Vector closest = origin.toVector().add(unit.multiply(t));
-        return point.toVector().distance(closest);
-    }
-
-    private static Location closestPointOnBeam(final Location origin, final Vector direction,
-                                               final Location point) {
-        final Vector unit = direction.clone().normalize();
-        final Vector relative = point.toVector().subtract(origin.toVector());
-        final double t = Math.max(0.0, Math.min(MyriadBeamRules.BEAM_LENGTH,
-                relative.dot(unit)));
-        return origin.clone().add(unit.multiply(t));
-    }
-
-    private void stopMyriadBeam(final UUID playerId) {
-        final BukkitTask task = channelTasks.remove(playerId);
-        if (task != null) {
-            finishTask(task);
-        }
-        final NamespacedKey key = channelSlowKeys.remove(playerId);
-        if (key != null) {
-            final Player player = Bukkit.getPlayer(playerId);
-            if (player != null) {
-                removeSlow(player, key);
-            }
+        final double pulse = ((tick % MyriadBeamRules.LINK_VISUAL_TICKS) + 1.0)
+                / MyriadBeamRules.LINK_VISUAL_TICKS;
+        final Location at = from.clone().add(delta.clone().multiply(pulse));
+        world.spawnParticle(Particle.FIREWORK, at, 2, 0.05, 0.05, 0.05, 0.01);
+        if (tick == 0) {
+            world.spawnParticle(Particle.FLASH, to, 1, 0.0, 0.0, 0.0, 0.0);
         }
     }
 
@@ -1206,9 +1244,11 @@ final class SkillEffectService {
     /**
      * Applies the 12-second full Netherite + Protection IV armor set and the
      * upgraded Undying Demonic Form (不灭魔躯) windows: incoming damage ×0.7,
-     * outgoing damage ×1.3, knockback + slow immunity, plus the existing
-     * right-click giant sword. Returns the cooldown calculated from the
-     * pre-cast armor tier / Protection IV tier (kept unchanged).
+     * outgoing damage ×1.3, knockback + slow immunity. The caster's melee
+     * weapon is swapped for a temporary Ruinous Blade item (no Ruinous Edge
+     * stacks, 1.5 s cooldown) and restored when the form ends. Returns the
+     * cooldown calculated from the pre-cast armor tier / Protection IV tier
+     * (kept unchanged).
      *
      * @return cooldown in milliseconds, or {@code -1} when there is no running session
      */
@@ -1227,9 +1267,14 @@ final class SkillEffectService {
                         GameplayOption.MAGIC_ARMOR_PROTECTION_IV_TIER);
         final long cooldown = SkillRules.magicArmorCooldownMillis(gp.getArmorTier(),
                 hasFullProtectionFourArmor(player), protectionTierEnabled);
+        final ItemStack savedMelee = cloneOrNull(
+                player.getInventory().getItem(HotbarLayout.MELEE_SLOT));
+        final WeaponType savedMeleeType = host.weaponItems().weaponOf(savedMelee);
         final ArmorBuff buff = new ArmorBuff(playerId, session.getRound(), gp.getArmorTier(),
-                snapshotArmor(player), SkillRules.MAGIC_ARMOR_DURATION_TICKS);
+                snapshotArmor(player), savedMelee, savedMeleeType,
+                SkillRules.MAGIC_ARMOR_DURATION_TICKS);
         applyMagicArmorSet(player);
+        applyMagicArmorBlade(player);
         armorBuffs.put(playerId, buff);
         final long formUntil = System.currentTimeMillis()
                 + (SkillRules.MAGIC_ARMOR_DURATION_TICKS + 2) * 50L;
@@ -1243,23 +1288,47 @@ final class SkillEffectService {
         world.playSound(player.getLocation(), Sound.BLOCK_RESPAWN_ANCHOR_CHARGE, 0.65f, 1.15f);
         world.playSound(player.getLocation(), Sound.ENTITY_WITHER_SPAWN, 0.35f, 1.4f);
         host.feedback(player, TextLang.fmt(LocalizedText.lang(player),
-                "Magic Armor (Undying Demonic Form): Netherite + Prot IV for 12s (CD {0}s), -30% damage taken, +30% damage dealt, knockback/slow immune. Right-click melee: giant sword (2s CD).",
-                "魔铠·不灭魔躯：下界合金甲 + 保护 IV，持续 12 秒（冷却 {0} 秒）；受伤 -30%、伤害 +30%、免疫击退与减速。近战右键：掷出巨剑（2 秒冷却）。",
+                "Magic Armor (Undying Demonic Form): Netherite + Prot IV for 12s (CD {0}s), -30% damage taken, +30% damage dealt, knockback/slow immune. Melee replaced by Ruinous Blade (no stacks, 1.5s CD).",
+                "魔铠·不灭魔躯：下界合金甲 + 保护 IV，持续 12 秒（冷却 {0} 秒）；受伤 -30%、伤害 +30%、免疫击退与减速。近战武器替换为破灭刃击（无需被动，1.5 秒冷却）。",
                 cooldown / 1000L), NamedTextColor.DARK_PURPLE);
         buff.task = schedule(() -> tickArmorBuff(buff), 1L);
         return cooldown;
     }
 
+    /** Swaps the melee slot to the temporary Ruinous Blade item (stack-free). */
+    private void applyMagicArmorBlade(final Player player) {
+        player.getInventory().setItem(HotbarLayout.MELEE_SLOT,
+                host.skillItems().createMagicArmorBlade(LocalizedText.lang(player)));
+    }
+
+    /** Restores the melee weapon saved when Magic Armor was cast. */
+    private void restoreMagicArmorBlade(final Player player, final ArmorBuff buff) {
+        final ItemStack current = player.getInventory().getItem(HotbarLayout.MELEE_SLOT);
+        if (host.skillItems().isMagicArmorBlade(current)
+                || current == null || current.getType().isAir()) {
+            player.getInventory().setItem(HotbarLayout.MELEE_SLOT, cloneOrNull(buff.savedMelee));
+        }
+    }
+
+    /** Base melee type behind the Magic Armor blade item (for left-click swings). */
+    WeaponType magicArmorBladeBaseWeapon(final Player player) {
+        if (player == null) {
+            return null;
+        }
+        final ArmorBuff buff = armorBuffs.get(player.getUniqueId());
+        return buff == null ? null : buff.savedMeleeType;
+    }
+
     /**
-     * Magic Armor special (not the skill cast itself): right-click while
-     * holding a melee weapon hurls the giant sword at the aimed ground point.
-     * It has its own 2-second cooldown, independent from the skill cooldown.
+     * Magic Armor's stack-free Ruinous Blade: right-clicking the temporary
+     * melee blade locks the nearest live zombie within 12 blocks and dashes.
+     * It ignores Ruinous Edge charges and has its own 1.5-second cooldown,
+     * independent from the Magic Armor skill cooldown.
      *
-     * @return true when the right-click was consumed (thrown, cooling down, or
-     *         the stale buff cleanup path ran)
+     * @return true when the right-click was consumed (dash, cooldown, or no target)
      */
-    boolean tryUseGiantSword(final Player player, final GamePlayer gp, final WeaponType weapon) {
-        if (player == null || weapon == null || !weapon.isMelee()) {
+    boolean tryUseMagicArmorBlade(final Player player, final GamePlayer gp) {
+        if (player == null) {
             return false;
         }
         final UUID playerId = player.getUniqueId();
@@ -1271,46 +1340,35 @@ final class SkillEffectService {
         final World world = host.activeWorld();
         if (session == null || world == null || session.getPhase() != GamePhase.RUNNING
                 || session.getRound() != buff.castRound || host.cleaningUp()
-                || gp == null || gp.isDowned()) {
+                || gp == null || gp.isDowned() || player.getWorld() != world
+                || player.isDead() || player.getHealth() <= 0.0) {
             finishArmorBuff(playerId);
             return false;
         }
         final long now = System.currentTimeMillis();
-        final Long readyAt = swordReadyAtMillis.get(playerId);
+        final Long readyAt = magicArmorBladeReadyAtMillis.get(playerId);
         if (readyAt != null && now < readyAt) {
             if (player.isOnline()) {
                 final long remaining = readyAt - now;
                 host.feedback(player, TextLang.fmt(LocalizedText.lang(player),
-                        "Giant sword cooldown: {0}s",
-                        "巨剑冷却中：{0} 秒",
+                        "Ruinous Blade cooldown: {0}s",
+                        "破灭刃击冷却中：{0} 秒",
                         Math.max(1L, (remaining + 999L) / 1000L)), NamedTextColor.YELLOW);
             }
             return true;
         }
-        final Location impact = aimedGroundPoint(player,
-                SkillRules.MAGIC_ARMOR_SWORD_THROW_RANGE,
-                SkillRules.MAGIC_ARMOR_SWORD_MIN_TARGET_DISTANCE);
-        swordReadyAtMillis.put(playerId, now + SkillRules.MAGIC_ARMOR_SWORD_COOLDOWN_MILLIS);
-        final Location eye = player.getEyeLocation();
-        final Location origin = eye.clone().add(eye.getDirection().normalize().multiply(0.75));
-        world.playSound(player.getLocation(), Sound.ENTITY_ARROW_SHOOT, 0.9f, 0.55f);
-        final int castRound = buff.castRound;
-        final int[] elapsed = {0};
-        final BukkitTask[] task = new BukkitTask[1];
-        task[0] = schedule(() -> {
-            elapsed[0]++;
-            if (!roundActive(castRound, world) || !armorBuffs.containsKey(playerId)) {
-                finishTask(task[0]);
-                return;
-            }
-            final double progress = Math.min(1.0, elapsed[0]
-                    / (double) SkillRules.MAGIC_ARMOR_SWORD_THROW_TICKS);
-            spawnThrownSword(world, origin, impact, progress);
-            if (elapsed[0] >= SkillRules.MAGIC_ARMOR_SWORD_THROW_TICKS) {
-                impactGiantSword(player, world, impact);
-                finishTask(task[0]);
-            }
-        }, 1L);
+        final LivingEntity target = nearestRuinousTarget(player, world);
+        if (target == null) {
+            host.feedback(player, TextLang.pick(LocalizedText.lang(player),
+                    "Ruinous Blade: no target within 12 blocks.",
+                    "破灭刃击：12 格内没有可锁定的敌人。"), NamedTextColor.YELLOW);
+            return true;
+        }
+        if (!startRuinousBladeDash(player, gp, session, world, target)) {
+            return false;
+        }
+        magicArmorBladeReadyAtMillis.put(playerId,
+                now + SkillRules.MAGIC_ARMOR_BLADE_COOLDOWN_MILLIS);
         return true;
     }
 
@@ -1329,6 +1387,24 @@ final class SkillEffectService {
         if (buff.ticksRemaining <= 0) {
             finishArmorBuff(buff.playerId);
             return;
+        }
+        // Keep the temporary Ruinous Blade in slot 1 throughout the form. If a
+        // new melee weapon was acquired meanwhile, remember it as the restore
+        // target before re-applying the blade.
+        final ItemStack currentMelee = player.getInventory().getItem(HotbarLayout.MELEE_SLOT);
+        if (!host.skillItems().isMagicArmorBlade(currentMelee)) {
+            if (currentMelee == null || currentMelee.getType().isAir()) {
+                applyMagicArmorBlade(player);
+            } else {
+                final WeaponType newType = host.weaponItems().weaponOf(currentMelee);
+                if (newType != null && newType.isMelee()) {
+                    buff.savedMelee = currentMelee.clone();
+                    buff.savedMeleeType = newType;
+                    applyMagicArmorBlade(player);
+                }
+                // An unexpected non-melee item is left untouched instead of
+                // overwriting the saved melee weapon snapshot.
+            }
         }
         final long now = System.currentTimeMillis();
         // Rolling windows keep the Undying Demonic Form buffs in sync with the
@@ -1362,14 +1438,26 @@ final class SkillEffectService {
         }
     }
 
+    /** Ends Magic Armor for a quitting player before the rejoin inventory snapshot is taken. */
+    void endMagicArmorForPlayer(final Player player) {
+        if (player == null) {
+            return;
+        }
+        finishArmorBuff(player.getUniqueId(), player);
+    }
+
     private void finishArmorBuff(final UUID playerId) {
+        finishArmorBuff(playerId, Bukkit.getPlayer(playerId));
+    }
+
+    private void finishArmorBuff(final UUID playerId, final Player knownPlayer) {
         final ArmorBuff buff = armorBuffs.remove(playerId);
         if (buff == null) {
             return;
         }
         finishTask(buff.task);
-        final Player player = Bukkit.getPlayer(playerId);
-        if (player == null || !player.isOnline()) {
+        final Player player = knownPlayer != null ? knownPlayer : Bukkit.getPlayer(playerId);
+        if (player == null) {
             clearFormBuffs(playerId);
             return;
         }
@@ -1390,6 +1478,7 @@ final class SkillEffectService {
             // armor tier; restore that newer set instead of the stale snapshot.
             host.m4Runtime().applyArmor(player, gp);
         }
+        restoreMagicArmorBlade(player, buff);
     }
 
     /** [remake] Dark-red demonic ring played when the upgraded Magic Armor bursts on. */
@@ -1473,54 +1562,6 @@ final class SkillEffectService {
             }
         }
         return true;
-    }
-
-    private static Location thrownSwordPoint(final Location origin, final Location impact,
-                                             final double progress) {
-        final double t = Math.max(0.0, Math.min(1.0, progress));
-        final Location end = impact.clone().add(0.0, 0.8, 0.0);
-        final double x = origin.getX() + (end.getX() - origin.getX()) * t;
-        final double z = origin.getZ() + (end.getZ() - origin.getZ()) * t;
-        final double y = origin.getY() + (end.getY() - origin.getY()) * t
-                + Math.sin(Math.PI * t) * SkillRules.MAGIC_ARMOR_SWORD_ARC_HEIGHT;
-        return new Location(impact.getWorld(), x, y, z);
-    }
-
-    private static void spawnThrownSword(final World world, final Location origin,
-                                         final Location impact, final double progress) {
-        final Location at = thrownSwordPoint(origin, impact, progress);
-        world.spawnParticle(Particle.ITEM, at, 4, 0.08, 0.08, 0.08, 0.0,
-                new ItemStack(Material.NETHERITE_SWORD));
-        world.spawnParticle(Particle.END_ROD, at, 3, 0.05, 0.05, 0.05, 0.01);
-        world.spawnParticle(Particle.CRIT, at, 2, 0.08, 0.08, 0.08, 0.02);
-    }
-
-    private void impactGiantSword(final Player player, final World world,
-                                  final Location impact) {
-        final Location ground = impact.clone().add(0.0, 0.8, 0.0);
-        world.spawnParticle(Particle.SWEEP_ATTACK, ground, 18, 1.9, 0.35, 1.9, 0.0);
-        world.spawnParticle(Particle.EXPLOSION, ground, 2, 1.4, 0.2, 1.4, 0.0);
-        world.playSound(ground, Sound.ENTITY_IRON_GOLEM_ATTACK, 1.15f, 0.72f);
-        world.playSound(ground, Sound.ITEM_TRIDENT_THUNDER, 0.65f, 1.5f);
-        final double radius = SkillRules.MAGIC_ARMOR_SWORD_RADIUS;
-        final double radiusSquared = radius * radius;
-        int hits = 0;
-        for (final TrackedZombie tracked : new ArrayList<>(host.zombies().values())) {
-            final LivingEntity target = tracked.entity();
-            if (!isLive(target) || target.getWorld() != world
-                    || target.getLocation().distanceSquared(impact) > radiusSquared) {
-                continue;
-            }
-            host.damageZombieFromSession(target, player,
-                    SkillRules.MAGIC_ARMOR_SWORD_DAMAGE,
-                    SkillRules.MAGIC_ARMOR_SWORD_DAMAGE);
-            hits++;
-        }
-        if (hits > 0) {
-            host.feedback(player, TextLang.fmt(LocalizedText.lang(player),
-                    "Giant sword: {0} targets hit for 100 armor-ignoring damage.",
-                    "巨剑：命中 {0} 个目标，造成 100 点无视护甲伤害。", hits), NamedTextColor.GOLD);
-        }
     }
 
     // ------------------------------------------------------------------
@@ -2343,7 +2384,7 @@ final class SkillEffectService {
 
     /**
      * Z7 Primordial Sword Surge: a 2 s rooted, invulnerable, knockback-immune
-     * wind-up; then a 100-degree, 10-block golden slash dealing 120 damage
+     * wind-up; then a 100-degree, 10-block golden slash dealing 200 damage
      * (Boss-class ×1.5) with 1.5 knockback. The caster takes −20% damage for
      * the following 3 s. The slash direction is the crosshair at the end of
      * the wind-up. If the wind-up is interrupted before the slash, the
@@ -2586,9 +2627,9 @@ final class SkillEffectService {
 
     /**
      * Session damage hook: every HITS_PER_CHARGE hits on a Z9-equipped player's
-     * target grant one Ruinous Edge stack. Additionally, while the upgraded
-     * Magic Armor (Undying Demonic Form) is active, each hit grants one stack
-     * (stored for a later Z9 swap via /zgui).
+     * target grant one Ruinous Edge stack. Magic Armor's replaced melee blade
+     * is explicitly stack-free (1.5 s cooldown only), so the form no longer
+     * grants Ruinous Edge stacks on hit.
      */
     void onSessionDamageDealt(final Player attacker) {
         if (attacker == null || host.cleaningUp() || host.session() == null) {
@@ -2597,9 +2638,6 @@ final class SkillEffectService {
         final GamePlayer gp = host.session().getPlayer(attacker.getUniqueId());
         if (gp == null || gp.isDowned()) {
             return;
-        }
-        if (armorBuffs.containsKey(attacker.getUniqueId())) {
-            addRuinousCharge(attacker, 1);
         }
         if (gp.getSkill() != SkillType.RUINOUS_BLADE) {
             return;
@@ -2664,6 +2702,19 @@ final class SkillEffectService {
         }
         ruinousCharges.put(playerId, 0);
         ruinousHitCounters.put(playerId, 0);
+        return startRuinousBladeDash(player, gp, session, world, target);
+    }
+
+    /**
+     * Shared Ruinous Blade dash used by the Z9 skill and by the stack-free
+     * Magic Armor melee replacement. Callers own their charge / cooldown rules.
+     */
+    private boolean startRuinousBladeDash(final Player player, final GamePlayer gp,
+                                          final GameSession session, final World world,
+                                          final LivingEntity target) {
+        if (target == null || !isLive(target) || target.getWorld() != world) {
+            return false;
+        }
         final int castRound = session.getRound();
         final Location start = player.getLocation().clone();
         final Vector direction = target.getLocation().toVector().subtract(start.toVector());
@@ -2844,16 +2895,10 @@ final class SkillEffectService {
     /** Session-teardown hook: cancel every pending timed skill effect. */
     void cancelEffects() {
         frozenBulletAuras.clear();
-        swordReadyAtMillis.clear();
+        magicArmorBladeReadyAtMillis.clear();
         iceParticleTick = 0;
         for (final UUID playerId : new ArrayList<>(arrowBarrages.keySet())) {
             stopArrowBarrage(playerId, true);
-        }
-        for (final UUID playerId : new ArrayList<>(channelTasks.keySet())) {
-            stopMyriadBeam(playerId);
-        }
-        for (final UUID playerId : new ArrayList<>(channelSlowKeys.keySet())) {
-            stopMyriadBeam(playerId);
         }
         for (final UUID playerId : new ArrayList<>(armorBuffs.keySet())) {
             finishArmorBuff(playerId);

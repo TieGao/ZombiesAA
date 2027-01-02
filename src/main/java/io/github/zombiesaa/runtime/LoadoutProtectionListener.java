@@ -414,6 +414,9 @@ public final class LoadoutProtectionListener implements Listener {
             return weapon.isFirearm() ? InventorySlotRules.ItemKind.GUN
                     : InventorySlotRules.ItemKind.MELEE;
         }
+        if (skillItems.isMagicArmorBlade(item)) {
+            return InventorySlotRules.ItemKind.MELEE;
+        }
         final SkillType skill = skillItems.skillOf(item);
         if (skill != null) {
             return InventorySlotRules.ItemKind.SKILL;

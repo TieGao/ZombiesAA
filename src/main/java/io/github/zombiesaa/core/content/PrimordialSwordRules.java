@@ -4,7 +4,7 @@ package io.github.zombiesaa.core.content;
  * Pure numbers for the World Yuanliu skill <b>Primordial Sword Surge</b>
  * (Z7 / "原初剑流破"): a 2 s immobile, invulnerable, knockback-immune
  * wind-up followed by a 100-degree, 10-block golden sword wave that deals
- * 120 damage, knocks targets back 1.5 blocks and leaves the caster with
+ * 200 damage (2027-01-02 user tuning, up from 120), knocks targets back 1.5 blocks and leaves the caster with
  * −20% incoming damage for 3 s. Boss-class targets take ×1.5. All
  * particle choreography numbers below are {@code [remake]}.
  */
@@ -20,8 +20,8 @@ public final class PrimordialSwordRules {
     public static final double SLASH_RANGE = 10.0;
     /** [remake] vertical tolerance for the slash sector. */
     public static final double SLASH_VERTICAL_TOLERANCE = 4.0;
-    /** Supplied: slash damage 120. */
-    public static final double SLASH_DAMAGE = 120.0;
+    /** Supplied: slash damage 200 (2027-01-02 user tuning, up from 120). */
+    public static final double SLASH_DAMAGE = 200.0;
     /** Supplied: Boss-class damage ×1.5. */
     public static final double BOSS_MULTIPLIER = 1.5;
     /** Supplied: outward knockback 1.5 blocks. */

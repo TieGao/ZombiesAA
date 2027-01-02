@@ -631,6 +631,16 @@ public void tickWeaponItems() {
                 // air/floor/wall/machine beside a door must never trigger it.
                 // Right-click air still never opens a door (clicked == null).
             }
+            if (host.skillItems().isMagicArmorBlade(event.getItem())) {
+                // Magic Armor replaces slot 1 with a temporary Ruinous Blade:
+                // right-click casts the stack-free dash (1.5s CD); left-click
+                // is still the saved base melee weapon via the entity event.
+                event.setCancelled(true);
+                if (rightClick) {
+                    skillService.tryUseMagicArmorBlade(player, gp);
+                }
+                return;
+            }
             final SkillType skill = host.skillItems().skillOf(event.getItem());
             if (skill != null) {
                 event.setCancelled(true);
@@ -651,11 +661,8 @@ public void tickWeaponItems() {
                 return;
             }
             if (held != null && held.isMelee()) {
-                // Magic Armor's special is a right-click thrown sword. The
-                // Knife still starts its normal guard on this same click, so
-                // Enhanced's block-stacking immunity is not lost while the
-                // buff is active.
-                skillService.tryUseGiantSword(player, gp, held);
+                // The Knife still starts its normal guard on this same click,
+                // so Enhanced's block-stacking immunity is not lost.
                 if (held.getFamily() == WeaponFamily.KNIFE) {
                     // 2026-12-21 19:4x user: the sword (Knife) carries the
                     // shield-style blocks_attacks component (50% block). Vanilla
@@ -673,6 +680,10 @@ public void tickWeaponItems() {
             return;
         }
         // Left click: any firearm reloads; melee is handled in EntityDamageByEntityEvent.
+        if (host.skillItems().isMagicArmorBlade(event.getItem())) {
+            event.setCancelled(true);
+            return;
+        }
         final WeaponType held = host.weaponItems().weaponOf(event.getItem());
         if (held != null && held.isFirearm()) {
             event.setCancelled(true);
@@ -1149,7 +1160,15 @@ public void tickWeaponItems() {
             return;
         }
         final boolean victimIsZombie = host.zombies().containsKey(event.getEntity().getUniqueId());
-        final WeaponType held = host.weaponItems().weaponOf(player.getInventory().getItemInMainHand());
+        final ItemStack mainHand = player.getInventory().getItemInMainHand();
+        final boolean magicArmorBlade = host.skillItems().isMagicArmorBlade(mainHand);
+        WeaponType held = host.weaponItems().weaponOf(mainHand);
+        if (magicArmorBlade) {
+            // Left-click keeps the saved melee weapon's swing stats while the
+            // displayed item is the temporary Ruinous Blade.
+            final WeaponType base = skillService.magicArmorBladeBaseWeapon(player);
+            held = base != null && base.isMelee() ? base : WeaponType.KNIFE;
+        }
         if (!victimIsZombie) {
             return;
         }

@@ -709,7 +709,7 @@ public final class GameSettingsMenu implements Listener {
                     ? TextLang.pick(lang, "In Lucky Chest: 5s freeze + 5s slow + 75% fire DMG.", "加入幸运池：全场冰冻 5 秒 + 减速 5 秒 + 火焰系 75% 伤害。")
                     : TextLang.pick(lang, "Excluded from Lucky Chest pool.", "不加入幸运池。");
             case SKILL_MAGIC_ARMOR -> enabled
-                    ? TextLang.pick(lang, "In Lucky Chest: 8s Prot IV Netherite + 100 AOE sword.", "加入幸运池：8 秒下界合金保护 IV + 100 真实范围伤害巨剑。")
+                    ? TextLang.pick(lang, "In Lucky Chest: 12s Prot IV Netherite + stack-free Ruinous Blade (1.5s CD).", "加入幸运池：12 秒下界合金保护 IV + 近战替换破灭刃击（无被动，1.5 秒 CD）。")
                     : TextLang.pick(lang, "Excluded from Lucky Chest pool.", "不加入幸运池。");
             case SKILL_METEOR -> enabled
                     ? TextLang.pick(lang, "In Lucky Chest: 5m radius 40 DPS + 50% slow for 10s.", "加入幸运池：5 格半径持续 10 秒 40 点/秒伤害 + 50% 减速。")

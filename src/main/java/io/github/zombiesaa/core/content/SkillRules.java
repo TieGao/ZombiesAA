@@ -40,20 +40,12 @@ public final class SkillRules {
     public static final double MAGIC_ARMOR_RING_RADIUS = 1.4;
     /** Supplied: Protection IV on the granted Netherite armor. */
     public static final int MAGIC_ARMOR_PROTECTION_LEVEL = 4;
-    /** Supplied: the giant sword deals 100 damage ignoring armor. */
-    public static final double MAGIC_ARMOR_SWORD_DAMAGE = 100.0;
-    /** [remake] horizontal-ish 3D radius around the struck target for the sword AOE. */
-    public static final double MAGIC_ARMOR_SWORD_RADIUS = 4.0;
-    /** Supplied: the Magic Armor special (right-click thrown sword) has a 2s cooldown. */
-    public static final long MAGIC_ARMOR_SWORD_COOLDOWN_MILLIS = 2_000L;
-    /** [remake] max aim distance for the right-click thrown-sword target. */
-    public static final double MAGIC_ARMOR_SWORD_THROW_RANGE = 30.0;
-    /** [remake] minimum fallback distance for the thrown-sword aim point. */
-    public static final double MAGIC_ARMOR_SWORD_MIN_TARGET_DISTANCE = 2.0;
-    /** [remake] flight time of the thrown sword before its AOE impact. */
-    public static final int MAGIC_ARMOR_SWORD_THROW_TICKS = 6;
-    /** [remake] height of the thrown-sword visual arc above the straight line. */
-    public static final double MAGIC_ARMOR_SWORD_ARC_HEIGHT = 1.25;
+    /**
+     * Supplied (2027-01-02): while Magic Armor is active the melee weapon is
+     * replaced by Ruinous Blade (破灭刃击), which needs no Ruinous Edge stacks
+     * and only has a 1.5 s cooldown.
+     */
+    public static final long MAGIC_ARMOR_BLADE_COOLDOWN_MILLIS = 1_500L;
 
     // -------------------------------------------------------- Meteor Strike
     /** Supplied: the aimed circular area has radius 5 blocks. */

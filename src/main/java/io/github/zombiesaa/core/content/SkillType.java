@@ -21,7 +21,7 @@ public enum SkillType {
     CRUSHING_LEAP("crushing_leap", "Crushing Leap", 25_000L),
     /** Z4 archer-lane Yuanliu ultimate: leap and fire 8 arrow effects into the aimed 150° sector. */
     ARROW_BARRAGE("arrow_barrage", "Arrow Barrage", 25_000L),
-    /** Z3 mage-lane Yuanliu ultimate: four-second channeled beam. */
+    /** Z3 mage-lane Yuanliu ultimate: 150-degree / 6-block sector AOE with laser links. */
     MYRIAD_BEAM("myriad_beam", "Myriad Beam", 30_000L),
     /** Z2 assassin-lane Yuanliu ultimate: Twin Hunt dash. */
     TWIN_HUNT("twin_hunt", "Twin Hunt", 20_000L),

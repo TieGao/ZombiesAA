@@ -559,6 +559,12 @@ public final class PlayerCombatService {
         // ZombiesAA only saves its own in-game rejoin inventory.
         if (host.session().getPhase() == GamePhase.RUNNING) {
             if (player != null && player.isOnline()) {
+                // Restore temporary Magic Armor gear / Ruinous Blade before the
+                // rejoin inventory snapshot, otherwise the saved loadout would
+                // contain the temporary blade and lose the real melee weapon.
+                if (host.weaponSkills() != null) {
+                    host.weaponSkills().endMagicArmorForQuit(player);
+                }
                 host.saveRejoinState(player, gp);
             } else {
                 host.plugin().getLogger().warning("[zombies] Could not save rejoin loadout for "

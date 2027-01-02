@@ -2,36 +2,38 @@ package io.github.zombiesaa.core.content;
 
 /**
  * Pure numbers for the Yuanliu mage-lane skill <b>Myriad Beam</b>
- * (Z3 / "万妙之法", second-generation structure): a four-second channeled
- * beam. Hero-class targets are pulled toward the beam and struck by five
- * energy bolts; ordinary zombies take beam ticks plus side laser links.
+ * (Z3 / "万妙之法"; 2027-01-02 user rework): an instant 150-degree,
+ * 6-block sector AOE with visible sky-blue laser links between the caster and
+ * every enemy in the fan. The former 4-second channel and its 20% self-slow
+ * penalty are removed. The user supplied only the 150-degree / 6-block shape
+ * and the slow removal; the ordinary-target AOE damage (160) is a
+ * {@code [remake]} large-AOE value above the former 96 beam / 64 link totals,
+ * while hero-class targets keep the previous 5 x 40 = 200 energy-bolt total.
+ * Link visuals and sector-arc samples are {@code [remake]} presentation
+ * choices.
  */
 public final class MyriadBeamRules {
-    /** Channel length in blocks. */
-    public static final double BEAM_LENGTH = 12.0;
-    /** Full beam width in blocks. */
-    public static final double BEAM_WIDTH = 2.2;
-    /** Channel duration in ticks (4 s). */
-    public static final int DURATION_TICKS = 80;
-    /** [remake] hero lock radius around the caster. */
-    public static final double HERO_LOCK_RADIUS = 8.0;
-    /** Hero pull distance per tick. */
-    public static final double HERO_PULL_PER_TICK = 0.15;
-    /** Energy bolt cadence (0.8 s) and count (5 in 4 s). */
-    public static final int ENERGY_BOLT_INTERVAL_TICKS = 16;
-    public static final int ENERGY_BOLT_COUNT = 5;
-    public static final double ENERGY_BOLT_HERO_DAMAGE = 40.0;
-    public static final double ENERGY_BOLT_AOE_RADIUS = 2.5;
-    public static final double ENERGY_BOLT_NORMAL_DAMAGE = 25.0;
-    /** Ordinary-beam pulse cadence (0.5 s) and damage; 8 pulses in 4 s. */
-    public static final int NORMAL_PULSE_INTERVAL_TICKS = 10;
-    public static final double NORMAL_BEAM_DAMAGE = 12.0;
-    public static final double NORMAL_LINK_DAMAGE = 8.0;
-    /** Side-link search radius from the beam and maximum links per pulse. */
-    public static final double LINK_RANGE = 6.0;
-    public static final int MAX_LINK_TARGETS = 6;
-    /** Exact 20% self slow while channeling. */
-    public static final double SELF_SLOW_SCALAR = -0.20;
+    /** Supplied: 150-degree sector centred on the caster's horizontal aim. */
+    public static final double SECTOR_ANGLE_DEGREES = 150.0;
+    /** Cosine of the sector half-angle (75 degrees). */
+    public static final double SECTOR_HALF_ANGLE_COSINE =
+            Math.cos(Math.toRadians(SECTOR_ANGLE_DEGREES * 0.5));
+    /** Supplied: 6-block sector radius. */
+    public static final double SECTOR_RADIUS = 6.0;
+    /** [remake] vertical tolerance for enemies counted inside the sector. */
+    public static final double SECTOR_VERTICAL_TOLERANCE = 4.0;
+    /** [remake] ordinary-target AOE damage (large-AOE value above old 96 / 64). */
+    public static final double AOE_DAMAGE = 160.0;
+    /** [remake] hero-class AOE damage (preserves 5 x 40 energy bolts). */
+    public static final double HERO_AOE_DAMAGE = 200.0;
+    /** [remake] how long the cast's laser links remain visibly animated. */
+    public static final int LINK_VISUAL_TICKS = 8;
+    /** [remake] maximum number of targets drawn with a persistent link. */
+    public static final int MAX_LINK_VISUALS = 12;
+    /** [remake] spacing between link particle samples in blocks. */
+    public static final double LINK_SAMPLE_SPACING = 0.3;
+    /** [remake] sample count for the 150-degree sector arc outline. */
+    public static final int SECTOR_ARC_SAMPLES = 28;
 
     private MyriadBeamRules() {
     }

@@ -30,9 +30,12 @@ import java.util.List;
  */
 public final class SkillItemFactory {
     private final NamespacedKey skillKey;
+    /** Separate marker for the temporary Ruinous Blade melee item granted by Magic Armor. */
+    private final NamespacedKey magicArmorBladeKey;
 
     public SkillItemFactory(final Plugin plugin) {
         this.skillKey = new NamespacedKey(plugin, "skill");
+        this.magicArmorBladeKey = new NamespacedKey(plugin, "magic_armor_blade");
     }
 
     public NamespacedKey skillKey() {
@@ -88,8 +91,12 @@ public final class SkillItemFactory {
                         : "Take 30% less and deal 30% more damage; knockback/slow immune",
                         NamedTextColor.GRAY));
                 lore.add(Component.text(zh
-                        ? "近战右键掷出巨剑：100 点无视护甲范围伤害（2 秒 CD）"
-                        : "Right-click melee: throw a giant sword for 100 armor-ignoring AOE damage (2s CD)",
+                        ? "期间近战武器替换为破灭刃击：无需叠被动，1.5 秒冷却"
+                        : "Melee becomes Ruinous Blade: no stacks needed, 1.5s cooldown",
+                        NamedTextColor.GRAY));
+                lore.add(Component.text(zh
+                        ? "持续时间结束后还原原近战武器"
+                        : "Original melee weapon is restored when the form ends",
                         NamedTextColor.GRAY));
             }
             case METEOR -> {
@@ -114,26 +121,30 @@ public final class SkillItemFactory {
             }
             case ARROW_BARRAGE -> {
                 lore.add(Component.text(zh
-                        ? "右键：跃至空中，向指针所选 150° 扇形连射 8 箭（约 0.15 秒/箭）"
-                        : "Right-click: leap up and fire 8 arrows (~0.15s apart) across the aimed 150° sector",
+                        ? "右键：跃至空中（视角锁定、头朝下 15°、可空中移动），向指针所选 150° 扇形（半径 20 格）连射 12 箭"
+                        : "Right-click: leap (locked view, pitch 15° down, air movement) and fire 12 arrows across the aimed 150° / 20-block sector",
                         NamedTextColor.GRAY));
                 lore.add(Component.text(zh
-                        ? "优先锁定单格内敌人最多的格；每箭范围 3 格、15 伤害（无衰减）"
-                        : "Locks the block cell with the most enemies; 3-block AOE, 15 damage per arrow (no falloff)",
+                        ? "直线箭矢自动索敌单格内敌人最多的格；每箭范围 3 格、15 伤害（无衰减）"
+                        : "Straight arrows auto-lock the densest block cell; 3-block AOE, 15 damage per arrow (no falloff)",
                         NamedTextColor.GRAY));
                 lore.add(Component.text(zh
-                        ? "落地烟花炸裂；期间移速 +20%"
-                        : "Sparse firework burst on landing; +20% speed while active",
+                        ? "范围内无敌人时随机分散落点；落地烟花；期间移速 +20%"
+                        : "Random spread points when no enemy is in range; firework bursts; +20% speed",
                         NamedTextColor.GRAY));
             }
             case MYRIAD_BEAM -> {
                 lore.add(Component.text(zh
-                        ? "右键：4 秒引导 12 格光束（宽 2.2 格）"
-                        : "Right-click: channel a 12-block beam for 4s (2.2 wide)",
+                        ? "右键：前方 150° 扇形、半径 6 格大范围 AOE"
+                        : "Right-click: 150° sector AOE with a 6-block radius",
                         NamedTextColor.GRAY));
                 lore.add(Component.text(zh
-                        ? "英雄级：吸附 + 能量弹；普通怪：光束 + 激光连线"
-                        : "Heroes: pull + energy bolts; normal zombies: beam + laser links",
+                        ? "命中敌人以天蓝激光连线贯穿；移除自身减速惩罚"
+                        : "Enemies are chained with sky-blue laser links; no self-slow penalty",
+                        NamedTextColor.GRAY));
+                lore.add(Component.text(zh
+                        ? "伤害 160（英雄级 200）"
+                        : "160 damage (200 against hero-class enemies)",
                         NamedTextColor.GRAY));
             }
             case TWIN_HUNT -> {
@@ -170,8 +181,8 @@ public final class SkillItemFactory {
                         : "Right-click: 2s wind-up (rooted, invulnerable, knockback-immune)",
                         NamedTextColor.GRAY));
                 lore.add(Component.text(zh
-                        ? "向准星 100° 扇形（长 10 格）挥砍：120 伤害 + 击退 1.5；Boss ×1.5"
-                        : "Slash a 100° / 10-block sector: 120 damage + 1.5 knockback; Boss ×1.5",
+                        ? "向准星 100° 扇形（长 10 格）挥砍：200 伤害 + 击退 1.5；Boss ×1.5"
+                        : "Slash a 100° / 10-block sector: 200 damage + 1.5 knockback; Boss ×1.5",
                         NamedTextColor.GRAY));
                 lore.add(Component.text(zh
                         ? "挥砍后 3 秒内自身受到的伤害 -20%"
@@ -256,5 +267,55 @@ public final class SkillItemFactory {
         final String id = item.getItemMeta().getPersistentDataContainer()
                 .get(skillKey, PersistentDataType.STRING);
         return SkillType.byId(id);
+    }
+
+    /**
+     * Temporary melee item shown in slot 1 while Magic Armor is active. It is
+     * deliberately tagged separately from skill items so right-clicking it in
+     * the melee slot dispatches the stack-free Ruinous Blade instead of trying
+     * to cast the skill slot's own skill.
+     */
+    public ItemStack createMagicArmorBlade(final String lang) {
+        final boolean zh = TextLang.isChinese(lang);
+        final ItemStack item = new ItemStack(Material.NETHERITE_SWORD);
+        final ItemMeta meta = item.getItemMeta();
+        if (meta == null) {
+            return item;
+        }
+        meta.displayName(Component.text(zh ? "破灭刃击" : "Ruinous Blade", NamedTextColor.DARK_RED)
+                .decoration(TextDecoration.BOLD, true)
+                .decoration(TextDecoration.ITALIC, false));
+        final List<Component> lore = new ArrayList<>();
+        lore.add(Component.text(zh ? "魔铠形态专属近战武器" : "Magic Armor form melee weapon",
+                NamedTextColor.GRAY));
+        lore.add(Component.text(zh
+                        ? "右键：破灭刃击（无需极刃涌动，1.5 秒冷却）"
+                        : "Right-click: Ruinous Blade (no Ruinous Edge stacks, 1.5s cooldown)",
+                NamedTextColor.GRAY));
+        lore.add(Component.text(zh
+                        ? "锁定 12 格内最近敌人并突进 10 格：路径 70 + 终点 3 格 120 伤害"
+                        : "Locks the nearest enemy within 12 blocks and dashes 10 blocks: path 70 + 3-block endpoint 120",
+                NamedTextColor.GRAY));
+        lore.add(Component.text(zh
+                        ? "全程 0.4 秒免伤免控；Boss ×1.5；魔铠结束后还原近战武器"
+                        : "0.4s invulnerable and knockback-immune; Boss ×1.5; original melee restored when Magic Armor ends",
+                NamedTextColor.GRAY));
+        lore.add(Component.text(zh ? "左键：普通近战攻击" : "Left-click: normal melee attack",
+                NamedTextColor.YELLOW));
+        meta.lore(ItemLore.plain(lore));
+        meta.setUnbreakable(true);
+        meta.addItemFlags(ItemFlag.HIDE_UNBREAKABLE, ItemFlag.HIDE_ATTRIBUTES);
+        meta.getPersistentDataContainer().set(magicArmorBladeKey, PersistentDataType.STRING, "1");
+        item.setItemMeta(meta);
+        return item;
+    }
+
+    /** True for the temporary Ruinous Blade melee item created by Magic Armor. */
+    public boolean isMagicArmorBlade(final ItemStack item) {
+        if (item == null || item.getType().isAir() || item.getItemMeta() == null) {
+            return false;
+        }
+        return item.getItemMeta().getPersistentDataContainer()
+                .has(magicArmorBladeKey, PersistentDataType.STRING);
     }
 }
